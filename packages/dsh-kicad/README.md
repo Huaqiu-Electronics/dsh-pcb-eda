@@ -118,13 +118,39 @@ skill's directory, so it relocates the whole set at once. `skills` must be in
 
 ## Runtime requirements
 
-KiCad IPC is not bundled; these are host requirements, the same ones `kicad-agent` had:
+KiCad IPC is not bundled here; the Python side is supplied by the host. In
+**DSH Desktop** it is already supplied — the desktop prepares and validates a
+bundled CPython plus an isolated `kicad-python` (`kipy`) site-packages and
+publishes it as `$DSH_KICAD_PYTHON`. Everywhere else these are host
+requirements, the same ones `kicad-agent` had:
 
-- KiCad **9.0+** with the KiCad API service enabled (Preferences → Plugins) and PCB
-  Editor restarted, with a `.kicad_pcb` open.
-- A Python interpreter with the official `kicad-python` package (`kipy`) whose version
-  matches the running KiCad. Configure it with plugin config `pythonPath` or
-  `$DSH_KICAD_PYTHON` (default `python3`).
+- KiCad **10** with the KiCad API service enabled (Preferences → Plugins) and PCB
+  Editor restarted, with a `.kicad_pcb` open. `kicad-python` **0.9.2** is built
+  against KiCad's 10.x API (`KICAD_API_VERSION = 10.0.8-0-ge432beac26`); against
+  KiCad 9 the socket connects but protobuf decoding fails, so the version pair is
+  not interchangeable.
+- A Python interpreter that can import the official `kipy` package. Resolution
+  order: plugin config `pythonPath` → `$DSH_KICAD_PYTHON` → the validated desktop
+  runtime record → `python3`.
+
+### How the interpreter and `kipy` are found
+
+| Source | `pythonPath` | `sitePackages` |
+|---|---|---|
+| plugin config | `pythonPath` | `sitePackages`, if given |
+| DSH Desktop | `$DSH_KICAD_PYTHON` the desktop injected | `$DSH_KICAD_PYTHON_SITE_PACKAGES`, **only** while `pythonPath` is that same interpreter |
+| environment | `$DSH_KICAD_PYTHON` set by hand | `$DSH_KICAD_PYTHON_SITE_PACKAGES`, same rule |
+| default | `python3` | none — a system interpreter must own `kipy` itself |
+
+The desktop injects its isolated site-packages as a **separate directory**
+(`dependencies/python-kicad/site-packages`) rather than into the shared Office
+site-packages, and this package passes it to the child interpreter as
+`PYTHONPATH`. The record is additive: if `DSH_KICAD_PYTHON` is already set to a
+non-empty value, the desktop leaves the environment untouched. The
+site-packages only ever travels with the interpreter it was validated against —
+attaching it to a different interpreter would pick up `kipy`'s native extensions
+for the wrong Python ABI.
+
 - When KiCad is the EDA host (started through the HQ runtime), KiCad launches
   hq-edge with `$DSH_KICAD_PYTHON` preset to KiCad's **bundled** interpreter (on
   Windows `python.exe` sits next to `kicad.exe`; on macOS it is the
@@ -135,17 +161,26 @@ KiCad IPC is not bundled; these are host requirements, the same ones `kicad-agen
   named pipe on Windows.
 
 `KICAD_API_SOCKET` / `KICAD_API_TOKEN` are injected by KiCad and read by `kipy`. This
-package never guesses, hardcodes or scans for them.
+package never guesses, hardcodes or scans for them, and it never sets them: the
+desktop's runtime injection deliberately omits both.
 
 ### Configuration
 
 | Setting | Env | Default |
 |---|---|---|
-| `pythonPath` | `DSH_KICAD_PYTHON` | `python3` |
+| `pythonPath` | `DSH_KICAD_PYTHON` | desktop runtime, else `python3` |
+| — (set by the desktop) | `DSH_KICAD_PYTHON_SITE_PACKAGES` | — |
+| — (read only) | `DSH_KICAD_PYTHON_RUNTIME` | — |
 | `skillsDir` | `DSH_KICAD_SKILLS_DIR` | bundled `skills/` (the root holding every skill) |
 | `timeoutMs` | — | `30000` |
 | `diagnosticTimeoutMs` | — | `15000` |
 | `refillTimeoutMs` | — | `150000` |
+
+At startup the plugin logs where the interpreter came from (`pythonSource`:
+`config` / `desktop` / `environment` / `default`) together with the runtime the
+desktop reported (`available`, `kicadPythonVersion`, `apiVersion`, `ipcClient`,
+`sitePackages`), so a machine without a usable runtime is visible in the log
+rather than at the first tool call.
 
 ## Boundaries
 
@@ -167,7 +202,8 @@ packages/dsh-kicad/
   src/scripts.ts   # bundled script registry (the kicad-ipc templates)
   src/skills.ts    # bundled skill registry (ids, summaries, which owns the scripts)
   src/paths.ts     # runtime skills-root + per-skill directory resolution
-  src/config.ts    # python interpreter / timeouts
+  src/config.ts    # python interpreter selection (config / desktop capability / default)
+  src/runtime.ts   # read-only consumer of the desktop's DSH_KICAD_PYTHON_RUNTIME record
   skills/
     kicad-ipc/
       SKILL.md
@@ -187,6 +223,10 @@ packages/dsh-kicad/
 pnpm --filter @huaqiu/dsh-kicad test
 ```
 
-58 tests covering plugin loading, the disposer, skill discovery, tool registration, argv
-construction, pre-flight validation, semantic error mapping and packaging. Execution is
-exercised against a fake interpreter, so no KiCad or `kipy` is needed.
+Tests cover plugin loading, the disposer, skill discovery, tool registration, argv
+construction, pre-flight validation, semantic error mapping, packaging and the
+desktop runtime handshake (`test/runtime.test.ts`: record parsing, interpreter
+precedence, the site-packages pairing rule, child environment). Execution is
+exercised against a fake interpreter, so no KiCad or `kipy` is needed. On Windows
+a POSIX-only subset fails against the unfixed baseline (fake `#!/bin/sh`
+interpreter, `find`-based bundling assertions) — that is unrelated to KiCad IPC.

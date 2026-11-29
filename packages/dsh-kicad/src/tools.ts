@@ -30,6 +30,7 @@ import {
   type KicadErrorKind,
 } from './ipc.js'
 import { kicadScript, type ScriptEffect } from './scripts.js'
+import { kicadPythonChildEnvironment } from './runtime.js'
 
 /** Structural alias of the DSH `JsonValue`. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -136,6 +137,9 @@ function switchFlag(flag: string, on: boolean | undefined): string[] {
  */
 export function createKicadTools(env: KicadToolEnv): ReturnType<typeof defineTool>[] {
   const { scriptsDir, pythonPath, config } = env
+  // Built once: the isolated KiCad site-packages only changes the child process
+  // view of `kipy`, never this process or the KiCad session it talks to.
+  const childEnvironment = kicadPythonChildEnvironment(config.sitePackages)
 
   /**
    * Shared executor: run one script and translate it into the envelope.
@@ -153,6 +157,7 @@ export function createKicadTools(env: KicadToolEnv): ReturnType<typeof defineToo
       script,
       args,
       timeoutMs,
+      ...(childEnvironment === undefined ? {} : { env: childEnvironment }),
       ...(signal ? { signal } : {}),
     })
     const error = classifyRun(run_)

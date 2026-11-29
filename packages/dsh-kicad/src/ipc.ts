@@ -62,7 +62,7 @@ export interface ScriptRun {
 export interface RunScriptOptions {
   /** Directory holding the bundled scripts. */
   scriptsDir: string
-  /** Python interpreter with `kipy` available. */
+  /** Python interpreter that can import `kipy`. */
   pythonPath: string
   /** Script to run. */
   script: KicadScript
@@ -70,6 +70,17 @@ export interface RunScriptOptions {
   args?: readonly string[]
   /** Timeout in milliseconds. */
   timeoutMs: number
+  /**
+   * Complete child environment. Omitted means "inherit", which is what a bare
+   * interpreter needs. The desktop backend splits `kipy` into its own
+   * site-packages, so the caller passes an environment that adds `PYTHONPATH`
+   * (see `kicadPythonChildEnvironment`).
+   *
+   * Never carries `KICAD_API_SOCKET` / `KICAD_API_TOKEN`: those describe a KiCad
+   * session, not a Python environment, and the scripts must read the ones KiCad
+   * injected for them.
+   */
+  env?: NodeJS.ProcessEnv
   /** Optional cancellation from the tool call. */
   signal?: AbortSignal
 }
@@ -91,7 +102,7 @@ export class KicadScriptError extends Error {
  * is not part of the package.
  */
 export async function runKicadScript(options: RunScriptOptions): Promise<ScriptRun> {
-  const { scriptsDir, pythonPath, script, args = [], timeoutMs, signal } = options
+  const { scriptsDir, pythonPath, script, args = [], timeoutMs, env, signal } = options
 
   const scriptPath = join(scriptsDir, script.file)
   // cwd is the scripts directory so `import kipy_common` resolves regardless of
@@ -104,6 +115,7 @@ export async function runKicadScript(options: RunScriptOptions): Promise<ScriptR
       child = spawn(pythonPath, argv, {
         cwd: scriptsDir,
         stdio: ['ignore', 'pipe', 'pipe'],
+        ...(env === undefined ? {} : { env }),
       })
     } catch (err) {
       resolvePromise({
@@ -207,8 +219,9 @@ export function classifyRun(run: ScriptRun): KicadError | undefined {
       kind: 'FAILED_PRECONDITION',
       message:
         `Could not start the Python interpreter for KiCad IPC. ` +
-        'Set dsh-kicad `pythonPath` (or $DSH_KICAD_PYTHON) to an interpreter that ' +
-        `has the official kicad-python package installed. ${detail(run)}`,
+        'DSH Desktop supplies the validated bundled interpreter through ' +
+        '$DSH_KICAD_PYTHON; otherwise set dsh-kicad `pythonPath` (or $DSH_KICAD_PYTHON) ' +
+        `to an interpreter that has the official kicad-python package installed. ${detail(run)}`,
     }
   }
 
@@ -231,7 +244,10 @@ export function classifyRun(run: ScriptRun): KicadError | undefined {
           kind: 'FAILED_PRECONDITION',
           message:
             'The kicad-python package (kipy) is not installed for the configured ' +
-            'Python interpreter. Install the version matching the running KiCad. ' +
+            'Python interpreter. On DSH Desktop this is a bundled-runtime failure, not a ' +
+            'setup step; elsewhere install the version matching the running KiCad and, if the ' +
+            'libraries live beside the interpreter rather than inside it, set ' +
+            '$DSH_KICAD_PYTHON_SITE_PACKAGES. ' +
             detail(run),
         }
       case 4:
@@ -263,6 +279,8 @@ export function classifyRun(run: ScriptRun): KicadError | undefined {
       kind: 'FAILED_PRECONDITION',
       message:
         'kicad-python (kipy) is missing for the configured Python interpreter. ' +
+        'On DSH Desktop this is a bundled-runtime failure; elsewhere install it for that ' +
+        'interpreter or point $DSH_KICAD_PYTHON_SITE_PACKAGES at the isolated libraries. ' +
         detail(run),
     }
   }

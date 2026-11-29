@@ -43,6 +43,7 @@ import {
 import { requireSkillDir, resolveSkillDir, scriptsDir, skillsRoot } from './paths.js'
 import { KICAD_SCRIPT_SKILL_ID, KICAD_SKILL_IDS, kicadSkill } from './skills.js'
 import { createKicadTools, kicadToolNames } from './tools.js'
+import { readKiCadPythonRuntime, type KiCadPythonRuntime } from './runtime.js'
 
 /** Plugin id — matches package.json. */
 export const name = '@huaqiu/dsh-kicad'
@@ -63,6 +64,15 @@ export const name = '@huaqiu/dsh-kicad'
 export const inject = ['skills', 'tools'] as const
 
 export type { KicadConfig, KicadConfigInput } from './config.js'
+export type { KiCadPythonRuntime, KiCadPythonRuntimeSource } from './runtime.js'
+export {
+  KICAD_PYTHON_ENV,
+  KICAD_PYTHON_RUNTIME_ENV,
+  KICAD_PYTHON_SITE_ENV,
+  kicadPythonChildEnvironment,
+  parseKiCadPythonRuntimeRecord,
+  readKiCadPythonRuntime,
+} from './runtime.js'
 export type { KicadError, KicadErrorKind, ScriptRun } from './ipc.js'
 export type { KicadScript, ScriptEffect } from './scripts.js'
 export type { KicadBundledSkill } from './skills.js'
@@ -250,6 +260,11 @@ export function apply(ctx: Context, config: KicadConfigInput = {}): () => void {
   }
 
   const resolved = resolveKicadConfig(config)
+  // Read-only view of the interpreter DSH Desktop registered (or the plain
+  // DSH_KICAD_PYTHON an operator supplied). Logged once, at apply time, because
+  // "no kipy" and "no board" are different failures and the log must say which
+  // environment the failure came from.
+  const runtime: KiCadPythonRuntime = readKiCadPythonRuntime()
 
   // Degraded rather than fatal, per skill: see tryReadBundledSkill.
   const skills = new Map<string, BundledSkill>()
@@ -269,6 +284,15 @@ export function apply(ctx: Context, config: KicadConfigInput = {}): () => void {
   log.info('applying dsh-kicad node half', {
     hasConfigHost: hasHostConfig(config),
     pythonPath: resolved.pythonPath,
+    pythonSource: resolved.pythonSource,
+    pythonRuntime: {
+      available: runtime.available,
+      source: runtime.source,
+      kicadPythonVersion: runtime.kicadPythonVersion ?? null,
+      apiVersion: runtime.apiVersion ?? null,
+      ipcClient: runtime.capabilities.ipcClient,
+      sitePackages: resolved.sitePackages ?? null,
+    },
     skillsRoot: skillsRoot(import.meta.url, config.skillsDir),
     skillsRegistered: [...skills.keys()],
     skillsMissing: KICAD_SKILL_IDS.filter((id) => !skills.has(id)),

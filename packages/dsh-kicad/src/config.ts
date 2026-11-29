@@ -11,13 +11,28 @@
  * @module
  */
 
+import { KICAD_PYTHON_ENV, readKiCadPythonRuntime } from './runtime.js'
+
 /** Configuration accepted by the plugin's `apply()`. */
 export interface KicadConfig {
   /**
-   * Python interpreter used to run the bundled KiCad scripts. It must have the
-   * official `kicad-python` package (`kipy`) installed.
+   * Python interpreter used to run the bundled KiCad scripts. It must be able to
+   * import the official `kicad-python` package (`kipy`).
    */
   pythonPath: string
+  /**
+   * Where {@link pythonPath} came from. `desktop` means DSH Desktop resolved and
+   * validated it; `environment` means a bare `DSH_KICAD_PYTHON`; `config` means
+   * the plugin config file pinned it; `default` means nothing was supplied.
+   */
+  pythonSource: 'config' | 'desktop' | 'environment' | 'default'
+  /**
+   * Isolated site-packages directory that carries `kipy` when the interpreter's
+   * own site-packages does not (the bundled desktop runtime keeps KiCad's
+   * libraries apart from the Office ones). Absent means "the interpreter alone
+   * is enough".
+   */
+  sitePackages?: string
   /**
    * Skills root override — the directory that CONTAINS the bundled skill
    * directories (`<root>/kicad-ipc`, `<root>/hardware-design-brief`). Defaults
@@ -54,11 +69,32 @@ function firstNonEmpty(...values: Array<string | undefined>): string | undefined
  * Resolve the effective configuration.
  *
  * Precedence matches the rest of the Huaqiu DSH package set: explicit plugin
- * config wins over the environment, which wins over the default.
+ * config wins over the environment, which wins over the default. The desktop's
+ * validated capability is read *through* `DSH_KICAD_PYTHON` (it injects that
+ * variable), so this order never strands a bundled runtime; the capability
+ * record adds the isolated site-packages and the versions it proved.
  */
 export function resolveKicadConfig(input: KicadConfigInput = {}): KicadConfig {
-  const pythonPath =
-    firstNonEmpty(input.pythonPath, process.env['DSH_KICAD_PYTHON']) ?? DEFAULT_PYTHON_PATH
+  const runtime = readKiCadPythonRuntime(process.env)
+  const runtimeInterpreter = runtime.available ? firstNonEmpty(runtime.executablePath) : undefined
+  const configured = firstNonEmpty(input.pythonPath)
+  const fromEnvironment = firstNonEmpty(process.env[KICAD_PYTHON_ENV])
+
+  const pythonPath = configured ?? fromEnvironment ?? runtimeInterpreter ?? DEFAULT_PYTHON_PATH
+  const pythonSource: KicadConfig['pythonSource'] = configured
+    ? 'config'
+    : runtime.source === 'desktop' && pythonPath === runtimeInterpreter
+      ? 'desktop'
+      : pythonPath === fromEnvironment && fromEnvironment !== undefined
+        ? 'environment'
+        : 'default'
+
+  // The record's site-packages describes exactly one interpreter. Attaching it to
+  // a different one would resolve `kipy` against mismatched native binaries, so
+  // it only travels with the interpreter it was validated against.
+  const sitePackages =
+    firstNonEmpty(input.sitePackages) ??
+    (pythonPath === runtimeInterpreter ? firstNonEmpty(runtime.sitePackages) : undefined)
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const diagnosticTimeoutMs = input.diagnosticTimeoutMs ?? DEFAULT_DIAGNOSTIC_TIMEOUT_MS
@@ -66,6 +102,8 @@ export function resolveKicadConfig(input: KicadConfigInput = {}): KicadConfig {
 
   return {
     pythonPath,
+    pythonSource,
+    ...(sitePackages === undefined ? {} : { sitePackages }),
     ...(input.skillsDir ? { skillsDir: input.skillsDir } : {}),
     timeoutMs,
     diagnosticTimeoutMs,

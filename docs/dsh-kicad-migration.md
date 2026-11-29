@@ -155,19 +155,25 @@ with **no source checkout on the path**, dependencies linked as a real install w
 | Skill dir resolved inside the installed package | `/…/package/skills/kicad-ipc` ✓ |
 | `kicad_ipc_diagnose` with no `kipy` present | `ok:false`, `FAILED_PRECONDITION`, clear message — degrades, does not crash ✓ |
 
-### Runtime verification against a live KiCad — NOT PERFORMED
+### Runtime verification against a live KiCad — NOT PERFORMED (at migration time)
 
 No KiCad instance, no `kipy` (`python3 -c "import kipy"` → `ModuleNotFoundError`) and no
 Full-Access DSH sandbox were available in this environment, so §25 items
 "verify KiCad IPC connectivity", "perform at least one read operation" and "perform an
-existing supported mutation" are **unverified**. What *was* verified is that the tool
-degrades to a typed, actionable error rather than crashing — which is the behaviour an
-agent sees on a machine without KiCad.
+existing supported mutation" are **unverified by this migration**. What *was* verified is
+that the tool degrades to a typed, actionable error rather than crashing — which is the
+behaviour an agent sees on a machine without KiCad.
 
-To complete these three checks on a machine with KiCad:
+**Update (bundled KiCad Python runtime):** all three are now verified on Windows against
+KiCad 10.0.7, using the desktop's bundled interpreter rather than a hand-picked path —
+see `docs/reports/kicad-python-runtime-integration.md` §7. In DSH Desktop no environment
+variable has to be set at all; the desktop publishes `DSH_KICAD_PYTHON` plus
+`DSH_KICAD_PYTHON_SITE_PACKAGES` itself. For a host that is not DSH Desktop:
 
 ```bash
-DSH_KICAD_PYTHON=/path/to/python-with-kipy pnpm launch-dsh
+DSH_KICAD_PYTHON=/path/to/python-with-kipy \
+DSH_KICAD_PYTHON_SITE_PACKAGES=/path/to/isolated/site-packages \  # only if kipy is not in the interpreter's own site-packages
+  pnpm launch-dsh
 # then: kicad_ipc_diagnose  ->  kicad_ipc_verify_live  ->  kicad_pcb_create_track
 ```
 
