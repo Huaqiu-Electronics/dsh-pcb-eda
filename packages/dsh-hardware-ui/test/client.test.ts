@@ -29,7 +29,7 @@ vi.mock('three', () => {
 })
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class { async loadAsync() { return { scene: { traverse() {} }, scenes: [] } } } }))
 
-import { apply, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, kindForPath } from '../src/client/index.js'
+import { apply, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
 import { openOrderPage } from '../src/client/order-page.js'
 import { missingState, selectedArtifact } from '../src/client/components.js'
 import { DESTINATIONS, DESTINATION_LABELS, applicationFor } from '../src/client/model.js'
@@ -42,6 +42,7 @@ interface Registration {
   readonly name: string
   readonly key?: string
   readonly id?: string
+  readonly order?: number
   readonly store?: unknown
   readonly inject?: (...args: unknown[]) => Record<string, unknown>
 }
@@ -99,8 +100,10 @@ describe('client slot registrations', () => {
       // Renders nothing: it only watches tool results for an order URL so the
       // page can open in a tab. It is not a conversation action.
       'conversation.session.header.actions',
-      // The document header's own action list: the contextual SolidCraft
-      // hand-off. It is a document action, not a second navigation entry.
+      // The document header's own action list: the two contextual hand-offs —
+      // `Open in KiCad` and `Open in SolidCraft`. They are document actions, not
+      // two navigation entries, and they share one component.
+      'sidebar.right.tab.document.actions',
       'sidebar.right.tab.document.actions',
     ])
     expect(registrations.map(entry => entry.name)).not.toContain('conversation.session.header.corner')
@@ -142,6 +145,28 @@ describe('client slot registrations', () => {
     // The session seat and the root seat must not share an instance.
     expect(viewer?.store).toBeDefined()
     expect(viewer?.store).not.toBe(settings?.store)
+  })
+
+  it('registers both document hand-offs on one seat, one application each', () => {
+    const { registrations, context } = fakeContext()
+    apply(context)
+    const actions = registrations.filter(entry => entry.name === 'sidebar.right.tab.document.actions')
+    // Two registrations, not two dialects: same seat, same component, distinct
+    // ids and orders — and each face speaks for exactly one application (§4).
+    expect(actions).toHaveLength(2)
+    expect(actions.map(entry => entry.id)).toEqual([KICAD_ACTION_ID, SOLIDCRAFT_ACTION_ID])
+    expect(actions.map(entry => entry.order)).toEqual([90, 100])
+    const faces = actions.map(entry => entry.inject?.() ?? {})
+    expect(faces.map(face => face.application)).toEqual(['kicad', 'solidcraft'])
+    expect(Object.keys(faces[0] ?? {}).sort()).toEqual(Object.keys(faces[1] ?? {}).sort())
+    for (const face of faces) {
+      // No cached installation and no shell string: the launch goes through the
+      // Host route, and the report is re-read whenever it says so.
+      expect(face.open).toBeTypeOf('function')
+      expect(face.installations).toBeTypeOf('function')
+      expect(face.subscribe).toBeTypeOf('function')
+      expect(face.notify).toBeTypeOf('function')
+    }
   })
 
   it('delivers the controller verbatim instead of a hooks compartment', () => {

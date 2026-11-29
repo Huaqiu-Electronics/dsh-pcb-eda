@@ -19,11 +19,20 @@ import {
   smtOrderUrl, smtOrderUrlFromBackend, zipPackage,
   type BoardFacts,
 } from './order.js'
+import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
 import { isSolidcraftInput, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
 import { resolveToolchain } from './toolchain/resolve.js'
 
-export type ArtifactKind = 'schematic' | 'pcb' | 'pcb-3d' | 'bom' | 'mechanical-3d'
+/**
+ * What an artifact is, for the client that asked for it.
+ *
+ * `project` is a `.kicad_pro` handed to the project manager by a document
+ * action; it never appears in discovery, which lists the schematic, board and
+ * derived artifacts. The field is a label on the launch request — the editor is
+ * resolved from the suffix — so it is never a dispatch decision.
+ */
+export type ArtifactKind = 'schematic' | 'pcb' | 'pcb-3d' | 'bom' | 'project' | 'mechanical-3d'
 /**
  * Applications this service can hand a file to.
  *
@@ -697,26 +706,25 @@ export class HardwareArtifactService {
       exists: path => isFile(path),
       probeVersion: executable => this.options.probeVersion(executable, 'kicad'),
     })
-    const kicad: InstallationInfo = kicadResolution.configured
-      ? {
-          configured: true,
-          guiAvailable: kicadResolution.guiAvailable,
-          cliAvailable: kicadResolution.cliAvailable,
-          ...(roots.kicadRoot === undefined ? {} : { root: canonical(roots.kicadRoot) }),
-          ...(kicadResolution.cli === undefined ? {} : { cli: kicadResolution.cli }),
-          ...(kicadResolution.version === undefined ? {} : { version: kicadResolution.version }),
-          ...(kicadResolution.projectManager === undefined ? {} : { projectManager: kicadResolution.projectManager }),
-          ...(kicadResolution.pcbEditor === undefined ? {} : { pcbEditor: kicadResolution.pcbEditor }),
-          ...(kicadResolution.schematicEditor === undefined ? {} : { schematicEditor: kicadResolution.schematicEditor }),
-        }
-      : {
-          configured: false,
-          guiAvailable: kicadResolution.guiAvailable,
-          cliAvailable: kicadResolution.cliAvailable,
-          ...(roots.kicadRoot === undefined ? {} : { root: canonical(roots.kicadRoot) }),
-          ...(kicadResolution.cli === undefined ? {} : { cli: kicadResolution.cli }),
-          ...(kicadResolution.error === undefined ? {} : { error: kicadResolution.error }),
-        }
+    const kicad: InstallationInfo = {
+      configured: kicadResolution.configured,
+      guiAvailable: kicadResolution.guiAvailable,
+      cliAvailable: kicadResolution.cliAvailable,
+      // A property of KiCad, not of this installation: reported even when
+      // nothing is configured, so the document action and the agent prompt can
+      // state what a hand-off would accept before anything is set up (§2).
+      inputFormats: KICAD_INPUT_FORMATS,
+      ...(roots.kicadRoot === undefined ? {} : { root: canonical(roots.kicadRoot) }),
+      ...(kicadResolution.cli === undefined ? {} : { cli: kicadResolution.cli }),
+      ...(kicadResolution.version === undefined ? {} : { version: kicadResolution.version }),
+      // The editors are reported whether or not the installation validated:
+      // a GUI-only KiCad (no `kicad-cli`) has no CLI verdict but can still open
+      // a document, and the action decides on the editor, not on the verdict.
+      ...(kicadResolution.projectManager === undefined ? {} : { projectManager: kicadResolution.projectManager }),
+      ...(kicadResolution.pcbEditor === undefined ? {} : { pcbEditor: kicadResolution.pcbEditor }),
+      ...(kicadResolution.schematicEditor === undefined ? {} : { schematicEditor: kicadResolution.schematicEditor }),
+      ...(kicadResolution.error === undefined ? {} : { error: kicadResolution.error }),
+    }
 
     const solidResolution = resolveToolchain('solidcraft', roots.solidcraftRoot, {
       exists: path => isFile(path),
@@ -762,7 +770,8 @@ export class HardwareArtifactService {
    * §8.2 of the 3D/SolidCraft task forbids leaking local installation paths for
    * no benefit — the agent never launches anything itself, it asks the Host. What
    * it does need is what it may claim: whether each half of SolidCraft exists,
-   * which formats are verified inputs, and where the user changes the setting.
+   * which formats each application verifiably opens, and where the user changes
+   * the setting.
    * @param current - discovery scope to describe, when one applies.
    * @returns the `<hardware_environment>` block for the system prompt.
    */
@@ -777,6 +786,7 @@ export class HardwareArtifactService {
     lines.push(`  configured: ${String(installed.kicad.configured)}`)
     if (installed.kicad.version !== undefined) lines.push(`  version: ${installed.kicad.version}`)
     lines.push(`  gui_launch: ${String(installed.kicad.guiAvailable)}`)
+    lines.push(`  input_formats: ${KICAD_INPUT_FORMATS.join(', ')}`)
     // §8.2: this text reaches a model provider, so a validation error is
     // reported with its paths replaced rather than with the user's directories.
     if (installed.kicad.error !== undefined) lines.push(`  error: ${redactPaths(installed.kicad.error, installed)}`)
@@ -1038,10 +1048,14 @@ export class HardwareArtifactService {
         )
       }
     } else {
+      // The routing table's KiCad half: a suffix with no editor resolution is
+      // not a document KiCad can be handed, so it never reaches a spawn (§2).
+      if (!isKicadInput(path)) {
+        throw errorWithCode(`unsupported KiCad artifact: ${ext}`, 'unsupported-artifact', 415)
+      }
       if (ext === '.kicad_sch') command = installed.kicad.schematicEditor
       else if (ext === '.kicad_pcb') command = installed.kicad.pcbEditor
-      else if (ext === '.kicad_pro') command = installed.kicad.projectManager
-      else throw errorWithCode(`unsupported KiCad artifact: ${ext}`, 'unsupported-artifact', 415)
+      else command = installed.kicad.projectManager
       if (command === undefined) {
         throw errorWithCode('the configured KiCad installation has no editor for this artifact', 'missing-executable', 412)
       }

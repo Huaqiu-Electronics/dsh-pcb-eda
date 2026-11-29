@@ -24,13 +24,13 @@ import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
 import { ToolchainController } from './toolchain.js'
 import type {
   ConfigFormLike, HardwareController, HardwareDestination, HardwareInstallationConfig,
-  ViewerNavigationParams,
+  NativeApplication, ViewerNavigationParams,
 } from './model.js'
 import { createHardwareStore } from './store.js'
 import { COPY, HARDWARE_UI_NS, installCopyLocale, type CopyLocale } from './copy.js'
 import { loadInstallations, loadProjects, openArtifact } from './transport.js'
 import { installDocumentPreviews } from './document/index.js'
-import { OpenInSolidCraftAction, type SolidCraftActionInjected } from './document/OpenInSolidCraftAction.js'
+import { OpenInApplicationAction, type ApplicationActionInjected } from './document/OpenInApplicationAction.js'
 import { DOCUMENT_ACTION_SLOT } from './document/contract.js'
 import { setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
@@ -48,6 +48,8 @@ export const HARDWARE_TAB_KIND = 'hardware-engineering'
 /** The project-selection view that fronts the order destination. */
 export const PLACE_ORDER_TAB_ID = '@huaqiu/dsh-hardware-ui/place-order'
 export const PLACE_ORDER_TAB_KIND = 'hardware-place-order'
+/** Document-header action that hands the previewed design to KiCad. */
+export const KICAD_ACTION_ID = 'hardware-ui-open-in-kicad'
 /** Document-header action that hands the previewed model to SolidCraft. */
 export const SOLIDCRAFT_ACTION_ID = 'hardware-ui-open-in-solidcraft'
 /** Host plugin row id whose volatile config backs the product settings page. */
@@ -438,27 +440,46 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({}),
   }, OrderWatcher)), 'hardware-ui: order page in a Browser tab')
 
-  // `Open in SolidCraft` (§7): one entry on the document header's own action
-  // list, which DSH renders only once the previewed file's Host path is known.
-  // The action therefore never derives a path, never navigates and never touches
-  // the tab: it asks the Host to launch the configured portable GUI and reports
-  // what the Host confirmed. Failures ride the notices this plugin already owns
-  // (§11) — no second toast system, no modal.
-  effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
-    name: DOCUMENT_ACTION_SLOT,
-    id: SOLIDCRAFT_ACTION_ID,
-    order: 100,
-    locale: HARDWARE_UI_NS,
-    inject: (): SolidCraftActionInjected => ({
-      installations: () => loadInstallations(),
-      open: path => openArtifact({
-        application: 'solidcraft',
-        artifactPath: path,
-        kind: 'mechanical-3d',
+  // `Open in KiCad` and `Open in SolidCraft` (§4 of the toolchain-aware task):
+  // one component, one launch route, two registrations on the document header's
+  // own action list. DSH renders that list only once the previewed file's Host
+  // path is known, so neither action derives, guesses or rewrites a path — each
+  // asks the Host to launch the configured GUI and reports what it confirmed.
+  //
+  // Two registrations rather than one action with a selector: the labels are
+  // application-specific, and §4 forbids a generic application chooser. They
+  // never appear together either, because the Host's verified format lists are
+  // disjoint — a document has exactly one route.
+  //
+  // `order` puts KiCad first: a KiCad document is the common case in this
+  // product, and DSH orders the header by it.
+  const documentActions: readonly { application: NativeApplication; id: string; order: number }[] = [
+    { application: 'kicad', id: KICAD_ACTION_ID, order: 90 },
+    { application: 'solidcraft', id: SOLIDCRAFT_ACTION_ID, order: 100 },
+  ]
+  for (const entry of documentActions) {
+    effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
+      name: DOCUMENT_ACTION_SLOT,
+      id: entry.id,
+      order: entry.order,
+      locale: HARDWARE_UI_NS,
+      inject: (): ApplicationActionInjected => ({
+        application: entry.application,
+        installations: () => loadInstallations(),
+        open: path => openArtifact({
+          application: entry.application,
+          artifactPath: path,
+          // A label for the route's own bookkeeping: the launch resolves the
+          // executable by suffix, so `kind` is never a dispatch decision.
+          kind: entry.application === 'kicad' ? kindForPath(path) : 'mechanical-3d',
+        }),
+        notify: (tone, text) => toolchain.toast(tone, text),
+        // Availability follows the live configuration: a settings write re-reads
+        // the installation report instead of waiting for a DSH restart (§5).
+        subscribe: listener => toolchain.onCapabilityChange(listener),
       }),
-      notify: (tone, text) => toolchain.toast(tone, text),
-    }),
-  }, OpenInSolidCraftAction)), 'hardware-ui: open in SolidCraft action')
+    }, OpenInApplicationAction)), `hardware-ui: open in ${entry.application} action`)
+  }
 
   // Document renderers ride DSH's own document pipeline: they contribute four
   // registry entries and four bodies, and nothing else. Installed through a

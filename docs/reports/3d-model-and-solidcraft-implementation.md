@@ -4,6 +4,11 @@ Task: `docs/tasks/3d-model-mdi-expansion-and-solidcraft-integration.md`.
 Source audit: `docs/reports/3d-model-and-solidcraft-source-audit.md` (M0).
 Revision: plugin `e16cda5` + working tree; harness `5d830fc` (unmodified).
 
+> Superseded in part by `docs/reports/toolchain-aware-open-in-app.md`: the
+> SolidCraft header action was generalised into `OpenInApplicationAction.tsx` so
+> it could be shared with `Open in KiCad`. File names in §2 below describe the
+> state at this revision, not the current tree.
+
 ## 1. Delivered capabilities
 
 1. **The existing 3D document previewer covers seven formats**: STEP/STP

@@ -45,6 +45,7 @@ export type { PackageIssue, PackageIssueCode, PackageValidation } from './packag
 export { createHardwareTools, hardwareToolNames } from './tools.js'
 export type { HardwareToolEnv } from './tools.js'
 export { isSolidcraftInput, SOLIDCRAFT_INPUT_EXTENSIONS, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
+export { isKicadInput, KICAD_INPUT_EXTENSIONS, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 export { createHardwareHandler, HARDWARE_ROUTE_PREFIX, TOOLCHAIN_ROUTE_PREFIX } from './routes.js'
 export type { HardwareHandlerOptions, WorkspaceResolver } from './routes.js'
 export { ToolchainManager } from './toolchain/index.js'

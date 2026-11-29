@@ -62,15 +62,23 @@ export const DOCUMENT_COPY = {
     /** The tooltip listing the companions that could not be read. */
     missing: (list: string): string => translateCopy('document.model.missing', { list }),
   },
-  /** The contextual document-header action (§7). */
+  /**
+   * The contextual document-header action, for both applications.
+   *
+   * One group, not one per tool: `app` is the product's own name (`KiCad`,
+   * `SolidCraft`), which is never translated, and the sentence around it is.
+   * Both registrations read these, so the two buttons cannot drift into two
+   * slightly different experiences (§4 of the toolchain-aware task).
+   */
   action: {
-    get solidcraft(): string { return translateCopy('document.actions.solidcraft') },
-    solidcraftTitle: (name: string): string => translateCopy('document.actions.solidcraftTitle', { name }),
-    get solidcraftOpening(): string { return translateCopy('document.actions.solidcraftOpening') },
-    get solidcraftNotConfigured(): string { return translateCopy('document.actions.solidcraftNotConfigured') },
-    get solidcraftNoGui(): string { return translateCopy('document.actions.solidcraftNoGui') },
-    solidcraftLaunched: (name: string): string => translateCopy('document.actions.solidcraftLaunched', { name }),
-    solidcraftFailed: (detail: string): string => translateCopy('document.actions.solidcraftFailed', { detail }),
+    open: (app: string): string => translateCopy('document.actions.openIn', { app }),
+    title: (app: string, name: string): string => translateCopy('document.actions.openInTitle', { app, name }),
+    opening: (app: string): string => translateCopy('document.actions.opening', { app }),
+    notConfigured: (app: string): string => translateCopy('document.actions.notConfigured', { app }),
+    noGui: (app: string): string => translateCopy('document.actions.noGui', { app }),
+    noEditor: (app: string, ext: string): string => translateCopy('document.actions.noEditor', { app, ext }),
+    launched: (app: string, name: string): string => translateCopy('document.actions.launched', { app, name }),
+    failed: (app: string, detail: string): string => translateCopy('document.actions.failed', { app, detail }),
   },
   /** Child-sheet disclosure under a schematic. */
   sheets: {

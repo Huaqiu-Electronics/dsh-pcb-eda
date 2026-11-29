@@ -251,14 +251,16 @@ export const zh = {
   'document.model.missing': '未加载：{list}',
   'document.model.separator': ' · ',
 
-  // Document header action (§7): one contextual hand-off, no new navigation.
-  'document.actions.solidcraft': '用 SolidCraft 打开',
-  'document.actions.solidcraftTitle': '在 SolidCraft 中打开 {name}',
-  'document.actions.solidcraftOpening': '正在启动 SolidCraft…',
-  'document.actions.solidcraftNotConfigured': '未配置 SolidCraft。请在「设置 → 硬件工程」中指定安装位置。',
-  'document.actions.solidcraftNoGui': '配置的 SolidCraft 中没有图形界面程序（solidcraft.exe），只有命令行版本可用。',
-  'document.actions.solidcraftLaunched': '已用 SolidCraft 打开 {name}。',
-  'document.actions.solidcraftFailed': '启动 SolidCraft 失败：{detail}',
+  // Document header action: one contextual hand-off per application, no new
+  // navigation. `{app}` is the product's own name and is never translated.
+  'document.actions.openIn': '用 {app} 打开',
+  'document.actions.openInTitle': '在 {app} 中打开 {name}',
+  'document.actions.opening': '正在启动 {app}…',
+  'document.actions.notConfigured': '未配置 {app}。请在「设置 → 硬件工程」中指定安装位置。',
+  'document.actions.noGui': '配置的 {app} 中没有图形界面程序，只有命令行版本可用。',
+  'document.actions.noEditor': '配置的 {app} 安装中没有能打开 {ext} 文件的编辑器。',
+  'document.actions.launched': '已用 {app} 打开 {name}。',
+  'document.actions.failed': '启动 {app} 失败：{detail}',
 
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': '正在检查现有安装…',
@@ -582,14 +584,16 @@ export const en: Record<HardwareCopyKey, string> = {
   'document.model.missing': 'Not loaded: {list}',
   'document.model.separator': ' · ',
 
-  // Document header action (§7): one contextual hand-off, no new navigation.
-  'document.actions.solidcraft': 'Open in SolidCraft',
-  'document.actions.solidcraftTitle': 'Open {name} in SolidCraft',
-  'document.actions.solidcraftOpening': 'Starting SolidCraft…',
-  'document.actions.solidcraftNotConfigured': 'SolidCraft is not configured. Set its installation in Settings → Hardware Engineering.',
-  'document.actions.solidcraftNoGui': 'The configured SolidCraft has no GUI executable (solidcraft.exe); only the command line is available.',
-  'document.actions.solidcraftLaunched': 'Opened {name} in SolidCraft.',
-  'document.actions.solidcraftFailed': 'Could not start SolidCraft: {detail}',
+  // Document header action: one contextual hand-off per application, no new
+  // navigation. `{app}` is the product's own name and is never translated.
+  'document.actions.openIn': 'Open in {app}',
+  'document.actions.openInTitle': 'Open {name} in {app}',
+  'document.actions.opening': 'Starting {app}…',
+  'document.actions.notConfigured': '{app} is not configured. Set its installation in Settings → Hardware Engineering.',
+  'document.actions.noGui': 'The configured {app} has no GUI executable; only the command line is available.',
+  'document.actions.noEditor': 'The configured {app} installation has no editor for {ext} files.',
+  'document.actions.launched': 'Opened {name} in {app}.',
+  'document.actions.failed': 'Could not start {app}: {detail}',
 
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': 'Checking for an existing installation…',

@@ -445,4 +445,42 @@ describe('toolchain controller', () => {
     controller.toast('info', 'after stop')
     expect(listener).not.toHaveBeenCalled()
   })
+
+  it('wakes capability listeners for a configuration change, not for noise', async () => {
+    // A document action re-reads the installation report on this signal, and
+    // that report probes both installations — so it must fire for a new root,
+    // not for a keystroke in the path field or a notice (§5).
+    let current = status({ kicad: tool('kicad', 'configured', { installPath: '/a', appPath: '/a/kicad' }) })
+    controller = new ToolchainController(fakeTransport({ status: () => current }), 1_000_000)
+    const capability = vi.fn()
+    controller.onCapabilityChange(capability)
+
+    await controller.refresh()
+    expect(capability).toHaveBeenCalledTimes(1)
+    // Drafts, notices and pickers are UI state, not capability.
+    controller.setDraft('kicad', '/typing/kicad')
+    controller.toast('info', 'notice')
+    expect(capability).toHaveBeenCalledTimes(1)
+
+    current = status({ kicad: tool('kicad', 'configured', { installPath: '/b', appPath: '/b/kicad' }) })
+    await controller.refresh()
+    expect(capability).toHaveBeenCalledTimes(2)
+    // The same answer again is not a change.
+    await controller.refresh()
+    expect(capability).toHaveBeenCalledTimes(2)
+
+    // A verdict change counts too: an installation that became invalid must
+    // take the action away.
+    current = status({ kicad: tool('kicad', 'invalid', { installPath: '/b', error: 'no kicad-cli' }) })
+    await controller.refresh()
+    expect(capability).toHaveBeenCalledTimes(3)
+  })
+
+  it('stop() also detaches capability listeners', () => {
+    const capability = vi.fn()
+    controller.onCapabilityChange(capability)
+    controller.stop()
+    controller.toast('info', 'after stop')
+    expect(capability).not.toHaveBeenCalled()
+  })
 })

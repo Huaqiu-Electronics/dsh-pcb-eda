@@ -25,23 +25,29 @@ function write(relative: string, content = ''): string {
 
 const IS_WINDOWS = process.platform === 'win32'
 
-/** Install a fake KiCad tree in the layout this host platform resolves. */
-function fakeKicad(): { root: string; cli: string; eeschema: string; pcbnew: string } {
+/**
+ * Install a fake KiCad tree in the layout this host platform resolves.
+ * @param name - directory under the temp root, so a test can install two.
+ * @returns the installation root and the executables it contains.
+ */
+function fakeKicad(name = 'kicad'): {
+  root: string; cli: string; eeschema: string; pcbnew: string; projectManager: string
+} {
   if (process.platform === 'darwin') {
-    const app = join(root, 'KiCad.app')
-    const cli = write('KiCad.app/Contents/MacOS/kicad-cli', '')
-    write('KiCad.app/Contents/MacOS/kicad', '')
-    const eeschema = write('KiCad.app/Contents/Applications/eeschema.app/Contents/MacOS/eeschema', '')
-    const pcbnew = write('KiCad.app/Contents/Applications/pcbnew.app/Contents/MacOS/pcbnew', '')
-    return { root: app, cli, eeschema, pcbnew }
+    const app = join(root, name, 'KiCad.app')
+    const cli = write(join(name, 'KiCad.app/Contents/MacOS/kicad-cli'), '')
+    const projectManager = write(join(name, 'KiCad.app/Contents/MacOS/kicad'), '')
+    const eeschema = write(join(name, 'KiCad.app/Contents/Applications/eeschema.app/Contents/MacOS/eeschema'), '')
+    const pcbnew = write(join(name, 'KiCad.app/Contents/Applications/pcbnew.app/Contents/MacOS/pcbnew'), '')
+    return { root: app, cli, eeschema, pcbnew, projectManager }
   }
   const suffix = IS_WINDOWS ? '.exe' : ''
-  const installRoot = join(root, 'kicad')
-  const cli = write(join('kicad', 'bin', `kicad-cli${suffix}`), '')
-  write(join('kicad', 'bin', `kicad${suffix}`), '')
-  const eeschema = write(join('kicad', 'bin', `eeschema${suffix}`), '')
-  const pcbnew = write(join('kicad', 'bin', `pcbnew${suffix}`), '')
-  return { root: installRoot, cli, eeschema, pcbnew }
+  const installRoot = join(root, name)
+  const cli = write(join(name, 'bin', `kicad-cli${suffix}`), '')
+  const projectManager = write(join(name, 'bin', `kicad${suffix}`), '')
+  const eeschema = write(join(name, 'bin', `eeschema${suffix}`), '')
+  const pcbnew = write(join(name, 'bin', `pcbnew${suffix}`), '')
+  return { root: installRoot, cli, eeschema, pcbnew, projectManager }
 }
 
 /**
@@ -293,6 +299,99 @@ describe('native launch', () => {
     expect(calls).toEqual([[board]])
   })
 
+  it('opens a project in the project manager, not in a board editor', async () => {
+    const app = fakeKicad()
+    const project = write('main.kicad_pro', '{}')
+    const launched: { command: string; args: readonly string[] }[] = []
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => '10.0.7',
+      spawnProcess: (command, args) => {
+        launched.push({ command, args })
+        return { pid: 11 }
+      },
+    })
+    await service.open({ application: 'kicad', artifactPath: project, kind: 'project' })
+    // One editor per document type: a `.kicad_pro` is the project manager's, and
+    // handing it to `pcbnew` would open the wrong window (§3).
+    expect(launched).toEqual([{ command: app.projectManager, args: [project] }])
+    expect(launched[0]?.command).not.toBe(app.pcbnew)
+    expect(launched[0]?.command).not.toBe(app.eeschema)
+  })
+
+  it('does not claim a worksheet, which has no verified editor resolution', async () => {
+    const app = fakeKicad()
+    // KiCad's page-layout editor can open one from its own menu, but this
+    // product resolves no worksheet editor and §2 enables a format only after
+    // its support is verified — so the route refuses rather than guessing.
+    const worksheet = write('layout.kicad_wks', '(page_layout)')
+    const spawn = vi.fn(() => ({ pid: 1 }))
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => '10.0.7',
+      spawnProcess: spawn,
+    })
+    await expect(service.open({ application: 'kicad', artifactPath: worksheet, kind: 'schematic' }))
+      .rejects.toMatchObject({ code: 'unsupported-artifact', status: 415 })
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('reports the formats KiCad verifiably opens, configured or not', () => {
+    const app = fakeKicad()
+    const configured = new HardwareArtifactService({ kicadRoot: app.root, probeVersion: () => '10.0.7' })
+    expect(configured.installations().kicad).toMatchObject({
+      configured: true,
+      guiAvailable: true,
+      inputFormats: ['.kicad_sch', '.kicad_pcb', '.kicad_pro'],
+    })
+    // `.kicad_wks` is absent on purpose: no editor resolution, no claim.
+    expect(configured.installations().kicad.inputFormats).not.toContain('.kicad_wks')
+    // Nothing installed: the list still answers "what would a hand-off accept?".
+    expect(new HardwareArtifactService().installations().kicad.inputFormats)
+      .toEqual(['.kicad_sch', '.kicad_pcb', '.kicad_pro'])
+  })
+
+  it('tells the agent the same KiCad formats, without local paths', () => {
+    const app = fakeKicad()
+    const text = new HardwareArtifactService({ kicadRoot: app.root, probeVersion: () => '10.0.7' }).environmentText()
+    // One source for the routing table: the prompt and the header button read
+    // the same list, so the agent cannot promise a format the action withholds.
+    expect(text).toContain('input_formats: .kicad_sch, .kicad_pcb, .kicad_pro')
+    expect(text).not.toContain('.kicad_wks')
+    expect(text).not.toContain(app.root)
+    expect(text).not.toContain(app.eeschema)
+  })
+
+  it('uses the newly configured installation on the next launch, not a cached one', async () => {
+    // §5: the configuration is authoritative and a change takes effect without
+    // a restart. The service reads settings through a thunk, so the second
+    // launch must resolve the second root — never the first one's executable.
+    const first = fakeKicad()
+    const second = fakeKicad('kicad-10.0.8')
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    let settings: { kicadRoot?: string } = { kicadRoot: first.root }
+    const commands: string[] = []
+    const service = new HardwareArtifactService({
+      settings: () => settings,
+      probeVersion: () => '10.0.7',
+      spawnProcess: (command) => {
+        commands.push(command)
+        return { pid: 5 }
+      },
+    })
+    await service.open({ application: 'kicad', artifactPath: board, kind: 'pcb' })
+    settings = { kicadRoot: second.root }
+    await service.open({ application: 'kicad', artifactPath: board, kind: 'pcb' })
+    expect(commands).toHaveLength(2)
+    expect(commands[0]).not.toBe(commands[1])
+    expect(commands[1]?.startsWith(second.root)).toBe(true)
+    // A removed installation does not silently fall back to the previous one.
+    settings = {}
+    await expect(service.open({ application: 'kicad', artifactPath: board, kind: 'pcb' }))
+      .rejects.toMatchObject({ code: 'missing-executable', status: 412 })
+    expect(commands).toHaveLength(2)
+  })
+
   it('refuses a missing or unsupported artifact', async () => {
     const app = fakeKicad()
     const service = new HardwareArtifactService({ kicadRoot: app.root, probeVersion: () => '10.0.7' })
@@ -453,6 +552,57 @@ describe('SolidCraft hand-off', () => {
     expect(text).not.toContain('安装')
     // A clean report substitutes nothing.
     expect(new HardwareArtifactService().environmentText()).not.toContain('<path>')
+  })
+
+  it('reports a spawn the OS refused instead of claiming a launch', async () => {
+    const app = fakeSolidcraft()
+    const design = write('mech/part.step', '')
+    // A configured executable can still fail to exec (permissions, a corrupted
+    // image, a removed drive). The action must surface that, not a success.
+    const refused = new HardwareArtifactService({
+      solidcraftRoot: app.root,
+      probeVersion: () => '0.49.1',
+      spawnProcess: () => { throw Object.assign(new Error('spawn EACCES'), { code: 'EACCES' }) },
+    })
+    await expect(refused.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'launch-failed', status: 500 })
+
+    // The same failure through `spawn`'s asynchronous `error` event: the call
+    // resolves only after the event, so this path is the one that keeps
+    // "launched" honest for a real child process.
+    const asyncFailure = new HardwareArtifactService({
+      solidcraftRoot: app.root,
+      probeVersion: () => '0.49.1',
+      spawnProcess: () => ({
+        pid: undefined,
+        once(event: string, listener: (error: Error) => void) {
+          if (event === 'error') queueMicrotask(() => { listener(new Error('spawn ENOENT')) })
+          return this
+        },
+        removeListener() {},
+      }),
+    })
+    await expect(asyncFailure.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'launch-failed', status: 500 })
+  })
+
+  it('never falls back to PATH when the configured installation is removed', async () => {
+    const app = fakeSolidcraft()
+    const design = write('mech/part.step', '')
+    let settings: { solidcraftRoot?: string } = { solidcraftRoot: app.root }
+    const spawn = vi.fn(() => ({ pid: 1 }))
+    const service = new HardwareArtifactService({
+      settings: () => settings,
+      probeVersion: () => '0.49.1',
+      spawnProcess: spawn,
+    })
+    await service.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' })
+    settings = {}
+    // §5: no silent substitution, no system association, no PATH lookup — the
+    // action stops and the settings page is where the user fixes it.
+    await expect(service.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'not-configured', status: 412 })
+    expect(spawn).toHaveBeenCalledTimes(1)
   })
 
   it('reflects a settings change without a restart', () => {

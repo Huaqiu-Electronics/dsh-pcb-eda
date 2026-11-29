@@ -5,12 +5,13 @@ import { COPY } from './copy.js'
 export type HardwareDestination = 'schematic' | 'pcb' | 'bom' | '3d' | 'order'
 
 /**
- * Native applications a destination or a document action can hand off to.
+ * Native applications a document action can hand off to.
  *
- * `kicad` is reached from the product's own destinations, whose source
- * artifacts are `.kicad_pcb` / `.kicad_sch` / `.kicad_pro`. `solidcraft` is
- * reached from a document instead — its `Open in SolidCraft` header action —
- * because its inputs are standalone model files, not project artifacts (§7).
+ * Both are reached from a document now: `kicad` through `Open in KiCad` on
+ * `.kicad_sch` / `.kicad_pcb` / `.kicad_pro`, `solidcraft` through
+ * `Open in SolidCraft` on its verified model inputs. `kicad` is additionally
+ * reached from the product's own destinations, whose source artifacts are the
+ * same project files.
  */
 export type NativeApplication = 'kicad' | 'solidcraft'
 
@@ -83,8 +84,17 @@ export interface InstallationsInfo {
     readonly root?: string
     readonly version?: string
     readonly cli?: string
+    /** `pcbnew`, which opens a `.kicad_pcb`. */
     readonly pcbEditor?: string
+    /** `eeschema`, which opens a `.kicad_sch`. */
     readonly schematicEditor?: string
+    /** `kicad`, the project manager, which opens a `.kicad_pro`. */
+    readonly projectManager?: string
+    /**
+     * Formats KiCad opens as a design document, from the Host's verified list —
+     * a suffix has no editor resolution behind it, so it is not in this list (§2).
+     */
+    readonly inputFormats?: readonly string[]
     readonly error?: string
   }
   readonly solidcraft?: {

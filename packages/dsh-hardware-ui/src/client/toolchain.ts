@@ -278,6 +278,23 @@ export function setupSummary(status: ToolchainStatus | undefined): string {
   return `${kicad} · ${solidcraft}`
 }
 
+/**
+ * The configuration facts that change what an external hand-off can do.
+ *
+ * Deliberately narrow: the stored root, the verdict and the resolved executables
+ * — not discovery candidates, drafts, job progress or toasts. Two statuses with
+ * the same signature describe the same set of launchable applications, so a
+ * document action has nothing to re-read.
+ * @param status - last status the Host reported, if any.
+ * @returns a comparable string; empty before the first answer.
+ */
+function capabilitySignatureOf(status: ToolchainStatus | undefined): string {
+  if (status === undefined) return ''
+  const one = (tool: ToolStatus): string =>
+    [tool.state, tool.installPath, tool.cliPath, tool.appPath, tool.version, tool.error].join('|')
+  return `${one(status.kicad)}::${one(status.solidcraft)}`
+}
+
 type Listener = () => void
 
 /**
@@ -293,6 +310,10 @@ export class ToolchainController {
     loading: true, jobs: {}, drafts: EMPTY_DRAFTS, checks: {}, confirmed: {}, toasts: [],
   }
   private readonly listeners = new Set<Listener>()
+  /** Listeners that only care about the stored configuration, not UI churn. */
+  private readonly capabilityListeners = new Set<() => void>()
+  /** Last configuration signature seen, so a toast never wakes those listeners. */
+  private capabilitySignature = ''
   private toastSeq = 0
   private timer?: ReturnType<typeof setTimeout>
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -319,11 +340,32 @@ export class ToolchainController {
     return () => { this.listeners.delete(listener) }
   }
 
+  /**
+   * Subscribe to *configuration* changes only.
+   *
+   * A component that re-reads the Host's installation report on every snapshot
+   * would re-probe both installations on every toast, draft keystroke and job
+   * tick. This fires only when the stored root, the verdict or the resolved
+   * executables of either tool move — which is exactly "the user changed the
+   * configuration", and exactly what a document action must not miss (§5 of the
+   * toolchain-aware open-in-app task).
+   * @param listener - called after the snapshot adopted a different configuration.
+   * @returns unsubscribe.
+   */
+  onCapabilityChange = (listener: () => void): (() => void) => {
+    this.capabilityListeners.add(listener)
+    return () => { this.capabilityListeners.delete(listener) }
+  }
+
   getSnapshot = (): ToolchainSnapshot => this.snapshot
 
   private set(patch: Partial<ToolchainSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...patch }
     for (const listener of this.listeners) listener()
+    const signature = capabilitySignatureOf(this.snapshot.status)
+    if (signature === this.capabilitySignature) return
+    this.capabilitySignature = signature
+    for (const listener of this.capabilityListeners) listener()
   }
 
   /**
@@ -350,6 +392,7 @@ export class ToolchainController {
     for (const timer of this.confirmTimers.values()) clearTimeout(timer)
     this.confirmTimers.clear()
     this.listeners.clear()
+    this.capabilityListeners.clear()
   }
 
   /** Read the Host status, asking about every job a card is watching. */
