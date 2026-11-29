@@ -1,10 +1,10 @@
 /**
- * Document body for `.kicad_sch` and `.kicad_pcb`.
+ * Document body for `.kicad_sch`, `.kicad_pcb`, `.kicad_sym` and `.kicad_mod`.
  *
- * One component for both kinds, because the differences are exactly three: the
- * parser/renderer the mount picks, the interaction hint, and whether a sheet
- * hierarchy is disclosed. Splitting it in two would duplicate the whole
- * lifecycle to vary three strings.
+ * One component for four kinds, because the differences are few: the
+ * parser/renderer the mount picks, the label, whether a sheet hierarchy is
+ * disclosed, and whether a library needs a symbol picker. Splitting it in four
+ * would duplicate the whole lifecycle to vary a handful of strings.
  *
  * Lifecycle, in the order the document seat drives it:
  *
@@ -47,7 +47,7 @@ type SheetStatus = SheetReference & { readonly found: boolean | undefined }
 
 type BodyState =
   | { readonly phase: 'loading' }
-  | { readonly phase: 'ready'; readonly sheets: readonly SheetStatus[] }
+  | { readonly phase: 'ready'; readonly sheets: readonly SheetStatus[]; readonly symbol: number }
   | { readonly phase: 'error'; readonly message: string }
 
 const STAGE: React.CSSProperties = {
@@ -73,14 +73,35 @@ const SHEETS: React.CSSProperties = {
   display: 'flex', flexDirection: 'column', gap: 2, maxHeight: '40%', overflow: 'auto',
 }
 const SHEET_ROW: React.CSSProperties = { display: 'flex', gap: 6, alignItems: 'baseline' }
+const SYMBOL_PICKER: React.CSSProperties = {
+  position: 'absolute', left: 8, top: 8, display: 'flex', maxWidth: 'calc(100% - 16px)',
+}
+const SYMBOL_SELECT: React.CSSProperties = {
+  padding: '3px 6px', borderRadius: R.sm, border: `1px solid ${C.border}`, background: C.panel,
+  color: C.text, fontSize: 10.5, fontFamily: MONO, maxWidth: 220,
+}
+
+/**
+ * Toolbar/document label per kind.
+ *
+ * Read through the copy facade at render time, so a language switch follows
+ * without the component re-registering anything.
+ */
+const VIEWER_TITLE: Readonly<Record<EcadDocumentKind, () => string>> = {
+  schematic: () => DOCUMENT_COPY.viewer.schematic,
+  pcb: () => DOCUMENT_COPY.viewer.pcb,
+  symbol: () => DOCUMENT_COPY.viewer.symbol,
+  footprint: () => DOCUMENT_COPY.viewer.footprint,
+}
 
 /** Human-readable text for a mount failure, keyed by the reason it carries. */
-function failureText(error: unknown): string {
+function failureText(error: unknown, kind: EcadDocumentKind): string {
   const copy = DOCUMENT_COPY.state
   if (error instanceof DocumentRenderError) {
     if (error.reason === 'parse') return copy.parseFailed(error.message)
     if (error.reason === 'toolarge') return copy.tooLarge('32 MB')
     if (error.reason === 'aborted') return copy.aborted
+    if (error.reason === 'empty') return kind === 'footprint' ? copy.emptyFootprint : copy.emptySymbolLibrary
     return copy.renderFailed(error.message)
   }
   return copy.renderFailed(error instanceof Error ? error.message : String(error))
@@ -102,6 +123,10 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
   const { tab } = props.useTabInfo()
   const host = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState<BodyState>({ phase: 'loading' })
+  // The library's own names, kept across a re-mount so the picker keeps its
+  // options while the next symbol draws instead of blinking out of existence.
+  const [library, setLibrary] = useState<readonly string[]>([])
+  const [selected, setSelected] = useState(0)
   const data = content.kind === 'bytes' ? content.data : undefined
   const path = useMemo(() => documentFilePath(resourceAddress)?.path, [resourceAddress])
 
@@ -116,7 +141,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
     void (async () => {
       const text = decodeDocumentText(data)
       let references: readonly SheetReference[] = []
-      let live: { dispose(): void }
+      let live: { dispose(): void; symbols: readonly string[] }
       if (kind === 'schematic') {
         // Parsing once for the hierarchy keeps the disclosure and the render
         // reading the same model: a sheet list that disagreed with the picture
@@ -125,7 +150,10 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         references = sheetReferences(parsed, path ?? '')
         live = await mountEcadDocument({ kind, text, container, signal: lifetime, parsed })
       } else {
-        live = await mountEcadDocument({ kind, text, container, signal: lifetime })
+        live = await mountEcadDocument({
+          kind, text, container, signal: lifetime,
+          ...(kind === 'symbol' ? { symbolIndex: selected } : {}),
+        })
       }
       mounted = live
       if (lifetime.aborted) {
@@ -135,17 +163,25 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         mounted = undefined
         return
       }
-      setState({ phase: 'ready', sheets: references.map(reference => ({ ...reference, found: undefined })) })
+      setLibrary(live.symbols)
+      // The mount clamps a selection that outlived a smaller library, so the
+      // picker reports the symbol actually drawn rather than the one requested.
+      setSelected(index => (live.symbols.length === 0 ? 0 : Math.min(index, live.symbols.length - 1)))
+      setState({
+        phase: 'ready',
+        sheets: references.map(reference => ({ ...reference, found: undefined })),
+        symbol: live.symbols.length === 0 ? 0 : Math.min(selected, live.symbols.length - 1),
+      })
     })().catch((error: unknown) => {
       if (lifetime.aborted) return
-      setState({ phase: 'error', message: failureText(error) })
+      setState({ phase: 'error', message: failureText(error, kind) })
     })
 
     return () => {
       controller.abort()
       mounted?.dispose()
     }
-  }, [data, kind, path, tab.signal])
+  }, [data, kind, path, tab.signal, selected])
 
   // Child sheets are resolved after the picture is up: existence is a Host read
   // per reference, and a slow one must not delay the render the user asked for.
@@ -169,7 +205,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         if (current.phase !== 'ready') return current
         const byPath = new Map(outcomes.map(outcome => [outcome.resolved, outcome.found]))
         return {
-          phase: 'ready',
+          ...current,
           sheets: current.sheets.map(sheet => (sheet.resolved === undefined || !byPath.has(sheet.resolved)
             ? sheet
             : { ...sheet, found: byPath.get(sheet.resolved) })),
@@ -188,8 +224,22 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
       )}
       {state.phase === 'error' && (
         <div style={CENTER} role="alert" data-ecad-error>
-          <p style={ERROR_TITLE}>{kind === 'schematic' ? DOCUMENT_COPY.viewer.schematic : DOCUMENT_COPY.viewer.pcb}</p>
+          <p style={ERROR_TITLE}>{VIEWER_TITLE[kind]()}</p>
           <p style={ERROR_LINE}>{state.message}</p>
+        </div>
+      )}
+      {library.length > 1 && state.phase !== 'error' && (
+        <div style={SYMBOL_PICKER} data-ecad-symbols>
+          <select
+            style={SYMBOL_SELECT}
+            aria-label={DOCUMENT_COPY.symbols.label}
+            value={String(state.phase === 'ready' ? state.symbol : Math.min(selected, library.length - 1))}
+            onChange={(event) => { setSelected(Number(event.target.value)) }}
+          >
+            {library.map((name, index) => (
+              <option key={`${index}:${name}`} value={index}>{name}</option>
+            ))}
+          </select>
         </div>
       )}
       {state.phase === 'ready' && sheets.length === 0 && (

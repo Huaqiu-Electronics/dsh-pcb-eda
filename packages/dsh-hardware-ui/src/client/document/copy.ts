@@ -19,6 +19,8 @@ export const DOCUMENT_COPY = {
   viewer: {
     get schematic(): string { return translateCopy('document.viewer.schematic') },
     get pcb(): string { return translateCopy('document.viewer.pcb') },
+    get symbol(): string { return translateCopy('document.viewer.symbol') },
+    get footprint(): string { return translateCopy('document.viewer.footprint') },
     get model(): string { return translateCopy('document.viewer.model') },
   },
   /** Progress and state lines. */
@@ -29,6 +31,9 @@ export const DOCUMENT_COPY = {
     parseFailed: (message: string): string => translateCopy('document.state.parseFailed', { message }),
     renderFailed: (message: string): string => translateCopy('document.state.renderFailed', { message }),
     get aborted(): string { return translateCopy('document.state.aborted') },
+    /** A well-formed library that holds nothing to draw. */
+    get emptySymbolLibrary(): string { return translateCopy('document.state.emptySymbolLibrary') },
+    get emptyFootprint(): string { return translateCopy('document.state.emptyFootprint') },
     /** Shown when the WebGL canvas cannot be created (no GPU, blocklisted driver). */
     get noWebgl(): string { return translateCopy('document.state.noWebgl') },
     get stepInvalid(): string { return translateCopy('document.state.stepInvalid') },
@@ -86,5 +91,15 @@ export const DOCUMENT_COPY = {
     missing: (label: string): string => translateCopy('document.sheets.missing', { label }),
     found: (label: string): string => translateCopy('document.sheets.found', { label }),
     get hint(): string { return translateCopy('document.sheets.hint') },
+  },
+  /**
+   * The symbol picker over a library.
+   *
+   * A `.kicad_sym` holds many symbols and the renderer draws one, so the choice
+   * has to be visible: the label names the control, and the options are the
+   * symbols' own names, which are never translated.
+   */
+  symbols: {
+    get label(): string { return translateCopy('document.symbols.label') },
   },
 }

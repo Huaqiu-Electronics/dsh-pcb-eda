@@ -7,20 +7,26 @@
  * escaping into the MDI shell would take the panel and the conversation with it,
  * so the failure path is asserted as carefully as the success path.
  */
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
-const calls = { render: 0 }
+const calls = { render: 0, symbols: [] as unknown[], footprints: [] as unknown[] }
+const RESULT = { canvas: {}, viewer: {}, dispose: () => {} }
 vi.mock('@huaqiu/ecad-renderer', () => ({
-  renderSchematic: async () => { calls.render += 1; return { canvas: {}, viewer: {}, dispose: () => {} } },
-  renderPcb: async () => { calls.render += 1; return { canvas: {}, viewer: {}, dispose: () => {} } },
+  renderSchematic: async () => { calls.render += 1; return RESULT },
+  renderPcb: async () => { calls.render += 1; return RESULT },
+  renderSymbol: async (symbol: unknown) => { calls.render += 1; calls.symbols.push(symbol); return RESULT },
+  renderFootprint: async (footprint: unknown) => { calls.render += 1; calls.footprints.push(footprint); return RESULT },
 }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 import { EcadBody, decodeDocumentText, type EcadBodyProps } from '../src/client/document/EcadBody.js'
 import { sheetReferences } from '../src/client/document/sheets.js'
+import {
+  EMPTY_SYMBOL_LIBRARY, FOOTPRINT, SINGLE_SYMBOL_LIBRARY, SYMBOL_LIBRARY,
+} from './fixtures/ecad.js'
 
 const FLAT = '(kicad_sch (version 20231120) (uuid "root"))'
 const HIERARCHICAL = `(kicad_sch (version 20231120) (uuid "root")
@@ -105,6 +111,69 @@ describe('EcadBody', () => {
     const { root, host } = await render(createElement(EcadBody, props(FLAT)))
     await settle()
     expect(host.querySelector('[data-ecad-sheets]')).toBeNull()
+    await act(async () => { root.unmount() })
+  })
+})
+
+describe('EcadBody - library kinds', () => {
+  beforeEach(() => {
+    calls.render = 0
+    calls.symbols = []
+    calls.footprints = []
+  })
+
+  const symbolProps = (text: string): EcadBodyProps => props(text, {
+    kind: 'symbol',
+    resourceAddress: 'dsh-resource://file/session/session-1/lib/Device.kicad_sym',
+  })
+
+  it('offers every symbol in the library, and draws the one picked', async () => {
+    const { root, host } = await render(createElement(EcadBody, symbolProps(SYMBOL_LIBRARY)))
+    await settle()
+
+    const picker = host.querySelector('[data-ecad-symbols] select') as HTMLSelectElement | null
+    expect(picker).not.toBeNull()
+    // The options are the library's own names, in file order.
+    expect(Array.from(picker?.options ?? []).map(option => option.textContent)).toEqual(['R', 'C'])
+    expect((calls.symbols[0] as { name: string }).name).toBe('R')
+
+    picker!.value = '1'
+    await act(async () => { picker!.dispatchEvent(new Event('change', { bubbles: true })) })
+    await settle()
+    expect((calls.symbols[calls.symbols.length - 1] as { name: string }).name).toBe('C')
+    expect(picker?.value).toBe('1')
+    await act(async () => { root.unmount() })
+  })
+
+  it('keeps the picker out of the way when there is nothing to pick', async () => {
+    const { root, host } = await render(createElement(EcadBody, symbolProps(SINGLE_SYMBOL_LIBRARY)))
+    await settle()
+    expect(host.querySelector('[data-ecad-symbols]')).toBeNull()
+    expect((calls.symbols[0] as { name: string }).name).toBe('R')
+    await act(async () => { root.unmount() })
+  })
+
+  it('says a library without symbols is empty, in the viewer for that kind', async () => {
+    const { root, host } = await render(createElement(EcadBody, symbolProps(EMPTY_SYMBOL_LIBRARY)))
+    await settle()
+    const alert = host.querySelector('[data-ecad-error]')
+    expect(alert?.textContent).toContain('符号')
+    expect(alert?.textContent).toContain('没有符号')
+    expect(host.querySelector('[data-ecad-symbols]')).toBeNull()
+    await act(async () => { root.unmount() })
+  })
+
+  it('renders a footprint document like any other flat ECAD view', async () => {
+    const { root, host } = await render(createElement(EcadBody, props(FOOTPRINT, {
+      kind: 'footprint',
+      resourceAddress: 'dsh-resource://file/session/session-1/lib/R_0805.kicad_mod',
+    })))
+    await settle()
+    expect(host.querySelector('[data-ecad-preview]')?.getAttribute('data-ecad-kind')).toBe('footprint')
+    expect((calls.footprints[0] as { pads: unknown[] }).pads).toHaveLength(2)
+    expect(host.querySelector('[data-ecad-symbols]')).toBeNull()
+    // A footprint has no sheet hierarchy, so the pan/zoom hint is the whole overlay.
+    expect(host.querySelector('[data-ecad-hint]')).not.toBeNull()
     await act(async () => { root.unmount() })
   })
 })

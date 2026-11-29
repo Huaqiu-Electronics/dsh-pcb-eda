@@ -11,7 +11,14 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const calls = { dispose: 0, render: 0 }
+const calls = {
+  dispose: 0,
+  render: 0,
+  schematic: [] as unknown[],
+  pcb: [] as unknown[],
+  symbol: [] as unknown[],
+  footprint: [] as unknown[],
+}
 let renderImpl: () => Promise<{ canvas: HTMLCanvasElement; viewer: unknown; dispose: () => void }> = async () => ({
   canvas: document.createElement('canvas'),
   viewer: {},
@@ -19,11 +26,16 @@ let renderImpl: () => Promise<{ canvas: HTMLCanvasElement; viewer: unknown; disp
 })
 
 vi.mock('@huaqiu/ecad-renderer', () => ({
-  renderSchematic: () => { calls.render += 1; return renderImpl() },
-  renderPcb: () => { calls.render += 1; return renderImpl() },
+  renderSchematic: (model: unknown) => { calls.render += 1; calls.schematic.push(model); return renderImpl() },
+  renderPcb: (model: unknown) => { calls.render += 1; calls.pcb.push(model); return renderImpl() },
+  renderSymbol: (model: unknown) => { calls.render += 1; calls.symbol.push(model); return renderImpl() },
+  renderFootprint: (model: unknown) => { calls.render += 1; calls.footprint.push(model); return renderImpl() },
 }))
 
 import { DocumentRenderError, mountEcadDocument, waitForLayout } from '../src/client/document/mount.js'
+import {
+  EMPTY_FOOTPRINT, EMPTY_SYMBOL_LIBRARY, FOOTPRINT, SYMBOL_LIBRARY,
+} from './fixtures/ecad.js'
 
 const SCHEMATIC = '(kicad_sch (version 20231120) (uuid "x"))'
 
@@ -39,6 +51,10 @@ function sized(width = 640, height = 480): HTMLDivElement {
 beforeEach(() => {
   calls.dispose = 0
   calls.render = 0
+  calls.schematic = []
+  calls.pcb = []
+  calls.symbol = []
+  calls.footprint = []
   renderImpl = async () => ({
     canvas: document.createElement('canvas'),
     viewer: {},
@@ -115,5 +131,79 @@ describe('mountEcadDocument', () => {
 
   it('returns immediately for a container that is already laid out', async () => {
     await expect(waitForLayout(sized(), new AbortController().signal)).resolves.toBeUndefined()
+  })
+})
+
+describe('mountEcadDocument — library kinds', () => {
+  it('draws the first symbol of a library and reports every name in file order', async () => {
+    const container = sized()
+    const mounted = await mountEcadDocument({
+      kind: 'symbol', text: SYMBOL_LIBRARY, container, signal: new AbortController().signal,
+    })
+    expect(mounted.symbols).toEqual(['R', 'C'])
+    // The picker is only honest if the picture is the symbol it names.
+    expect((calls.symbol[0] as { name: string }).name).toBe('R')
+    expect(calls.schematic).toHaveLength(0)
+    expect(container.querySelector('canvas')).not.toBeNull()
+    mounted.dispose()
+  })
+
+  it('draws the selected symbol, and clamps a selection the library no longer has', async () => {
+    const container = sized()
+    const second = await mountEcadDocument({
+      kind: 'symbol', text: SYMBOL_LIBRARY, container, signal: new AbortController().signal, symbolIndex: 1,
+    })
+    expect((calls.symbol[0] as { name: string }).name).toBe('C')
+    second.dispose()
+
+    // A reload that shrank the library must not produce an error the user did
+    // not cause; the last symbol is a better answer than none.
+    const clamped = await mountEcadDocument({
+      kind: 'symbol', text: SYMBOL_LIBRARY, container, signal: new AbortController().signal, symbolIndex: 9,
+    })
+    expect((calls.symbol[1] as { name: string }).name).toBe('C')
+    clamped.dispose()
+  })
+
+  it('reports a library with no symbols as empty instead of mounting a blank viewer', async () => {
+    const container = sized()
+    await expect(mountEcadDocument({
+      kind: 'symbol', text: EMPTY_SYMBOL_LIBRARY, container, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ reason: 'empty' })
+    expect(calls.render).toBe(0)
+    expect(container.querySelector('canvas')).toBeNull()
+  })
+
+  it('wraps a bare footprint in the smallest board that can hold it, and draws it', async () => {
+    const container = sized()
+    const mounted = await mountEcadDocument({
+      kind: 'footprint', text: FOOTPRINT, container, signal: new AbortController().signal,
+    })
+    const drawn = calls.footprint[0] as { pads: unknown[]; drawings: unknown[] }
+    // The wrapper is KiCad's own parser input, not a lossy conversion: both pads
+    // and the silk outline survive it.
+    expect(drawn.pads).toHaveLength(2)
+    expect(drawn.drawings).toHaveLength(1)
+    expect(calls.pcb).toHaveLength(0)
+    expect(mounted.symbols).toEqual([])
+    mounted.dispose()
+  })
+
+  it('does not wrap a board that was named as a footprint', async () => {
+    const container = sized()
+    const mounted = await mountEcadDocument({
+      kind: 'footprint', text: `(kicad_pcb (version 20240108) (generator "pcbnew") ${FOOTPRINT})`,
+      container, signal: new AbortController().signal,
+    })
+    expect((calls.footprint[0] as { pads: unknown[] }).pads).toHaveLength(2)
+    mounted.dispose()
+  })
+
+  it('reports a file with no footprint as empty', async () => {
+    const container = sized()
+    await expect(mountEcadDocument({
+      kind: 'footprint', text: EMPTY_FOOTPRINT, container, signal: new AbortController().signal,
+    })).rejects.toMatchObject({ reason: 'empty' })
+    expect(calls.render).toBe(0)
   })
 })

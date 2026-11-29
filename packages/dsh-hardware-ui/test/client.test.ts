@@ -611,6 +611,10 @@ describe('Cordis service access', () => {
     expect(fake.definitions.map(definition => definition.id)).toEqual([
       '@huaqiu/dsh-hardware-ui/document/schematic',
       '@huaqiu/dsh-hardware-ui/document/pcb',
+      // A symbol library and a footprint library are documents too, and each is
+      // its own parser input rather than another schematic or board.
+      '@huaqiu/dsh-hardware-ui/document/symbol',
+      '@huaqiu/dsh-hardware-ui/document/footprint',
       '@huaqiu/dsh-hardware-ui/document/step',
       // The mesh formats are their own body, so STEP's OCCT reader stays exactly
       // as it was (§3.2) while STL/3MF/OBJ/glTF/PLY/AMF share one scene (§3.3).

@@ -9,10 +9,12 @@
  * the panel layout: the MDI decides *when* a document opens, we only decide
  * *how* these types are drawn.
  *
- * One body per *kind*, not per format: schematic, PCB, STEP and "any other 3D
- * model". The mesh formats share a body because they share a scene, a camera
- * rig and a disposal path (§3.3 of the 3D/SolidCraft task); adding STL or 3MF
- * means adding an adapter under `./model/adapters/`, not another registration.
+ * One body per *kind*, not per format: schematic, PCB, symbol library,
+ * footprint, STEP and "any other 3D model". The two library kinds share the
+ * ECAD body because they share its lifecycle; the mesh formats share a body
+ * because they share a scene, a camera rig and a disposal path (§3.3 of the
+ * 3D/SolidCraft task). Adding STL or 3MF means adding an adapter under
+ * `./model/adapters/`, not another registration.
  *
  * Priority is `'extension'` (a plugin implementation) rather than `'builtin'`,
  * which is what makes the ECAD viewer, not the plain-text view, the default for
@@ -28,6 +30,7 @@ import { DOCUMENT_BODY_SLOT, type DocumentClientContext, type DocumentPreviewDef
 import { HARDWARE_UI_NS } from '../copy.js'
 import { DOCUMENT_COPY } from './copy.js'
 import { EcadBody, type EcadBodyInjected } from './EcadBody.js'
+import type { EcadDocumentKind } from './mount.js'
 import { ModelBody, type ModelBodyInjected } from './ModelBody.js'
 import { StepBody, type StepBodyInjected } from './StepBody.js'
 import { MODEL_EXTENSIONS } from './model/index.js'
@@ -38,6 +41,10 @@ import type { ProbeSheetFile } from './EcadBody.js'
 export const SCHEMATIC_BODY_ID = '@huaqiu/dsh-hardware-ui/document/schematic'
 /** Implementation identity of the PCB body; also its document slot key. */
 export const PCB_BODY_ID = '@huaqiu/dsh-hardware-ui/document/pcb'
+/** Implementation identity of the symbol-library body; also its document slot key. */
+export const SYMBOL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/symbol'
+/** Implementation identity of the footprint body; also its document slot key. */
+export const FOOTPRINT_BODY_ID = '@huaqiu/dsh-hardware-ui/document/footprint'
 /** Implementation identity of the 3D model body; also its document slot key. */
 export const STEP_BODY_ID = '@huaqiu/dsh-hardware-ui/document/step'
 /** Implementation identity of the mesh-format body (STL, 3MF, OBJ, glTF, PLY, AMF). */
@@ -46,6 +53,8 @@ export const MODEL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/model'
 /** Suffixes each registration claims. Matching is case-insensitive in the registry. */
 export const SCHEMATIC_EXTENSIONS = ['kicad_sch'] as const
 export const PCB_EXTENSIONS = ['kicad_pcb'] as const
+export const SYMBOL_EXTENSIONS = ['kicad_sym'] as const
+export const FOOTPRINT_EXTENSIONS = ['kicad_mod'] as const
 export const STEP_EXTENSIONS = ['step', 'stp'] as const
 /**
  * Suffixes the mesh body claims, derived from its adapters.
@@ -78,6 +87,26 @@ export function documentPreviewDefinitions(): readonly DocumentPreviewDefinition
       extensions: PCB_EXTENSIONS,
       priority: 'extension',
       title: () => DOCUMENT_COPY.viewer.pcb,
+      loading: 'bytes-complete',
+      wrap: false,
+    },
+    {
+      // A library file is one document per *file*: the symbols inside are its
+      // content, not sibling documents. That is why this is a definition of its
+      // own rather than a longer schematic list — a `.kicad_sym` cannot be
+      // handed to the sheet parser.
+      id: SYMBOL_BODY_ID,
+      extensions: SYMBOL_EXTENSIONS,
+      priority: 'extension',
+      title: () => DOCUMENT_COPY.viewer.symbol,
+      loading: 'bytes-complete',
+      wrap: false,
+    },
+    {
+      id: FOOTPRINT_BODY_ID,
+      extensions: FOOTPRINT_EXTENSIONS,
+      priority: 'extension',
+      title: () => DOCUMENT_COPY.viewer.footprint,
       loading: 'bytes-complete',
       wrap: false,
     },
@@ -148,7 +177,7 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
     effect(() => previews.register(definition), `hardware-ui: document ${definition.id}`)
   }
 
-  const ecad = (kind: 'schematic' | 'pcb', id: string): void => {
+  const ecad = (kind: EcadDocumentKind, id: string): void => {
     effect(() => slots.inject(DOCUMENT_BODY_SLOT, () => slots.register({
       name: DOCUMENT_BODY_SLOT,
       key: id,
@@ -163,6 +192,11 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
   }
   ecad('schematic', SCHEMATIC_BODY_ID)
   ecad('pcb', PCB_BODY_ID)
+  // One body for four kinds: the differences are the parser/renderer pair and
+  // whether a library needs a picker, not four lifecycles (§3 of the 3D task
+  // keeps the same rule for the mesh formats).
+  ecad('symbol', SYMBOL_BODY_ID)
+  ecad('footprint', FOOTPRINT_BODY_ID)
 
   effect(() => slots.inject(DOCUMENT_BODY_SLOT, () => slots.register({
     name: DOCUMENT_BODY_SLOT,

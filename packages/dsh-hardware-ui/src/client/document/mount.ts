@@ -30,15 +30,39 @@
  */
 
 import { BoardParser, SchematicParser, type boardProto, type schematicProto } from '@huaqiu/kicad-sexpr-parser'
-import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
+import { renderFootprint, renderPcb, renderSchematic, renderSymbol } from '@huaqiu/ecad-renderer'
 
-/** Kinds of ECAD document this adapter renders. */
-export type EcadDocumentKind = 'schematic' | 'pcb'
+/**
+ * Kinds of ECAD document this adapter renders.
+ *
+ * Four, not two: a `.kicad_sym` library and a `.kicad_mod` footprint are as
+ * much a previewable document as a sheet or a board, and the two renderer
+ * entry points for them are thin adapters over the same schematic/board
+ * viewers — same canvas, same fit, same disposal.
+ */
+export type EcadDocumentKind = 'schematic' | 'pcb' | 'symbol' | 'footprint'
+
+/**
+ * Kinds whose whole file is one model the parser reads directly.
+ *
+ * The other two are *library* files: a `.kicad_sym` holds many symbols under a
+ * `kicad_symbol_lib` root, and a `.kicad_mod` is a bare footprint that only
+ * parses inside a board. Both need a selection step before there is a model to
+ * draw, so they are not accepted by `parseEcadSource`.
+ */
+export type EcadWholeDocumentKind = 'schematic' | 'pcb'
 
 /** A renderer attached to a live document body. */
 export interface MountedEcadDocument {
   /** Release the renderer and the canvas it was mounted into. Idempotent. */
   dispose(): void
+  /**
+   * Symbol names in file order for a `.kicad_sym`, empty for every other kind.
+   *
+   * Returned by the mount rather than parsed again by the body so the picker
+   * and the picture cannot disagree about which library was read.
+   */
+  readonly symbols: readonly string[]
 }
 
 /** Why a mount failed, without losing the renderer's own message. */
@@ -47,8 +71,12 @@ export class DocumentRenderError extends Error {
    * `missing-companion` means the document is intact but a file it depends on
    * cannot be read — a glTF's `.bin`, say — and for those the `message` is the
    * reference the document declared rather than prose, so a body can name it.
+   *
+   * `empty` is not a parse failure: the file is a well-formed library that
+   * declares nothing to draw, which is a different sentence to the user and a
+   * different next step (pick another file, not fix this one).
    */
-  readonly reason: 'parse' | 'render' | 'timeout' | 'aborted' | 'toolarge' | 'missing-companion'
+  readonly reason: 'parse' | 'render' | 'timeout' | 'aborted' | 'toolarge' | 'missing-companion' | 'empty'
 
   constructor(reason: DocumentRenderError['reason'], message: string) {
     super(message)
@@ -179,12 +207,57 @@ function createCanvas(container: HTMLElement): HTMLCanvasElement {
 }
 
 /** Parse ECAD source text with the shared parser, reporting the parser's own message. */
-export function parseEcadSource(kind: EcadDocumentKind, text: string): schematicProto.I_KicadSch | boardProto.I_KicadPCB {
+export function parseEcadSource(kind: EcadWholeDocumentKind, text: string): schematicProto.I_KicadSch | boardProto.I_KicadPCB {
   try {
     return kind === 'schematic' ? new SchematicParser().parse(text) : new BoardParser().parse(text)
   } catch (error) {
     throw new DocumentRenderError('parse', messageOf(error))
   }
+}
+
+/**
+ * Read every top-level symbol a `.kicad_sym` library declares, in file order.
+ *
+ * A library is the file, a symbol is the document: the picker in the body is
+ * what turns "this library" into "the symbol you asked for". Declaring none is
+ * `empty`, not a parse failure.
+ */
+export function parseSymbolLibrary(text: string): readonly schematicProto.I_LibSymbol[] {
+  let symbols: schematicProto.I_LibSymbol[]
+  try {
+    symbols = new SchematicParser().parseLibSymbols(text)
+  } catch (error) {
+    throw new DocumentRenderError('parse', messageOf(error))
+  }
+  if (symbols.length === 0) {
+    throw new DocumentRenderError('empty', 'the library declares no symbols')
+  }
+  return symbols
+}
+
+/**
+ * A `.kicad_mod` root is a bare `(footprint …)`; the board parser only reads
+ * footprints as board children, so the file is given the smallest board that
+ * can hold it. The wrapper carries no layers, so the renderer falls back to its
+ * documented default stack — the same fallback a real board without `layers`
+ * gets, not a second opinion about what layers a footprint sits on.
+ */
+const FOOTPRINT_BOARD_PREFIX = '(kicad_pcb (version 20240108) (generator "huaqiu-dsh") '
+
+/** Read the single footprint a `.kicad_mod` declares. */
+export function parseFootprintLibrary(text: string): boardProto.I_Footprint {
+  // A board renamed to `.kicad_mod` is parsed as itself rather than wrapped a
+  // second time; the first footprint is the same answer either way.
+  const source = /^\s*\(\s*kicad_pcb\b/u.test(text) ? text : `${FOOTPRINT_BOARD_PREFIX}${text})`
+  let board: boardProto.I_KicadPCB
+  try {
+    board = new BoardParser().parse(source)
+  } catch (error) {
+    throw new DocumentRenderError('parse', messageOf(error))
+  }
+  const footprint = board.footprints?.[0]
+  if (footprint === undefined) throw new DocumentRenderError('empty', 'the file declares no footprint')
+  return footprint
 }
 
 export interface EcadDocumentRequest {
@@ -197,7 +270,31 @@ export interface EcadDocumentRequest {
   readonly timeoutMs?: number
   /** Parsed model, when the caller already parsed it to read the sheet hierarchy. */
   readonly parsed?: schematicProto.I_KicadSch | boardProto.I_KicadPCB
+  /**
+   * Zero-based symbol to draw from a library, clamped into range.
+   *
+   * Clamping rather than rejecting: the selection lives in the body and can
+   * outlive a reload that shrank the library, and drawing the first symbol is a
+   * better answer than an error the user did not cause.
+   */
+  readonly symbolIndex?: number
 }
+
+/** Where one renderer draws: our sized canvas inside the document's box. */
+interface RenderTarget {
+  readonly canvas: HTMLCanvasElement
+  readonly container: HTMLElement
+  readonly interactive: true
+}
+
+/**
+ * What every renderer entry point resolves to.
+ *
+ * Derived from the schematic entry point because all four share its
+ * `RenderResult` shape; deriving it rather than importing the interface keeps
+ * this module's dependency on the renderer's runtime exports alone.
+ */
+type PendingRender = Awaited<ReturnType<typeof renderSchematic>>
 
 /**
  * Parse, render and attach one ECAD document.
@@ -216,16 +313,32 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
   await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
   if (signal.aborted) throw abortError(signal)
 
-  const parsed = request.parsed ?? parseEcadSource(kind, text)
+  // One model per kind, resolved before the canvas exists so a library with
+  // nothing in it fails as `empty` instead of mounting an empty viewer.
+  const symbols = kind === 'symbol' ? parseSymbolLibrary(text) : []
+  let start: (target: RenderTarget) => Promise<PendingRender>
+  if (kind === 'schematic') {
+    const schematic = (request.parsed ?? parseEcadSource('schematic', text)) as schematicProto.I_KicadSch
+    start = target => renderSchematic(schematic, target)
+  } else if (kind === 'pcb') {
+    const board = (request.parsed ?? parseEcadSource('pcb', text)) as boardProto.I_KicadPCB
+    start = target => renderPcb(board, target)
+  } else if (kind === 'footprint') {
+    const footprint = parseFootprintLibrary(text)
+    start = target => renderFootprint(footprint, target)
+  } else {
+    const index = Math.min(Math.max(request.symbolIndex ?? 0, 0), symbols.length - 1)
+    const symbol = symbols[index]
+    if (symbol === undefined) throw new DocumentRenderError('empty', 'the library declares no symbols')
+    start = target => renderSymbol(symbol, target)
+  }
   if (signal.aborted) throw abortError(signal)
 
   const canvas = createCanvas(container)
   let rendered
   try {
     rendered = await withinDeadline(
-      kind === 'schematic'
-        ? renderSchematic(parsed as schematicProto.I_KicadSch, { canvas, container, interactive: true })
-        : renderPcb(parsed as boardProto.I_KicadPCB, { canvas, container, interactive: true }),
+      start({ canvas, container, interactive: true }),
       signal,
       timeoutMs,
     )
@@ -262,5 +375,6 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
       rendered.dispose()
       canvas.remove()
     },
+    symbols: symbols.map(symbol => symbol.name),
   }
 }
