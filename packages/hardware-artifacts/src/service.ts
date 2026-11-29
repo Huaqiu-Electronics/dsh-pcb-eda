@@ -21,6 +21,10 @@ import {
 } from './order.js'
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
+import {
+  DEFAULT_QUOTE_QUANTITY, parsePcbQuote, parseSmtQuote, pcbQuoteForm, smtQuoteForm,
+  QUOTE_PATHS, type PcbQuote, type PcbQuoteOverrides, type SmtQuote, type SmtQuoteOverrides,
+} from './quote.js'
 import { isSolidcraftInput, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
 import { resolveToolchain } from './toolchain/resolve.js'
 
@@ -279,6 +283,36 @@ export interface PlaceOrderResult {
   /** The package judgement the order was placed with. */
   readonly validation: PackageValidation
   readonly assembly?: FabricationResult['assembly']
+}
+
+export interface QuotePcbRequest extends PcbQuoteOverrides {
+  /** Board (.kicad_pcb) to price. Absolute anywhere on this machine. */
+  readonly boardPath: string
+  readonly signal?: AbortSignal
+}
+
+export interface QuoteSmtRequest extends SmtQuoteOverrides {
+  readonly boardPath: string
+  readonly signal?: AbortSignal
+}
+
+/** A PCB price with the form and the board facts it was derived from. */
+export interface QuotePcbResult extends PcbQuote {
+  readonly boardPath: string
+  readonly endpoint: string
+  /** The effective form sent to the endpoint — inspect, then override. */
+  readonly form: Readonly<Record<string, string>>
+  readonly facts: BoardFacts
+  readonly generatedAt: string
+}
+
+/** An assembly price with the form and the board facts it was derived from. */
+export interface QuoteSmtResult extends SmtQuote {
+  readonly boardPath: string
+  readonly endpoint: string
+  readonly form: Readonly<Record<string, string | number>>
+  readonly facts: BoardFacts
+  readonly generatedAt: string
 }
 
 export interface HardwareArtifactsOptions {
@@ -1726,6 +1760,137 @@ export class HardwareArtifactService {
       archive: bundle.archive,
       validation: bundle.validation,
       ...(bundle.assembly === undefined ? {} : { assembly: bundle.assembly }),
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Price quotes
+  // -------------------------------------------------------------------------
+
+  /**
+   * Read one board's facts for a price, refusing a board with no outline.
+   *
+   * A price is driven by geometry, so a board without an Edge.Cuts outline has
+   * nothing to price: a clear refusal beats a quote for 0 × 0 mm. No KiCad
+   * installation is required here — the facts come from the file itself.
+   */
+  private boardForQuote(boardPath: string): { path: string; facts: BoardFacts } {
+    const { path } = this.authorize(boardPath)
+    if (extname(path).toLowerCase() !== '.kicad_pcb') {
+      throw errorWithCode('a price can only be quoted for a .kicad_pcb board', 'unsupported-artifact', 415)
+    }
+    const facts = readBoardFacts(readFileSync(path, 'utf8'))
+    if (!(facts.widthMm > 0 && facts.heightMm > 0)) {
+      throw errorWithCode(
+        'the board has no Edge.Cuts outline, so it has no size to price',
+        'quote-needs-outline',
+        422,
+      )
+    }
+    return { path, facts }
+  }
+
+  /**
+   * POST one valuation request and decode its JSON.
+   *
+   * The same transport the order path uses, with the failure modes named: an
+   * unreachable endpoint is not a rejected quote, and the Spring 400 the
+   * endpoint answers a form missing a required field with is reported with that
+   * hint instead of a bare status.
+   */
+  private async postQuote(
+    endpoint: string,
+    body: string,
+    contentType: string,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    const post = this.config.postOrder ?? defaultPostOrder
+    let response: { status: number; text: string }
+    try {
+      response = await post(endpoint, {
+        body: Buffer.from(body, 'utf8'),
+        contentType,
+        ...(signal === undefined ? {} : { signal }),
+      })
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error)
+      throw errorWithCode(`the price endpoint could not be reached: ${detail}`, 'quote-unreachable', 502)
+    }
+    if (response.status < 200 || response.status >= 300) {
+      const snippet = response.text.trim().slice(0, 300)
+      const hint = snippet.includes('"timestamp"')
+        ? ' — the endpoint rejected the form itself (a required field is missing or malformed)'
+        : ''
+      throw errorWithCode(
+        `the price endpoint rejected the request (HTTP ${String(response.status)})${hint}: ${snippet}`,
+        'quote-rejected',
+        502,
+      )
+    }
+    try {
+      return JSON.parse(response.text) as unknown
+    } catch {
+      throw errorWithCode('the price endpoint returned an unreadable response', 'quote-unreadable', 502)
+    }
+  }
+
+  /**
+   * Quote PCB fabrication for one board.
+   *
+   * Anonymous: no login, no order, no upload. The form is `pcbQuoteForm`'s —
+   * this plugin's own order form plus the endpoint's transport block — so the
+   * price is what the order page for this board would show.
+   */
+  async quotePcb(request: QuotePcbRequest): Promise<QuotePcbResult> {
+    const { path, facts } = this.boardForQuote(request.boardPath)
+    const form = pcbQuoteForm(facts, {
+      ...(request.quantity === undefined ? {} : { quantity: request.quantity }),
+      ...(request.layers === undefined ? {} : { layers: request.layers }),
+      ...(request.thicknessMm === undefined ? {} : { thicknessMm: request.thicknessMm }),
+      ...(request.color === undefined ? {} : { color: request.color }),
+      ...(request.surfaceFinish === undefined ? {} : { surfaceFinish: request.surfaceFinish }),
+    })
+    const quantity = Math.max(1, Math.trunc(Number(form.bcount) || DEFAULT_QUOTE_QUANTITY))
+    const endpoint = `${this.orderSettings().baseUrl}${QUOTE_PATHS.pcb}`
+    const body = await this.postQuote(
+      endpoint,
+      new URLSearchParams(form).toString(),
+      'application/x-www-form-urlencoded',
+      request.signal,
+    )
+    return {
+      ...parsePcbQuote(body, quantity),
+      boardPath: path,
+      endpoint,
+      form,
+      facts,
+      generatedAt: new Date().toISOString(),
+    }
+  }
+
+  /**
+   * Quote SMT assembly for one board.
+   *
+   * Also anonymous, and also without a BOM export: the pad counts and the
+   * distinct value/footprint pairs come from the board's own footprints, which
+   * is the same material count the assembly form would carry.
+   */
+  async quoteSmt(request: QuoteSmtRequest): Promise<QuoteSmtResult> {
+    const { path, facts } = this.boardForQuote(request.boardPath)
+    const form = smtQuoteForm(facts, {
+      ...(request.quantity === undefined ? {} : { quantity: request.quantity }),
+      ...(request.sides === undefined ? {} : { sides: request.sides }),
+    })
+    const quantity = Math.max(1, Math.trunc(Number(form.number) || DEFAULT_QUOTE_QUANTITY))
+    const endpoint = `${this.orderSettings().baseUrl}${QUOTE_PATHS.smt}`
+    const body = await this.postQuote(endpoint, JSON.stringify(form), 'application/json', request.signal)
+    return {
+      ...parseSmtQuote(body, quantity),
+      boardPath: path,
+      endpoint,
+      form,
+      facts,
+      generatedAt: new Date().toISOString(),
     }
   }
 

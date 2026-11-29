@@ -370,8 +370,17 @@ Removed rather than patched:
   the client owns the tab, and opening the OS browser as well would show the same
   order twice. The route keeps `launch` for a caller with no client.
 
-### M6 — bundle and installer (not attempted)
+### M4 follow-up — quoting no longer needs the order page
 
+The M4 surface could order but not price: the order endpoints return a page, and
+the price is drawn by that page. `hardware_quote_pcb` / `hardware_quote_smt` now
+price a board straight from its `.kicad_pcb` against the vendor's anonymous
+valuation endpoints — no `kicad-cli`, no hq-edge, no upload, no order. The PCB
+form is this package's own order form plus the endpoint's transport block, so a
+quote and an order can never describe different boards. See
+[`docs/reports/pcb-smt-price-quote.md`](../reports/pcb-smt-price-quote.md).
+
+### M6 — bundle and installer (not attempted)
 The release step: desktop branch build, Windows x64 install, upgrade and offline
 verification. Depends on M5. The local `link:` overrides are unchanged.
 

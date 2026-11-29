@@ -129,6 +129,8 @@ describe('tool registry', () => {
     expect(hardwareToolNames()).toEqual([
       'hardware_projects',
       'hardware_bom',
+      'hardware_quote_pcb',
+      'hardware_quote_smt',
       'hardware_fabricate',
       'hardware_place_pcb_order',
       'hardware_place_smt_order',

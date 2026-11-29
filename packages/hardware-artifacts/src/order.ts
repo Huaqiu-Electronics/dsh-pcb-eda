@@ -62,6 +62,23 @@ export interface BoardFacts {
   /** Placed pads, used for the assembly form's `patch_pad_number`. */
   readonly padCount?: number
   /**
+   * SMD pads alone — the assembly *price* endpoint's `patch_pad_number`.
+   *
+   * The order form uses `padCount` (any pad when the board has no SMD ones);
+   * the valuation endpoint prices the placed SMD pads, so it needs the split.
+   */
+  readonly smdPadCount?: number
+  /** Plated through-hole pads — the valuation endpoint's `plug_number`. */
+  readonly pthPadCount?: number
+  /**
+   * Distinct (value, footprint) pairs — the valuation endpoint's
+   * `bom_material_type_number`.
+   *
+   * Counted from the board's own footprints, so an assembly price needs no BOM
+   * export and no `kicad-cli` run.
+   */
+  readonly partCount?: number
+  /**
    * Display names the board gives its copper layers, canonical name as value
    * (`{ top_copper: 'F_Cu' }`).
    *
@@ -217,6 +234,16 @@ function snapOz(thicknessMm: number, allowed: readonly number[]): number {
   return best
 }
 
+/** A footprint's value text: the `Value` property (KiCad 8+) or its legacy `fp_text`. */
+function footprintValue(node: SExpr[]): string {
+  for (const entry of node) {
+    if (!isNode(entry)) continue
+    if (head(entry) === 'property' && entry[1] === 'Value' && typeof entry[2] === 'string') return entry[2]
+    if (head(entry) === 'fp_text' && entry[1] === 'value' && typeof entry[2] === 'string') return entry[2]
+  }
+  return ''
+}
+
 /**
  * Derive the fabrication facts the order form needs from a saved board.
  *
@@ -255,6 +282,9 @@ export function readBoardFacts(text: string): BoardFacts {
   let minViaDrillMm: number | undefined
   let smdPads = 0
   let allPads = 0
+  let smdPadCount = 0
+  let pthPadCount = 0
+  const parts = new Set<string>()
 
   for (const node of root) {
     if (!isNode(node)) continue
@@ -270,10 +300,27 @@ export function readBoardFacts(text: string): BoardFacts {
       continue
     }
     if (name === 'footprint') {
-      const pads = node.filter((entry): entry is SExpr[] => isNode(entry) && head(entry) === 'pad').length
-      allPads += pads
+      const padNodes = node.filter((entry): entry is SExpr[] => isNode(entry) && head(entry) === 'pad')
+      allPads += padNodes.length
       const attr = child(node, 'attr') ?? []
-      if (attr.some(entry => entry === 'smd')) smdPads += pads
+      const isSmd = attr.some(entry => entry === 'smd')
+      if (isSmd) smdPads += padNodes.length
+      // Pad *type* is per pad, so it survives a footprint whose attr is not
+      // the whole story (a module with mixed pads). `np_thru_hole` pads are
+      // mounting holes: neither placed nor plugged.
+      for (const pad of padNodes) {
+        if (pad[2] === 'smd') smdPadCount += 1
+        else if (pad[2] === 'thru_hole') pthPadCount += 1
+      }
+      // Distinct value/footprint pairs, the assembly price's material count.
+      // A BOM-less count keeps quoting free of a kicad-cli run; the library
+      // part name after `:` is what a BOM's Footprint column would show.
+      const libId = typeof node[1] === 'string' ? node[1] : ''
+      const excluded = attr.some(entry => entry === 'exclude_from_bom' || entry === 'board_only')
+      if (libId !== '' && !excluded) {
+        const footprint = libId.slice(libId.lastIndexOf(':') + 1)
+        parts.add(`${footprintValue(node)}\u0000${footprint}`)
+      }
       continue
     }
     if (name === 'segment' || name === 'arc') {
@@ -313,6 +360,8 @@ export function readBoardFacts(text: string): BoardFacts {
     ...(outerThickness === undefined ? {} : { outerOz: snapOz(outerThickness, [1, 2, 3, 4]) }),
     ...(innerThickness === undefined ? {} : { innerOz: snapOz(innerThickness, [0.5, 1, 2, 3, 4]) }),
     ...(allPads === 0 ? {} : { padCount: smdPads > 0 ? smdPads : allPads }),
+    ...(allPads === 0 ? {} : { smdPadCount, pthPadCount }),
+    ...(parts.size === 0 ? {} : { partCount: parts.size }),
     ...(Object.keys(copperAliases).length === 0 ? {} : { copperAliases }),
   }
 }

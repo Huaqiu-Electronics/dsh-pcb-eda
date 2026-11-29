@@ -31,6 +31,8 @@ export const BUILTIN_TOOLS = [
   "hardware_place_pcb_order",
   "hardware_place_smt_order",
   "hardware_projects",
+  "hardware_quote_pcb",
+  "hardware_quote_smt",
   "import_kicad_component",
   "import_kicad_symbol",
   "kicad_ipc_diagnose",

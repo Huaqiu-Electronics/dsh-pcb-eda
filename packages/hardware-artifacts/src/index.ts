@@ -29,6 +29,10 @@ export type {
   OrderReadiness,
   PlaceOrderRequest,
   PlaceOrderResult,
+  QuotePcbRequest,
+  QuotePcbResult,
+  QuoteSmtRequest,
+  QuoteSmtResult,
 } from './service.js'
 export { HardwareArtifactService } from './service.js'
 export {
@@ -42,6 +46,14 @@ export {
   expectedCopperLayers, validateFabricationPackage, validationSummary,
 } from './package.js'
 export type { PackageIssue, PackageIssueCode, PackageValidation } from './package.js'
+export {
+  DEFAULT_QUOTE_BASE_URL, DEFAULT_QUOTE_QUANTITY, leadTimeDays, parsePcbQuote, parseSmtQuote,
+  pcbQuoteForm, QUOTE_PATHS, smtQuoteForm,
+} from './quote.js'
+export type {
+  PcbQuote, PcbQuoteOverrides, QuoteColor, QuoteDelivery, QuoteFee, QuoteSurfaceFinish,
+  SmtQuote, SmtQuoteOverrides,
+} from './quote.js'
 export { createHardwareTools, hardwareToolNames } from './tools.js'
 export type { HardwareToolEnv } from './tools.js'
 export { isSolidcraftInput, SOLIDCRAFT_INPUT_EXTENSIONS, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'

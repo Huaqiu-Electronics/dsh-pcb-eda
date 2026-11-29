@@ -4,6 +4,8 @@
  *   hardware_projects          which projects/boards this workspace has, and
  *                              whether a `kicad-cli` can export from them
  *   hardware_bom               the grouped BOM of one root schematic
+ *   hardware_quote_pcb         real-time PCB fabrication price (no order)
+ *   hardware_quote_smt         real-time SMT assembly price (no order)
  *   hardware_fabricate         gerber + drill (+ assembly inputs), validated
  *   hardware_place_pcb_order   upload the package and enter the hqpcb order flow
  *   hardware_place_smt_order   the same for assembly (board zip + BOM + positions)
@@ -15,6 +17,12 @@
  * the machine, and making them prove which directory their own board is in is
  * how a working order turned into `403 artifact is outside the authorized
  * workspace`.
+ *
+ * The two quote tools answer "how much?" without touching any of that: they
+ * read the board file, post the form to the vendor's anonymous valuation
+ * endpoint and return the itemized price. No `kicad-cli`, no upload, no order,
+ * no confirmation — asking what something costs must never cost the user an
+ * order page.
  *
  * Every name is prefixed with this plugin's own `hardware_` namespace. The
  * order tools deliberately do not reuse `@huaqiu/dsh-tool-quote`'s bare
@@ -39,7 +47,7 @@
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { isAbsolute, resolve } from 'node:path'
-import type { HardwareArtifactService, HardwareProject } from './service.js'
+import type { HardwareArtifactService, HardwareProject, QuotePcbResult, QuoteSmtResult } from './service.js'
 
 /** Structural alias of the DSH `JsonValue`. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -163,6 +171,73 @@ function placedOrderJson(placed: {
   })
 }
 
+/** One line an agent can relay without re-doing the arithmetic. */
+function priceLine(
+  symbol: string,
+  quantity: number,
+  totalPrice: number,
+  unitPrice: number,
+  what: string,
+  leadTimeDays?: number,
+): string {
+  const each = quantity > 1 ? ` (${symbol}${unitPrice.toFixed(2)} each)` : ''
+  const lead = leadTimeDays === undefined ? '' : `, lead time ${String(leadTimeDays)} days`
+  return `${symbol}${totalPrice.toFixed(2)} for ${String(quantity)} ${quantity === 1 ? 'board' : 'boards'}${what}${each}${lead}`
+}
+
+/** A PCB price: the price, the facts it came from, and the form that was sent. */
+function pcbQuoteJson(quote: QuotePcbResult): Json {
+  return asJson({
+    ok: true,
+    kind: quote.kind,
+    summary: priceLine(
+      quote.currencySymbol, quote.quantity, quote.totalPrice, quote.unitPrice, '',
+      quote.leadTimeDays,
+    ),
+    boardPath: quote.boardPath,
+    generatedAt: quote.generatedAt,
+    endpoint: quote.endpoint,
+    price: {
+      currency: quote.currency,
+      currencySymbol: quote.currencySymbol,
+      quantity: quote.quantity,
+      totalPrice: quote.totalPrice,
+      unitPrice: quote.unitPrice,
+      ...(quote.shipping === undefined ? {} : { shipping: quote.shipping }),
+      ...(quote.leadTimeDays === undefined ? {} : { leadTimeDays: quote.leadTimeDays }),
+      items: quote.items,
+      delivery: quote.delivery,
+    },
+    facts: quote.facts,
+    form: quote.form,
+  })
+}
+
+/** An assembly price. The tax split the CN body reports is kept explicit. */
+function smtQuoteJson(quote: QuoteSmtResult): Json {
+  return asJson({
+    ok: true,
+    kind: quote.kind,
+    summary: priceLine(
+      quote.currencySymbol, quote.quantity, quote.totalPrice, quote.unitPrice, ' assembled',
+    ),
+    boardPath: quote.boardPath,
+    generatedAt: quote.generatedAt,
+    endpoint: quote.endpoint,
+    price: {
+      currency: quote.currency,
+      currencySymbol: quote.currencySymbol,
+      quantity: quote.quantity,
+      totalPrice: quote.totalPrice,
+      unitPrice: quote.unitPrice,
+      items: quote.items,
+      smt: quote.smt,
+    },
+    facts: quote.facts,
+    form: quote.form,
+  })
+}
+
 export function createHardwareTools(env: HardwareToolEnv) {
   const { service } = env
 
@@ -269,6 +344,127 @@ export function createHardwareTools(env: HardwareToolEnv) {
               fields: row.fields,
             })),
           })
+        } catch (error) {
+          return failure(error)
+        }
+      },
+    }),
+    defineTool({
+      name: 'hardware_quote_pcb',
+      description:
+        'Get the real-time PCB fabrication price of one .kicad_pcb. Price only: nothing is ' +
+        'uploaded, no order is created, and no confirmation is needed — use this whenever the ' +
+        'user asks what a board would cost ("多少钱", "报价", "打样价格", "how much"), or wants to ' +
+        'compare quantity, layer count, thickness, colour or finish. Reads the board file itself ' +
+        '(outline size, copper layers, design thickness, min track, min hole, copper weight), so ' +
+        'no KiCad installation and no `kicad-cli` run are involved. Prices through Huaqiu China ' +
+        '(¥), the same origin hardware_place_pcb_order submits to, and the total INCLUDES ' +
+        'shipping. Returns summary (one relay-able line), price.totalPrice, price.unitPrice, ' +
+        'price.leadTimeDays, the itemized fees under the vendor\'s own keys, the delivery options, ' +
+        'and the effective `form`. Inspect that form and re-query with an override rather than ' +
+        'guessing: `layers` prices a what-if stack-up, `quantity` a different run size. Always ' +
+        'state the quantity the total covers. This is a quote, not an order — when the user ' +
+        'decides to buy, that is hardware_place_pcb_order with confirm true.',
+      parameters: {
+        path: {
+          type: 'string' as const,
+          required: true as const,
+          description: 'Board (.kicad_pcb) path, absolute or relative to the workspace.',
+        },
+        quantity: {
+          type: 'integer' as const,
+          description:
+            'Boards to price (default 5). `price.totalPrice` covers this many boards and ' +
+            '`price.unitPrice` is per board.',
+        },
+        layers: {
+          type: 'integer' as const,
+          description:
+            'Price a different copper layer count than the file has, e.g. 4 for a 2-layer design. ' +
+            'The thickness menu, inner copper and TG grade follow that count. Omit to price the ' +
+            'board as designed.',
+        },
+        thickness_mm: {
+          type: 'number' as const,
+          description:
+            'Board thickness in mm, snapped onto the fabricator\'s menu for the layer count. ' +
+            'Omit to use the thickness recorded in the board file.',
+        },
+        color: {
+          type: 'string' as const,
+          enum: ['green', 'red', 'yellow', 'blue', 'white', 'black', 'matte_black'],
+          description: 'Solder mask colour. Default green (the order form\'s default).',
+        },
+        surface_finish: {
+          type: 'string' as const,
+          enum: ['hasl_lf', 'hasl_lead', 'enig', 'osp'],
+          description:
+            'Surface finish. Default hasl_lf (lead-free HASL); enig (ENIG) is the pricier upgrade ' +
+            'a user usually asks about.',
+        },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      async execute(args: unknown, exec: ToolExecLike): Promise<Json> {
+        const a = (args ?? {}) as Record<string, unknown>
+        try {
+          const cwd = await workspaceOf(env, exec)
+          const quote = await service.quotePcb({
+            boardPath: resolveUnder(cwd, a.path),
+            ...(typeof a.quantity === 'number' ? { quantity: a.quantity } : {}),
+            ...(typeof a.layers === 'number' ? { layers: a.layers } : {}),
+            ...(typeof a.thickness_mm === 'number' ? { thicknessMm: a.thickness_mm } : {}),
+            ...(typeof a.color === 'string' ? { color: a.color as never } : {}),
+            ...(typeof a.surface_finish === 'string' ? { surfaceFinish: a.surface_finish as never } : {}),
+            ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+          })
+          return pcbQuoteJson(quote)
+        } catch (error) {
+          return failure(error)
+        }
+      },
+    }),
+    defineTool({
+      name: 'hardware_quote_smt',
+      description:
+        'Get the real-time SMT assembly price of one .kicad_pcb. Price only: no BOM is required, ' +
+        'nothing is uploaded and no order is created. Use when the user asks about assembly or ' +
+        'placement cost ("贴片多少钱", "SMT 报价", "焊接费用", "assembly cost"). The pad counts ' +
+        '(SMD pads, plated holes) and the distinct value/footprint pairs are read from the ' +
+        'board\'s own footprints, so no BOM export, no KiCad installation and no `kicad-cli` run ' +
+        'are involved. Prices through Huaqiu China (¥). Returns price.totalPrice (tax included), ' +
+        'price.unitPrice, the itemized assembly fees (stencil, placement, soldering, X-ray …) and ' +
+        '`price.smt` with the endpoint\'s net/tax split, plus the effective `form`. The price is ' +
+        'labour + fixtures for the quantity given: it does NOT include component cost, because no ' +
+        'part list is supplied — say so instead of implying a complete turnkey quote. Quote, not ' +
+        'order: hardware_place_smt_order places it.',
+      parameters: {
+        path: {
+          type: 'string' as const,
+          required: true as const,
+          description: 'Board (.kicad_pcb) path, absolute or relative to the workspace.',
+        },
+        quantity: {
+          type: 'integer' as const,
+          description: 'Assembled quantity (default 5). totalPrice covers this many boards.',
+        },
+        sides: {
+          type: 'string' as const,
+          enum: ['single', 'double'],
+          description: 'Single-side or double-side assembly. Default double (the reference default).',
+        },
+      },
+      output: { schema: { type: 'json' }, render: renderJson },
+      async execute(args: unknown, exec: ToolExecLike): Promise<Json> {
+        const a = (args ?? {}) as Record<string, unknown>
+        try {
+          const cwd = await workspaceOf(env, exec)
+          const quote = await service.quoteSmt({
+            boardPath: resolveUnder(cwd, a.path),
+            ...(typeof a.quantity === 'number' ? { quantity: a.quantity } : {}),
+            ...(a.sides === 'single' || a.sides === 'double' ? { sides: a.sides } : {}),
+            ...(exec.signal === undefined ? {} : { signal: exec.signal }),
+          })
+          return smtQuoteJson(quote)
         } catch (error) {
           return failure(error)
         }
@@ -459,6 +655,8 @@ export function hardwareToolNames(): string[] {
   return [
     'hardware_projects',
     'hardware_bom',
+    'hardware_quote_pcb',
+    'hardware_quote_smt',
     'hardware_fabricate',
     'hardware_place_pcb_order',
     'hardware_place_smt_order',
