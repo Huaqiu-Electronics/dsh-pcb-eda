@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HardwareArtifactService, groupBomRows, parseCsv } from '../src/service.js'
 
 let root: string
@@ -42,6 +42,23 @@ function fakeKicad(): { root: string; cli: string; eeschema: string; pcbnew: str
   const eeschema = write(join('kicad', 'bin', `eeschema${suffix}`), '')
   const pcbnew = write(join('kicad', 'bin', `pcbnew${suffix}`), '')
   return { root: installRoot, cli, eeschema, pcbnew }
+}
+
+/**
+ * Install a fake portable SolidCraft distribution.
+ *
+ * The layout is the one the resolver reads on this platform: both executables
+ * at the installation root, which is what a portable archive extracts to.
+ * @param name - directory under the temp root, so a test can install two.
+ * @returns the installation root and the two executables it contains.
+ */
+function fakeSolidcraft(name = 'solidcraft-0.49.1'): { root: string; gui: string; cli: string } {
+  const suffix = IS_WINDOWS ? '.exe' : ''
+  const cli = write(join(name, `solidcraft-cli${suffix}`), '')
+  // The capitalised spelling the resolver looks for first on every platform;
+  // writing `solidcraft.exe` would still resolve on Windows, but by accident.
+  const gui = write(join(name, `SolidCraft${suffix}`), '')
+  return { root: join(root, name), gui, cli }
 }
 
 function sheet(file: string, name = file): string {
@@ -204,11 +221,18 @@ describe('installation resolution and agent context', () => {
       schematicEditor: app.eeschema,
     })
     expect(installed.solidcraft.configured).toBe(false)
+    expect(installed.solidcraft.guiAvailable).toBe(false)
+    expect(installed.solidcraft.cliAvailable).toBe(false)
     const text = service.environmentText()
     expect(text).toContain('<hardware_environment>')
     expect(text).toContain('configured: true')
-    expect(text).toContain('configured: false')
-    expect(text).toContain(app.cli)
+    expect(text).toContain('installed: false')
+    // §8.2: the prompt reaches a model provider, so no local path may travel in
+    // it. The facts that matter (availability, version, formats) still do.
+    expect(text).not.toContain(app.cli)
+    expect(text).not.toContain(app.root)
+    expect(text).toContain('cli_available: false')
+    expect(text).toContain('input_formats: .step, .stp, .sc')
   })
 
   it('passes validated paths only through scoped child env', () => {
@@ -230,7 +254,7 @@ describe('installation resolution and agent context', () => {
 })
 
 describe('native launch', () => {
-  it('opens the exact selected schematic with no shell', () => {
+  it('opens the exact selected schematic with no shell', async () => {
     const app = fakeKicad()
     const sch = write('main.kicad_sch', schematic([]))
     const calls: { command: string; args: readonly string[]; options: unknown }[] = []
@@ -242,7 +266,7 @@ describe('native launch', () => {
         return { pid: 4242 }
       },
     })
-    expect(service.open({ application: 'kicad', artifactPath: sch, kind: 'schematic' })).toEqual({
+    await expect(service.open({ application: 'kicad', artifactPath: sch, kind: 'schematic' })).resolves.toEqual({
       launched: true,
       command: app.eeschema,
       args: [sch],
@@ -253,7 +277,7 @@ describe('native launch', () => {
     expect(calls[0]?.options).toMatchObject({ cwd: root, detached: true, stdio: 'ignore', shell: false })
   })
 
-  it('opens the exact selected PCB for the 3D destination', () => {
+  it('opens the exact selected PCB for the 3D destination', async () => {
     const app = fakeKicad()
     const board = write('main.kicad_pcb', '(kicad_pcb)')
     const calls: readonly string[][] = []
@@ -265,25 +289,182 @@ describe('native launch', () => {
         return { pid: 7 }
       },
     })
-    service.open({ application: 'kicad', artifactPath: board, kind: 'pcb-3d' })
+    await service.open({ application: 'kicad', artifactPath: board, kind: 'pcb-3d' })
     expect(calls).toEqual([[board]])
   })
 
-  it('refuses a missing or unsupported artifact', () => {
+  it('refuses a missing or unsupported artifact', async () => {
     const app = fakeKicad()
     const service = new HardwareArtifactService({ kicadRoot: app.root, probeVersion: () => '10.0.7' })
-    expect(() => service.open({ application: 'kicad', artifactPath: join(root, 'nope.kicad_pcb'), kind: 'pcb' }))
-      .toThrow(/does not exist/)
+    await expect(service.open({ application: 'kicad', artifactPath: join(root, 'nope.kicad_pcb'), kind: 'pcb' }))
+      .rejects.toThrow(/does not exist/)
     const txt = write('notes.txt')
-    expect(() => service.open({ application: 'kicad', artifactPath: txt, kind: 'schematic' }))
-      .toThrow(/unsupported KiCad artifact/)
+    await expect(service.open({ application: 'kicad', artifactPath: txt, kind: 'schematic' }))
+      .rejects.toThrow(/unsupported KiCad artifact/)
   })
 
-  it('reports an unconfigured installation rather than guessing a binary', () => {
+  it('reports an unconfigured installation rather than guessing a binary', async () => {
     const sch = write('main.kicad_sch', schematic([]))
     const service = new HardwareArtifactService()
-    expect(() => service.open({ application: 'kicad', artifactPath: sch, kind: 'schematic' }))
-      .toThrow(/no editor/)
+    await expect(service.open({ application: 'kicad', artifactPath: sch, kind: 'schematic' }))
+      .rejects.toThrow(/no editor/)
+  })
+})
+
+describe('SolidCraft hand-off', () => {
+  it('launches the validated GUI with the document as one argument', async () => {
+    const app = fakeSolidcraft()
+    // A space and non-ASCII characters in the path are the point: argv entries
+    // are passed as an array, so nothing has to be quoted and nothing can be
+    // split or mis-encoded on the way to the OS (§7.4, §12).
+    const design = write('mech/左侧 支架.step', 'ISO-10303-21;')
+    const calls: { command: string; args: readonly string[]; options: unknown }[] = []
+    const service = new HardwareArtifactService({
+      solidcraftRoot: app.root,
+      probeVersion: () => '0.49.1',
+      spawnProcess: (command, args, options) => {
+        calls.push({ command, args, options })
+        return { pid: 99 }
+      },
+    })
+    await expect(service.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' })).resolves.toEqual({
+      launched: true,
+      command: app.gui,
+      args: [design],
+      cwd: join(root, 'mech'),
+      pid: 99,
+    })
+    expect(calls).toHaveLength(1)
+    // No shell, and the working directory is the document's own folder: a
+    // portable distribution resolves its plugin and importer folders relative to
+    // the process, not to the CWD, but the file it is handed is relative to it.
+    expect(calls[0]?.options).toMatchObject({ detached: true, stdio: 'ignore', shell: false, cwd: join(root, 'mech') })
+  })
+
+  it('reports the input formats as a property of the application, configured or not', () => {
+    const app = fakeSolidcraft()
+    const configured = new HardwareArtifactService({ solidcraftRoot: app.root, probeVersion: () => '0.49.1' })
+    expect(configured.installations().solidcraft).toMatchObject({
+      configured: true,
+      guiAvailable: true,
+      cliAvailable: true,
+      // What a hand-off would accept, verified from SolidCraft's own CLI surface.
+      inputFormats: ['.step', '.stp', '.sc'],
+    })
+    // Nothing installed: the format list still answers "what would this open?",
+    // which is what the document action and the agent prompt both ask.
+    expect(new HardwareArtifactService().installations().solidcraft.inputFormats).toEqual(['.step', '.stp', '.sc'])
+  })
+
+  it('refuses a format SolidCraft does not open, including ones the previewer draws', async () => {
+    const app = fakeSolidcraft()
+    const stl = write('mech/bracket.stl', 'solid fixture')
+    const service = new HardwareArtifactService({ solidcraftRoot: app.root, probeVersion: () => '0.49.1' })
+    // §7.1: the previewer renders STL; SolidCraft treats it as an export target.
+    // Inheriting the renderer's list here would ask the user to open a file that
+    // SolidCraft cannot read.
+    await expect(service.open({ application: 'solidcraft', artifactPath: stl, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'unsupported-artifact', status: 415 })
+  })
+
+  it('refuses to launch from a CLI-only extraction', async () => {
+    // A portable archive that lost its GUI: the CLI still resolves and still
+    // answers a version, and that must not enable a document hand-off (§6.2).
+    const suffix = IS_WINDOWS ? '.exe' : ''
+    write(`cli-only/solidcraft-cli${suffix}`, '')
+    const installRoot = join(root, 'cli-only')
+    const design = write('mech/part.step', '')
+    const service = new HardwareArtifactService({ solidcraftRoot: installRoot, probeVersion: () => '0.49.1' })
+    expect(service.installations().solidcraft).toMatchObject({
+      configured: true,
+      guiAvailable: false,
+      cliAvailable: true,
+    })
+    await expect(service.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'missing-executable', status: 412 })
+  })
+
+  it('re-checks the file after resolving the installation, before spawning', async () => {
+    // Resolving an installation runs both executables to read their versions,
+    // which is long enough for a document to be deleted underneath the action.
+    // The first existence check passes; the launch must not (§7.2 step 3).
+    const app = fakeSolidcraft()
+    const design = write('mech/part.step', '')
+    const spawn = vi.fn(() => ({ pid: 1 }))
+    const service = new HardwareArtifactService({
+      solidcraftRoot: app.root,
+      probeVersion: () => {
+        rmSync(design, { force: true })
+        return '0.49.1'
+      },
+      spawnProcess: spawn,
+    })
+    await expect(service.open({ application: 'solidcraft', artifactPath: design, kind: 'mechanical-3d' }))
+      .rejects.toMatchObject({ code: 'missing-artifact', status: 404 })
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('states the two halves separately to the agent, and no local paths', () => {
+    const app = fakeSolidcraft()
+    // Only the CLI half of a portable extraction.
+    const suffix = IS_WINDOWS ? '.exe' : ''
+    write(`cli-only/solidcraft-cli${suffix}`, '')
+    const text = (root: string): string => new HardwareArtifactService({
+      solidcraftRoot: root,
+      probeVersion: () => '0.49.1',
+    }).environmentText()
+
+    const complete = text(app.root)
+    expect(complete).toContain('installed: true')
+    expect(complete).toContain('gui_launch: true')
+    expect(complete).toContain('cli_available: true')
+    expect(complete).toContain('input_formats: .step, .stp, .sc')
+    // §8.2: a model provider needs the capability, not where it lives on disk.
+    expect(complete).not.toContain(app.root)
+    expect(complete).not.toContain(app.gui)
+
+    // GUI missing, CLI present: the agent may describe a command line but must
+    // not promise a hand-off (§6.2, §8.2).
+    const cliOnly = text(join(root, 'cli-only'))
+    expect(cliOnly).toContain('installed: true')
+    expect(cliOnly).toContain('gui_launch: false')
+    expect(cliOnly).toContain('cli_available: true')
+    // Neither: no claim, and a pointer at where the user fixes it.
+    const neither = text(join(root, 'nowhere'))
+    expect(neither).toContain('installed: false')
+    expect(neither).toMatch(/missing: .*SolidCraft/)
+    expect(neither).toContain('Settings → Hardware Engineering')
+    // The validation error survives — it says what is wrong — but the directory
+    // it looked in does not travel to the model provider (§8.2).
+    expect(neither).toContain('no solidcraft executable under <path>')
+    expect(neither).not.toContain(root)
+  })
+
+  it('redacts the configured installation paths without mangling the sentence', () => {
+    // The replacement is by identity, so a root with spaces and non-ASCII
+    // characters is redacted as a whole — a path-shaped pattern loose enough to
+    // catch it would also eat prose like "step/stp".
+    const name = 'SolidCraft 安装 0.49.1'
+    mkdirSync(join(root, name), { recursive: true })
+    writeFileSync(join(root, name, 'readme.txt'), 'no executables in this extraction')
+    const text = new HardwareArtifactService({ solidcraftRoot: join(root, name) }).environmentText()
+    expect(text).toContain('error: no solidcraft executable under <path>')
+    expect(text).not.toContain(name)
+    expect(text).not.toContain('安装')
+    // A clean report substitutes nothing.
+    expect(new HardwareArtifactService().environmentText()).not.toContain('<path>')
+  })
+
+  it('reflects a settings change without a restart', () => {
+    // The environment text is a thunk over live settings, so a write from the
+    // settings panel reaches the agent on the next prompt (§8.1, §10.5).
+    let settings: { solidcraftRoot?: string } = {}
+    const service = new HardwareArtifactService({ settings: () => settings, probeVersion: () => '0.49.1' })
+    expect(service.environmentText()).toContain('installed: false')
+    settings = { solidcraftRoot: fakeSolidcraft().root }
+    expect(service.environmentText()).toContain('installed: true')
+    settings = {}
+    expect(service.environmentText()).toContain('installed: false')
   })
 })
 

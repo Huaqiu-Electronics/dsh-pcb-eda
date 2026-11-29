@@ -33,11 +33,44 @@ export const DOCUMENT_COPY = {
     get noWebgl(): string { return translateCopy('document.state.noWebgl') },
     get stepInvalid(): string { return translateCopy('document.state.stepInvalid') },
     get wasmFailed(): string { return translateCopy('document.state.wasmFailed') },
+    /** `format` is a format name (`STL`, `3MF`), never a file name. */
+    modelLoading: (format: string): string => translateCopy('document.state.modelLoading', { format }),
+    modelInvalid: (format: string): string => translateCopy('document.state.modelInvalid', { format }),
+    /** `name` is the reference the document declared, not a resolved path. */
+    modelMissing: (format: string, name: string): string =>
+      translateCopy('document.state.modelMissing', { format, name }),
   },
   /** Interaction hints overlaid on a rendered document. */
   hint: {
     get schematic(): string { return translateCopy('document.hint.schematic') },
     get model(): string { return translateCopy('document.hint.model') },
+  },
+  /**
+   * The mesh-format status line.
+   *
+   * Composed from segments rather than one template so nothing has to render a
+   * placeholder it has no value for: a model with no materials simply has one
+   * segment fewer, instead of "0 种材质" pretending to be information.
+   */
+  model: {
+    get separator(): string { return translateCopy('document.model.separator') },
+    get unitUnknown(): string { return translateCopy('document.model.unitUnknown') },
+    unit: (unit: string): string => translateCopy('document.model.unit', { unit }),
+    objects: (count: number): string => translateCopy('document.model.objects', { count }),
+    materials: (count: number): string => translateCopy('document.model.materials', { count }),
+    warnings: (count: number): string => translateCopy('document.model.warnings', { count }),
+    /** The tooltip listing the companions that could not be read. */
+    missing: (list: string): string => translateCopy('document.model.missing', { list }),
+  },
+  /** The contextual document-header action (§7). */
+  action: {
+    get solidcraft(): string { return translateCopy('document.actions.solidcraft') },
+    solidcraftTitle: (name: string): string => translateCopy('document.actions.solidcraftTitle', { name }),
+    get solidcraftOpening(): string { return translateCopy('document.actions.solidcraftOpening') },
+    get solidcraftNotConfigured(): string { return translateCopy('document.actions.solidcraftNotConfigured') },
+    get solidcraftNoGui(): string { return translateCopy('document.actions.solidcraftNoGui') },
+    solidcraftLaunched: (name: string): string => translateCopy('document.actions.solidcraftLaunched', { name }),
+    solidcraftFailed: (detail: string): string => translateCopy('document.actions.solidcraftFailed', { detail }),
   },
   /** Child-sheet disclosure under a schematic. */
   sheets: {

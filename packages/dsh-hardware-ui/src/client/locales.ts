@@ -198,11 +198,12 @@ export const zh = {
   'errors.missing-artifact': '该产物不存在。',
   'errors.unsupported-artifact': '不支持该产物类型。',
   'errors.invalid-identity': '产物路径无效。',
-  'errors.missing-executable': '已配置的 KiCad 中没有可打开该产物的程序。',
-  'errors.not-configured': '尚未配置 KiCad。请在「设置 → 硬件工程」中填写安装位置。',
+  'errors.missing-executable': '已配置的安装中没有可打开该产物的程序。',
+  'errors.not-configured': '尚未配置所需的本地程序。请在「设置 → 硬件工程」中填写安装位置。',
   'errors.too-large': '产物超过可预览的大小上限。',
   'errors.export-timeout': 'kicad-cli 执行超时。',
   'errors.export-failed': 'kicad-cli 导出失败。',
+  'errors.launch-failed': '无法启动本地程序。',
   'errors.stale-revision': '文件已变化，请刷新后重试。',
   'errors.invalid-request': '请求参数不完整。',
   'errors.invalid-application': '不支持该本地程序。',
@@ -236,6 +237,28 @@ export const zh = {
   'document.sheets.missing': '{label}：无法读取',
   'document.sheets.found': '{label}',
   'document.sheets.hint': '子图在各自的文件中单独打开预览；本预览只渲染当前文档。',
+
+  // 3D model documents: the status line states what was actually read, so a
+  // file whose units nobody declared is never presented as measured (§5.7).
+  'document.state.modelLoading': '正在解析 {format} 几何…',
+  'document.state.modelInvalid': '{format} 文件不含可预览的网格几何。',
+  'document.state.modelMissing': '此 {format} 文件依赖外部文件 {name}，但该文件无法读取。',
+  'document.model.unit': '单位 {unit}',
+  'document.model.unitUnknown': '单位未知',
+  'document.model.objects': '{count} 个对象',
+  'document.model.materials': '{count} 种材质',
+  'document.model.warnings': '{count} 项未加载',
+  'document.model.missing': '未加载：{list}',
+  'document.model.separator': ' · ',
+
+  // Document header action (§7): one contextual hand-off, no new navigation.
+  'document.actions.solidcraft': '用 SolidCraft 打开',
+  'document.actions.solidcraftTitle': '在 SolidCraft 中打开 {name}',
+  'document.actions.solidcraftOpening': '正在启动 SolidCraft…',
+  'document.actions.solidcraftNotConfigured': '未配置 SolidCraft。请在「设置 → 硬件工程」中指定安装位置。',
+  'document.actions.solidcraftNoGui': '配置的 SolidCraft 中没有图形界面程序（solidcraft.exe），只有命令行版本可用。',
+  'document.actions.solidcraftLaunched': '已用 SolidCraft 打开 {name}。',
+  'document.actions.solidcraftFailed': '启动 SolidCraft 失败：{detail}',
 
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': '正在检查现有安装…',
@@ -508,11 +531,12 @@ export const en: Record<HardwareCopyKey, string> = {
   'errors.missing-artifact': 'This artifact does not exist.',
   'errors.unsupported-artifact': 'This artifact type is not supported.',
   'errors.invalid-identity': 'The artifact path is invalid.',
-  'errors.missing-executable': 'The configured KiCad has no program that can open this artifact.',
-  'errors.not-configured': 'KiCad is not configured. Enter its installation location in Settings → Hardware Engineering.',
+  'errors.missing-executable': 'The configured installation has no program that can open this artifact.',
+  'errors.not-configured': 'The required local application is not configured. Enter its installation location in Settings → Hardware Engineering.',
   'errors.too-large': 'The artifact exceeds the size limit for previews.',
   'errors.export-timeout': 'kicad-cli timed out.',
   'errors.export-failed': 'kicad-cli export failed.',
+  'errors.launch-failed': 'The local application could not be started.',
   'errors.stale-revision': 'The file changed; refresh and try again.',
   'errors.invalid-request': 'The request parameters are incomplete.',
   'errors.invalid-application': 'This local application is not supported.',
@@ -544,6 +568,28 @@ export const en: Record<HardwareCopyKey, string> = {
   'document.sheets.missing': '{label}: unreadable',
   'document.sheets.found': '{label}',
   'document.sheets.hint': 'Child sheets preview in their own files; this preview renders only the current document.',
+
+  // 3D model documents: the status line states what was actually read, so a
+  // file whose units nobody declared is never presented as measured (§5.7).
+  'document.state.modelLoading': 'Parsing {format} geometry…',
+  'document.state.modelInvalid': 'This {format} file has no previewable mesh geometry.',
+  'document.state.modelMissing': 'This {format} file needs an external file, {name}, that could not be read.',
+  'document.model.unit': 'unit {unit}',
+  'document.model.unitUnknown': 'unit unknown',
+  'document.model.objects': '{count} objects',
+  'document.model.materials': '{count} materials',
+  'document.model.warnings': '{count} not loaded',
+  'document.model.missing': 'Not loaded: {list}',
+  'document.model.separator': ' · ',
+
+  // Document header action (§7): one contextual hand-off, no new navigation.
+  'document.actions.solidcraft': 'Open in SolidCraft',
+  'document.actions.solidcraftTitle': 'Open {name} in SolidCraft',
+  'document.actions.solidcraftOpening': 'Starting SolidCraft…',
+  'document.actions.solidcraftNotConfigured': 'SolidCraft is not configured. Set its installation in Settings → Hardware Engineering.',
+  'document.actions.solidcraftNoGui': 'The configured SolidCraft has no GUI executable (solidcraft.exe); only the command line is available.',
+  'document.actions.solidcraftLaunched': 'Opened {name} in SolidCraft.',
+  'document.actions.solidcraftFailed': 'Could not start SolidCraft: {detail}',
 
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': 'Checking for an existing installation…',

@@ -99,6 +99,9 @@ describe('client slot registrations', () => {
       // Renders nothing: it only watches tool results for an order URL so the
       // page can open in a tab. It is not a conversation action.
       'conversation.session.header.actions',
+      // The document header's own action list: the contextual SolidCraft
+      // hand-off. It is a document action, not a second navigation entry.
+      'sidebar.right.tab.document.actions',
     ])
     expect(registrations.map(entry => entry.name)).not.toContain('conversation.session.header.corner')
     // The panel's header is the only navigation: a second one above the
@@ -584,6 +587,9 @@ describe('Cordis service access', () => {
       '@huaqiu/dsh-hardware-ui/document/schematic',
       '@huaqiu/dsh-hardware-ui/document/pcb',
       '@huaqiu/dsh-hardware-ui/document/step',
+      // The mesh formats are their own body, so STEP's OCCT reader stays exactly
+      // as it was (§3.2) while STL/3MF/OBJ/glTF/PLY/AMF share one scene (§3.3).
+      '@huaqiu/dsh-hardware-ui/document/model',
     ])
   })
 

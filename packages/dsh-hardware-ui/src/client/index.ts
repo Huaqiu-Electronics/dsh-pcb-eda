@@ -30,10 +30,13 @@ import { createHardwareStore } from './store.js'
 import { COPY, HARDWARE_UI_NS, installCopyLocale, type CopyLocale } from './copy.js'
 import { loadInstallations, loadProjects, openArtifact } from './transport.js'
 import { installDocumentPreviews } from './document/index.js'
+import { OpenInSolidCraftAction, type SolidCraftActionInjected } from './document/OpenInSolidCraftAction.js'
+import { DOCUMENT_ACTION_SLOT } from './document/contract.js'
 import { setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
 import { OrderWatcher } from './order-watcher.js'
 import type { DocumentClientContext, WorkspaceFilesRemote } from './document/contract.js'
+import type { CompanionReader } from './document/model/types.js'
 import type { ProbeSheetFile } from './document/EcadBody.js'
 
 /** Real Cordis service names this browser plugin waits for. */
@@ -45,6 +48,8 @@ export const HARDWARE_TAB_KIND = 'hardware-engineering'
 /** The project-selection view that fronts the order destination. */
 export const PLACE_ORDER_TAB_ID = '@huaqiu/dsh-hardware-ui/place-order'
 export const PLACE_ORDER_TAB_KIND = 'hardware-place-order'
+/** Document-header action that hands the previewed model to SolidCraft. */
+export const SOLIDCRAFT_ACTION_ID = 'hardware-ui-open-in-solidcraft'
 /** Host plugin row id whose volatile config backs the product settings page. */
 export const HARDWARE_CONFIG_ENTRY = 'hardware-artifacts'
 
@@ -153,6 +158,39 @@ function sheetProbeFactory(workspace: WorkspaceHolder): (sessionId: string) => P
         return result.ok
       } catch {
         return false
+      }
+    }
+  }
+}
+
+/**
+ * Build the companion-file reader for the 3D document body.
+ *
+ * An OBJ's MTL, its textures and a glTF's external buffers are ordinary files
+ * beside the document, and §5.4/§5.5 allow exactly one way to read them: DSH's
+ * own bounded file read. So this is the same `readBytes` the sheet probe uses,
+ * with the whole file requested — no second HTTP server, no `file://` path
+ * handed to the renderer, and no plugin-local filesystem access.
+ *
+ * A companion that cannot be read resolves to `undefined` rather than throwing:
+ * the model renders with the geometry it has and the status line lists what was
+ * missing (§5.4). Same holder as the probe, so a late `remote` still works.
+ * @param workspace - holder filled by nested injection once `remote` is available.
+ * @returns a per-session reader factory that stays usable across a late dependency.
+ */
+function companionReaderFactory(workspace: WorkspaceHolder): (sessionId: string) => CompanionReader | undefined {
+  return sessionId => {
+    if (workspace.files === undefined) return undefined
+    return async (path, signal) => {
+      const files = workspace.files
+      if (files === undefined) return undefined
+      try {
+        const result = await files.readBytes(sessionId, path, {}, signal)
+        if (!result.ok) return undefined
+        const data = (result.value as { readonly data?: Uint8Array } | undefined)?.data
+        return data === undefined ? undefined : new Uint8Array(data)
+      } catch {
+        return undefined
       }
     }
   }
@@ -400,6 +438,28 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({}),
   }, OrderWatcher)), 'hardware-ui: order page in a Browser tab')
 
+  // `Open in SolidCraft` (§7): one entry on the document header's own action
+  // list, which DSH renders only once the previewed file's Host path is known.
+  // The action therefore never derives a path, never navigates and never touches
+  // the tab: it asks the Host to launch the configured portable GUI and reports
+  // what the Host confirmed. Failures ride the notices this plugin already owns
+  // (§11) — no second toast system, no modal.
+  effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
+    name: DOCUMENT_ACTION_SLOT,
+    id: SOLIDCRAFT_ACTION_ID,
+    order: 100,
+    locale: HARDWARE_UI_NS,
+    inject: (): SolidCraftActionInjected => ({
+      installations: () => loadInstallations(),
+      open: path => openArtifact({
+        application: 'solidcraft',
+        artifactPath: path,
+        kind: 'mechanical-3d',
+      }),
+      notify: (tone, text) => toolchain.toast(tone, text),
+    }),
+  }, OpenInSolidCraftAction)), 'hardware-ui: open in SolidCraft action')
+
   // Document renderers ride DSH's own document pipeline: they contribute four
   // registry entries and four bodies, and nothing else. Installed through a
   // nested injection so a Host without the document-preview service loses only
@@ -410,7 +470,10 @@ export function apply(ctx: ClientContext): void {
   // undeclared access) or declared plugin-wide (which would take the product
   // panel down with it on a Host without a client remote).
   const workspace: WorkspaceHolder = {}
-  const documentOptions = { probeSheet: sheetProbeFactory(workspace) }
+  const documentOptions = {
+    probeSheet: sheetProbeFactory(workspace),
+    readCompanion: companionReaderFactory(workspace),
+  }
   if (ctx.inject !== undefined) {
     ctx.inject(['remote', 'remote.workspaceFiles'], (scope) => {
       workspace.files = scope.remote?.workspaceFiles

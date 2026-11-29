@@ -26,7 +26,7 @@ export type ToolchainSource = 'manual' | 'browse' | 'download' | 'detected'
 
 /** Everything one tool's configuration resolves to. */
 export interface ToolchainResolution {
-  /** True only when the primary executable exists *and* answered a version probe. */
+  /** True only when the installation is usable for at least one of its two halves. */
   readonly configured: boolean
   /** Installation root the executables are resolved from. */
   readonly installPath?: string
@@ -36,6 +36,17 @@ export interface ToolchainResolution {
   readonly version?: string
   /** GUI application, when the distribution ships one. */
   readonly app?: string
+  /**
+   * Whether the GUI half is present, judged independently of the CLI (§6.2).
+   *
+   * The two executables fail independently in practice — a portable SolidCraft
+   * archive can lose `solidcraft-cli.exe` and still open files, and a CLI-only
+   * extraction must not be reported as "no installation". `configured` is their
+   * union; a caller that needs one half asks about that half.
+   */
+  readonly guiAvailable: boolean
+  /** Whether the command-line half is present. Independent of {@link guiAvailable}. */
+  readonly cliAvailable: boolean
   /** KiCad project manager (`kicad`). */
   readonly projectManager?: string
   /** KiCad schematic editor (`eeschema`). */
@@ -224,11 +235,12 @@ function isDirectory(path: string): boolean {
 /**
  * Resolve one configured root into its executables and validated state.
  *
- * A candidate is configured only after its primary CLI exists *and* answers a
- * version probe (§5.3). An executable that exists but reports nothing stays
- * unconfigured, with the probe failure as its reason. SolidCraft additionally
- * tolerates a distribution whose CLI is missing while its app is present —
- * that is a usable installation with no version, not an error (§3.1).
+ * A KiCad candidate is configured only after its primary CLI exists *and*
+ * answers a version probe (§5.3). SolidCraft is judged per half: its GUI counts
+ * on presence (probing it would open a window) and its CLI on a real `--version`
+ * probe, and either half alone keeps the installation usable (§3.1, §6.2 of the
+ * 3D/SolidCraft task). `configured` is the union of the two; `guiAvailable` and
+ * `cliAvailable` answer "can I launch it" and "can I run it" separately.
  * @param tool - which toolchain to resolve.
  * @param root - configured installation root.
  * @param internals - platform/probe injection.
@@ -240,7 +252,10 @@ export function resolveToolchain(
   internals: ResolveInternals = {},
 ): ToolchainResolution {
   if (root === undefined || root.trim() === '') {
-    return { configured: false, error: `${label(tool)} installation is not configured` }
+    return {
+      configured: false, guiAvailable: false, cliAvailable: false,
+      error: `${label(tool)} installation is not configured`,
+    }
   }
   const installPath = canonicalPath(root)
   const candidates = executableCandidates(tool, installPath, internals)
@@ -256,9 +271,15 @@ export function resolveToolchain(
   }
 
   if (tool === 'kicad') {
+    // KiCad's GUI half is its editors; a distribution can ship `kicad-cli` alone
+    // (the CI package does), so the two halves are still answered separately.
+    const guiAvailable = projectManager !== undefined || pcbEditor !== undefined || schematicEditor !== undefined
+      || app !== undefined
     if (cli === undefined) {
       return {
         configured: false,
+        guiAvailable,
+        cliAvailable: false,
         installPath,
         ...(app === undefined ? {} : { app }),
         ...editors,
@@ -269,6 +290,8 @@ export function resolveToolchain(
     if (version === undefined) {
       return {
         configured: false,
+        guiAvailable,
+        cliAvailable: true,
         installPath,
         cli,
         ...(app === undefined ? {} : { app }),
@@ -278,6 +301,8 @@ export function resolveToolchain(
     }
     return {
       configured: true,
+      guiAvailable,
+      cliAvailable: true,
       installPath,
       cli,
       version,
@@ -286,13 +311,20 @@ export function resolveToolchain(
     }
   }
 
-  if (cli === undefined && app === undefined) {
-    return { configured: false, installPath, error: `no solidcraft executable under ${installPath}` }
+  // SolidCraft: two independent halves (§6.2). The CLI is *probed*; the GUI is
+  // accepted on presence, because probing it would start a window. A CLI that
+  // fails its probe does not remove the GUI from the answer.
+  const guiAvailable = app !== undefined
+  const cliAvailable = cli !== undefined
+  if (!guiAvailable && !cliAvailable) {
+    return { configured: false, guiAvailable, cliAvailable, installPath, error: `no solidcraft executable under ${installPath}` }
   }
   const probeTarget = cli ?? app
   const version = probeTarget === undefined ? undefined : internals.probeVersion?.(probeTarget, tool)
   return {
     configured: true,
+    guiAvailable,
+    cliAvailable,
     installPath,
     ...(cli === undefined ? {} : { cli }),
     ...(app === undefined ? {} : { app }),

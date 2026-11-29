@@ -1,13 +1,18 @@
 /**
  * Registration of the Hardware Engineering document renderers.
  *
- * The whole point of this module is how little it does: four file extensions
- * become four entries in DSH's existing document-preview registry, and the
+ * The whole point of this module is how little it does: a handful of file
+ * extensions become entries in DSH's existing document-preview registry, and the
  * existing `text` tab type — which already claims every workspace file — renders
  * our bodies through the keyed `sidebar.right.tab.document` seat. No second tab
  * system, no second explorer, no document identity of our own, and no change to
  * the panel layout: the MDI decides *when* a document opens, we only decide
- * *how* these four types are drawn.
+ * *how* these types are drawn.
+ *
+ * One body per *kind*, not per format: schematic, PCB, STEP and "any other 3D
+ * model". The mesh formats share a body because they share a scene, a camera
+ * rig and a disposal path (§3.3 of the 3D/SolidCraft task); adding STL or 3MF
+ * means adding an adapter under `./model/adapters/`, not another registration.
  *
  * Priority is `'extension'` (a plugin implementation) rather than `'builtin'`,
  * which is what makes the ECAD viewer, not the plain-text view, the default for
@@ -23,7 +28,10 @@ import { DOCUMENT_BODY_SLOT, type DocumentClientContext, type DocumentPreviewDef
 import { HARDWARE_UI_NS } from '../copy.js'
 import { DOCUMENT_COPY } from './copy.js'
 import { EcadBody, type EcadBodyInjected } from './EcadBody.js'
+import { ModelBody, type ModelBodyInjected } from './ModelBody.js'
 import { StepBody, type StepBodyInjected } from './StepBody.js'
+import { MODEL_EXTENSIONS } from './model/index.js'
+import type { CompanionReader } from './model/types.js'
 import type { ProbeSheetFile } from './EcadBody.js'
 
 /** Implementation identity of the schematic body; also its document slot key. */
@@ -32,11 +40,21 @@ export const SCHEMATIC_BODY_ID = '@huaqiu/dsh-hardware-ui/document/schematic'
 export const PCB_BODY_ID = '@huaqiu/dsh-hardware-ui/document/pcb'
 /** Implementation identity of the 3D model body; also its document slot key. */
 export const STEP_BODY_ID = '@huaqiu/dsh-hardware-ui/document/step'
+/** Implementation identity of the mesh-format body (STL, 3MF, OBJ, glTF, PLY, AMF). */
+export const MODEL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/model'
 
 /** Suffixes each registration claims. Matching is case-insensitive in the registry. */
 export const SCHEMATIC_EXTENSIONS = ['kicad_sch'] as const
 export const PCB_EXTENSIONS = ['kicad_pcb'] as const
 export const STEP_EXTENSIONS = ['step', 'stp'] as const
+/**
+ * Suffixes the mesh body claims, derived from its adapters.
+ *
+ * Derived rather than restated so the registry and the adapter table cannot
+ * disagree: a format that gains an adapter is previewable on the next load, and
+ * a format whose adapter is removed stops claiming its files.
+ */
+export const MESH_EXTENSIONS: readonly string[] = MODEL_EXTENSIONS
 
 /**
  * The four registrations, in the order they are installed.
@@ -71,6 +89,18 @@ export function documentPreviewDefinitions(): readonly DocumentPreviewDefinition
       loading: 'bytes-complete',
       wrap: false,
     },
+    {
+      // A separate id, not a longer STEP list: STEP keeps its OCCT reader and its
+      // own body untouched (§3.2), and the mesh formats share one body, one
+      // scene and one disposal path (§3.3). The toolbar therefore shows "3D
+      // model" for both, which is what the user sees either way.
+      id: MODEL_BODY_ID,
+      extensions: MESH_EXTENSIONS,
+      priority: 'extension',
+      title: () => DOCUMENT_COPY.viewer.model,
+      loading: 'bytes-complete',
+      wrap: false,
+    },
   ]
 }
 
@@ -84,6 +114,15 @@ export interface DocumentPreviewOptions {
   readonly probeSheet?: (sessionId: string) => ProbeSheetFile | undefined
   /** Same-origin URL of the packaged STEP reader; defaults to the host route. */
   readonly stepWasmUrl?: string
+  /**
+   * Build the companion reader for one session, or return undefined when the
+   * workspace remote is unavailable.
+   *
+   * Backed by DSH's own bounded file read, so the plugin runs no filesystem
+   * access of its own: the Host applies its regular-file and size gates, and a
+   * companion it cannot read is a warning on a model that still renders.
+   */
+  readonly readCompanion?: (sessionId: string) => CompanionReader | undefined
 }
 
 /**
@@ -131,4 +170,16 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
     locale: HARDWARE_UI_NS,
     inject: (): StepBodyInjected => (options.stepWasmUrl === undefined ? {} : { wasmUrl: options.stepWasmUrl }),
   }, StepBody)), `hardware-ui: document body ${STEP_BODY_ID}`)
+
+  effect(() => slots.inject(DOCUMENT_BODY_SLOT, () => slots.register({
+    name: DOCUMENT_BODY_SLOT,
+    key: MODEL_BODY_ID,
+    locale: HARDWARE_UI_NS,
+    inject: (sessionId: unknown): ModelBodyInjected => {
+      // The session arrives here, once, with the enclosing tab; the document's
+      // own path arrives at render time and resolves the references locally.
+      const read = options.readCompanion?.(String(sessionId))
+      return read === undefined ? {} : { readCompanion: read }
+    },
+  }, ModelBody)), `hardware-ui: document body ${MODEL_BODY_ID}`)
 }

@@ -468,6 +468,7 @@ export const COPY = {
     get 'too-large'(): string { return translateCopy('errors.too-large') },
     get 'export-timeout'(): string { return translateCopy('errors.export-timeout') },
     get 'export-failed'(): string { return translateCopy('errors.export-failed') },
+    get 'launch-failed'(): string { return translateCopy('errors.launch-failed') },
     get 'stale-revision'(): string { return translateCopy('errors.stale-revision') },
     get 'invalid-request'(): string { return translateCopy('errors.invalid-request') },
     get 'invalid-application'(): string { return translateCopy('errors.invalid-application') },
@@ -491,6 +492,9 @@ export type HardwareCopy = typeof COPY
  */
 const KEEPS_DETAIL = new Set([
   'export-failed',
+  // The tail is the OS-level reason a spawn failed (ENOENT, EACCES, bad image),
+  // which is the only part of that failure the user can act on.
+  'launch-failed',
   'order-unreachable',
   'order-rejected',
   'invalid-order-url',

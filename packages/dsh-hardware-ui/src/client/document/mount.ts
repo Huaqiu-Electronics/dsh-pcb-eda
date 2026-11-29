@@ -43,7 +43,12 @@ export interface MountedEcadDocument {
 
 /** Why a mount failed, without losing the renderer's own message. */
 export class DocumentRenderError extends Error {
-  readonly reason: 'parse' | 'render' | 'timeout' | 'aborted' | 'toolarge'
+  /**
+   * `missing-companion` means the document is intact but a file it depends on
+   * cannot be read — a glTF's `.bin`, say — and for those the `message` is the
+   * reference the document declared rather than prose, so a body can name it.
+   */
+  readonly reason: 'parse' | 'render' | 'timeout' | 'aborted' | 'toolarge' | 'missing-companion'
 
   constructor(reason: DocumentRenderError['reason'], message: string) {
     super(message)

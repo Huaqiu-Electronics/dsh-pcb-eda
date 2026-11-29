@@ -438,8 +438,8 @@ export function createHardwareHandler(
           const application = asString(body.application)
           const artifactPath = asString(body.artifactPath)
           const kind = asString(body.kind)
-          if (application !== 'kicad') {
-            sendJson(res, 400, { error: { code: 'invalid-application', message: 'application must be kicad' }, ok: false })
+          if (application !== 'kicad' && application !== 'solidcraft') {
+            sendJson(res, 400, { error: { code: 'invalid-application', message: 'application must be kicad or solidcraft' }, ok: false })
             return
           }
           if (artifactPath === undefined || kind === undefined) {
@@ -447,7 +447,10 @@ export function createHardwareHandler(
             return
           }
           try {
-            const opened = service.open({
+            // Which formats each application accepts is decided by the service,
+            // from the same configuration everything else reads: this route is a
+            // transport, never a second policy.
+            const opened = await service.open({
               application: application as NativeApplication,
               artifactPath,
               kind: kind as ArtifactKind,

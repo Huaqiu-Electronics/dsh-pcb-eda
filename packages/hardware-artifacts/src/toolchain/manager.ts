@@ -21,6 +21,7 @@ import {
 } from './discovery.js'
 import { ToolchainInstaller, type InstallJobSnapshot, type InstallOutcome } from './install.js'
 import { fetchManifest, MANIFEST_URL, type ManifestEntry, type ManifestFailure, type ToolchainManifest } from './manifest.js'
+import { SOLIDCRAFT_INPUT_FORMATS } from '../solidcraft-inputs.js'
 import {
   canonicalPath, installationRootOf, label, normalizeVersion, resolveToolchain,
   type ToolchainId, type ToolchainResolution, type ToolchainSource,
@@ -60,6 +61,10 @@ export interface ToolStatus {
   readonly installPath?: string
   readonly cliPath?: string
   readonly appPath?: string
+  /** GUI half present, judged on its own (§6.2). */
+  readonly guiAvailable: boolean
+  /** CLI half present, judged on its own (§6.2). */
+  readonly cliAvailable: boolean
   readonly version?: string
   readonly source?: ToolchainSource
   readonly validatedAt?: number
@@ -67,6 +72,11 @@ export interface ToolStatus {
   readonly discovery: ToolDiscovery
   /** Manifest entry this host could install, when one is available. */
   readonly download?: { readonly version: string; readonly url: string }
+  /**
+   * Suffixes this tool opens natively, when that is a verified fact rather than
+   * an inference. Only SolidCraft publishes one (see `../solidcraft-inputs.ts`).
+   */
+  readonly inputFormats?: readonly string[]
 }
 
 /** Everything the settings/wizard surface needs, in one poll. */
@@ -254,6 +264,11 @@ export class ToolchainManager {
     const base = {
       tool,
       discovery: this.discovery[tool],
+      guiAvailable: resolution.guiAvailable,
+      cliAvailable: resolution.cliAvailable,
+      // The input list belongs to the tool, not to its installation state: it is
+      // a fact about the program, not about this machine.
+      ...(tool === 'solidcraft' ? { inputFormats: SOLIDCRAFT_INPUT_FORMATS } : {}),
       ...(entry === undefined ? {} : { download: { version: entry.version, url: entry.url } }),
     }
     if (resolution.configured) {
@@ -570,15 +585,28 @@ export class ToolchainManager {
   }
 
   /**
-   * Compact capability facts for the agent (§12.1).
+   * Compact capability facts for the agent (§12.1 of the toolchain spec, §8 of
+   * the 3D/SolidCraft task).
    *
-   * Versions and availability only: an agent needs to know whether an export is
-   * possible, not where the binary lives, and the tools resolve the executable
-   * themselves from the same configuration.
+   * Versions and availability only: an agent needs to know whether an export or
+   * a hand-off is possible, not where the binary lives, and the tools resolve
+   * the executable themselves from the same configuration. SolidCraft answers
+   * per half — `guiLaunch` is "the document action can hand a file over",
+   * `cliAvailable` is "a command can be run" — and lists the formats that are
+   * verified inputs rather than the formats this product can preview.
    */
   async capabilities(): Promise<{
     readonly kicad: { readonly available: boolean; readonly version?: string }
-    readonly solidcraft: { readonly available: boolean; readonly version?: string; readonly cliAvailable: boolean }
+    readonly solidcraft: {
+      readonly available: boolean
+      readonly version?: string
+      /** GUI launch is possible: the executable is present in the configured root. */
+      readonly guiLaunch: boolean
+      /** The CLI is present and answered its version probe. */
+      readonly cliAvailable: boolean
+      /** Verified native inputs; never inferred from the document previewer. */
+      readonly inputFormats: readonly string[]
+    }
   }> {
     const [kicad, solidcraft] = await Promise.all([this.toolStatus('kicad'), this.toolStatus('solidcraft')])
     return {
@@ -589,7 +617,9 @@ export class ToolchainManager {
       solidcraft: {
         available: solidcraft.state === 'configured',
         ...(solidcraft.version === undefined ? {} : { version: solidcraft.version }),
-        cliAvailable: solidcraft.state === 'configured' && solidcraft.cliPath !== undefined,
+        guiLaunch: solidcraft.state === 'configured' && solidcraft.guiAvailable,
+        cliAvailable: solidcraft.state === 'configured' && solidcraft.cliAvailable,
+        inputFormats: SOLIDCRAFT_INPUT_FORMATS,
       },
     }
   }

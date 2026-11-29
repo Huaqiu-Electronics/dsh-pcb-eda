@@ -20,11 +20,19 @@ import {
   type BoardFacts,
 } from './order.js'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
+import { isSolidcraftInput, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
 import { resolveToolchain } from './toolchain/resolve.js'
 
 export type ArtifactKind = 'schematic' | 'pcb' | 'pcb-3d' | 'bom' | 'mechanical-3d'
-/** Native handoff is KiCad-only in this POC; SolidCraft stays agent context. */
-export type NativeApplication = 'kicad'
+/**
+ * Applications this service can hand a file to.
+ *
+ * `kicad` opens a project artifact in the matching KiCad editor; `solidcraft`
+ * opens one of its verified inputs (§7 of the 3D/SolidCraft task) in the
+ * configured portable GUI. Both go through the same argument-array launch, so
+ * neither can be reached through a shell string or a PATH lookup.
+ */
+export type NativeApplication = 'kicad' | 'solidcraft'
 
 export interface HardwareArtifact {
   readonly id: string
@@ -91,7 +99,20 @@ export interface InstallationInfo {
   readonly projectManager?: string
   readonly pcbEditor?: string
   readonly schematicEditor?: string
+  /** GUI executable (SolidCraft's `solidcraft.exe`); KiCad resolves editors instead. */
   readonly executable?: string
+  /** GUI half present; independent of {@link cliAvailable} (§6.2). */
+  readonly guiAvailable: boolean
+  /** CLI half present; independent of {@link guiAvailable} (§6.2). */
+  readonly cliAvailable: boolean
+  /**
+   * Formats the application opens natively, when that is a verified property of
+   * the application rather than of this installation — SolidCraft today.
+   *
+   * Read by the document action and by the agent context, so the header button
+   * and the prompt cannot disagree about what a hand-off can accept (§7.1).
+   */
+  readonly inputFormats?: readonly string[]
   readonly version?: string
   readonly error?: string
 }
@@ -99,6 +120,20 @@ export interface InstallationInfo {
 export interface Installations {
   readonly kicad: InstallationInfo
   readonly solidcraft: InstallationInfo
+}
+
+/**
+ * The slice of a spawned child the launch path uses.
+ *
+ * A real `child_process` handle satisfies it structurally; a test stub that only
+ * answers `{ pid }` satisfies it too, and is then treated as an issued launch
+ * whose fate the Host cannot observe — which is all a stub can honestly be.
+ */
+export interface SpawnedProcess {
+  readonly pid?: number
+  once?(event: string, listener: (...args: any[]) => void): unknown
+  removeListener?(event: string, listener: (...args: any[]) => void): unknown
+  unref?(): void
 }
 
 export interface OpenArtifactRequest {
@@ -273,11 +308,19 @@ export interface HardwareArtifactsOptions {
     readonly accessToken?: string
   }
   readonly probeVersion?: (executable: string, tool?: 'kicad' | 'solidcraft') => string | undefined
+  /**
+   * Spawns one external process.
+   *
+   * The return value is the handle's pid plus, when the spawner is a real
+   * `child_process` one, the lifecycle events the launch path waits on. A test
+   * stub may answer `{ pid }` alone: that is a launch the Host cannot observe and
+   * counts as issued, which is exactly what such a stub wants to assert.
+   */
   readonly spawnProcess?: (
     command: string,
     args: readonly string[],
     options: { cwd: string; detached: boolean; stdio: 'ignore'; windowsHide: boolean; shell: false },
-  ) => Pick<ChildProcess, 'pid'>
+  ) => SpawnedProcess
   /**
    * Command used to hand a URL to the OS. Defaults to `open` on macOS,
    * `rundll32 url.dll,FileProtocolHandler` on Windows and `xdg-open` elsewhere.
@@ -342,6 +385,37 @@ function scopeKey(sessionId?: string): string {
 
 function errorWithCode(message: string, code: string, status: number): Error {
   return Object.assign(new Error(message), { code, status })
+}
+
+/** Readable text of a thrown value, without the `Error: ` prefix. */
+function messageOf(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return typeof error === 'string' ? error : 'unknown error'
+}
+
+/**
+ * Replace the configured installation paths in a sentence with a placeholder.
+ *
+ * Used for the one text this plugin sends off the machine. §8.2 of the
+ * 3D/SolidCraft task forbids putting local installation paths in the agent
+ * prompt: the provider needs "no solidcraft executable under &lt;path&gt;", not
+ * the user's directory names.
+ *
+ * Replaced by identity rather than by a path-shaped regular expression: the
+ * roots are known here, they may contain spaces and non-ASCII characters, and a
+ * pattern loose enough to catch those would also eat prose like "step/stp".
+ * @param text - a validation message.
+ * @param installed - the installation report the message came from.
+ * @returns the message with every configured path replaced by `&lt;path&gt;`.
+ */
+function redactPaths(text: string, installed: Installations): string {
+  let redacted = text
+  for (const info of [installed.kicad, installed.solidcraft]) {
+    for (const known of [info.root, info.executable, info.cli, info.pcbEditor, info.schematicEditor]) {
+      if (known !== undefined && known !== '') redacted = redacted.replaceAll(known, '<path>')
+    }
+  }
+  return redacted
 }
 
 /**
@@ -626,6 +700,8 @@ export class HardwareArtifactService {
     const kicad: InstallationInfo = kicadResolution.configured
       ? {
           configured: true,
+          guiAvailable: kicadResolution.guiAvailable,
+          cliAvailable: kicadResolution.cliAvailable,
           ...(roots.kicadRoot === undefined ? {} : { root: canonical(roots.kicadRoot) }),
           ...(kicadResolution.cli === undefined ? {} : { cli: kicadResolution.cli }),
           ...(kicadResolution.version === undefined ? {} : { version: kicadResolution.version }),
@@ -635,6 +711,8 @@ export class HardwareArtifactService {
         }
       : {
           configured: false,
+          guiAvailable: kicadResolution.guiAvailable,
+          cliAvailable: kicadResolution.cliAvailable,
           ...(roots.kicadRoot === undefined ? {} : { root: canonical(roots.kicadRoot) }),
           ...(kicadResolution.cli === undefined ? {} : { cli: kicadResolution.cli }),
           ...(kicadResolution.error === undefined ? {} : { error: kicadResolution.error }),
@@ -646,19 +724,23 @@ export class HardwareArtifactService {
     })
     // The GUI executable keeps its historical field name (`executable`) so the
     // launch path and the agent prompt are unchanged; the CLI is additive.
-    const solidcraft: InstallationInfo = solidResolution.configured
-      ? {
-          configured: true,
-          ...(roots.solidcraftRoot === undefined ? {} : { root: canonical(roots.solidcraftRoot) }),
-          ...(solidResolution.app === undefined ? {} : { executable: solidResolution.app }),
-          ...(solidResolution.cli === undefined ? {} : { cli: solidResolution.cli }),
-          ...(solidResolution.version === undefined ? {} : { version: solidResolution.version }),
-        }
-      : {
-          configured: false,
-          ...(roots.solidcraftRoot === undefined ? {} : { root: canonical(roots.solidcraftRoot) }),
-          ...(solidResolution.error === undefined ? {} : { error: solidResolution.error }),
-        }
+    // Both halves are reported even when the installation is not configured:
+    // "the root exists but the archive lost one executable" is a real state the
+    // settings surface has to be able to show.
+    const solidcraft: InstallationInfo = {
+      configured: solidResolution.configured,
+      guiAvailable: solidResolution.guiAvailable,
+      cliAvailable: solidResolution.cliAvailable,
+      // A property of the application, not of this installation: it is reported
+      // even when nothing is configured, because the document action and the
+      // agent prompt must be able to state what a hand-off would accept.
+      inputFormats: SOLIDCRAFT_INPUT_FORMATS,
+      ...(roots.solidcraftRoot === undefined ? {} : { root: canonical(roots.solidcraftRoot) }),
+      ...(solidResolution.app === undefined ? {} : { executable: solidResolution.app }),
+      ...(solidResolution.cli === undefined ? {} : { cli: solidResolution.cli }),
+      ...(solidResolution.version === undefined ? {} : { version: solidResolution.version }),
+      ...(solidResolution.error === undefined ? {} : { error: solidResolution.error }),
+    }
     return { kicad, solidcraft }
   }
 
@@ -673,7 +755,17 @@ export class HardwareArtifactService {
     return env
   }
 
-  /** Compact agent context: validated paths only, no project inventory dump. */
+  /**
+   * Compact agent context: validated facts only, no project inventory dump.
+   *
+   * Deliberately no executable paths: this text is sent to a model provider, and
+   * §8.2 of the 3D/SolidCraft task forbids leaking local installation paths for
+   * no benefit — the agent never launches anything itself, it asks the Host. What
+   * it does need is what it may claim: whether each half of SolidCraft exists,
+   * which formats are verified inputs, and where the user changes the setting.
+   * @param current - discovery scope to describe, when one applies.
+   * @returns the `<hardware_environment>` block for the system prompt.
+   */
   environmentText(current?: DiscoveryResult): string {
     const installed = this.installations()
     // The prompt has no session of its own; speaking for the only scope that
@@ -683,18 +775,22 @@ export class HardwareArtifactService {
     const lines = ['<hardware_environment>']
     lines.push('KiCad:')
     lines.push(`  configured: ${String(installed.kicad.configured)}`)
-    for (const key of ['version', 'cli', 'pcbEditor', 'schematicEditor'] as const) {
-      const value = installed.kicad[key]
-      if (value !== undefined) lines.push(`  ${key}: ${value}`)
-    }
-    if (installed.kicad.error !== undefined) lines.push(`  error: ${installed.kicad.error}`)
+    if (installed.kicad.version !== undefined) lines.push(`  version: ${installed.kicad.version}`)
+    lines.push(`  gui_launch: ${String(installed.kicad.guiAvailable)}`)
+    // §8.2: this text reaches a model provider, so a validation error is
+    // reported with its paths replaced rather than with the user's directories.
+    if (installed.kicad.error !== undefined) lines.push(`  error: ${redactPaths(installed.kicad.error, installed)}`)
     lines.push('SolidCraft:')
-    lines.push(`  configured: ${String(installed.solidcraft.configured)}`)
-    for (const key of ['version', 'executable', 'cli'] as const) {
-      const value = installed.solidcraft[key]
-      if (value !== undefined) lines.push(`  ${key}: ${value}`)
-    }
-    if (installed.solidcraft.error !== undefined) lines.push(`  error: ${installed.solidcraft.error}`)
+    lines.push(`  installed: ${String(installed.solidcraft.configured)}`)
+    if (installed.solidcraft.version !== undefined) lines.push(`  version: ${installed.solidcraft.version}`)
+    // The two halves answer different questions and must not be collapsed into
+    // one "available": the agent may tell the user a hand-off is possible while
+    // no command can run, and the reverse.
+    lines.push(`  gui_launch: ${String(installed.solidcraft.guiAvailable)}`)
+    lines.push(`  cli_available: ${String(installed.solidcraft.cliAvailable)}`)
+    lines.push(`  input_formats: ${SOLIDCRAFT_INPUT_FORMATS.join(', ')}`)
+    if (installed.solidcraft.error !== undefined) lines.push(`  error: ${redactPaths(installed.solidcraft.error, installed)}`)
+    lines.push('  note: input_formats is what SolidCraft opens natively; do not claim it can open other formats, and do not infer them from the document preview.')
     // §12.2: an agent must be able to tell the user *what to do* about a missing
     // toolchain without guessing at product navigation.
     const missing = [!installed.kicad.configured ? 'KiCad' : undefined, !installed.solidcraft.configured ? 'SolidCraft' : undefined]
@@ -899,8 +995,20 @@ export class HardwareArtifactService {
     }
   }
 
-  /** Validate and launch a native application without a shell. */
-  open(request: OpenArtifactRequest): OpenArtifactResult {
+  /**
+   * Validate and launch a native application without a shell.
+   *
+   * Two applications, one policy: the configured portable executable is used —
+   * never a PATH lookup, never a shell string — the document path travels as one
+   * argv entry, and the call resolves only after the child actually spawned.
+   * A spawn that fails (missing file, permission, bad image) rejects with
+   * `launch-failed` instead of reporting a launch that never happened, which is
+   * what §7.4 of the 3D/SolidCraft task asks for and what `spawn` alone cannot
+   * give: its `error` event arrives after the call returns.
+   * @param request - application, absolute artifact path, and the originating kind.
+   * @returns the command, argv and working directory that were handed to the OS.
+   */
+  async open(request: OpenArtifactRequest): Promise<OpenArtifactResult> {
     const path = canonical(request.artifactPath)
     if (!existsSync(path)) {
       throw errorWithCode(`artifact does not exist: ${path}`, 'missing-artifact', 404)
@@ -908,16 +1016,114 @@ export class HardwareArtifactService {
     const installed = this.installations()
     const ext = extname(path).toLowerCase()
     let command: string | undefined
-    if (ext === '.kicad_sch') command = installed.kicad.schematicEditor
-    else if (ext === '.kicad_pcb') command = installed.kicad.pcbEditor
-    else if (ext === '.kicad_pro') command = installed.kicad.projectManager
-    else throw errorWithCode(`unsupported KiCad artifact: ${ext}`, 'unsupported-artifact', 415)
-    if (command === undefined) {
-      throw errorWithCode('the configured KiCad installation has no editor for this artifact', 'missing-executable', 412)
+    if (request.application === 'solidcraft') {
+      // The extension list is SolidCraft's own verified input support, not the
+      // previewer's: §7.1 forbids inheriting the renderer's capability.
+      if (!isSolidcraftInput(path)) {
+        throw errorWithCode(`SolidCraft does not open ${ext} natively`, 'unsupported-artifact', 415)
+      }
+      if (!installed.solidcraft.configured) {
+        throw errorWithCode(
+          installed.solidcraft.error ?? 'the configured SolidCraft installation is not usable',
+          'not-configured',
+          412,
+        )
+      }
+      command = installed.solidcraft.executable
+      if (command === undefined || !installed.solidcraft.guiAvailable) {
+        throw errorWithCode(
+          'the configured SolidCraft installation has no GUI executable to launch',
+          'missing-executable',
+          412,
+        )
+      }
+    } else {
+      if (ext === '.kicad_sch') command = installed.kicad.schematicEditor
+      else if (ext === '.kicad_pcb') command = installed.kicad.pcbEditor
+      else if (ext === '.kicad_pro') command = installed.kicad.projectManager
+      else throw errorWithCode(`unsupported KiCad artifact: ${ext}`, 'unsupported-artifact', 415)
+      if (command === undefined) {
+        throw errorWithCode('the configured KiCad installation has no editor for this artifact', 'missing-executable', 412)
+      }
     }
-    const settings = { cwd: dirname(path), detached: true, stdio: 'ignore' as const, windowsHide: true, shell: false as const }
-    const child = this.options.spawnProcess(command, [path], settings)
-    return { launched: true, command, args: [path], cwd: settings.cwd, ...(child.pid === undefined ? {} : { pid: child.pid }) }
+    // `detached` + ignored stdio + `unref` is the launcher contract the Host's
+    // own open-in-app path uses: the editor owns its lifetime, and a document tab
+    // closing must never terminate it.
+    //
+    // The existence check at the top of this method is not the one that matters
+    // here: resolving the installations above probes versions by running the
+    // executables, which takes long enough for the file to be replaced or
+    // removed underneath us. This second check is the one the launch depends on.
+    if (!isFile(path)) {
+      throw errorWithCode(`artifact disappeared before launch: ${path}`, 'missing-artifact', 404)
+    }
+    const settings = {
+      cwd: dirname(path), detached: true as const, stdio: 'ignore' as const, windowsHide: true as const, shell: false as const,
+    }
+    const pid = await this.launch(command, [path], settings)
+    return { launched: true, command, args: [path], cwd: settings.cwd, ...(pid === undefined ? {} : { pid }) }
+  }
+
+  /**
+   * Spawn one detached GUI process and report only a launch that happened.
+   *
+   * `spawn` reports its failures through an `error` event, so returning its
+   * handle would claim success for a path that does not exist. Waiting for
+   * `spawn` (Node emits it after the OS accepted the exec) is the smallest
+   * contract that keeps that claim honest; the child is then unrefed so the
+   * Host does not own the editor's lifetime and a running instance is never
+   * killed when a document tab closes (§7.4).
+   * @param command - absolute executable path from the validated configuration.
+   * @param args - argv; the document path is one entry, never interpolated.
+   * @param settings - working directory and process options.
+   * @returns the child's pid, when the platform reports one.
+   */
+  private launch(
+    command: string,
+    args: readonly string[],
+    settings: { cwd: string; detached: true; stdio: 'ignore'; windowsHide: true; shell: false },
+  ): Promise<number | undefined> {
+    return new Promise((resolvePromise, reject) => {
+      let child: SpawnedProcess
+      try {
+        child = this.options.spawnProcess(command, args, settings)
+      } catch (error) {
+        reject(errorWithCode(`could not start ${command}: ${messageOf(error)}`, 'launch-failed', 500))
+        return
+      }
+      // An injected spawner in a test (or a host wrapper) may hand back a plain
+      // handle without event support; that is a launch we cannot observe, and
+      // refusing it would break every such embedding.
+      const { once, removeListener } = child
+      if (once === undefined || removeListener === undefined) {
+        resolvePromise(child.pid)
+        return
+      }
+      let settled = false
+      const finish = (settle: () => void): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        removeListener.call(child, 'error', onError)
+        settle()
+      }
+      const onError = (error: Error): void => {
+        finish(() => { reject(errorWithCode(`could not start ${command}: ${messageOf(error)}`, 'launch-failed', 500)) })
+      }
+      // A guard, not a wait: `spawn` and `error` both arrive promptly, but a
+      // stub that emits neither must not hold the request open.
+      const timer = setTimeout(() => {
+        finish(() => { resolvePromise(child.pid) })
+      }, 5_000)
+      timer.unref?.()
+      once.call(child, 'error', onError)
+      once.call(child, 'spawn', () => {
+        finish(() => {
+          child.unref?.()
+          resolvePromise(child.pid)
+        })
+      })
+    })
   }
 
   /**

@@ -89,16 +89,45 @@ export interface DocumentTabInfo {
   }
 }
 
+/** File metadata one `file` resource read exposes, as far as a body needs it. */
+export interface DocumentResourceMeta {
+  /** Host-resolved absolute path; the base for a document's companion files. */
+  readonly value?: { readonly absolutePath?: string }
+}
+
 /** Standard props of a `sidebar.right.tab.document` body. */
 export interface DocumentBodyProps extends DocumentBodyOwner {
   readonly sessionId: string
   readonly useTabInfo: () => DocumentTabInfo
+  /**
+   * The owner's own `file` resource reader (`useResource<'file'>(address)`).
+   *
+   * Supplied by the framework to every body — the Markdown body reads its image
+   * directory through it — but declared optional here because this package's
+   * structural contract is also exercised by tests that mount a body without it.
+   * A body must keep working when it is absent, falling back to the address.
+   */
+  readonly useResource?: (address: string) => DocumentResourceMeta
 }
 
-/** The slice of the slot registry this package registers through. */
+/**
+ * The slice of the slot registry this package registers through.
+ *
+ * Two seat shapes matter here. A *keyed* slot takes `key` (the document body
+ * slot keys its entries by renderer id); a *list* slot takes `id` plus `order`
+ * (the document action list draws its entries sorted by `order`). Registering a
+ * list entry with a `key` instead of an `id` type-checks nowhere and silently
+ * does nothing at runtime, which is why both spellings are declared.
+ */
 export interface SlotSpec {
   readonly name: string
-  readonly key: string
+  /** Keyed-slot entry key; the definition id for a document body. */
+  readonly key?: string
+  /** List-slot entry id. */
+  readonly id?: string
+  /** Position within a list slot; lower draws first. */
+  readonly order?: number
+  readonly label?: () => string
   readonly locale?: string
   readonly store?: unknown
   readonly inject?: (...args: unknown[]) => object
@@ -154,3 +183,21 @@ export interface DocumentClientContext {
 
 /** The document seat every body registers into. */
 export const DOCUMENT_BODY_SLOT = 'sidebar.right.tab.document'
+
+/**
+ * The document header's action list — the seat a contextual action contributes to.
+ *
+ * Transcribed from `…/document/contract.ts:66-85` in
+ * `@deepseek-ai/dsh-client-ui-sidebar-documentpreview`: a `list` slot at session
+ * scope whose only owner prop is the previewed file's absolute path, rendered in
+ * the header "once the file's Host path is known". That last clause is the reason
+ * the path needs no validation of its own here: an absent path means the slot is
+ * not rendered at all.
+ */
+export const DOCUMENT_ACTION_SLOT = 'sidebar.right.tab.document.actions'
+
+/** What a document action receives from the owner. */
+export interface DocumentActionOwner {
+  /** Absolute path of the previewed file in the Host's filesystem. */
+  readonly absolutePath: string
+}

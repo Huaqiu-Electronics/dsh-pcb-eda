@@ -5,13 +5,14 @@ import { COPY } from './copy.js'
 export type HardwareDestination = 'schematic' | 'pcb' | 'bom' | '3d' | 'order'
 
 /**
- * Native applications a destination can hand off to.
+ * Native applications a destination or a document action can hand off to.
  *
- * `3d` maps to KiCad because its source artifact is the selected `.kicad_pcb`;
- * SolidCraft is agent environment context only in this POC and never receives
- * a native-open action.
+ * `kicad` is reached from the product's own destinations, whose source
+ * artifacts are `.kicad_pcb` / `.kicad_sch` / `.kicad_pro`. `solidcraft` is
+ * reached from a document instead — its `Open in SolidCraft` header action —
+ * because its inputs are standalone model files, not project artifacts (§7).
  */
-export type NativeApplication = 'kicad'
+export type NativeApplication = 'kicad' | 'solidcraft'
 
 export const DESTINATIONS: readonly HardwareDestination[] = Object.freeze([
   'schematic', 'pcb', 'bom', '3d', 'order',
@@ -71,6 +72,14 @@ export interface HardwareProjectInfo {
 export interface InstallationsInfo {
   readonly kicad?: {
     readonly configured: boolean
+    /**
+     * Whether an editor this product can launch exists. Independent of
+     * `cliAvailable`: an installation with only `kicad-cli` can package and
+     * export but cannot open a document.
+     */
+    readonly guiAvailable?: boolean
+    /** Whether the command line half (`kicad-cli`) resolved. */
+    readonly cliAvailable?: boolean
     readonly root?: string
     readonly version?: string
     readonly cli?: string
@@ -80,8 +89,21 @@ export interface InstallationsInfo {
   }
   readonly solidcraft?: {
     readonly configured: boolean
+    /** `solidcraft.exe` resolved and launchable on its own (§6.2). */
+    readonly guiAvailable?: boolean
+    /** `solidcraft-cli.exe` resolved and probeable on its own (§6.2). */
+    readonly cliAvailable?: boolean
     readonly root?: string
+    readonly version?: string
+    /** The GUI executable; the field keeps its historical name for the launch path. */
     readonly executable?: string
+    /** The CLI executable, reported separately and never required for a launch. */
+    readonly cli?: string
+    /**
+     * Formats SolidCraft opens natively, from the Host's verified list — not from
+     * the document previewer's adapters (§7.1).
+     */
+    readonly inputFormats?: readonly string[]
     readonly error?: string
   }
 }

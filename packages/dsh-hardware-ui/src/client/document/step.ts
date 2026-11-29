@@ -24,12 +24,11 @@
  */
 
 import {
-  AmbientLight, Box3, BufferGeometry, Color, DirectionalLight, DoubleSide, Float32BufferAttribute, Group,
-  HemisphereLight, Mesh, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+  BufferGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial,
 } from 'three'
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import occtimportjs, { type OcctModule } from 'occt-import-js'
 import { DocumentRenderError, waitForLayout, DEFAULT_RENDER_TIMEOUT_MS } from './mount.js'
+import { mountModelView, type MountedModelView } from './model/viewer.js'
 
 /** A live 3D document body. */
 export interface MountedStepDocument {
@@ -131,7 +130,6 @@ export async function mountStepDocument(request: StepDocumentRequest): Promise<M
     throw new DocumentRenderError('parse', 'no solid geometry')
   }
 
-  const scene = new Scene()
   const group = new Group()
   const geometries: BufferGeometry[] = []
   const materials: MeshStandardMaterial[] = []
@@ -160,96 +158,18 @@ export async function mountStepDocument(request: StepDocumentRequest): Promise<M
     object.name = mesh.name ?? ''
     group.add(object)
   }
-  scene.add(group)
 
-  scene.add(new AmbientLight(0xffffff, 0.55))
-  scene.add(new HemisphereLight(0xffffff, 0x30343c, 1.1))
-  const key = new DirectionalLight(0xffffff, 2.1)
-  key.position.set(1, 1.6, 1.1)
-  scene.add(key)
-  const fill = new DirectionalLight(0xffffff, 0.9)
-  fill.position.set(-1.2, -0.8, -0.7)
-  scene.add(fill)
-
-  let renderer: WebGLRenderer
-  try {
-    renderer = new WebGLRenderer({ antialias: true, alpha: true })
-  } catch (error) {
-    for (const geometry of geometries) geometry.dispose()
-    for (const material of materials) material.dispose()
-    throw new DocumentRenderError('render', `webgl unavailable: ${messageOf(error)}`)
-  }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-
-  const bounds = new Box3().setFromObject(group)
-  const center = bounds.getCenter(new Vector3())
-  const size = bounds.getSize(new Vector3())
-  const radius = Math.max(size.x, size.y, size.z, 0.001) / 2
-  const camera = new PerspectiveCamera(45, 1, Math.max(radius / 1000, 0.01), radius * 1000)
-
-  const fit = (): void => {
-    const distance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.15
-    const direction = new Vector3(0.9, 0.65, 1).normalize()
-    camera.position.copy(center).addScaledVector(direction, distance)
-    camera.near = Math.max(radius / 1000, 0.01)
-    camera.far = distance * 20
-    camera.updateProjectionMatrix()
-    controls.target.copy(center)
-    controls.update()
-    draw()
-  }
-
-  const controls = new OrbitControls(camera, renderer.domElement)
-  controls.enableDamping = false
-  controls.screenSpacePanning = true
-
-  const canvas = renderer.domElement
-  canvas.style.cssText = 'position:absolute;inset:0;display:block;width:100%;height:100%;outline:none;touch-action:none'
-  canvas.dataset.stepCanvas = ''
-  container.append(canvas)
-
-  let frame = 0
-  const draw = (): void => {
-    if (frame !== 0) return
-    frame = requestAnimationFrame(() => {
-      frame = 0
-      renderer.render(scene, camera)
-    })
-  }
-  const resize = (): void => {
-    const width = Math.max(container.clientWidth, 1)
-    const height = Math.max(container.clientHeight, 1)
-    renderer.setSize(width, height, false)
-    camera.aspect = width / height
-    camera.updateProjectionMatrix()
-    draw()
-  }
-  const onControls = (): void => { draw() }
-  const onDoubleClick = (): void => { fit() }
-  controls.addEventListener('change', onControls)
-  renderer.domElement.addEventListener('dblclick', onDoubleClick)
-  const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(resize)
-  observer?.observe(container)
-  resize()
-  fit()
-
-  let disposed = false
-  return {
-    fit,
-    dispose: () => {
-      if (disposed) return
-      disposed = true
-      if (frame !== 0) cancelAnimationFrame(frame)
-      observer?.disconnect()
-      controls.removeEventListener('change', onControls)
-      controls.dispose()
-      renderer.domElement.removeEventListener('dblclick', onDoubleClick)
+  // The scene, camera, controls and teardown live in the shared viewer so every
+  // 3D format is drawn by one renderer; only this module's own resources are
+  // this module's to release.
+  const view: MountedModelView = mountModelView({
+    object: group,
+    container,
+    canvasAttribute: 'stepCanvas',
+    disposeModel: () => {
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) material.dispose()
-      scene.clear()
-      group.clear()
-      renderer.dispose()
-      canvas.remove()
     },
-  }
+  })
+  return { fit: view.fit, dispose: view.dispose }
 }
