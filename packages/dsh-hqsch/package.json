@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-hqsch",
-  "version": "0.7.25",
+  "version": "0.7.26",
   "type": "module",
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.mts",
