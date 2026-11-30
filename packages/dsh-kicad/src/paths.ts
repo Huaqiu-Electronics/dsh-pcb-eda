@@ -19,11 +19,54 @@
  * skill's directory. One override therefore relocates the whole set, and the
  * per-skill layout below it is unchanged.
  *
+ * ── Packed Electron installs ─────────────────────────────────────────────────
+ * When DSH Desktop packages this plugin into `app.asar`, `import.meta.url`
+ * points *inside* the archive. Electron patches `fs` so skill content still
+ * reads, but the scripts are executed by a native interpreter with
+ * `cwd = <skill>/scripts`: `CreateProcess` cannot enter an archive, so the
+ * spawn fails with `ENOENT`, and even with a real cwd Python cannot open a
+ * `.py` file that only exists inside the archive. The packaged build therefore
+ * also unpacks this package (`app.asar.unpacked`), and
+ * {@link unpackedPath} redirects resolution there whenever that twin exists.
+ *
  * @module
  */
 import { existsSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+/** Path segment that marks a location inside an Electron asar archive. */
+const PACKED_SEGMENT = `${sep}app.asar${sep}`
+
+/**
+ * Whether a path designates a file *inside* an Electron asar archive.
+ *
+ * Such a path is readable through Electron's patched `fs`, but is not a
+ * directory a child process can use as `cwd`, and not a file a native
+ * interpreter can open.
+ * @param path - Absolute filesystem path.
+ * @returns `true` when the path crosses an `app.asar` archive.
+ */
+export function isPackedArchivePath(path: string): boolean {
+  return path.replaceAll('/', sep).includes(PACKED_SEGMENT)
+}
+
+/**
+ * Redirect a path inside `app.asar` to its `app.asar.unpacked` twin.
+ *
+ * Returns the input unchanged when it is not inside an archive, when the
+ * archive has no unpacked twin, or when the twin is missing — callers then keep
+ * the readable-but-not-executable path and report it honestly.
+ * @param path - Absolute path that may be inside an asar archive.
+ * @returns The on-disk twin when it exists, else `path`.
+ */
+export function unpackedPath(path: string): string {
+  if (!isPackedArchivePath(path)) return path
+  const normalized = path.replaceAll('/', sep)
+  const index = normalized.indexOf(PACKED_SEGMENT)
+  const twin = `${normalized.slice(0, index)}${sep}app.asar.unpacked${sep}${normalized.slice(index + PACKED_SEGMENT.length)}`
+  return existsSync(twin) ? twin : path
+}
 
 /**
  * Absolute path of the directory holding every bundled skill.
@@ -48,7 +91,7 @@ export function skillsRoot(moduleUrl: string, override?: string): string {
   const here = dirname(fileURLToPath(moduleUrl))
   // One level up is right for both `lib/` (built) and `src/` (vitest) because
   // both sit directly under the package root next to `skills/`.
-  return resolve(here, '..', 'skills')
+  return unpackedPath(resolve(here, '..', 'skills'))
 }
 
 /**

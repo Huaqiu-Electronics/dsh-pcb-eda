@@ -182,6 +182,24 @@ desktop reported (`available`, `kicadPythonVersion`, `apiVersion`, `ipcClient`,
 `sitePackages`), so a machine without a usable runtime is visible in the log
 rather than at the first tool call.
 
+### Packaged Electron installs
+
+The bundled templates are executed by a **native** interpreter with
+`cwd = <skill>/scripts`. A child process cannot use a path inside `app.asar` as
+its working directory (Windows reports `ENOENT` on the executable, which reads
+like "Python is missing"), and Python cannot open a `.py` that only exists inside
+the archive. So when this plugin is packaged into `app.asar`:
+
+- the application must unpack it — electron-builder
+  `asarUnpack: '**/node_modules/@huaqiu/dsh-kicad/**/*'`;
+- `skillsRoot()` resolves `…/app.asar/…` to its `…/app.asar.unpacked/…` twin as
+  soon as that twin exists, so skill text, script paths and `cwd` all point at
+  real files;
+- if the package was packed flat anyway, the first tool call fails with a
+  `FAILED_PRECONDITION` that names the archive and the two fixes (unpack, or
+  point `skillsDir` / `$DSH_KICAD_SKILLS_DIR` at a directory holding the skills)
+  instead of blaming the interpreter.
+
 ## Boundaries
 
 - **No HQ Edge dependency.** Unlike `@huaqiu/dsh-eda-host`, this plugin talks to KiCad
@@ -201,7 +219,7 @@ packages/dsh-kicad/
   src/ipc.ts       # KiCad IPC adapter (script runner + error classification)
   src/scripts.ts   # bundled script registry (the kicad-ipc templates)
   src/skills.ts    # bundled skill registry (ids, summaries, which owns the scripts)
-  src/paths.ts     # runtime skills-root + per-skill directory resolution
+  src/paths.ts     # skills-root + per-skill directory resolution, asar.unpacked-aware
   src/config.ts    # python interpreter selection (config / desktop capability / default)
   src/runtime.ts   # read-only consumer of the desktop's DSH_KICAD_PYTHON_RUNTIME record
   skills/

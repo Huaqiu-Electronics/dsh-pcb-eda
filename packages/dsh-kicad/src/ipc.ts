@@ -21,6 +21,7 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 
 import { kicadScript, type KicadScript } from './scripts.js'
+import { isPackedArchivePath } from './paths.js'
 
 /**
  * Semantic failure kinds, shared by every KiCad tool.
@@ -57,6 +58,12 @@ export interface ScriptRun {
   argv: string[]
   /** `true` when the process was killed because the timeout elapsed. */
   timedOut: boolean
+  /**
+   * Why no process was started at all, when that is known in advance:
+   * `packed-archive` means the scripts only exist inside a packed Electron
+   * `app.asar`, which neither `cwd` nor a native interpreter can use.
+   */
+  startFailure?: 'packed-archive'
 }
 
 export interface RunScriptOptions {
@@ -108,6 +115,23 @@ export async function runKicadScript(options: RunScriptOptions): Promise<ScriptR
   // cwd is the scripts directory so `import kipy_common` resolves regardless of
   // how the interpreter is invoked (documented requirement of the templates).
   const argv = [scriptPath, ...args]
+
+  // A packed Electron install keeps the scripts inside `app.asar`. Electron's
+  // patched fs can read them, but `spawn` cannot make an archive its cwd (the
+  // OS reports ENOENT on the executable, which hides the real cause) and a
+  // native interpreter cannot open a `.py` inside it. Refuse up front so the
+  // agent gets the packaging cause instead of a dead interpreter.
+  if (isPackedArchivePath(scriptsDir)) {
+    return {
+      script: script.id,
+      exitCode: null,
+      stdout: '',
+      stderr: `scripts are packed inside ${scriptsDir}; the package must be unpacked to run them`,
+      argv: [pythonPath, ...argv],
+      timedOut: false,
+      startFailure: 'packed-archive',
+    }
+  }
 
   return new Promise<ScriptRun>((resolvePromise) => {
     let child
@@ -212,6 +236,20 @@ export function classifyRun(run: ScriptRun): KicadError | undefined {
   }
 
   if (run.exitCode === 0) return undefined
+
+  // The scripts live inside a packed Electron archive: no interpreter and no
+  // cwd can reach them, so name the packaging cause and the two ways out.
+  if (run.startFailure === 'packed-archive') {
+    return {
+      kind: 'FAILED_PRECONDITION',
+      message:
+        'The KiCad IPC scripts are packaged inside an Electron app.asar archive and cannot ' +
+        'be executed from there. Unpack @huaqiu/dsh-kicad in the packaged application ' +
+        '(asarUnpack) so its skills/ directory sits on disk, or point ' +
+        'dsh-kicad `skillsDir` / $DSH_KICAD_SKILLS_DIR at a directory that holds an ' +
+        `unpacked copy of the bundled skills. ${detail(run)}`,
+    }
+  }
 
   // The interpreter itself was missing.
   if (run.exitCode === null) {

@@ -84,7 +84,7 @@ export {
   kicadSkill,
 } from './skills.js'
 export { kicadToolNames } from './tools.js'
-export { resolveSkillDir, requireSkillDir, scriptsDir, skillsRoot } from './paths.js'
+export { resolveSkillDir, requireSkillDir, scriptsDir, skillsRoot, isPackedArchivePath, unpackedPath } from './paths.js'
 export { runKicadScript, classifyRun, invokeKicadScript } from './ipc.js'
 export { createKicadTools } from './tools.js'
 

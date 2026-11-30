@@ -23,6 +23,10 @@ Two corrections to the task document's assumptions, both discovered by measureme
    the binding is pinned to KiCad 10, and it is deliberately *not* swapped when Toolchain Settings selects
    another KiCad version (§7.3).
 
+The first packaged install then surfaced a **third** problem that has nothing to do with Python: the
+plugin's skill scripts were packed inside `app.asar`, where no child process can run them. It is
+root-caused, fixed and covered by tests in §8.5.
+
 ---
 
 ## 0. Verdict
@@ -33,7 +37,7 @@ Two corrections to the task document's assumptions, both discovered by measureme
 | Registration + injection: ordering, value, child env, invalid path never injected, missing runtime non-fatal | **PASS** (§4, §5) |
 | IPC integration: connect, existing operations, no fabricated socket/token | **PASS** live against KiCad 10.0.7 (§7) |
 | Compatibility: no PATH change, no runtime pip, no per-plugin discovery, no Office-payload regression | **PASS** (§6, §9) |
-| Installer-level run of the signed/unsigned Windows x64 package | **NOT RUN** — blocked by the Electron artifact download in this environment; the payload and the desktop module were exercised directly instead (§8.1) |
+| Installer-level run of the Windows x64 package | **RAN** by the user. The bundled runtime resolved and injected correctly; the **plugin skill scripts were packed inside `app.asar`**, which broke script execution. Root-caused, fixed and unit-verified (§8.5); a repack ships it, and `DSH_KICAD_SKILLS_DIR` unblocks an existing install |
 | Multiple simultaneous KiCad instances | **NOT EXERCISED** — no selection logic existed before and none was added (§7.4) |
 
 ---
@@ -389,7 +393,7 @@ in §9.
 | Desktop module (`loadKiCadPythonRuntime`) against that real payload | **RUN**, `ready` |
 | Same payload relocated to a path with **spaces and non-ASCII** characters | **RUN**, `ready` |
 | Live IPC through the plugin chain | **RUN**, §7.1 |
-| `pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned` → install → launch | **NOT RUN** — the Electron artifact download times out in this environment (`UND_ERR_CONNECT_TIMEOUT`), and the client build profile differs (`DSH_CLIENT_COMMIT_HASH`, `DSH_CLIENT_GIT_DIRTY`). **User action required** |
+| `pnpm --filter @deepseek-ai/dsh-desktop run package:win:x64:unsigned` → install → launch | **RAN OUTSIDE THIS ENVIRONMENT** — the user installed the build at `%LOCALAPPDATA%\Programs\Huaqiu Electronic Design Agent Platform` and ran a real session. The bundled runtime resolved and injected correctly; the **plugin script packaging** was broken and is fixed in §8.5. A repack is still required to ship the fix |
 | `sign-primary-runtime.ts` enumerating every PE (now including 6 new `.pyd`) | **NOT RUN** — depends on the packaging step; the enumeration is generic (`windowsRuntimeCode()` walks the payload), so the new `.pyd` files enter it automatically |
 
 ### 8.2 Build evidence
@@ -443,17 +447,97 @@ desktop KiCad Python runtime ready: kicad-python 0.9.2 (KiCad API 10.0.8-0-ge432
 | `scripts/primary-runtime/prepare.spec.ts` (+3 new cases) | **27 pass, 1 skipped** (`skipIf(win32)`, pre-existing) — KiCad lock ↔ packages consistency, digest sensitivity, smoke skip when the manifest is absent |
 | `apps/desktop/tests/primary-runtime-preparation.spec.ts` | **pass** (unchanged) |
 | `packages/dsh-kicad/test/runtime.test.ts` (new) | **17 / 17 pass** — record parsing, precedence, site-packages pairing, child environment, no socket/token |
-| `packages/dsh-kicad` full suite | **15 failed / 61 passed / 2 skipped** — the same 15 failures as the pre-change Windows baseline (44 passed there; the 17 new tests account for the difference). All 15 are POSIX-only fixtures: a `#!/bin/sh` fake interpreter and `find`-based bundling assertions |
+| `packages/dsh-kicad/test/paths.test.ts` (new, §8.5) | **5 / 5 pass** — archive detection, twin redirection, packed-layout resolution, refusal before spawn |
+| `packages/dsh-kicad` full suite | **15 failed / 66 passed / 2 skipped** — the same 15 failures as the pre-change Windows baseline (44 passed there; the 22 new tests account for the difference). All 15 are POSIX-only fixtures: a `#!/bin/sh` fake interpreter and `find`-based bundling assertions |
+| `apps/desktop/tests/macos-signature.spec.ts` + `windows-asar-unpack.spec.ts` | **38 pass / 3 skipped** — includes the new `@huaqiu/dsh-kicad` unpack assertion |
 | `tsc -b tsconfig.host.json` (harness host) | **pass** |
 | `pnpm build` (eda monorepo, all packages) | **pass**, exit 0 |
 | eda client suites (unchanged by this task) | baseline unchanged |
 
+### 8.5 Packaged application — the first real run, and the defect it exposed
+
+The installed build (`%LOCALAPPDATA%\Programs\Huaqiu Electronic Design Agent Platform`, 2026-11-30 11:53)
+resolved the bundled runtime correctly — `kicad-python.json`, `dependencies/python-kicad/site-packages` and
+`python.exe` are all present, and the plugin received the injected environment — yet the first tool call
+failed:
+
+```json
+{"ok":false,"script":"diagnose_ipc_connection","effect":"read","error":{"kind":"FAILED_PRECONDITION",
+ "message":"Could not start the Python interpreter for KiCad IPC. … KiCad said: spawn
+  C:\\Users\\…\\resources\\runtime\\primary-runtime\\dependencies\\python\\python.exe ENOENT"}}
+```
+
+The interpreter was not missing. **The plugin's Python scripts were packed inside `app.asar`.**
+`@huaqiu/dsh-kicad` ships no `.exe`/`.dll`, so the existing `asarUnpack` patterns
+(`**/*.{node,dylib,dll,so,exe}`) never matched it: `skills/kicad-ipc/scripts/*.py` exist only inside
+`resources\app.asar`. `runKicadScript` spawns with `cwd = <skill>/scripts`, and `CreateProcess` cannot enter
+an archive — Windows reports the failure against the executable, which is why it read as a missing Python:
+
+```
+spawn(<bundled python.exe>, ["-B", "…"], { cwd: "…\app.asar\dsh\node_modules\@huaqiu\dsh-kicad\skills\kicad-ipc\scripts" })
+  → ERROR ENOENT | spawn …\dependencies\python\python.exe ENOENT
+
+spawn(<bundled python.exe>, ["-B", "…"], { cwd: "…\primary-runtime" })
+  → OUT hello from bundled python / exit 0        # same executable, real cwd
+```
+
+Independently, a native interpreter cannot open a script that only exists inside the archive — so fixing the
+`cwd` alone would only move the failure:
+
+```
+> python.exe "…\app.asar\…\scripts\diagnose_ipc_connection.py"
+…python.exe: can't open file '…\app.asar\…\diagnose_ipc_connection.py': [Errno 2] No such file or directory
+exit=2
+```
+
+Electron's patched `fs` hides this for *reading*, which is exactly why the skill text loaded and only
+execution failed.
+
+**Fix — three parts, both repositories**
+
+| Where | Change |
+|---|---|
+| `deepseek-harness` `apps/desktop/scripts/electron-builder-config.mjs` | `asarUnpack` gained `**/node_modules/@huaqiu/dsh-kicad/**/*`, so the package and its `skills/` are written to `app.asar.unpacked` on every platform |
+| `dsh-pcb-eda` `packages/dsh-kicad/src/paths.ts` | `skillsRoot()` passes through new `unpackedPath()`: a path crossing `app.asar` is redirected to its `app.asar.unpacked` twin **when that twin exists**. `isPackedArchivePath()` / `unpackedPath()` are exported |
+| `dsh-pcb-eda` `packages/dsh-kicad/src/ipc.ts` | if the scripts are still inside an archive (package packed flat), `runKicadScript` refuses before spawning (`startFailure: 'packed-archive'`) and `classifyRun` returns a `FAILED_PRECONDITION` naming the archive and the two fixes — unpack, or point `skillsDir` / `$DSH_KICAD_SKILLS_DIR` at an unpacked copy — instead of blaming the interpreter |
+
+**Verification** — built plugin, simulated packed layout, the *installed* payload and a live KiCad 10.0.7:
+
+```
+module url       : file:///…/resources/app.asar/dsh/node_modules/@huaqiu/dsh-kicad/lib/index.mjs
+skills root      : …\resources\app.asar.unpacked\dsh\node_modules\@huaqiu\dsh-kicad\skills
+scripts on disk? : true
+diagnose exit    : 0 | startFailure: none
+diagnose output  : Connected to KiCad 10.0.7 (10.0.7-12-gf96ae31c6e). / Current PCB: simple_led.kicad_pcb
+packed control   : packed-archive | FAILED_PRECONDITION
+```
+
+**Unblocking an installation built before this fix** (no repack needed) — the documented override, pointed at
+a real directory:
+
+```powershell
+Copy-Item <repo>\packages\dsh-kicad\skills "$env:LOCALAPPDATA\HuaqiuEDA\kicad-skills" -Recurse -Force
+[Environment]::SetEnvironmentVariable('DSH_KICAD_SKILLS_DIR', "$env:LOCALAPPDATA\HuaqiuEDA\kicad-skills", 'User')
+# restart the application, then: kicad_ipc_diagnose
+```
+
+Verified with the installed payload and the same live KiCad:
+
+```
+> python.exe diagnose_ipc_connection.py   (cwd = …\HuaqiuEDA\kicad-skills\kicad-ipc\scripts)
+Connected to KiCad 10.0.7 (10.0.7-12-gf96ae31c6e).
+Current PCB: …
+
+> python.exe verify_live_ipc.py
+IPC live smoke test passed; all temporary changes were dropped and not saved.   exit=0
+```
+
 ## 9. Remaining limitations (task §11.9)
 
-1. **Installer-level verification is outstanding.** The payload, the desktop module and the live IPC path
-   are verified; `package:win:x64:unsigned` → install → launch is not, because the Electron artifact
-   download fails here. Until it is run, "works in the packaged application" rests on §8.2/§8.3 plus the
-   fact that the desktop resolves the payload from `process.resourcesPath`, exactly like the Office payload.
+1. **The installed package still carries the pre-fix plugin.** The user's install ran and exposed the
+   archived-scripts defect (§8.5); the fix is in the working trees but reaches an installed application only
+   after a repack. Until then the documented `DSH_KICAD_SKILLS_DIR` override is the way to unlock an
+   existing installation (§8.5).
 2. **Code signing of the new binaries.** `sign-primary-runtime.ts` enumerates PE files generically, so the
    six added `.pyd` files will be signed, but that path has not been executed.
 3. **KiCad compatibility is bounded by the binding.** `kicad-python` 0.9.2 targets KiCad 10. KiCad 9 was
