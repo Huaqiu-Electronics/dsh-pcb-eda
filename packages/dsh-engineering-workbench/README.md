@@ -2,7 +2,7 @@
 
 打开工程会话后，窗口最右侧的工具栏可直接打开原理图、PCB、板级 3D、结构件、评审和制造。点击「设计」可收起或展开四个设计工具。
 
-在华秋 Windows 桌面主菜单「编辑」右侧点击「设计」「评审」或「制造」，直接打开当前会话对应的右侧页面。再次点击会回到该页，保留打开的画布和选中对象。右侧起始页也提供同名入口。设计页依次提供「原理图」「PCB」「板级 3D」「结构件」。首次打开工程时优先显示原理图；只有板文件时显示 PCB。「结构件」可选择本机的 STL（ASCII 或二进制）或 OBJ 文件预览外壳，拖动旋转，滚轮缩放。单个模型上限为 32 MiB，OBJ 预览显示几何形状。浏览 KiCad 图纸时，输入位号可以查看封装、板上坐标和焊盘网络。「询问助手」把当前对象和文件追加到左侧草稿，由你决定何时发送。
+在华秋 Windows 桌面主菜单「编辑」右侧点击「设计」「评审」或「制造」，直接打开当前会话对应的右侧页面。再次点击会回到该页，保留打开的画布和选中对象。右侧起始页也提供同名入口。「设计」菜单包含「电路设计」和「结构设计」。电路设计页提供原理图、PCB 和板级 3D。结构设计页自动定位工作区各层目录中的 mechanical 或 mechnical；没有可预览模型时优先打开含 STL 的目录，其次为含 OBJ 的目录。多个候选目录可在「已定位目录」中切换，使用下拉框选择 STL 或 OBJ。可输入工作区目录后点击「打开目录」，或点「浏览文件夹」选择本机其他目录。首次打开工程时优先显示原理图；只有板文件时显示 PCB。「结构件」可选择本机的 STL（ASCII 或二进制）或 OBJ 文件预览外壳，拖动旋转，滚轮缩放。单个模型上限为 32 MiB，OBJ 预览显示几何形状。浏览 KiCad 图纸时，输入位号可以查看封装、板上坐标和焊盘网络。「询问助手」把当前对象和文件追加到左侧草稿，由你决定何时发送。
 
 评审视图并排显示所选原理图和 PCB，窄栏上下排列。复核标记关联当前组件、文件对及文件版次，在该工程面板打开期间有效。制造页需要在「设置 → 硬件工程」配置 KiCad。三个标签使用当前选择的工程文件。
 
@@ -20,7 +20,7 @@
 
 ```powershell
 $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Platform\resources\runtime\cli\bin\dsh.cmd'
-& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-engineering-workbench-0.4.0.tgz').Path
+& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-engineering-workbench-0.5.1.tgz').Path
 ```
 
 重新启动华秋 DSH 后打开工程会话。例如，向助手说「在右侧打开 control.kicad_pcb 的评审视图，查看 J1」。模型需支持工具调用。插件在构建时复用仓库中的硬件渲染适配器，安装包已包含浏览器端依赖。
