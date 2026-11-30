@@ -4,13 +4,13 @@
  * Occupies existing DSH seats only: one `keepMounted` right-panel tab body and
  * one settings section. Native open lives inside the viewer with the resolved
  * artifact in scope, so no conversation-level action is registered — and no
- * conversation-level navigation either: the panel's own header IS the product's
- * navigation, so nothing duplicates it above the conversation.
+ * conversation-level navigation either: schematics, boards and 3D models open
+ * as DSH documents now, and the right-panel page is the order form.
  *
  * The tab type declares itself the panel's default page (`default: true`), so
- * expanding the column opens Hardware Engineering instead of the guide. Inside
- * the panel there is no tab strip: the page's header is the panel's top edge and
- * the host lays the two panel controls (full screen, collapse) over its end.
+ * expanding the column opens the order page instead of the guide. Its title is
+ * `Order`: the page has a single subject and no navigator of its own, so a
+ * product-name header over it would promise tabs that are not there.
  *
  * Two store handles, not one: DSH pins a handle to a single slot scope, and
  * `settings.section` is `root` while `sidebar.right.pane.tab` is `session`.
@@ -323,9 +323,11 @@ export function apply(ctx: ClientContext): void {
     kind: HARDWARE_TAB_KIND,
     keepMounted: true,
     // The panel's default page: an expansion seeds this kind into the empty
-    // docked pane, replacing the product's general-purpose start page.
+    // docked pane. Its title is the page's title — the panel carries no header
+    // of its own, because there is nothing left to navigate between: schematics,
+    // boards and 3D models are DSH documents, and this page is the order form.
     default: true,
-    title: () => COPY.product.name,
+    title: () => COPY.destinations.order,
   }) ?? (() => {}), 'hardware-ui: right-panel tab type')
 
   // The Place Order view is its own tab: reachable with no engineering document
