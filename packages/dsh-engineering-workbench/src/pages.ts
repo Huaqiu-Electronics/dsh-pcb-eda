@@ -1,0 +1,11 @@
+// Reuse the original tab identity for Design so saved desktop layouts still resolve.
+const baseId = '@huaqiu/dsh-engineering-workbench'
+const baseKind = 'huaqiu-engineering-workbench'
+
+export const pages = {
+  design: { title: '设计', id: baseId, kind: baseKind },
+  review: { title: '评审', id: baseId + '/review', kind: baseKind + '-review' },
+  manufacture: { title: '制造', id: baseId + '/manufacture', kind: baseKind + '-manufacture' },
+} as const
+export type View = keyof typeof pages
+export const views = Object.keys(pages) as View[]

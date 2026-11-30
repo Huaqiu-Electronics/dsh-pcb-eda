@@ -1,0 +1,4 @@
+- insert:
+    - id: huaqiu-engineering-workbench
+      name: '@huaqiu/dsh-engineering-workbench'
+      inject: [tools]

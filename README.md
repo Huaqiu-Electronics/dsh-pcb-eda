@@ -13,6 +13,15 @@ each able to stand on its own and be published to npm. The products are composed
 single bundle package; see [Product composition](#product-composition-one-bundle-many-plugins)
 and [Branch topology](#branch-topology-master-integrates-desktop-releases).
 
+## Optional Huaqiu desktop workbench plugins
+
+These two plugins can be installed separately or together in the Huaqiu Windows desktop profile with `@huaqiu/hardware-engineering` enabled.
+
+| Plugin | What appears in the workbench |
+|---|---|
+| `@huaqiu/dsh-green-workbench` 0.1.0 | The green solder-mask theme and Copperbean (铜豆), a companion in the lower sidebar. Click the beetle to open its panel and press Esc to close it. |
+| `@huaqiu/dsh-engineering-workbench` 0.2.1 | Three menu entries after Edit (编辑) open dedicated Design (设计), Review (评审), and Manufacturing (制造) pages beside the conversation. Each drawing preview can be closed independently to give its space to another drawing, the inspector, or the BOM. [Engineering plugin guide](packages/dsh-engineering-workbench/README.md) |
+
 ## Packages
 
 | Package | Shape | What it does | Status |

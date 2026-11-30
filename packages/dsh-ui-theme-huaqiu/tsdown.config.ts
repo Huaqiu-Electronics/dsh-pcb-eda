@@ -16,6 +16,7 @@ export default defineConfig([
     outDir: 'lib',
     format: 'cjs',
     platform: 'browser',
+    inputOptions: { moduleTypes: { '.webp': 'dataurl' } },
     dts: false,
     sourcemap: true,
     clean: false,
