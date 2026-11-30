@@ -3,9 +3,9 @@
   "version": "0.7.26",
   "type": "module",
   "description": "华秋工程工作台 · 设计、评审与制造",
-  "main": "./src/tool.mjs",
+  "main": "./lib/host.mjs",
   "exports": {
-    ".": "./src/tool.mjs",
+    ".": "./lib/host.mjs",
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
@@ -25,8 +25,7 @@
   },
   "files": [
     "lib/client.js",
-    "src/tool.mjs",
-    "src/navigation.mjs",
+    "lib/host.mjs",
     "cordis.patch.yml",
     "README.md"
   ],
@@ -35,6 +34,8 @@
     "@testing-library/react": "^16.3.2",
     "@types/react": "~18.3.1",
     "@types/react-dom": "^18.3.7",
+    "fflate": "0.8.3",
+    "gerber-to-svg": "^4.2.8",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   }
