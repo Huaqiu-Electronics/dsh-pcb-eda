@@ -34,6 +34,17 @@ import {
 
 const requireClean = process.argv.includes('--require-clean')
 
+/**
+ * Prebuilt plugins imported from another machine and published to npm manually,
+ * outside this repo's lockstep release lane. Only the hardware-engineering
+ * bundle consumes them, so the lockstep version and built-types checks below
+ * deliberately do not apply.
+ */
+const EXTERNAL_PREBUILT_PACKAGES = new Set([
+  'dsh-engineering-workbench',
+  'dsh-green-workbench',
+])
+
 let failures = 0
 const fail = (msg) => { console.error(`check-publish: FAIL: ${msg}`); failures += 1 }
 const ok = (msg) => console.log(`check-publish: ok: ${msg}`)
@@ -94,7 +105,9 @@ for (const pkg of pkgs) {
   const mainRel = manifest.main || 'lib/index.mjs'
   if (!existsSync(join(dir, mainRel))) fail(`${rel}: built entry missing (${mainRel}) — run pnpm -r build first`)
   const typesRel = manifest.types || 'lib/index.d.mts'
-  if (!existsSync(join(dir, typesRel))) fail(`${rel}: built types missing (${typesRel})`)
+  if (!EXTERNAL_PREBUILT_PACKAGES.has(rel) && !existsSync(join(dir, typesRel))) {
+    fail(`${rel}: built types missing (${typesRel})`)
+  }
 
   // Client bundle (dual-face packages).
   if (manifest.dsh?.client && !existsSync(join(dir, 'lib/client.js'))) {
@@ -144,7 +157,8 @@ try {
   fail(`release-manifest/package.json is missing or invalid: ${String(e?.message || e)}`)
 }
 if (canonicalPackage && pkgs.length > 0) {
-  const workspaceVersions = new Set(pkgs.map((p) => p.version))
+  const lockstepPackages = pkgs.filter((p) => !EXTERNAL_PREBUILT_PACKAGES.has(p.rel))
+  const workspaceVersions = new Set(lockstepPackages.map((p) => p.version))
   if (workspaceVersions.size === 1) {
     const workspaceVersion = [...workspaceVersions][0]
     if (canonicalPackage.version !== workspaceVersion) {

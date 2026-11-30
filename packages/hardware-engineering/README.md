@@ -2,9 +2,11 @@
 
 The Huaqiu Hardware Engineering **product bundle** for DeepSeek Harness.
 
-It is not a plugin. It is the package a DSH profile selects so that the eleven
+It is not a plugin. It is the package a DSH profile selects so that the twelve
 Huaqiu plugins ship with the installation and activate on first launch, offline,
-without HQ Edge.
+without HQ Edge. The green and engineering workbench plugins are bundled here
+too; `@huaqiu/dsh-ui-theme-huaqiu` stays an independent catalog plugin and is no
+longer mounted by this bundle.
 
 ```jsonc
 // $DSH_HOME/profiles/<profile>/package.json

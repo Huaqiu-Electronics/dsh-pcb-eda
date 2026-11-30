@@ -3,7 +3,7 @@
 # THE PRODUCT BUNDLE. A profile selects this one package
 # (`dsh.profile.bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
 # '@huaqiu/hardware-engineering']`); this patch is what actually mounts the
-# eleven Huaqiu plugin rows. The plugin packages are plain `dependencies` of
+# twelve Huaqiu plugin rows. The plugin packages are plain `dependencies` of
 # this package — declaring a dependency installs it, it does not activate it.
 #
 # ── Why the rows live here and not in the profile ──────────────────────────
@@ -43,9 +43,9 @@
 # package inserts the same row id twice. The ids below intentionally match each
 # package's own cordis.patch.yml so that mistake surfaces as an id collision.
 
-# The bundled Huaqiu Web presentation layer replaces the official brand row.
-# This override must live here because the theme is mounted by this patch, not
-# by its own bundle layer.
+# The bundled green workbench supplies the Huaqiu Web branding and replaces
+# the official brand row. This override must live here because the workbench is
+# mounted by this patch, not by its own bundle layer.
 - id: ui-brand-official
   disabled: true
 
@@ -87,9 +87,16 @@
       name: '@huaqiu/dsh-analytics'
       inject: ['webServer', 'tools']
 
+    # Product-owned design / review / manufacturing workbench.
+    - id: huaqiu-engineering-workbench
+      name: '@huaqiu/dsh-engineering-workbench'
+      inject: ['tools']
+
     # ── Presentation ────────────────────────────────────────────────────────
-    - id: ui-theme-huaqiu
-      name: '@huaqiu/dsh-ui-theme-huaqiu'
+    # The green workbench owns the Huaqiu look. dsh-ui-theme-huaqiu remains an
+    # independent catalog plugin and is deliberately not mounted by this bundle.
+    - id: huaqiu-green-workbench
+      name: '@huaqiu/dsh-green-workbench'
 
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'

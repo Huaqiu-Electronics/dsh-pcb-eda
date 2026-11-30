@@ -3,7 +3,7 @@
  *
  * This package is a **bundle**, not a plugin. It is never mounted as a loader
  * row: DSH reads its `dsh.bundle.patch` (`./cordis.patch.yml`), merges that
- * patch into the profile's layer stack, and mounts the eleven plugin rows the
+ * patch into the profile's layer stack, and mounts the twelve plugin rows the
  * patch inserts. The plugin packages themselves are ordinary `dependencies` of
  * this package, which is what makes them resolvable from the installation
  * anchor without a profile-local install.
@@ -87,7 +87,18 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     role: 'capability',
   }),
 
-  Object.freeze({ id: 'ui-theme-huaqiu', name: '@huaqiu/dsh-ui-theme-huaqiu', inject: [], provides: [], role: 'presentation' }),
+  // Product-owned design / review / manufacturing workbench.
+  Object.freeze({
+    id: 'huaqiu-engineering-workbench',
+    name: '@huaqiu/dsh-engineering-workbench',
+    inject: ['tools'],
+    provides: [],
+    role: 'capability',
+  }),
+
+  // The green workbench owns the Huaqiu look; dsh-ui-theme-huaqiu stays an
+  // independent catalog plugin and is deliberately not mounted by this bundle.
+  Object.freeze({ id: 'huaqiu-green-workbench', name: '@huaqiu/dsh-green-workbench', inject: [], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'dsh-huaqiu-about', name: '@huaqiu/dsh-huaqiu-about', inject: [], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'dsh-hardware-ui', name: '@huaqiu/dsh-hardware-ui', inject: [], provides: [], role: 'presentation' }),
 ]) as readonly HardwareEngineeringPlugin[]

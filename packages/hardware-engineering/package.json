@@ -43,7 +43,8 @@
     "@huaqiu/dsh-tool-kicad-schematic-gen": "workspace:*",
     "@huaqiu/dsh-tool-part-search": "workspace:*",
     "@huaqiu/dsh-tool-symbol-footprint": "workspace:*",
-    "@huaqiu/dsh-ui-theme-huaqiu": "workspace:*",
+    "@huaqiu/dsh-engineering-workbench": "workspace:*",
+    "@huaqiu/dsh-green-workbench": "workspace:*",
     "@huaqiu/dsh-hardware-ui": "workspace:*",
     "@huaqiu/hardware-artifacts": "workspace:*"
   },

@@ -204,6 +204,26 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
 
+  packages/dsh-engineering-workbench:
+    devDependencies:
+      '@testing-library/react':
+        specifier: ^16.3.2
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.31)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+
+  packages/dsh-green-workbench: {}
+
   packages/dsh-hardware-ui:
     dependencies:
       occt-import-js:
@@ -590,6 +610,12 @@ importers:
       '@huaqiu/dsh-auth':
         specifier: workspace:*
         version: link:../dsh-auth
+      '@huaqiu/dsh-engineering-workbench':
+        specifier: workspace:*
+        version: link:../dsh-engineering-workbench
+      '@huaqiu/dsh-green-workbench':
+        specifier: workspace:*
+        version: link:../dsh-green-workbench
       '@huaqiu/dsh-hardware-ui':
         specifier: workspace:*
         version: link:../dsh-hardware-ui
@@ -608,9 +634,6 @@ importers:
       '@huaqiu/dsh-tool-symbol-footprint':
         specifier: workspace:*
         version: link:../dsh-tool-symbol-footprint
-      '@huaqiu/dsh-ui-theme-huaqiu':
-        specifier: workspace:*
-        version: link:../dsh-ui-theme-huaqiu
       '@huaqiu/hardware-artifacts':
         specifier: workspace:*
         version: link:../hardware-artifacts

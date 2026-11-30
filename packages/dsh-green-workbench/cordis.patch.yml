@@ -1,0 +1,3 @@
+- insert:
+    - id: huaqiu-green-workbench
+      name: '@huaqiu/dsh-green-workbench'
