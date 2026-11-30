@@ -20,7 +20,7 @@ These two plugins can be installed separately or together in the Huaqiu Windows 
 | Plugin | What appears in the workbench |
 |---|---|
 | `@huaqiu/dsh-green-workbench` 0.1.0 | The green solder-mask theme and Copperbean (铜豆), a companion in the lower sidebar. Click the beetle to open its panel and press Esc to close it. |
-| `@huaqiu/dsh-engineering-workbench` 0.2.1 | Three menu entries after Edit (编辑) open dedicated Design (设计), Review (评审), and Manufacturing (制造) pages beside the conversation. Each drawing preview can be closed independently to give its space to another drawing, the inspector, or the BOM. [Engineering plugin guide](packages/dsh-engineering-workbench/README.md) |
+| `@huaqiu/dsh-engineering-workbench` 0.3.2 | Three menu entries after Edit (编辑) open dedicated Design (设计), Review (评审), and Manufacturing (制造) pages beside the conversation. Manufacturing shows schematic BOM procurement, PCB and SMT quotes, Gerber layers, and placement text. Design opens the schematic first and can preview local STL and OBJ mechanical parts. Each drawing preview can be closed independently to give its space to another drawing, the inspector, or the BOM. [Engineering plugin guide](packages/dsh-engineering-workbench/README.md) |
 
 ## Packages
 

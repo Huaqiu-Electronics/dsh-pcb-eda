@@ -12,6 +12,26 @@ vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
 }))
 afterEach(cleanup)
 
+it('opens the schematic first, keeps board 3D navigation and returns from mechanical preview to the requested PCB', async () => {
+  const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
+  const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
+  const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
+  vi.mocked(loadProjects).mockResolvedValue({projects:[project]})
+  const props={view:'design' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
+  const app=render(<Workspace {...props}/>)
+  await screen.findByText(sheet.path)
+  expect(Array.from(app.container.querySelectorAll('.ew-tools button')).slice(0,4).map(el=>el.textContent))
+    .toEqual(['原理图','PCB','板级 3D ↗','结构件'])
+  fireEvent.click(screen.getByRole('button',{name:'板级 3D ↗'}))
+  expect(props.open).toHaveBeenCalledWith('s','hardware-engineering',{destination:'3d',path:board.path,projectPath:project.path})
+  fireEvent.click(screen.getByRole('button',{name:'结构件'}))
+  expect(screen.getByLabelText('选择模型').getAttribute('accept')).toContain('.stl')
+  expect(screen.queryByRole('button',{name:'在 KiCad 中打开 ↗'})).toBeNull()
+  app.rerender(<Workspace {...props} nav={{view:'design',path:board.path,requestId:'pcb'}}/>)
+  await screen.findByText(board.path)
+  expect(screen.queryByLabelText('选择模型')).toBeNull()
+})
+
 it('closes individual review drawings, releases both panes, and reopens only an explicitly requested file', async () => {
   const board={id:'board',kind:'pcb',title:'A',path:'/lab/A.kicad_pcb'}
   const sheet={id:'sheet',kind:'schematic',title:'A',path:'/lab/A.kicad_sch'}

@@ -6,7 +6,7 @@
  * used; no editor, no external asset URL.
  */
 import {
-  AmbientLight, Box3, Color, DirectionalLight, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
+  AmbientLight, Box3, Color, DirectionalLight, type Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer,
 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -31,23 +31,38 @@ function aborted(signal: AbortSignal): DOMException {
  * installs a listener or leaves a canvas behind.
  */
 export async function mountGlb(url: string, container: HTMLElement, options: GlbViewerOptions): Promise<MountedGlb> {
+  const gltf = await new GLTFLoader().loadAsync(url)
+  return mountModel(gltf.scene, container, options)
+}
+
+/** Takes ownership of a loaded model and its render resources. */
+export function mountModel(model: Object3D, container: HTMLElement, options: GlbViewerOptions): MountedGlb {
+  if (options.signal.aborted) {
+    disposeGltf(model)
+    throw aborted(options.signal)
+  }
+  const bounds = new Box3().setFromObject(model)
+  const center = bounds.getCenter(new Vector3())
+  const size = bounds.getSize(new Vector3())
+  if (bounds.isEmpty() || !Number.isFinite(size.lengthSq()) || size.lengthSq() === 0) {
+    disposeGltf(model)
+    throw new Error('模型中没有可预览的几何体。')
+  }
   const scene = new Scene()
   const background = new Color(options.background ?? '#111318')
   scene.background = background
 
   const camera = new PerspectiveCamera(45, 1, 0.1, 10_000)
-  const renderer = new WebGLRenderer({ antialias: true, alpha: false })
+  let renderer: WebGLRenderer
+  try {
+    renderer = new WebGLRenderer({ antialias: true, alpha: false })
+  } catch (error) {
+    disposeGltf(model)
+    throw error
+  }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
 
-  const loader = new GLTFLoader()
-  const gltf = await loader.loadAsync(url)
-  if (options.signal.aborted) {
-    disposeGltf(gltf.scene)
-    renderer.dispose()
-    throw aborted(options.signal)
-  }
-
-  scene.add(gltf.scene)
+  scene.add(model)
   scene.add(new AmbientLight(0xffffff, 1.2))
   const key = new DirectionalLight(0xffffff, 2)
   key.position.set(40, 60, 30)
@@ -56,9 +71,6 @@ export async function mountGlb(url: string, container: HTMLElement, options: Glb
   fill.position.set(-30, -20, -40)
   scene.add(fill)
 
-  const bounds = new Box3().setFromObject(gltf.scene)
-  const center = bounds.getCenter(new Vector3())
-  const size = bounds.getSize(new Vector3())
   const radius = Math.max(size.x, size.y, size.z, 0.001) / 2
   const distance = radius / Math.sin(Math.PI / 8)
 
@@ -149,7 +161,7 @@ export async function mountGlb(url: string, container: HTMLElement, options: Glb
       renderer.domElement.removeEventListener('pointercancel', onPointerUp)
       renderer.domElement.removeEventListener('wheel', onWheel)
       renderer.domElement.remove()
-      disposeGltf(gltf.scene)
+      disposeGltf(model)
       renderer.dispose()
       scene.clear()
     },

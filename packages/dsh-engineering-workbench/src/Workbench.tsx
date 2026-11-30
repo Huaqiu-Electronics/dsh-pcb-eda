@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Drawing } from './Drawings'
-import { Manufacture } from './Manufacture'
+import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
+import { Mechanical } from './Mechanical'
 import { basename, filesOf, matches, type Part } from './files'
 import { loadProjects, messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { DiscoveryInfo,HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
@@ -80,7 +81,12 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
 function Project({project,cwd,session,view,selection,request,open,draft}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
   const {boards,sheets}=filesOf(project)
   const seed = selection.project === project.path ? selection : {}
-  const [kind,setKind]=useState<Kind>(seed.kind ?? (boards.length?'pcb':'schematic'))
+  const preferSchematic = (view === 'design' && sheets.length > 0) || boards.length === 0
+  const [kind,setKind]=useState<Kind>(seed.kind ?? (preferSchematic ? 'schematic' : 'pcb'))
+  const [mechanical,setMechanical]=useState(false)
+  const [modelFile,setModelFile]=useState<File>()
+  const [manufacturingTab,setManufacturingTab]=useState<ManufacturingTab>('BOM')
+  const showMechanical = view === 'design' && mechanical
   const [boardPath,setBoard]=useState(boards.find(f=>f.path===seed.board)?.path || project.defaultBoard || (boards.length===1?boards[0]!.path:''))
   const [sheetPath,setSheet]=useState(sheets.find(f=>f.path===seed.sheet)?.path || project.rootSheet?.path || project.schematic?.path || sheets[0]?.path || '')
   const [reference,setReference]=useState(seed.reference??'')
@@ -103,6 +109,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
       const targets=[...boards,...sheets].filter(f=>matches(f.path,request.path!))
       if(targets.length!==1){setMessage('文件路径不唯一或已移除，请手动选择。');return}
       const target=targets[0]!
+      setMechanical(false)
       const targetKind = boards.includes(target) ? 'pcb' : 'schematic'
       setClosed(prev=>({...prev,[targetKind]:false}))
       if(boards.includes(target)){
@@ -116,8 +123,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     if(request.reference){next.reference=request.reference.trim().toUpperCase();setReference(next.reference)}
     Object.assign(selection,next)
   },[request,boards,sheets])
-  const showPcb=!!board && !closed.pcb && (view!=='design'||kind==='pcb')
-  const showSch=!!sheet && !closed.schematic && (view==='review'||(view==='design'&&kind==='schematic'))
+  const showPcb=!showMechanical && !!board && !closed.pcb && (view!=='design'||kind==='pcb') && (view!=='manufacture'||manufacturingTab==='BOM')
+  const showSch=!showMechanical && !!sheet && !closed.schematic && (view==='review'||(view==='design'&&kind==='schematic'))
   const hasPreview=showPcb||showSch
   useEffect(()=>{setVisited(prev=>({...prev,pcb:prev.pcb||showPcb,schematic:prev.schematic||showSch}))},[showPcb,showSch])
   const selected=parts.find(p=>p.ref.toUpperCase()===reference.toUpperCase())
@@ -134,6 +141,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   }
   function chooseReference(value:string) { setReference(value); remember({reference:value}) }
   function chooseKind(value:Kind) {
+    setMechanical(false)
     setKind(value); remember({kind:value})
     setClosed(prev=>({...prev,[value]:false}))
   }
@@ -147,23 +155,28 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     open(session,'hardware-engineering',{destination:'order',path:board.path,projectPath:project.path,schematicPath:project.rootSheet?.path||project.schematic?.path})
   }
   const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
-  return <>{view==='design' && <div className="ew-tools"><button aria-pressed={kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
-      <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>原理图</button>
+  return <>{view==='design' && <div className="ew-tools">
+      <button aria-pressed={!mechanical && kind==='schematic'} onClick={()=>chooseKind('schematic')}>原理图</button>
+      <button aria-pressed={!mechanical && kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
       <button disabled={!board} onClick={()=>open(session,'hardware-engineering',{destination:'3d',path:boardPath,projectPath:project.path})}>板级 3D ↗</button>
-      <button disabled={!inspectPath} onClick={nativeOpen}>在 KiCad 中打开 ↗</button></div>}
-    <div className="ew-files">{(['schematic','pcb'] as Kind[]).filter(type=>view!=='design'||kind===type).map(type=>{
+      <button aria-pressed={mechanical} onClick={()=>{setMessage('');setMechanical(true)}}>结构件</button>
+      {!mechanical && <button disabled={!inspectPath} onClick={nativeOpen}>在 KiCad 中打开 ↗</button>}</div>}
+    {showMechanical && <Mechanical file={modelFile} onFile={setModelFile}/>}
+    {view==='manufacture' && <nav className="ew-tools" aria-label="制造文件">{manufacturingTabs.map(tab=>
+      <button key={tab} aria-pressed={tab===manufacturingTab} onClick={()=>setManufacturingTab(tab)}>{tab}</button>)}</nav>}
+    <div className="ew-files" hidden={showMechanical}>{(['schematic','pcb'] as Kind[]).filter(type=>(view!=='design'||kind===type) && (view!=='manufacture'||manufacturingTab==='BOM'||type==='pcb')).map(type=>{
       const files=type==='pcb'?boards:sheets
       const file=type==='pcb'?board:sheet
       const action=closed[type]?'打开':'关闭'
       return <div className="ew-file-control" key={type}><label>{type==='pcb'?'板文件':'原理图'} <select value={file?.path||''} onChange={e=>selectFile(type,e.target.value)}>
         <option value="" disabled>选择文件</option>{files.map(f=><option key={f.path} value={f.path}>{basename(f.path)}</option>)}</select></label>
-        {file && (view!=='manufacture'||type==='pcb') && <button type="button" className="ew-preview-toggle"
+        {file && (view!=='manufacture'||(type==='pcb' && manufacturingTab==='BOM')) && <button type="button" className="ew-preview-toggle"
           aria-label={action+drawingNames[type]+'预览'} title={action+drawingNames[type]+'预览'}
           onClick={()=>setClosed(prev=>({...prev,[type]:!prev[type]}))}>{action}预览</button>}
       </div>
     })}</div>
     {message&&<p role="status">{message}</p>}
-    <div className="ew-content" data-preview={hasPreview}><div className="ew-main" data-manufacture={view==='manufacture'} hidden={!hasPreview&&view!=='manufacture'}>
+    <div className="ew-content" hidden={showMechanical} data-preview={hasPreview}><div className="ew-main" data-manufacture={view==='manufacture'} hidden={!hasPreview&&view!=='manufacture'}>
     <div className="ew-drawings" hidden={!hasPreview} data-review={showPcb&&showSch}>
       {(['schematic','pcb'] as Kind[]).map(type=>{
         const visible=type==='pcb'?showPcb:showSch
@@ -174,7 +187,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
           <Drawing key={file.path+'@'+(file.revision??'')} kind={type} path={file.path} session={session} cwd={cwd} onParts={type==='pcb'?rememberParts:undefined}/>
         </section>
       })}</div>
-    {view==='manufacture' && (sheet ? <Manufacture key={sheet.path+'@'+(sheet.revision??'')} path={sheet.path} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask} order={order}/> : <p>请选择原理图以读取 BOM。</p>)}
+    {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
+      path={sheet?.path || ''} board={board?.path || ''} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask} order={order}/>}
     </div>
     {view!=='manufacture' && <section className="ew-inspect"><header><strong>{view==='review'?'评审记录':'对象属性'}</strong>
       <input list={'ew-refs-'+view+'-'+session} aria-label="位号" placeholder="输入位号，如 J1" value={reference} onChange={e=>chooseReference(e.target.value)}/>
