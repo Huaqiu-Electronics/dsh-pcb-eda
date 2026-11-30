@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-green-workbench",
-  "version": "0.7.26",
+  "version": "0.7.27",
   "description": "华秋 DSH 桌面版 · 绿油工艺台与铜豆",
   "type": "module",
   "main": "./lib/index.mjs",
