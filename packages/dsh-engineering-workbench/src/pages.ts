@@ -3,7 +3,8 @@ const baseId = '@huaqiu/dsh-engineering-workbench'
 const baseKind = 'huaqiu-engineering-workbench'
 
 export const pages = {
-  design: { title: '设计', id: baseId, kind: baseKind },
+  design: { title: '电路设计', id: baseId, kind: baseKind },
+  mechanical: { title: '结构设计', id: baseId + '/mechanical', kind: baseKind + '-mechanical' },
   review: { title: '评审', id: baseId + '/review', kind: baseKind + '-review' },
   manufacture: { title: '制造', id: baseId + '/manufacture', kind: baseKind + '-manufacture' },
 } as const

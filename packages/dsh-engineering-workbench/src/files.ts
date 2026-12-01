@@ -5,6 +5,23 @@ export function filesOf(project?: Project) {
   return { sheets: [...new Map(sheets.map(s => [s.path, s])).values()], boards: project?.boards ?? [] }
 }
 export const basename = (path: string) => path.split(/[\\/]/).pop() || path
+/** Choose a production project only when the workspace layout identifies one unambiguously. */
+export function defaultCircuitProject(projects:readonly Project[],cwd:string) {
+  if(!cwd)return undefined
+  const normalize=(path:string)=>{
+    const slashes=path.replaceAll('\\','/')
+    return /^(?:[a-z]:\/|\/\/)/i.test(slashes)?slashes.toLowerCase():slashes
+  }
+  const root=normalize(cwd).replace(/\/+$/,'')+'/'
+  const candidates=projects.filter(project=>{
+    const path=normalize(project.path)
+    if(!path.startsWith(root) || !/\.kicad_pro$/i.test(path))return false
+    const dirs=path.slice(root.length).split('/').slice(0,-1)
+    return dirs.at(-1)?.toLowerCase()==='project' &&
+      !dirs.some(dir=>/^\.?candidates?(?:$|[-_.\d])/i.test(dir) || ['.history','.runtime'].includes(dir.toLowerCase()))
+  })
+  return candidates.length===1?candidates[0]:undefined
+}
 export function matches(path: string, wanted: string) {
   const normal = (s: string) => s.replaceAll('\\', '/').replace(/^\.\//, '')
   let p = normal(path), w = normal(wanted)

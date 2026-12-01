@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -8,12 +9,39 @@ import { unzipSync } from 'fflate'
 import { parseCsv, groupBomRows } from '../../hardware-artifacts/src/bom.ts'
 import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
+import { validSnapshot } from './bom-snapshot.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
 const route = '/api/v1/engineering-workbench/manufacture'
 const isLayer = name => /\.(gbr|ger|g[bt][clmops]|gko|gm\d+|g\d+|drl|xln)$/i.test(name)
 const fields = ['MPN','Mpn','Manufacturer Part Number','型号','制造商料号','Manufacturer','品牌','Huaqiu PN','华秋料号']
+const pendingSaves=new Map()
+async function readSavedBom(file){
+  let info
+  try {info=await lstat(file)} catch(e){if(e.code==='ENOENT')return null;throw e}
+  if(!info.isFile() || info.size>24*1024*1024)throw new Error('BOM 保存文件无效或过大。')
+  const saved=JSON.parse(await readFile(file,'utf8'))
+  if(!validSnapshot(saved) || typeof saved.version!=='string' || typeof saved.savedAt!=='string')throw new Error('BOM 保存文件格式无效。')
+  return saved
+}
+export async function saveBom(file,snapshot,expectedVersion){
+  if(!validSnapshot(snapshot))throw new Error('BOM 数据格式无效，请刷新并重试。')
+  const key=process.platform==='win32'?file.toLowerCase():file
+  const write=(pendingSaves.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
+    const previous=await readSavedBom(file)
+    if((previous?.version??null)!==expectedVersion)throw new Error('此 BOM 已在其他窗口更新，请重新打开后再保存。')
+    const version=randomUUID(),savedAt=new Date().toISOString()
+    const temp=file+'.'+version+'.tmp'
+    try{
+      await writeFile(temp,JSON.stringify({...snapshot,version,savedAt}),'utf8')
+      await rename(temp,file)
+    }finally{await rm(temp,{force:true})}
+    return {version,savedAt}
+  })
+  pendingSaves.set(key,write)
+  try{return await write}finally{if(pendingSaves.get(key)===write)pendingSaves.delete(key)}
+}
 
 async function exportText(service, source, kind, signal) {
   const cli = service.installations().kicad?.cli
@@ -79,7 +107,17 @@ export async function manufacture(ctx, input, signal) {
     return renderLayer(new TextDecoder().decode(files[layer.name]))
   }
   const source = await hardware.readSource({artifactPath:path, signal})
-  if (operation === 'bom' && source.kind === 'schematic') return exportText(hardware, source, 'bom', signal)
+  if (source.kind === 'schematic' && (operation==='bom' || operation==='save-bom')){
+    const file=source.path+'.hq-bom.json'
+    if(operation==='save-bom')return saveBom(file,input.snapshot,input.version)
+    let saved=null,warning=''
+    try{saved=await readSavedBom(file)}catch(e){warning='无法读取已保存的 BOM。'+e.message}
+    try{return {...await exportText(hardware,source,'bom',signal),saved,warning}}
+    catch(e){
+      if(!saved || signal.aborted)throw e
+      return {rows:saved.lines.map(l=>l.row),saved,warning:'无法重新生成原理图 BOM，当前显示上次保存的版本。'+e.message}
+    }
+  }
   if (source.kind !== 'pcb') throw new Error('请选择 PCB 文件。')
   if (operation === 'positions') return exportText(hardware, source, 'positions', signal)
   if (['pcb','smt'].includes(operation) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 100000) {

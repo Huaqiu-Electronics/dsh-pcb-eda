@@ -42,10 +42,10 @@ function readLayout():Layout {
 
 const money = (n:number, digits=2) => '¥'+n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:digits})
 interface Props {
-  rows:readonly BomRecord[]; matches:MatchTable; reference:string; quantity:number; busy:boolean
+  rows:readonly BomRecord[]; matches:MatchTable; reference:string; quantity:number; busy:boolean; saving?:boolean
   summary:ReturnType<typeof basket>; select:(ref:string)=>void; choose:(key:string,part?:Candidate)=>void
 }
-export function BomGrid({rows,matches,reference,quantity,busy,summary,select,choose}:Props) {
+export function BomGrid({rows,matches,reference,quantity,busy,saving,summary,select,choose}:Props) {
   const [layout,setLayout] = useState(readLayout)
   const [query,setQuery] = useState('')
   const [drop,setDrop] = useState<Id>()
@@ -135,7 +135,7 @@ export function BomGrid({rows,matches,reference,quantity,busy,summary,select,cho
           value:row.value,refs:<button className="ew-bom-ref" title={key} onClick={()=>select(row.references[0] || '')}>{key}</button>,
           qty:row.quantity,footprint:row.footprint,original:originalMpn(row),
           status:<span className="ew-bom-status" title={match?.error || (chosen && !price?'库存不足或缺少人民币阶梯价':status)} data-state={status}>{status}</span>,
-          mpn:!row.dnp && options.length>0 && <select aria-label={key+' 采购型号'} title={[candidate?.mpn,candidate?.package,candidate?.huaqiuPn].filter(Boolean).join(' · ')}
+          mpn:!row.dnp && options.length>0 && <select disabled={saving} aria-label={key+' 采购型号'} title={[candidate?.mpn,candidate?.package,candidate?.huaqiuPn].filter(Boolean).join(' · ')}
             value={chosen ? options.findIndex(o=>o.p===chosen) : ''} onChange={e=>choose(key,e.target.value===''?undefined:options[Number(e.target.value)]?.p)}>
             <option value="">{pending?'候选 · '+pending.p.mpn:'确认候选型号'}</option>
             {options.map(({p,price},i)=><option key={i} value={i}>{p.mpn} · {p.manufacturer} · {p.package || '封装未提供'} · {price?money(price.unit,6):'无足量人民币报价'}</option>)}</select>,

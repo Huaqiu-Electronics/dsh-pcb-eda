@@ -1,9 +1,10 @@
 export const TOOL = 'hardware_open_workbench'
 export const KIND = 'huaqiu-engineering-workbench'
-export const MODES = ['design', 'review', 'manufacture']
+export const MODES = ['design', 'mechanical', 'review', 'manufacture']
 
 export function validRequest(value) {
   return !!value && MODES.includes(value.view)
+    && (value.designTool === undefined || (value.view === 'design' && ['schematic','pcb','3d'].includes(value.designTool)))
     && (value.action === undefined || ['open','suggest'].includes(value.action))
     && [value.path, value.project, value.reference].every(s => s === undefined || (typeof s === 'string' && s.trim() && s.length <= 4096))
     && (value.path === undefined || /\.kicad_(pcb|sch)$/i.test(value.path))

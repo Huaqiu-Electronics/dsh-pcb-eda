@@ -1,4 +1,5 @@
 import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
+import type { SavedBom } from './bom-snapshot'
 
 export interface Offer {
   vendor?: string
@@ -81,11 +82,11 @@ export async function manufacturingRequest<T>(operation:string, args:Record<stri
 
 export async function readManufacturingBom(path:string, cwd:string, session:string, signal:AbortSignal) {
   try {
-    const data = await manufacturingRequest<{rows:BomRecord[]}>('bom',{path},signal)
-    return { rows:data.rows, builtIn:false }
+    const data = await manufacturingRequest<{rows:BomRecord[];saved?:SavedBom;warning?:string}>('bom',{path},signal)
+    return { ...data, builtIn:false }
   } catch (error) {
     if (!(error instanceof MissingManufacturingRoute) || signal.aborted) throw error
     const data = await loadBom(path,{cwd,session,signal})
-    return { rows:data.rows, builtIn:true }
+    return { rows:data.rows, saved:undefined, warning:undefined, builtIn:true }
   }
 }

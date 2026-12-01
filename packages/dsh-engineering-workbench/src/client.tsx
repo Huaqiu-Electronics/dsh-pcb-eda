@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views } from './pages'
+import { Mechanical, type WorkspaceModels } from './Mechanical'
+import { ToolRail, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 
-export const inject = ['slots','sidebarRight','sidebarRightTabs','sessions','conversation']
+export const inject = ['slots','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
 type UseNodes=(read:(s:{nodes?:unknown[]; legacy?:{nodes?:unknown[]}}|undefined)=>unknown[])=>unknown[]
 interface HeaderProps {sessionId:string; useChat?:UseNodes; useSession?:UseNodes; open:Face['open']}
@@ -38,6 +40,7 @@ interface Client {
   slots:{inject:(name:string,cb:()=>()=>void)=>()=>void;register:(spec:Record<string,unknown>,body:unknown)=>()=>void}
   sidebarRightTabs:{register:(def:Record<string,unknown>)=>()=>void}
   sidebarRight:{mounted:MountedSession;openTab:(kind:string,opts:Record<string,unknown>)=>void}
+  remote?:{workspaceFiles:WorkspaceModels}
   sessions:{binding:(id:string)=>object}
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
@@ -57,6 +60,16 @@ export function apply(ctx:Client) {
     if (!selection) { selection = {}; selections.set(binding, selection) }
     return selection
   }
+  function activateTool(session:string,tool:RailTool) {
+    const selected=selectionFor(session)
+    const view=tool==='review'||tool==='manufacture'||tool==='mechanical'?tool:'design'
+    const path=tool==='schematic'?selected.sheet:tool==='mechanical'?undefined:selected.board
+    open(session,pages[view].kind,{view,project:selected.project,path,
+      designTool:view==='design'?tool:undefined,requestId:crypto.randomUUID()})
+  }
+  ctx.effect(()=>ctx.slots.inject('shell.overlay',()=>ctx.slots.register({
+    name:'shell.overlay',id:'engineering-tool-rail',order:60,inject:()=>({mounted:ctx.sidebarRight.mounted,activate:activateTool}),
+  },ToolRail)), 'engineering tool rail')
   for (const [index, view] of views.entries()) {
     const {id, kind, title} = pages[view]
     ctx.effect(() => ctx.sidebarRightTabs.register({
@@ -64,8 +77,8 @@ export function apply(ctx:Client) {
       guide: [{id:'open', order:15+index, title:() => title, icon:() => <span aria-hidden="true">▤</span>}],
     }), 'engineering tab: ' + view)
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-      name:'sidebar.right.pane.tab', key:id, inject:() => ({open, draft, view, selectionFor}),
-    }, Workbench)), 'engineering page: ' + view)
+      name:'sidebar.right.pane.tab', key:id, inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:{open, draft, view, selectionFor},
+    }, view==='mechanical'?Mechanical:Workbench)), 'engineering page: ' + view)
   }
   ctx.effect(() => installCaptionMenu(ctx.sidebarRight.mounted, (session, view) => {
     open(session, pages[view].kind)

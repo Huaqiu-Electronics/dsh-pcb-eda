@@ -12,7 +12,22 @@ vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
 }))
 afterEach(cleanup)
 
-it('opens the schematic first, keeps board 3D navigation and returns from mechanical preview to the requested PCB', async () => {
+it('waits for the chosen board when a rail 3D request has no default board', async () => {
+  const boards=['Main','Power'].map(name=>({id:name,kind:'pcb',title:name,path:'/lab/'+name+'.kicad_pcb'}))
+  const project={name:'Robot',path:'/lab/Robot.kicad_pro',boards}
+  vi.mocked(loadProjects).mockResolvedValue({projects:[project]})
+  const open=vi.fn()
+  render(<Workspace cwd="/lab" session="robot" view="design" selection={{}} open={open} draft={vi.fn()}
+    nav={{view:'design',designTool:'3d',requestId:'open-board'}}/>)
+  await screen.findByText('请选择要在 3D 中查看的板文件。')
+  expect(open).not.toHaveBeenCalled()
+  fireEvent.change(screen.getByLabelText('板文件'),{target:{value:boards[1]!.path}})
+  expect(open).toHaveBeenCalledExactlyOnceWith('robot','hardware-engineering',{
+    destination:'3d',path:boards[1]!.path,projectPath:project.path,
+  })
+})
+
+it('opens the schematic first, keeps board 3D navigation and navigates to the requested PCB', async () => {
   const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
   const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
   const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
@@ -21,12 +36,10 @@ it('opens the schematic first, keeps board 3D navigation and returns from mechan
   const app=render(<Workspace {...props}/>)
   await screen.findByText(sheet.path)
   expect(Array.from(app.container.querySelectorAll('.ew-tools button')).slice(0,4).map(el=>el.textContent))
-    .toEqual(['原理图','PCB','板级 3D ↗','结构件'])
+    .toEqual(['原理图','PCB','板级 3D ↗','在 KiCad 中打开 ↗'])
   fireEvent.click(screen.getByRole('button',{name:'板级 3D ↗'}))
   expect(props.open).toHaveBeenCalledWith('s','hardware-engineering',{destination:'3d',path:board.path,projectPath:project.path})
-  fireEvent.click(screen.getByRole('button',{name:'结构件'}))
-  expect(screen.getByLabelText('选择模型').getAttribute('accept')).toContain('.stl')
-  expect(screen.queryByRole('button',{name:'在 KiCad 中打开 ↗'})).toBeNull()
+  expect(screen.queryByRole('button',{name:'结构件'})).toBeNull()
   app.rerender(<Workspace {...props} nav={{view:'design',path:board.path,requestId:'pcb'}}/>)
   await screen.findByText(board.path)
   expect(screen.queryByLabelText('选择模型')).toBeNull()
@@ -78,4 +91,34 @@ it('opens the named project, file and component and retains them after an ambigu
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','当前工作区未找到指定文件或工程。')
   expect(screen.getByRole('region',{name:'评审'})).toBeTruthy()
   expect(screen.getAllByTestId('file')[1].textContent).toBe('/lab/beta/main.kicad_pcb')
+})
+
+it('defaults Design to the workspace project folder, keeps a manual choice on refresh and honors navigation', async () => {
+  const cwd='C:/work/gdspider1'
+  function project(dir:string) {
+    const prefix=(cwd+'/'+dir+'/gdspider').replaceAll('/','\\')
+    return {name:'gdspider',path:prefix+'.kicad_pro',rootSheet:{id:dir,kind:'schematic',title:'main',path:prefix+'.kicad_sch'}}
+  }
+  const draft=project('designs/gdspider/.candidate/a6/project')
+  const routed=project('designs/gdspider/pcb-tools/a6r2')
+  const release=project('designs/gdspider/project')
+  vi.mocked(loadProjects).mockResolvedValue({cwd,projects:[draft,routed,release]})
+  const props={view:'design' as const,selection:{},cwd,session:'s',open:vi.fn(),draft:vi.fn()}
+  const app=render(<Workspace {...props}/>)
+  const chosen=await screen.findByLabelText('当前工程') as HTMLSelectElement
+  expect(chosen.value).toBe(release.path)
+  expect(screen.getByTestId('file').textContent).toBe(release.rootSheet.path)
+  fireEvent.change(chosen,{target:{value:routed.path}})
+  fireEvent.click(screen.getByText('刷新'))
+  await waitFor(()=>expect(chosen.value).toBe(routed.path))
+  app.rerender(<Workspace {...props} nav={{view:'design',project:draft.path,requestId:'explicit'}}/>)
+  await waitFor(()=>expect(chosen.value).toBe(draft.path))
+})
+
+it('keeps the project picker when two independent designs have production project folders',async()=>{
+  const cwd='/lab'
+  const projects=['a','b'].map(name=>({name,path:cwd+'/designs/'+name+'/project/'+name+'.kicad_pro'}))
+  vi.mocked(loadProjects).mockResolvedValue({cwd,projects})
+  render(<Workspace view="design" selection={{}} cwd={cwd} session="s" open={vi.fn()} draft={vi.fn()}/>)
+  expect((await screen.findByLabelText('当前工程') as HTMLSelectElement).value).toBe('')
 })
