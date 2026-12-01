@@ -14,13 +14,31 @@ interface StubHost {
   readonly registered: string[]
   readonly provided: string[]
   readonly effects: string[]
+  readonly prompts: (() => string)[]
 }
 
-function mount(options: { tools?: boolean; webServer?: boolean } = {}): StubHost {
+function mount(options: {
+  tools?: boolean
+  webServer?: boolean
+  /** Profile the launcher booted, i.e. the host context's deployment fact. */
+  profile?: string
+  /** Capture the agent-prompt blocks this plugin contributes. */
+  prompt?: boolean
+} = {}): StubHost {
   const registered: string[] = []
   const provided: string[] = []
   const effects: string[] = []
+  const prompts: (() => string)[] = []
   const services: Record<string, unknown> = {}
+  if (options.profile !== undefined) services.profileContext = { name: options.profile }
+  if (options.prompt === true) {
+    services.systemPrompt = {
+      context: (entry: { text: string | (() => string) }) => {
+        prompts.push(typeof entry.text === 'function' ? entry.text : () => entry.text as string)
+        return (): void => {}
+      },
+    }
+  }
   if (options.tools !== false) {
     services.tools = {
       register: (tool: { readonly name: string }) => {
@@ -42,9 +60,11 @@ function mount(options: { tools?: boolean; webServer?: boolean } = {}): StubHost
       void fn()
     },
     ...(options.webServer === true ? { webServer: services.webServer } : {}),
+    // The prompt seat is a ctx property, not a `get()` service.
+    ...(options.prompt === true ? { systemPrompt: services.systemPrompt } : {}),
   }
   apply(ctx as unknown as Parameters<typeof apply>[0], {})
-  return { registered, provided, effects }
+  return { registered, provided, effects, prompts }
 }
 
 describe('profile wiring', () => {
@@ -66,5 +86,32 @@ describe('profile wiring', () => {
     const host = mount({ webServer: true })
     expect(host.registered).toEqual(hardwareToolNames())
     expect(host.effects).toContain('hardware-artifacts: local read/launch routes')
+  })
+})
+
+describe('host context', () => {
+  it('publishes the deployment and tells the agent the user machine is reachable', () => {
+    const host = mount({ profile: 'desktop', prompt: true })
+    expect(host.provided).toContain('host')
+    const text = host.prompts[0]!()
+    expect(text).toContain('deployment: desktop')
+    expect(text).toContain('local_filesystem: true')
+    expect(text).toContain('local_process_execution: true')
+  })
+
+  it('does not claim the user machine on a server deployment', () => {
+    const host = mount({ profile: 'web', prompt: true })
+    const text = host.prompts[0]!()
+    expect(text).toContain('deployment: server')
+    expect(text).toContain('local_filesystem: false')
+    expect(text).toContain('local_process_execution: false')
+    expect(text).toContain('KiCad:')
+  })
+
+  it('still contributes the installation block when no deployment is known', () => {
+    const host = mount({ prompt: true })
+    expect(host.provided).not.toContain('host')
+    expect(host.prompts[0]!()).toContain('KiCad:')
+    expect(host.prompts[0]!()).not.toContain('deployment:')
   })
 })

@@ -16,6 +16,10 @@ it('routes new tool results to their active session and leaves suggestions for t
   const openTab = vi.fn()
   apply({
     effect: fn => {fn()},
+    // No host services in this fake: the plugin falls back to installing its
+    // caption observer, which is a no-op without a desktop caption.
+    get: () => undefined,
+    provide: () => {},
     slots: {
       inject: (_key, fn) => fn(),
       register: (spec, component) => {

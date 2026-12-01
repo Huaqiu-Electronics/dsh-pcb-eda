@@ -262,10 +262,13 @@ describe('desktop shell handle', () => {
     return { run: () => handler?.() ?? false, registered: () => handler !== undefined }
   }
 
-  function applyWithPanel(panel: boolean): { opens: Open[]; dispose: () => void } {
+  function applyWithPanel(panel: boolean, shell: 'desktop' | 'web' = 'desktop'): { opens: Open[]; dispose: () => void } {
     const opens: Open[] = []
     const disposers: (() => void)[] = []
     const context = {
+      // The client composition's shell fact; only a desktop shell owns the
+      // preload bridge this handle registers into.
+      get: (name: string) => name === 'hostShell' ? shell : undefined,
       slots: {
         inject: (_key: string, callback: () => () => void) => {
           const dispose = callback()
@@ -309,6 +312,14 @@ describe('desktop shell handle', () => {
     const plugin = applyWithPanel(false)
     expect(desktop.run()).toBe(false)
     expect(plugin.opens).toEqual([])
+    plugin.dispose()
+  })
+
+  it('leaves the bridge alone in a browser shell, even if a global looks like one', () => {
+    const desktop = stubDesktop()
+    const plugin = applyWithPanel(true, 'web')
+    expect(desktop.registered()).toBe(false)
+    expect(desktop.run()).toBe(false)
     plugin.dispose()
   })
 })

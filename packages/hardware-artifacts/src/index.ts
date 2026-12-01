@@ -7,6 +7,8 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
+import { provideHost } from '@huaqiu/dsh-plugin-utils'
+import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
 import Schema from '@deepseek-ai/schemastery'
 import { createHardwareHandler, HARDWARE_ROUTE_PREFIX } from './routes.js'
 import { HardwareArtifactService } from './service.js'
@@ -158,6 +160,17 @@ interface SystemPromptFace {
 }
 
 export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}): void {
+  /**
+   * Which deployment this backend is, from the launcher's own profile fact.
+   *
+   * Optional: a unit-test host (or an embedder that never booted a dsh profile)
+   * has no deployment to report, and the plugin still works — it just cannot
+   * tell the agent what the user's machine can do. Publishing it lets sibling
+   * rows read `ctx.host` instead of deriving it again.
+   */
+  const host = optionalServerHostOf(ctx)
+  if (host !== undefined) provideHost(ctx, host)
+
   /**
    * Read one optional host service without declaring it in `inject`.
    *
@@ -320,7 +333,7 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
       name: 'hardware-environment',
       order: 42,
       interpolate: false,
-      text: () => service.environmentText(),
+      text: () => service.environmentText(undefined, host),
     }), 'hardware-artifacts: compact agent environment')
   }
 }

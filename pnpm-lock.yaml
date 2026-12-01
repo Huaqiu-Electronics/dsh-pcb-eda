@@ -205,6 +205,10 @@ importers:
         version: 18.3.1(react@18.3.1)
 
   packages/dsh-engineering-workbench:
+    dependencies:
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
     devDependencies:
       '@testing-library/react':
         specifier: ^16.3.2
@@ -260,6 +264,9 @@ importers:
 
   packages/dsh-hardware-ui:
     dependencies:
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
       occt-import-js:
         specifier: 0.0.23
         version: 0.0.23
@@ -628,6 +635,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: ^3.18.1
         version: 3.18.5
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
       fflate:
         specifier: ^0.8.2
         version: 0.8.3

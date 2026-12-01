@@ -65,6 +65,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@huaqiu/dsh-plugin-utils": "workspace:*",
     "occt-import-js": "0.0.23"
   }
 }

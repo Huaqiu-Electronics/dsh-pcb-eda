@@ -20,6 +20,7 @@ import {
   type BoardFacts,
 } from './order.js'
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
+import type { ServerHostContext } from '@huaqiu/dsh-plugin-utils'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
 import {
   DEFAULT_QUOTE_QUANTITY, parsePcbQuote, parseSmtQuote, pcbQuoteForm, smtQuoteForm,
@@ -857,15 +858,24 @@ export class HardwareArtifactService {
    * which formats each application verifiably opens, and where the user changes
    * the setting.
    * @param current - discovery scope to describe, when one applies.
+   * @param host - deployment the launcher booted, when a host context is mounted.
    * @returns the `<hardware_environment>` block for the system prompt.
    */
-  environmentText(current?: DiscoveryResult): string {
+  environmentText(current?: DiscoveryResult, host?: ServerHostContext): string {
     const installed = this.installations()
     // The prompt has no session of its own; speaking for the only scope that
     // ever discovered is honest, and with several open workspaces it says
     // nothing rather than naming another session's project.
     const scope = current ?? this.soleDiscovery()
     const lines = ['<hardware_environment>']
+    // An installation on a server deployment is not on the user's machine: the
+    // agent must ask the Host to launch it, and must not claim local files.
+    if (host !== undefined) {
+      lines.push('host:')
+      lines.push(`  deployment: ${host.deployment}`)
+      lines.push(`  local_filesystem: ${String(host.capabilities.localFilesystem)}`)
+      lines.push(`  local_process_execution: ${String(host.capabilities.localProcessExecution)}`)
+    }
     lines.push('KiCad:')
     lines.push(`  configured: ${String(installed.kicad.configured)}`)
     if (installed.kicad.version !== undefined) lines.push(`  version: ${installed.kicad.version}`)

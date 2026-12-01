@@ -6,6 +6,8 @@ import { Mechanical, type WorkspaceModels } from './Mechanical'
 import { ToolRail, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
+import { provideHost } from '@huaqiu/dsh-plugin-utils'
+import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 
 export const inject = ['slots','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
@@ -41,6 +43,8 @@ interface Client {
   sidebarRightTabs:{register:(def:Record<string,unknown>)=>()=>void}
   sidebarRight:{mounted:MountedSession;openTab:(kind:string,opts:Record<string,unknown>)=>void}
   remote?:{workspaceFiles:WorkspaceModels}
+  get:(name:string)=>unknown
+  provide:(name:string,value:unknown)=>void
   sessions:{binding:(id:string)=>object}
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
@@ -80,9 +84,16 @@ export function apply(ctx:Client) {
       name:'sidebar.right.pane.tab', key:id, inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:{open, draft, view, selectionFor},
     }, view==='mechanical'?Mechanical:Workbench)), 'engineering page: ' + view)
   }
-  ctx.effect(() => installCaptionMenu(ctx.sidebarRight.mounted, (session, view) => {
-    open(session, pages[view].kind)
-  }), 'engineering caption menu')
+  // The Windows caption is a desktop-shell surface: in a browser the installer
+  // would watch for a menubar that can never appear. The shell fact says which
+  // one we are, and publishing it lets later rows read `ctx.host`.
+  const host = optionalClientHostOf(ctx)
+  if (host !== undefined) provideHost(ctx, host)
+  if (host?.shell !== 'web') {
+    ctx.effect(() => installCaptionMenu(ctx.sidebarRight.mounted, (session, view) => {
+      open(session, pages[view].kind)
+    }), 'engineering caption menu')
+  }
   ctx.effect(()=>ctx.slots.inject('conversation.session.header.actions',()=>ctx.slots.register({
     name:'conversation.session.header.actions',id:'engineering-workbench-launch',order:60,inject:()=>({open}),
   },(p:HeaderProps)=><ConversationNavigation key={p.sessionId} {...p}/>)), 'engineering workbench launcher')

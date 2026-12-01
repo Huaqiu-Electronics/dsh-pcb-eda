@@ -22,6 +22,7 @@
  * scope"). The viewer's two session-scope seats — body and title — deliberately
  * share the viewer handle: one viewer, one destination.
  */
+import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from './components.js'
 import { PlaceOrderBody } from './place-order.js'
 import { ToolchainIndicator, ToolchainToastHost } from './toolchain-view.js'
@@ -95,6 +96,8 @@ interface ClientContext {
   }
   /** DSH's locale service; optional so a Host without it still gets the panel. */
   readonly locale?: CopyLocale
+  /** Cordis service lookup; the host-context helper reads the shell fact from it. */
+  readonly get?: (name: string) => unknown
   readonly sidebarRight?: {
     openTab(kind: string, options?: {
       params?: Readonly<Record<string, unknown>>
@@ -346,7 +349,11 @@ export function apply(ctx: ClientContext): void {
   // (`dshDesktop.registerPlaceOrder`) and the caption entry runs whatever is
   // registered, so the menu never reaches into business logic. Leaving the
   // registration behind when the plugin unloads keeps "not loaded" honest.
-  if (typeof window !== 'undefined') {
+  //
+  // The shell fact decides whether that handshake exists at all: probing the
+  // preload global here would make this plugin a second detector of its host.
+  const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
+  if (typeof window !== 'undefined' && host?.capabilities.desktopBridge === true) {
     effect(() => {
       const unregister = window.dshDesktop?.registerPlaceOrder?.(() => controller.placeOrder())
       return () => { unregister?.() }

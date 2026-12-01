@@ -26,6 +26,9 @@ export default defineConfig([
       alwaysBundle: [
         /^@huaqiu\/(ecad-renderer|ecad-viewer-app)(\/|$)/,
         /^@huaqiu\/kicad-sexpr-parser(\/|$)/,
+        // Host-context helpers: the ModuleLoader can only require the platform's
+        // own modules, so a workspace package left external would be unresolvable.
+        /^@huaqiu\/dsh-plugin-utils(\/|$)/,
         // The STEP reader's emscripten glue. Its `.wasm` is fetched from the
         // host route at runtime, but the JS half must ride inside the bundle:
         // the ModuleLoader can only require the platform's own modules.
