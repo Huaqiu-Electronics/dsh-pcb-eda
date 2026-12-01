@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The panel as the user meets it: one header at the top carrying the five
- * destinations, and an empty destination that says what is missing and how to
- * get it.
+ * The panel as the user meets it: one header at the top naming the destination
+ * the tab was opened at, and an empty destination that says what is missing and
+ * how to get it.
  *
  * These are DOM assertions rather than screenshots: the shape of the panel is
  * the claim (header first, nothing above it, one centred placeholder), and it is
@@ -25,7 +25,7 @@ vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class {} }))
 // `act` warns loudly in 18.3 unless the environment opts in.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-import { HardwareViewerBody, type HardwareProps } from '../src/client/components.js'
+import { HardwareViewerBody, HardwareViewerTitle, type HardwareProps } from '../src/client/components.js'
 import { COPY } from '../src/client/copy.js'
 import type { DiscoveryInfo, HardwareState, ViewerNavigationParams } from '../src/client/model.js'
 
@@ -99,7 +99,7 @@ async function mount(state: HardwareState, params: ViewerNavigationParams, confi
 }
 
 describe('viewer panel header', () => {
-  it('is the panel’s first row, carrying the five destinations in order', async () => {
+  it('is the panel’s first row, naming the one destination this tab serves', async () => {
     const { root, panel } = await mount(
       { activeDestination: 'pcb', revision: 1, discovery: BOARD_LESS },
       { destination: 'pcb', navigationRevision: 1 },
@@ -108,11 +108,47 @@ describe('viewer panel header', () => {
     // The first child is the keyframes <style>; the header is the first row.
     const row = header?.tagName === 'STYLE' ? panel.children[1] : header
     expect(row?.hasAttribute('data-hardware-header')).toBe(true)
-    const labels = [...(row?.querySelectorAll('[data-destination]') ?? [])].map(node => node.textContent)
-    expect(labels).toEqual(['原理图', 'PCB', 'BOM', '3D 模型', '下单'])
-    // Nothing above it: no tab strip, no second navigator inside the body.
-    expect(panel.querySelector('[data-hardware-nav]')).toBeNull()
+    // No destination control anywhere: the page shows one destination, and every
+    // other destination is reached from its own entry point outside the panel.
+    expect(panel.querySelectorAll('[data-destination]')).toHaveLength(0)
+    expect(panel.querySelector('[data-hardware-destinations]')).toBeNull()
+    const title = row?.querySelector('[data-hardware-title]')
+    expect(title?.getAttribute('data-hardware-title')).toBe('pcb')
+    expect(title?.textContent).toBe(COPY.destinations.pcb)
     await act(async () => { root.unmount() })
+  })
+})
+
+describe('viewer tab title', () => {
+  /**
+   * Mount the chip title over a store snapshot and a tab record.
+   * @param destination - the destination the store holds.
+   * @param navigation - what the tab record carries.
+   * @returns the chip element's text.
+   */
+  async function chip(destination: HardwareState['activeDestination'], navigation: ViewerNavigationParams | undefined): Promise<string> {
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(<HardwareViewerTitle
+        useStore={selector => selector({ activeDestination: destination, revision: 1 })}
+        useTabInfo={navigation === undefined
+          ? () => ({ tab: { id: 'tab1', navigation: {} } })
+          : () => ({ tab: { id: 'tab1', navigation: { params: navigation as unknown as Record<string, unknown>, revision: 1 } } })}
+      />)
+    })
+    const text = container.textContent ?? ''
+    await act(async () => { root.unmount() })
+    return text
+  }
+
+  it('names the destination the tab was navigated to', async () => {
+    expect(await chip('pcb', { destination: '3d', navigationRevision: 2 })).toBe(COPY.destinations['3d'])
+  })
+
+  it('falls back to the store for a page that carries no navigation yet', async () => {
+    expect(await chip('bom', undefined)).toBe(COPY.destinations.bom)
   })
 })
 

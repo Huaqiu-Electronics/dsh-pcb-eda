@@ -87,8 +87,10 @@ describe('client slot registrations', () => {
     const { registrations, tabTypes, context } = fakeContext()
     apply(context)
     expect(registrations.map(entry => entry.name)).toEqual([
-      // The product page, the order page tab body, and the Place Order view.
+      // The product page, its live chip title, the order page tab body, and the
+      // Place Order view.
       'sidebar.right.pane.tab',
+      'sidebar.right.pane.tab.title',
       'sidebar.right.pane.tab',
       'sidebar.right.pane.tab',
       'settings.section',
@@ -111,7 +113,8 @@ describe('client slot registrations', () => {
     // conversation would be a duplicate, so the seat is gone.
     expect(registrations.map(entry => entry.name)).not.toContain('conversation.header.leading')
     expect(registrations[0]?.key).toBe(HARDWARE_TAB_ID)
-    expect(registrations[2]?.key).toBe(PLACE_ORDER_TAB_ID)
+    expect(registrations[1]?.key).toBe(HARDWARE_TAB_ID)
+    expect(registrations[3]?.key).toBe(PLACE_ORDER_TAB_ID)
     expect(tabTypes).toHaveLength(3)
     // The order page is its own tab type so one order never replaces another.
     expect(tabTypes[0]).toMatchObject({ kind: 'hardware-order', multiple: true })
@@ -141,10 +144,16 @@ describe('client slot registrations', () => {
   it('never mounts one store handle in two scopes', () => {
     const { registrations, context } = fakeContext()
     apply(context)
-    const [viewer, settings] = registrations
+    const viewer = registrations.find(entry => entry.name === 'sidebar.right.pane.tab' && entry.key === HARDWARE_TAB_ID)
+    const title = registrations.find(entry => entry.name === 'sidebar.right.pane.tab.title' && entry.key === HARDWARE_TAB_ID)
+    const settings = registrations.find(entry => entry.name === 'settings.section')
     // The session seat and the root seat must not share an instance.
     expect(viewer?.store).toBeDefined()
     expect(viewer?.store).not.toBe(settings?.store)
+    // The body and its chip title are one viewer, so they read one handle — both
+    // seats are `session` scope, which is all the "one handle, one scope" rule
+    // asks for.
+    expect(title?.store).toBe(viewer?.store)
   })
 
   it('registers both document hand-offs on one seat, one application each', () => {
@@ -172,8 +181,9 @@ describe('client slot registrations', () => {
   it('delivers the controller verbatim instead of a hooks compartment', () => {
     const { registrations, context } = fakeContext()
     apply(context)
-    // The watcher injects nothing; the product seats carry the controller.
-    for (const registration of registrations.filter(entry => entry.store !== undefined)) {
+    // The watcher injects nothing; the product seats carry the controller. The
+    // chip title reads the store alone and asks the controller for nothing.
+    for (const registration of registrations.filter(entry => entry.inject !== undefined && entry.store !== undefined)) {
       const face = registration.inject?.()
       expect(face).toBeDefined()
       // A `hooks` member would be rebound into `use<Name>` selector hooks and

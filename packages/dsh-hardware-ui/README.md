@@ -4,15 +4,22 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
 
 ## What it contributes
 
-- **Five** persistent engineering destinations in `conversation.header.leading`:
-  Schematic, PCB, BOM, 3D CAD and Order Placing. DFM is out of scope for this
-  POC and no mechanical-model destination exists; `mechanical[]` may still
-  appear in a manifest for agent context, but it never drives the viewer.
-- One `keepMounted` right-panel tab (`hardware-engineering`) that renders the
-  selected artifact from its **saved** file: schematic and PCB through
+- **Five** persistent engineering destinations — Schematic, PCB, BOM, 3D CAD and
+  Order Placing — reached from the entry points that own them (the workbench
+  toolbar and its pages, the desktop Place Order menu, the agent). The panel does
+  not navigate between them: each entry point opens the panel at the destination
+  it means. DFM is out of scope for this POC and no mechanical-model destination
+  exists; `mechanical[]` may still appear in a manifest for agent context, but it
+  never drives the viewer.
+- One `keepMounted` right-panel tab (`hardware-engineering`) that shows the one
+  destination it was opened at, filling the panel, and renders that
+  destination's artifact from its **saved** file: schematic and PCB through
   `@huaqiu/ecad-renderer`, 3D through the host-generated PCB GLB in Three.js,
   BOM from the host's KiCad BOM projection, plus deterministic selectors,
-  explicit loading/error states and the canonical artifact identity.
+  explicit loading/error states and the canonical artifact identity. The tab
+  chip is titled with the destination through the `sidebar.right.pane.tab.title`
+  seat, because a type's `title(address)` is captured at open time and a later
+  navigation only reveals the tab it already found.
 - **Open in KiCad** lives in the viewer header and carries the exact resolved
   artifact (schematic → eeschema, PCB and 3D → pcbnew). There is no
   conversation-level native action: that seat could never resolve which artifact
@@ -41,8 +48,8 @@ keeps them out of the Desktop runtime closure.
 
 | Seat | Purpose |
 |---|---|
-| `conversation.header.leading` | one product navigation occupant |
-| `sidebar.right.pane.tab` | artifact viewer body (`keepMounted`) |
+| `sidebar.right.pane.tab` | artifact viewer body (`keepMounted`), one destination at a time |
+| `sidebar.right.pane.tab.title` | the viewer's live chip title: the destination on screen |
 | `settings.section` | CAD installation settings |
 
 No DSH core change and no new runtime is required.

@@ -27,7 +27,7 @@ import { COPY, issueText } from './copy.js'
 import { messageOf } from './transport.js'
 import {
   buttonStyle, C, cardStyle, disabled, DOT_COLORS, dotStyle, INPUT, MUTED, MONO, MONO_TEXT,
-  pillStyle, R,
+  pillStyle,
 } from './theme.js'
 
 type UseStore = <S>(selector: (state: HardwareState) => S) => S
@@ -75,29 +75,29 @@ const useEmptyTab = (): TabInfo => EMPTY_TAB
 
 const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0 }
 
-const NAV_ITEM: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: R.md,
-  border: '1px solid transparent', background: 'transparent', color: C.text2,
-  cursor: 'pointer', font: 'inherit', fontSize: 11.5, whiteSpace: 'nowrap', flex: '0 0 auto',
-  transition: 'background 120ms ease, color 120ms ease, border-color 120ms ease',
-}
-const NAV_ITEM_ACTIVE: CSSProperties = {
-  ...NAV_ITEM,
-  color: C.text,
-  background: C.card,
-  border: `1px solid ${C.border}`,
-}
 const PANEL_ROOT: CSSProperties = {
   display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0,
   boxSizing: 'border-box', background: C.base, color: C.text,
 }
 /**
- * The panel's top edge.
+ * The panel's top edge: which destination this tab serves, and the one document
+ * action that hands the artifact on screen to its native application.
  *
- * The tab strip that used to sit here is gone: this page's destination switches
- * ARE the panel's header. The right padding is the room the host lays its two
- * panel controls (full screen, collapse) over — both rows are 38px, so the
- * buttons centre on this row's centre line.
+ * The destination strip that used to sit here is gone. Each destination now has
+ * its own entry point outside this panel — the toolbar here, the Place Order
+ * entry in the desktop menu, the workbench pages that navigate to their own 3D
+ * model or order page — and each of them opens THIS tab at the destination it
+ * means. A strip of five inside a page that shows exactly one was therefore a
+ * second, divergent navigation: the panel never offered anything the caller who
+ * opened it did not already ask for.
+ *
+ * What is left is the viewer's own title — the same string the shell's tab chip
+ * shows — so the page still says which destination it is without offering to
+ * become another.
+ *
+ * The right padding is the room the host lays its two panel controls (full
+ * screen, collapse) over — both rows are 38px, so the buttons centre on this
+ * row's centre line.
  */
 const HEADER: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
@@ -108,7 +108,12 @@ const HEADER: CSSProperties = {
   height: 38, boxSizing: 'border-box', padding: '0 76px 0 10px',
   background: C.panel, borderBottom: `1px solid ${C.border}`, flex: '0 0 auto', minWidth: 0,
 }
-const STRIP_GROUP: CSSProperties = { ...ROW, gap: 2, flexWrap: 'nowrap', overflowX: 'auto', minWidth: 0 }
+/** The viewer's title: the destination dot, then its name. */
+const TITLE: CSSProperties = { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: '1 1 auto' }
+const TITLE_TEXT: CSSProperties = {
+  fontSize: 12, fontWeight: 600, color: C.text,
+  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0,
+}
 const META: CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
   padding: '4px 10px', background: C.base, borderBottom: `1px solid ${C.borderSoft}`,
@@ -292,30 +297,20 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
   const selectedProject = discovery?.selected
   const kicadConfigured = installed?.kicad?.configured ?? false
   const notice = (message: string): void => { actions.setNotice(message) }
-  const go = (destination: HardwareDestination): void => {
-    actions.setActive(destination)
-    openDestination(destination, destination === 'schematic' || destination === 'bom' ? schematicPath : pcbPath)
-  }
 
+  // No destination control: this tab is opened at one destination by whoever
+  // opened it, and every destination has an entry point of its own out there.
+  // The header keeps its name in view — the same name the shell's tab chip
+  // carries — plus the one document action that belongs to what is on screen.
   const header = createElement(
     'div',
-    { style: HEADER, 'data-hardware-header': true, 'data-hardware-destinations': true },
+    { style: HEADER, 'data-hardware-header': true },
     createElement(
       'div',
-      { style: STRIP_GROUP },
-      ...DESTINATIONS.map(destination => createElement(
-        'button',
-        {
-          key: destination, type: 'button',
-          style: destination === active ? { ...NAV_ITEM_ACTIVE, fontSize: 11 } : { ...NAV_ITEM, fontSize: 11 },
-          'aria-pressed': destination === active,
-          'data-destination': destination,
-          title: DESTINATION_LABELS[destination],
-          onClick: () => { go(destination) },
-        },
-        createElement('span', { style: dotStyle(DOT_COLORS[destination], 6) }),
-        DESTINATION_LABELS[destination],
-      )),
+      { style: TITLE },
+      createElement('span', { style: dotStyle(DOT_COLORS[active], 6), 'aria-hidden': true }),
+      createElement('span', { style: TITLE_TEXT, 'data-hardware-title': active, title: DESTINATION_LABELS[active] },
+        DESTINATION_LABELS[active]),
     ),
     nativeAction(active, artifact, kicadConfigured, notice, openNative),
   )
@@ -448,6 +443,30 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
               }, missing.guidance)]))]),
     ),
   )
+}
+
+/** What the viewer's tab-chip title reads: the session store and the tab's navigation. */
+export type HardwareViewerTitleProps = Pick<SlotProps, 'useStore' | 'useTabInfo'>
+
+/**
+ * The viewer's title, as the shell's tab chip (and a floating panel's header)
+ * draws it: the destination this tab is showing.
+ *
+ * It cannot come from the tab type's `title(address)`: that string is captured
+ * once, when the tab is created, and every later navigation only reveals and
+ * focuses the tab it already found — the chip would keep announcing whichever
+ * destination the tab was first opened on. So the navigation the tab currently
+ * carries wins, and the store answers for a tab whose body has not mounted yet
+ * (a restored layout, or the default page seeded by an expansion): both agree as
+ * soon as the body adopts that navigation.
+ */
+export function HardwareViewerTitle(props: HardwareViewerTitleProps): ReactNode {
+  const info = (props.useTabInfo ?? useEmptyTab)()
+  const navigation = info.tab.navigation
+  const params = useMemo(() => navigationParams(info), [navigation.params, navigation.revision])
+  const active = props.useStore(state => state.activeDestination)
+  const destination = params?.destination ?? active
+  return createElement('span', { 'data-hardware-title': destination }, DESTINATION_LABELS[destination])
 }
 
 /** Settings section: the two toolchain cards, read from the shared controller. */

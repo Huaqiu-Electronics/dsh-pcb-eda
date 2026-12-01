@@ -1,23 +1,28 @@
 /**
  * Browser half of `@huaqiu/dsh-hardware-ui`.
  *
- * Occupies existing DSH seats only: one `keepMounted` right-panel tab body and
- * one settings section. Native open lives inside the viewer with the resolved
- * artifact in scope, so no conversation-level action is registered — and no
- * conversation-level navigation either: the panel's own header IS the product's
- * navigation, so nothing duplicates it above the conversation.
+ * Occupies existing DSH seats only: one `keepMounted` right-panel tab body, its
+ * live tab title, and one settings section. Native open lives inside the viewer
+ * with the resolved artifact in scope, so no conversation-level action is
+ * registered — and no conversation-level navigation either: every destination
+ * has an entry point of its own (the workbench's toolbars and pages, the desktop
+ * menu), and each one navigates this single tab to the destination it means, so
+ * nothing duplicates that inside the panel or above the conversation.
  *
  * The tab type declares itself the panel's default page (`default: true`), so
  * expanding the column opens Hardware Engineering instead of the guide. Inside
- * the panel there is no tab strip: the page's header is the panel's top edge and
- * the host lays the two panel controls (full screen, collapse) over its end.
+ * the panel there is no tab strip and no destination strip: the tab shows the one
+ * destination it was opened at, its body fills the panel, and its title — the
+ * same string the shell's chip shows — says which destination that is. The host
+ * lays the two panel controls (full screen, collapse) over the header's end.
  *
  * Two store handles, not one: DSH pins a handle to a single slot scope, and
  * `settings.section` is `root` while `sidebar.right.pane.tab` is `session`.
  * Mounting one handle in both scopes is rejected at load time ("one handle, one
- * scope").
+ * scope"). The viewer's two session-scope seats — body and title — deliberately
+ * share the viewer handle: one viewer, one destination.
  */
-import { HardwareSettingsSection, HardwareViewerBody } from './components.js'
+import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from './components.js'
 import { PlaceOrderBody } from './place-order.js'
 import { ToolchainIndicator, ToolchainToastHost } from './toolchain-view.js'
 import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
@@ -358,6 +363,18 @@ export function apply(ctx: ClientContext): void {
     store: viewerStore,
     inject: () => face,
   }, HardwareViewerBody)), 'hardware-ui: viewer body')
+
+  // The chip's own title. A tab type's `title(address)` is captured at open time
+  // and a later navigation only reveals the tab it already found, so the chip
+  // needs this live seat to keep naming the destination the viewer is showing.
+  // Same handle as the body: both seats are `session` scope, and one viewer has
+  // exactly one destination.
+  effect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register({
+    name: 'sidebar.right.pane.tab.title',
+    key: HARDWARE_TAB_ID,
+    locale: HARDWARE_UI_NS,
+    store: viewerStore,
+  }, HardwareViewerTitle)), 'hardware-ui: viewer title')
 
   effect(() => slots.inject('sidebar.right.pane.tab', () => slots.register(
     orderTabRegistration() as never,
