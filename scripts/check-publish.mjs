@@ -34,18 +34,6 @@ import {
 
 const requireClean = process.argv.includes('--require-clean')
 
-/**
- * Prebuilt plugins imported from another machine and published to npm manually,
- * outside this repo's lockstep release lane. Only the hardware-engineering
- * bundle consumes them, so the lockstep version and built-types checks below
- * deliberately do not apply.
- */
-const EXTERNAL_PREBUILT_PACKAGES = new Set([
-  'dsh-engineering-workbench',
-  'dsh-green-workbench',
-  'dsh-xiaoqiu',
-])
-
 let failures = 0
 const fail = (msg) => { console.error(`check-publish: FAIL: ${msg}`); failures += 1 }
 const ok = (msg) => console.log(`check-publish: ok: ${msg}`)
@@ -105,9 +93,16 @@ for (const pkg of pkgs) {
   // Built entry (node half).
   const mainRel = manifest.main || 'lib/index.mjs'
   if (!existsSync(join(dir, mainRel))) fail(`${rel}: built entry missing (${mainRel}) — run pnpm -r build first`)
-  const typesRel = manifest.types || 'lib/index.d.mts'
-  if (!EXTERNAL_PREBUILT_PACKAGES.has(rel) && !existsSync(join(dir, typesRel))) {
-    fail(`${rel}: built types missing (${typesRel})`)
+  // Types describe an importable API. A plugin whose Host half is a runtime
+  // entry — a hand-written `lib/host.mjs` that DSH's Loader calls, never a
+  // library anything imports — has no API to describe, so the default
+  // `lib/index.d.mts` is not required of it. A package that *declares* types
+  // must ship them, and one that compiles to something other than a runtime
+  // `.mjs` is held to the default.
+  if (typeof manifest.types === 'string') {
+    if (!existsSync(join(dir, manifest.types))) fail(`${rel}: built types missing (${manifest.types})`)
+  } else if (!mainRel.endsWith('.mjs') && !existsSync(join(dir, 'lib/index.d.mts'))) {
+    fail(`${rel}: built types missing (lib/index.d.mts)`)
   }
 
   // Client bundle (dual-face packages).
@@ -158,8 +153,7 @@ try {
   fail(`release-manifest/package.json is missing or invalid: ${String(e?.message || e)}`)
 }
 if (canonicalPackage && pkgs.length > 0) {
-  const lockstepPackages = pkgs.filter((p) => !EXTERNAL_PREBUILT_PACKAGES.has(p.rel))
-  const workspaceVersions = new Set(lockstepPackages.map((p) => p.version))
+  const workspaceVersions = new Set(pkgs.map((p) => p.version))
   if (workspaceVersions.size === 1) {
     const workspaceVersion = [...workspaceVersions][0]
     if (canonicalPackage.version !== workspaceVersion) {

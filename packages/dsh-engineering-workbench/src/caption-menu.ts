@@ -1,0 +1,140 @@
+import { pages, type View } from './pages'
+
+export interface MountedSession {
+  getSnapshot(): string | undefined
+  subscribe(listener: () => void): () => void
+}
+
+/** The Windows caption is created by the desktop preload, sometimes after the plugins. */
+export function installCaptionMenu(mounted: MountedSession, activate: (session: string, view: View) => void) {
+  let bar: HTMLElement | undefined
+  let menu: HTMLElement | undefined
+  function closeMenu(restoreFocus=false) {
+    if (!menu) return
+    const popup=menu
+    menu=undefined
+    popup.remove()
+    buttons[0]!.setAttribute('aria-expanded','false')
+    if(restoreFocus)buttons[0]!.focus()
+  }
+  function showMenu(focusLast=false) {
+    const trigger=buttons[0]!
+    if (!bar || trigger.disabled) return
+    closeMenu()
+    const popup=document.createElement('div')
+    popup.id='engineering-design-menu'
+    popup.setAttribute('role','menu')
+    popup.setAttribute('aria-label','设计')
+    const rect=trigger.getBoundingClientRect()
+    Object.assign(popup.style,{position:'fixed',top:rect.bottom+'px',left:rect.left+'px',minWidth:'124px',
+      display:'grid',padding:'4px',border:'1px solid var(--dsw-alias-border-l2)',borderRadius:'6px',
+      background:'var(--dsw-alias-bg-layer-1)',boxShadow:'0 4px 14px #0002'})
+    for(const view of ['design','mechanical'] as const){
+      const item=document.createElement('button')
+      item.type='button'
+      item.tabIndex=-1
+      item.setAttribute('role','menuitem')
+      item.textContent=pages[view].title
+      item.style.textAlign='start'
+      item.onclick=()=>{
+        closeMenu(true)
+        const session=mounted.getSnapshot()
+        if(session!==undefined)activate(session,view)
+      }
+      popup.append(item)
+    }
+    popup.onkeydown=e=>{
+      const items=Array.from(popup.querySelectorAll('button'))
+      if(e.key==='Escape'){closeMenu(true)}
+      else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
+        const index=items.indexOf(e.target as HTMLButtonElement)
+        items[e.key==='Home'?0:e.key==='End'?1:1-index]?.focus()
+      }else return
+      e.preventDefault();e.stopPropagation()
+    }
+    popup.addEventListener('focusout',e=>{if(!popup.contains(e.relatedTarget as Node|null))closeMenu()})
+    bar.after(popup)
+    menu=popup
+    trigger.setAttribute('aria-expanded','true')
+    popup.querySelector<HTMLButtonElement>(focusLast?'button:last-child':'button')?.focus()
+  }
+  const buttons = (['design','review','manufacture'] as const).map(view => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('role', 'menuitem')
+    button.tabIndex = -1
+    button.textContent = view==='design'?'设计':pages[view].title
+    if(view==='design'){
+      button.setAttribute('aria-haspopup','menu')
+      button.setAttribute('aria-controls','engineering-design-menu')
+      button.setAttribute('aria-expanded','false')
+      button.onkeydown=e=>{
+        if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+          e.preventDefault();e.stopPropagation();showMenu(e.key==='ArrowUp')
+        }
+      }
+    }
+    // Like Edit and Place Order, preserve the composer selection on pointer activation.
+    button.onpointerdown = button.onmousedown = event => event.preventDefault()
+    button.onclick = () => {
+      if(view==='design'){if(menu)closeMenu(true);else showMenu();return}
+      closeMenu()
+      const session = mounted.getSnapshot()
+      if (session !== undefined) activate(session, view)
+    }
+    return button
+  })
+  const update = () => {
+    closeMenu()
+    const disabled = mounted.getSnapshot() === undefined
+    for (const button of buttons) {
+      button.disabled = disabled
+      button.title = disabled ? '请先打开会话' : '打开' + button.textContent + '页面'
+    }
+  }
+  // Preload keeps a private list for arrow navigation. Bridge the three added items
+  // at its boundaries, leaving the native submenus and their own shortcuts intact.
+  const move = (event: KeyboardEvent) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+    const items = Array.from(bar!.querySelectorAll<HTMLButtonElement>('button[role=menuitem]:enabled'))
+    const index = items.indexOf(event.target as HTMLButtonElement)
+    if (index < 0) return
+    const next = items[(index + (event.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length]!
+    if (!buttons.includes(items[index]!) && !buttons.includes(next)) return
+    event.preventDefault()
+    event.stopPropagation()
+    for (const item of items) item.tabIndex = item === next ? 0 : -1
+    next.focus()
+  }
+  const detach = () => {
+    closeMenu()
+    bar?.removeEventListener('keydown', move, true)
+    if (bar && buttons.some(b => b.tabIndex === 0)) {
+      const first = bar.querySelector<HTMLButtonElement>('button[aria-haspopup=menu]')
+      if (first) first.tabIndex = 0
+    }
+    for (const button of buttons) { button.remove(); button.tabIndex = -1 }
+    bar = undefined
+  }
+  const mount = () => {
+    const root = document.querySelector('[data-windows-menu]')?.shadowRoot
+    const next = root?.querySelector<HTMLElement>('[role=menubar]')
+    if (next === bar) return
+    detach()
+    const anchor = next?.querySelector<HTMLButtonElement>('button[data-place-order]')
+    if (!next || !anchor) return
+    bar = next
+    for (const button of buttons) next.insertBefore(button, anchor)
+    next.addEventListener('keydown', move, true)
+    update()
+  }
+  const observer = new MutationObserver(mount)
+  const dismiss=(e:PointerEvent)=>{
+    if(menu && !e.composedPath().includes(menu) && !e.composedPath().includes(buttons[0]!))closeMenu()
+  }
+  document.addEventListener('pointerdown',dismiss,true)
+  observer.observe(document.body, {childList:true})
+  const unsubscribe = mounted.subscribe(update)
+  mount()
+  return () => { document.removeEventListener('pointerdown',dismiss,true);observer.disconnect(); unsubscribe(); detach() }
+}

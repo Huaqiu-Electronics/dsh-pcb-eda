@@ -1,11 +1,16 @@
 {
   "name": "@huaqiu/dsh-green-workbench",
   "version": "0.7.29",
-  "description": "华秋 DSH · 可拖动的互动小猫伙伴小秋",
+  "description": "华秋 DSH 绿油工艺台深浅配色",
   "type": "module",
+  "license": "MIT",
   "main": "./lib/index.mjs",
+  "types": "./lib/index.d.mts",
   "exports": {
-    ".": "./lib/index.mjs",
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
     "./client": "./lib/client.js",
     "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
@@ -17,13 +22,28 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-renderer"
+        "@deepseek-ai/dsh-client-ui-theme",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar"
       ]
     }
   },
+  "peerDependencies": {
+    "react": "^18"
+  },
   "files": [
     "lib",
+    "src",
     "cordis.patch.yml",
     "README.md"
-  ]
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "test": "vitest run",
+    "prepack": "pnpm build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

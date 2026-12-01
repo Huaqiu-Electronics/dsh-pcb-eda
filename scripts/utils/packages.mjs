@@ -93,9 +93,13 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *   - `@huaqiu/hardware-artifacts`  — host-side artifact capability;
  *   - `@huaqiu/dsh-hardware-ui`     — the product's UI shell.
  *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-green-workbench`,
- *     `@huaqiu/dsh-xiaoqiu`       — prebuilt workbench/companion plugins
- *                                   consumed only by the product bundle, not
- *                                   catalogued.
+ *     `@huaqiu/dsh-xiaoqiu`       — the workbench and companion surfaces the
+ *                                   product bundle composes. Built and released
+ *                                   from this repo like every other package
+ *                                   (each has `src/` here), but never offered
+ *                                   on their own: they assume the desktop
+ *                                   product's shell, and the bundle is what
+ *                                   installs them.
  *
  * Listing them in the catalog would advertise zero-value duplicates / internal
  * surfaces in the plugin-update panel. Classifying them here is what keeps

@@ -6,12 +6,13 @@
 
 评审视图并排显示所选原理图和 PCB，窄栏上下排列。复核标记关联当前组件、文件对及文件版次，在该工程面板打开期间有效。制造页需要在「设置 → 硬件工程」配置 KiCad。三个标签使用当前选择的工程文件。
 
-- **BOM** 由已保存的原理图生成，以「器件信息」「采购方案」两层表头对照位号、值、封装、采购型号、供应商、库存和阶梯单价。拖动列边界调宽，拖动列标题换序；列布局会保存在当前桌面，可点「重置列」恢复默认。「查询华秋价格」按生产批量检索华秋目录及供应商库存、起订量和人民币阶梯价。型号不唯一或只有参数匹配时，手动确认采购型号。相同物料合并计量，DNP 不计入采购，缺价行显示在覆盖率中。
-  确认采购型号后点击「保存 BOM」，会在原理图旁写入同名的 `.kicad_sch.hq-bom.json` 文件。再次打开可恢复批量、采购选择和上次报价；原理图有变更时仅复用相同物料行。「导出 CSV」导出全部行的采购明细，同一型号的合购金额仅列在首行。
+- **BOM** 按已选型、待匹配和不装配分组，在一行内查看位号、需求物料、匹配物料、用量、库存和报价。需求型号优先显示原理图 Value，缺失时显示 MPN。长字段可悬停查看全文。点击位号或需求物料旁的编辑按钮可修改 BOM 记录。用量按每套用量乘生产套数计算，每套对应一块板。不装配器件的采购用量为 0。「新增器件」可补充采购物料，位号留空时自动编号。
+  「查询华秋价格」可批量匹配和估价。也可从匹配物料单元格打开搜索框，按型号或华秋料号查找并设为候选。待确认的物料在「选型结果」中确认后计入采购，相同物料合并计量。
+  点击「保存 BOM」，会在原理图旁写入同名的 `.kicad_sch.hq-bom.json` 文件。再次打开可恢复套数、手动新增器件、适用于当前原理图的编辑、候选、采购选择和上次报价。「导出 CSV」导出所有 BOM 行，同一型号的合购金额仅列在首行。
 - **Gerber** 在本机从当前 PCB 导出制造文件，选择图层查看图形，也可打开已有的 Gerber 或钻孔文件。
-- **坐标文件** 显示 KiCad 从板上导出的双面毫米坐标 CSV 原文，也可查看本机 POS、CSV、TSV 或 TXT。
+- **坐标文件** 以表格预览 KiCad 导出的双面毫米坐标 CSV，沿用文件中的列名。也可打开本机 CSV、TSV、POS 或 TXT，纯文本坐标文件仍可预览原文。
 
-三页共用批量和报价。裸板、SMT 分别使用华秋中国区的裸板估价与贴装计价服务，默认 5 块、标准工艺、SMT 客供料。外部查询发送器件检索词、型号、板参数与装配数量。Gerber、坐标和原理图在本机处理。「报价与下单」打开原有确认页。
+三页共用生产套数和报价。裸板、SMT 分别使用华秋中国区的裸板估价与贴装计价服务，默认 5 套、标准工艺、SMT 客供料。外部查询发送器件检索词、型号、板参数与装配数量。Gerber、坐标和原理图在本机处理。「报价与下单」打开原有确认页。
 
 文件选择框旁的「关闭预览」可以单独收起一张图并释放画布。另一张图、物料清单或属性区会自动占用腾出的空间。「打开预览」可重新加载同一文件。每个页面独立记住当前的预览开关，关闭预览会保留文件选择、位号和复核标记。
 
@@ -21,7 +22,19 @@
 
 ```powershell
 $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Platform\resources\runtime\cli\bin\dsh.cmd'
-& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-engineering-workbench-0.6.1.tgz').Path
+& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-engineering-workbench-*.tgz').Path
 ```
 
 重新启动华秋 DSH 后打开工程会话。例如，向助手说「在右侧打开 control.kicad_pcb 的评审视图，查看 J1」。模型需支持工具调用。插件在构建时复用仓库中的硬件渲染适配器，安装包已包含浏览器端依赖。
+
+## 源码与发布
+
+本仓库的 `packages/dsh-engineering-workbench` 是该插件唯一的源码与发布位置，独立仓库已并入。构建：
+
+```powershell
+pnpm install          # 仓库根目录，一次即可
+pnpm --filter @huaqiu/dsh-engineering-workbench build
+pnpm --filter @huaqiu/dsh-engineering-workbench pack --pack-destination ..
+```
+
+`build` 产出 `lib/host.mjs`（宿主侧，含 Gerber 解析与工具）和 `lib/client.js`（浏览器侧）。右侧面板复用 `packages/dsh-hardware-ui` 的文档渲染器与传输层源码：原理图、PCB、STL/OBJ 预览和文档标签页用的是同一套实现，因此这里不再单列一份解析与渲染代码。两侧的依赖都在构建时内联，安装包不追加下载。

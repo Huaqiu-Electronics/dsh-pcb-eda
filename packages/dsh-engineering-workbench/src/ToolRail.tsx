@@ -1,0 +1,46 @@
+import { useState, useSyncExternalStore } from 'react'
+import type { MountedSession } from './caption-menu'
+
+const tools = {
+  schematic: {label:'原理图', path:'M2 7h6m8 0h6M8 4h8v6H8zM5 7v10h6m0-3v6m4-6v6m0-3h5V7'},
+  pcb: {label:'PCB', path:'M3 3h18v18H3z M6 6h3v3H6z M15 15h3v3h-3z M9 8h3l4 4v3 M6 17h3l3-3'},
+  '3d': {label:'3D', path:'M12 2 22 7.5v9L12 22 2 16.5v-9z M2 7.5 12 13l10-5.5 M12 13v9 M7 5l10 5.5'},
+  mechanical: {label:'结构件', path:'M2 11 12 6l10 5-10 5z M2 11v5l10 5 10-5v-5 M12 16v5 M7 8.5V5l5-2.5L17 5v3.5 M7 5l5 2.5L17 5 M12 7.5V11'},
+  review: {label:'评审', path:'M13 21H4V3h11l4 4v4 M14 3v5h5 M7 11h6 M7 15h3 M13 16l3 3 6-7'},
+  manufacture: {label:'制造', path:'M2 21V10l7-4v6l6-4v5h7v8z M17 12l1-9h3l1 10 M5 17h2m3 0h2m3 0h3'},
+} as const
+export type RailTool = keyof typeof tools
+export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'>
+const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
+
+const railStyles = `
+/* Leave a dedicated strip beside the frame, including when the dock is closed. */
+:has(>[data-shell-overlay] .ew-rail){margin-inline-end:54px}
+.ew-rail{position:fixed;inset:var(--dsh-windows-titlebar-height,0px) 0 0 auto;box-sizing:border-box;width:54px;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 3px 6px;background:var(--dsw-alias-bg-base,#20332b);color:var(--dsw-alias-label-primary,#edf4ed);border-inline-start:1px solid var(--dsw-alias-border-l2,#587062);font:500 11px/1.15 system-ui,sans-serif;pointer-events:auto}
+.ew-rail button{appearance:none;position:relative;box-sizing:border-box;width:100%;display:grid;place-content:center;justify-items:center;gap:3px;padding:2px 0;white-space:nowrap;min-height:44px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-bg-hover,rgba(123,155,137,.2));border-color:currentColor}
+.ew-rail button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.ew-rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
+.ew-rail .ew-branch{min-height:25px;display:flex;align-items:center;justify-content:center;gap:3px}
+.ew-branch svg{width:9px;height:9px}.ew-branch[aria-expanded=false] svg{transform:rotate(-90deg)}
+.ew-tree{border-inline-start:1px solid var(--dsw-alias-border-l2,#587062);margin:0 0 4px 2px;padding-inline-start:3px}
+.ew-tree button::before{content:"";position:absolute;width:4px;border-top:1px solid var(--dsw-alias-border-l2,#587062);top:50%;left:-4px}
+.ew-tree[hidden]{display:none}
+`
+
+export function ToolRail({mounted,activate}:{mounted:MountedSession;activate:(session:string,tool:RailTool)=>void}) {
+  const session=useSyncExternalStore(fn=>mounted.subscribe(fn),()=>mounted.getSnapshot())
+  const [expanded,setExpanded]=useState(true)
+  if(session===undefined)return null
+  function button(tool:RailTool) {
+    const {label,path}=tools[tool]
+    return <button type="button" key={tool} title={tool==='3d'?'板级 3D':label} onClick={()=>activate(session!,tool)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{label}</button>
+  }
+  return <nav className="ew-rail" aria-label="工程工具栏"><style>{railStyles}</style>
+    <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>设计</button>
+    <div className="ew-tree" role="group" aria-label="设计工具" hidden={!expanded}>{designTools.map(button)}</div>
+    {button('review')}{button('manufacture')}
+  </nav>
+}

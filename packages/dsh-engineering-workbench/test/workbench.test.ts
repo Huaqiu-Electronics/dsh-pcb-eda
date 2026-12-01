@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import { expect, it } from 'vitest'
+import boardText from '../../dsh-tool-pcb-viewer/test/fixtures/stickhub.kicad_pcb?raw'
+import { parseEcadSource } from '../../dsh-hardware-ui/src/client/document/mount'
+import { matches, partsOf } from '../src/files'
+import { requestsIn, TOOL } from '../src/navigation.mjs'
+import { apply } from '../src/tool.mjs'
+
+function registeredTool() {
+  let tool: any
+  apply({effect: (fn: Function) => fn(), tools: {register: (value: unknown) => {tool = value}}})
+  return tool
+}
+it('round trips successful tool results, skips unrelated chat and deduplicates both projections', async () => {
+  const tool = registeredTool()
+  const args = {view:'review', path:'boards/control.kicad_pcb', reference:'J1'}
+  const result = await tool.execute(args)
+  const event = {kind:'tool-result', call:{name:TOOL}, content:tool.output.render(args, result)}
+  expect(requestsIn([{children:[event]}, event, {...event,call:{name:'other'}}])).toEqual([result])
+  expect(requestsIn([{kind:'user',content:event.content}])).toEqual([])
+  expect(await tool.execute(args)).not.toHaveProperty('requestId', result.requestId)
+})
+it('rejects unsupported workbench views and artifacts', async () => {
+  const tool = registeredTool()
+  await expect(tool.execute({view:'order'})).rejects.toThrow()
+  await expect(tool.execute({view:'design',path:'file.txt'})).rejects.toThrow()
+  expect((await tool.execute({view:'manufacture',action:'suggest'})).action).toBe('suggest')
+})
+it('matches whole workspace-relative paths and respects platform case', () => {
+  expect(matches('C:/demo/pcb/a.kicad_pcb', './pcb/A.kicad_pcb')).toBe(true)
+  expect(matches('/demo/alpha.kicad_pcb', 'pha.kicad_pcb')).toBe(false)
+  expect(matches('/demo/A.kicad_pcb', 'a.kicad_pcb')).toBe(false)
+})
+it('reads component identities, footprints and nets from a real board fixture', () => {
+  const board = parseEcadSource('pcb',boardText)
+  if (!('footprints' in board)) throw new Error('Expected PCB')
+  const parts = partsOf(board.footprints)
+  expect(parts.length).toBeGreaterThan(3)
+  expect(parts.some(p=>p.footprint && p.value && p.pins.some(pin=>pin.net==='GND'))).toBe(true)
+})

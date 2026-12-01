@@ -1,28 +1,83 @@
 # 华秋 DSH 桌面伙伴「小秋」
 
-`@huaqiu/dsh-xiaoqiu` 1.1.0 是独立的 Windows 桌面插件，可以和华秋外观插件、工程工作台插件搭配安装。DSH 启动后，小秋出现在桌面右下方，最小化工作台后也可以继续互动。
-
-工作台左侧栏底部的小秋图标可随时唤醒桌面伙伴。右键点击桌面小秋，选择「隐藏小秋」，它会在本次使用中保持隐藏。点击工作台图标，小秋会在原处挥爪回应。
-
-按住小秋可拖到其他应用上方或另一台显示器。松开后保存位置。单击摸头，双击跳跃，右键可打盹或回到主屏。小秋会看向附近的指针，空闲时眨眼、摆尾或睡觉；任务运行时捧起电路板，等待确认时举爪。提示文字和菜单跟随 DSH 的深浅主题。关闭 Windows 的动画效果后仍保留各状态的静态姿势。
+小秋是华秋 DSH 的 Windows 桌面伙伴。启用插件后，它会跟随 DSH 桌面端启动，首次出现在主屏右下角。即使工作台已最小化，你也能从小秋的动作看出当前会话是否在等你确认。退出 DSH 时，小秋也会关闭。
 
 ## 安装与卸载
 
-在存放离线包的目录打开 PowerShell。使用工作台插件管理页时，选择 `huaqiu-dsh-xiaoqiu-1.1.0.tgz` 并启用即可。命令行安装使用下列命令，修改后重启 DSH。
+在 DSH 工作台的插件管理页选择离线包 `huaqiu-dsh-xiaoqiu-*.tgz`，在桌面配置中启用 `@huaqiu/dsh-xiaoqiu`，然后重启 DSH。小秋可以与华秋外观插件、工程工作台插件搭配使用。若曾安装同名旧版 0.4.0，请先恢复此前使用的外观插件版本。
+
+也可以在离线包所在目录打开 PowerShell，通过 DSH CLI 安装到桌面配置：
 
 ```powershell
 $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Platform\resources\runtime\cli\bin\dsh.cmd'
-& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-xiaoqiu-1.1.0.tgz').Path
+& $cli plugin --profile desktop add --offline --ignore-scripts (Resolve-Path '.\huaqiu-dsh-xiaoqiu-*.tgz').Path
 ```
 
-在桌面配置的插件列表启用 `@huaqiu/dsh-xiaoqiu`。现有的 `@huaqiu/dsh-green-workbench` 继续负责外观。若曾安装同名的旧版小秋 0.4.0，应先恢复此前使用的外观插件版本。卸载桌面伙伴时只移除下列包。
+卸载时，在同一 PowerShell 窗口执行以下命令，然后重启 DSH：
 
 ```powershell
 & $cli plugin --profile desktop remove '@huaqiu/dsh-xiaoqiu'
 ```
 
-桌面窗口随 DSH 宿主退出。位置保存在 `~/.hq-edge/plugin-data/dsh-xiaoqiu/position.txt`，支持用绝对路径环境变量 `HQ_EDGE_HOME` 指定数据根目录。
+## 桌面互动
 
-## 构建和打包
+| 操作 | 小秋的反应 |
+| --- | --- |
+| 单击 / 双击 | 单击摸头，双击跳跃。 |
+| 按住并拖动 | 可拖到另一台显示器。松开后保存位置，下次启动时恢复。 |
+| 右键 →「回到主屏」 | 回到主屏工作区右下角，并保存新位置。 |
+| 空闲时右键 →「让小秋打个盹」 | 小秋开始打盹，再次右键可选「叫醒小秋」。 |
+| 右键 →「隐藏小秋」 | 本次运行中保持隐藏，任务状态变化时也不会弹出。 |
+| 点击工作台左侧栏底部的「唤醒小秋」图标 | 小秋在原处挥爪，显示「我在这儿！」。 |
 
-在本目录运行 `npm run build`，使用 Windows 自带的 .NET Framework 编译器生成桌面程序。运行 `npm pack --pack-destination ..` 生成独立离线包。动画图集随源码提供；修改角色绘制后，用安装了 Playwright 的 Python 运行 `python src/render_atlas.py` 重新渲染。
+小秋窗口获得焦点后，也可用键盘操作：方向键每次移动 12 像素，`Home` 回到主屏，空格或回车摸头。
+
+小秋会跟随**当前会话**切换动作：任务运行时捧起电路板，等待交互时举爪并显示「这一步等你确认」，本轮结束时短暂显示「这一轮结束啦」。空闲时，它会看向附近的指针、眨眼和摆尾。指针移开且空闲一分钟后，它会自行打盹。提示气泡和右键菜单跟随 DSH 的深浅主题，关闭 Windows 动画效果后，各状态以静态姿势显示。
+
+位置默认保存在 `~/.hq-edge/plugin-data/dsh-xiaoqiu/position.txt`。若将 `HQ_EDGE_HOME` 设为绝对路径，位置文件就保存在该目录下的 `plugin-data/dsh-xiaoqiu/` 中。
+
+## 从源码构建
+
+本仓库的 `packages/dsh-xiaoqiu` 是该插件唯一的源码与发布位置，独立仓库已并入。一个包里有三样东西，各有各的工具链：
+
+| 产物 | 来源 | 构建方式 |
+| --- | --- | --- |
+| `lib/host.mjs` | `src/host.mjs` | 原样复制 |
+| `lib/client.js` | `src/client.js` | 把 `__XIAOQIU_PORTRAIT__` 换成侧栏头像的 data URL |
+| `lib/Xiaoqiu.exe` | `src/DesktopPet.cs` | 用 Windows 自带的 .NET Framework 4 C# 编译器编译 |
+
+在 Windows 上（Node.js + .NET Framework 4 即可，不需要 SDK、NuGet 或 MSBuild）：
+
+```powershell
+pnpm build
+pnpm pack --pack-destination ..
+```
+
+`pnpm build` 会把包版本写进程序集版本，因此发布的 exe 不会自称一个包并不具备的版本；编译成功后同时刷新 `prebuilt/Xiaoqiu.exe`。在非 Windows 机器上构建时，两个脚本照常产出，exe 取用 `prebuilt/` 里最近一次 Windows 构建的二进制并给出提示——代码只有这一份，但桌面窗口本身只能在 Windows 上编译。制作离线包时 `pnpm pack` 会先自动构建。
+
+### 修改角色图像
+
+仓库已包含动画图集和侧栏头像。修改 `src/cat.js` 后，在装有 Google Chrome 的机器上运行以下命令，重新生成 `src/cat-atlas.png` 和 `src/launcher.png`，再构建插件：
+
+```powershell
+python -m pip install playwright Pillow
+python src/render_atlas.py
+pnpm build
+```
+
+### 桌面冒烟测试
+
+在装有华秋 DSH 桌面端、Google Chrome 和 Node.js 的 Windows 桌面会话中运行。测试使用临时 DSH 配置，会移动鼠标并实际拖动小秋。脚本从本目录的上一级读取以下文件：
+
+- `huaqiu-dsh-xiaoqiu-*.tgz`（测试本地改动前，先重新打包）
+- `huaqiu-dsh-green-workbench-*.tgz`
+- `dsh-pcb-eda/.smoke/bom_desktop_host.cjs`
+
+在本目录执行：
+
+```powershell
+python -m pip install playwright Pillow psutil
+python test/desktop_smoke.py
+```
+
+测试覆盖插件包启动、主题切换、透明区域的鼠标穿透、拖动与重启后的位置恢复、隐藏与侧栏唤醒，以及宿主退出时关闭小秋。
