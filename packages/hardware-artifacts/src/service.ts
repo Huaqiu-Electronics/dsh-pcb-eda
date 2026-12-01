@@ -189,10 +189,60 @@ export interface GlbRequest {
 export interface GlbResult {
   readonly path: string
   readonly revision: string
+  /**
+   * Which geometry the file carries, as {@link glbGeometry} names it —
+   * `body` (substrate and component models only) or the conductor flags that
+   * were asked for. Part of the cache identity: a file written by another
+   * generation of `kicad-cli`, or before copper was wired in, must never answer
+   * a request that wanted copper.
+   */
+  readonly geometry: string
   readonly bytes: number
   readonly generatedAt: string
   readonly cached: boolean
   readonly file: string
+}
+
+/** Conductor flags `kicad-cli` learned in 9.0: tracks/vias, pads and zone fills. */
+const GLB_COPPER_FLAGS = ['--include-tracks', '--include-pads', '--include-zones'] as const
+
+/**
+ * The `--include-*` flags that put copper into a 3D export, for one CLI version.
+ *
+ * The 3D destination is meant to look like the board that will be fabricated, so
+ * the export asks for tracks/vias, pads and zone fills. Those flags are not one
+ * API: 8.0 accepts tracks/vias and zones only — it has no `--include-pads` — and
+ * a CLI that cannot parse an argument exits non-zero, which would take the whole
+ * 3D view down over a thinner model. So the set follows the probed version:
+ *
+ * - 9.0 and newer: tracks/vias + pads + zones
+ * - 8.0: tracks/vias + zones
+ * - anything else, or a version the probe could not read: nothing at all
+ *
+ * The unreadable case stays conservative on purpose. The probe is a subprocess
+ * that can time out, and a wrong guess here is a failed export of the primary
+ * preview, not a missing detail.
+ * @param version - the string `kicad-cli version` answered, e.g. `10.0.7`.
+ * @returns the flags to pass, in the order the CLI documents them.
+ */
+export function glbGeometryFlags(version: string | undefined): readonly string[] {
+  // The leading number, not the whole string: a fork may answer `10.0.7-2` or
+  // prefix it, and only the major generation decides the flag set.
+  const major = Number.parseInt(version?.match(/\d+/u)?.[0] ?? '', 10)
+  if (!Number.isFinite(major)) return []
+  if (major >= 9) return GLB_COPPER_FLAGS
+  if (major === 8) return ['--include-tracks', '--include-zones']
+  return []
+}
+
+/**
+ * Name the geometry one flag set produces, for the cache key and the file name.
+ * @param flags - the conductor flags passed to the CLI.
+ * @returns `body`, or the flag names themselves (`tracks-pads-zones`).
+ */
+export function glbGeometry(flags: readonly string[]): string {
+  if (flags.length === 0) return 'body'
+  return flags.map(flag => flag.replace('--include-', '')).join('-')
 }
 
 /** One grouped BOM line, as KiCad's own BOM export groups it. */
@@ -1261,6 +1311,14 @@ export class HardwareArtifactService {
   /**
    * Generate (or reuse) the GLB for one board.
    *
+   * The model is the board as it will be fabricated, not just its substrate: the
+   * export asks `kicad-cli` for tracks/vias, pads and zone fills (see
+   * {@link glbGeometryFlags}), which is what turns "a slab with connectors" into
+   * "the PCB". The flags are chosen from the probed CLI version, and the geometry
+   * they produce is part of the cache identity, so a file written before this
+   * copper wiring existed — or by a CLI of another generation — is never served
+   * as if it had copper.
+   *
    * - cache key includes the source content hash, so same-size/same-mtime edits invalidate
    * - one in-flight export is shared by concurrent callers for the same revision
    * - output is written to a temp file and renamed only after it validates
@@ -1280,18 +1338,22 @@ export class HardwareArtifactService {
       )
     }
     const cli = installed.kicad.cli
+    const flags = glbGeometryFlags(installed.kicad.version)
+    const geometry = glbGeometry(flags)
     const revision = this.sourceRevision(path)
     const key = `${path}:${revision}`
     const cached = this.glbCache.get(key)
-    if (cached !== undefined && existsSync(cached.file)) {
+    if (cached !== undefined && cached.geometry === geometry && existsSync(cached.file)) {
       const info = statSync(cached.file)
       return { ...cached, bytes: info.size, cached: true }
     }
-    const pending = this.glbPending.get(key)
+    // A concurrent caller joins this run only when it wants the same geometry.
+    const pendingKey = `${key}:${geometry}`
+    const pending = this.glbPending.get(pendingKey)
     if (pending !== undefined) return pending
 
     const directory = this.glbDirectory(path)
-    const target = join(directory, `board-${revision.slice(0, 16)}.glb`)
+    const target = join(directory, `board-${revision.slice(0, 16)}-${geometry}.glb`)
     const running = (async (): Promise<GlbResult> => {
       mkdirSync(directory, { recursive: true })
       const tempDirectory = join(directory, `tmp-${process.pid}-${String(Date.now())}`)
@@ -1300,7 +1362,7 @@ export class HardwareArtifactService {
       try {
         const result = await this.options.runCommand(
           cli,
-          ['pcb', 'export', 'glb', '--output', tempFile, path],
+          ['pcb', 'export', 'glb', ...flags, '--output', tempFile, path],
           { cwd: dirname(path), timeoutMs: this.glbTimeoutMs, ...(request.signal === undefined ? {} : { signal: request.signal }) },
         )
         if (result.timedOut) {
@@ -1321,6 +1383,7 @@ export class HardwareArtifactService {
         const generated = {
           path,
           revision,
+          geometry,
           bytes,
           generatedAt: new Date().toISOString(),
           cached: false,
@@ -1333,11 +1396,11 @@ export class HardwareArtifactService {
       }
     })()
 
-    this.glbPending.set(key, running)
+    this.glbPending.set(pendingKey, running)
     try {
       return await running
     } finally {
-      this.glbPending.delete(key)
+      this.glbPending.delete(pendingKey)
     }
   }
 

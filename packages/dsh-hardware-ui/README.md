@@ -14,7 +14,8 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
 - One `keepMounted` right-panel tab (`hardware-engineering`) that shows the one
   destination it was opened at, filling the panel, and renders that
   destination's artifact from its **saved** file: schematic and PCB through
-  `@huaqiu/ecad-renderer`, 3D through the host-generated PCB GLB in Three.js,
+  `@huaqiu/ecad-renderer`, 3D through the host-generated PCB GLB in Three.js
+  (tracks and vias, pads and zone fills included, per the CLI's generation),
   BOM from the host's KiCad BOM projection, plus deterministic selectors,
   explicit loading/error states and the canonical artifact identity. The tab
   chip is titled with the destination through the `sidebar.right.pane.tab.title`

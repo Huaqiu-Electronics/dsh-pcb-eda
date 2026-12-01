@@ -763,13 +763,77 @@ describe('pcb glb export', () => {
     const result = await service.exportGlb({ artifactPath: board })
     expect(result.cached).toBe(false)
     expect(result.revision).toMatch(/^[0-9a-f]{64}$/)
+    // The model is the fabricated board, not just its substrate: a KiCad 10 CLI
+    // is asked for tracks/vias, pads and zone fills.
+    expect(result.geometry).toBe('tracks-pads-zones')
     expect(calls).toHaveLength(1)
-    expect(calls[0]?.args).toHaveLength(6)
-    expect(calls[0]?.args.slice(0, 3)).toEqual(['pcb', 'export', 'glb'])
+    expect(calls[0]?.args).toHaveLength(9)
+    expect(calls[0]?.args.slice(0, 6)).toEqual([
+      'pcb', 'export', 'glb', '--include-tracks', '--include-pads', '--include-zones',
+    ])
     expect(calls[0]?.args[calls[0].args.length - 1]).toBe(board)
     expect(calls[0]?.args[calls[0].args.indexOf('--output') + 1]).toMatch(/\.glb$/u)
     expect(calls[0]?.cwd).toBe(root)
+    expect(result.file).toMatch(/-tracks-pads-zones\.glb$/u)
     expect(service.glbFile(board, result.revision)).toBe(result.file)
+  })
+
+  it('asks only for what each CLI generation accepts', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb (version 20231120))')
+    const argvFor = async (version: string | undefined): Promise<readonly string[]> => {
+      const calls: (readonly string[])[] = []
+      const app = fakeKicad()
+      const service = new HardwareArtifactService({
+        kicadRoot: app.root,
+        ...(version === undefined ? {} : { probeVersion: () => version }),
+        cacheRoot: join(root, '.cache'),
+        runCommand: async (_command, args) => {
+          calls.push(args)
+          const output = args[args.indexOf('--output') + 1]
+          if (output !== undefined) writeFileSync(output, GLB)
+          return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+        },
+      })
+      await service.exportGlb({ artifactPath: board })
+      return calls[0] ?? []
+    }
+
+    // 8.0 has tracks/vias and zones; `--include-pads` only arrived with 9.0, and
+    // an unparseable argument is a non-zero exit, not a warning.
+    expect(await argvFor('8.0.0')).toEqual([
+      'pcb', 'export', 'glb', '--include-tracks', '--include-zones', '--output',
+      expect.stringMatching(/\.glb$/u), board,
+    ])
+    // 9.0 and 10.0 take the full set.
+    expect(await argvFor('9.0.7')).toContain('--include-pads')
+    expect(await argvFor('10.0.7')).toContain('--include-pads')
+    // 7.x has no conductor export at all, and an unreadable version promises
+    // nothing: the body and component models still export, the view still works.
+    expect(await argvFor('7.0.1')).toEqual(['pcb', 'export', 'glb', '--output', expect.stringMatching(/\.glb$/u), board])
+  })
+
+  it('re-exports when the CLI changes the geometry it can produce', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb (version 20231120))')
+    const app = fakeKicad()
+    let version = '10.0.7'
+    let runs = 0
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => version,
+      cacheRoot: join(root, '.cache'),
+      runCommand: async (_command, args) => {
+        runs += 1
+        const output = args[args.indexOf('--output') + 1]
+        if (output !== undefined) writeFileSync(output, GLB)
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    await expect(service.exportGlb({ artifactPath: board })).resolves.toMatchObject({ geometry: 'tracks-pads-zones' })
+    // Same board, same revision, but the installation now resolves an 8.0 CLI:
+    // the cached copper file must not answer for geometry it does not contain.
+    version = '8.0.0'
+    await expect(service.exportGlb({ artifactPath: board })).resolves.toMatchObject({ geometry: 'tracks-zones', cached: false })
+    expect(runs).toBe(2)
   })
 
   it('invalidates the cache when board content changes', async () => {

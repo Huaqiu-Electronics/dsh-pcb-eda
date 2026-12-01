@@ -181,3 +181,35 @@ describe('placing an order is one request', () => {
     expect(placeOrder).not.toHaveBeenCalled()
   })
 })
+
+describe('the 3D model route reports what the file contains', () => {
+  it('publishes the geometry next to the url it just published', async () => {
+    const service = new HardwareArtifactService({
+      kicadRoot: join(workspaceA, 'missing-kicad'),
+      cacheRoot: join(workspaceA, '.cache'),
+    })
+    const board = join(workspaceA, 'board.kicad_pcb')
+    writeFileSync(board, '(kicad_pcb)\n', 'utf8')
+    const file = join(workspaceA, 'board-abc-tracks-pads-zones.glb')
+    writeFileSync(file, Buffer.concat([Buffer.from('glTF'), Buffer.alloc(8, 1)]))
+    const exportGlb = vi.fn(async () => ({
+      path: board,
+      revision: 'abc',
+      geometry: 'tracks-pads-zones',
+      bytes: 12,
+      generatedAt: '2026-12-01T00:00:00.000Z',
+      cached: false,
+      file,
+    }))
+    ;(service as unknown as { exportGlb: typeof exportGlb }).exportGlb = exportGlb
+    const handler = createHardwareHandler(service, { resolveWorkspace: () => workspaceA })
+
+    const reply = await call(handler, '/api/v1/hardware/glb', { method: 'POST', body: { path: board } })
+    expect(reply.status).toBe(200)
+    // A caller that shows the model can state whether copper is in it instead of
+    // inferring it from the byte count.
+    expect(reply.body.geometry).toBe('tracks-pads-zones')
+    expect(String(reply.body.url))
+      .toBe(`/api/v1/hardware/glb-file?path=${encodeURIComponent(board)}&revision=abc`)
+  })
+})

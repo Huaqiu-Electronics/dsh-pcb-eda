@@ -399,6 +399,10 @@ export function createHardwareHandler(
               ok: true,
               path: glb.path,
               revision: glb.revision,
+              // What the model contains (`tracks-pads-zones`, or `body` for the
+              // substrate alone): a caller that shows the model can say whether
+              // copper is in it instead of guessing from the byte count.
+              geometry: glb.geometry,
               bytes: glb.bytes,
               generatedAt: glb.generatedAt,
               cached: glb.cached,
