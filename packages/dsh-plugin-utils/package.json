@@ -1,0 +1,50 @@
+{
+  "name": "@huaqiu/dsh-plugin-utils",
+  "version": "0.7.29",
+  "type": "module",
+  "description": "Host context and shared runtime utilities for DSH plugins: deployment, client shell and capability checks that a plugin reads instead of re-detecting its environment.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "huaqiu",
+    "host-context"
+  ],
+  "license": "MIT",
+  "main": "./lib/index.mjs",
+  "types": "./lib/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
+    "./client": {
+      "types": "./lib/client.d.mts",
+      "default": "./lib/client.mjs"
+    },
+    "./server": {
+      "types": "./lib/server.d.mts",
+      "default": "./lib/server.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "test": "vitest run",
+    "prepack": "pnpm build"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsdown": "^0.22.14",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
