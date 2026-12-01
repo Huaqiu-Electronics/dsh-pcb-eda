@@ -151,6 +151,12 @@ left external would fail at runtime.
 | DSH Server backend | `server` | N/A | `server.test.ts` (`web`, `tui`, custom profiles) |
 | DSH Web frontend | N/A | `web` | `boot.client.spec.ts`, `client-host.test.ts`, `place-order.test.tsx` (no registration) |
 
+What was not run here: a live Electron launch and a live browser session. Both
+composition boundaries are covered by tests at the seed itself — the launcher's
+`profileContext` value and `AppWebEntry`'s `hostShell` — and the client fact is
+exercised through the very class the renderer and the browser both run, so the
+remaining risk is wiring, not inference.
+
 - `@huaqiu/dsh-plugin-utils`: 33/33 tests, `tsc --noEmit` clean, `tsdown` emits
   `index/client/server` `.mjs` + `.d.mts`, `check:publish` OK.
 - `packages/client/web`: 14/14 boot tests; `apps/web` typecheck clean.
