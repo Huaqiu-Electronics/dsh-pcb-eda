@@ -1,12 +1,12 @@
 /** Browser-only tool card, loaded by the existing Harness module loader. */
 import type * as ReactTypes from 'react'
-import {overviewForTurn,NO_OVERVIEW,type OverviewTurn,type OverviewChat} from './turn-overview.ts'
+import {overviewForTurn,turnEndTime,NO_OVERVIEW,type OverviewTurn,type OverviewChat} from './turn-overview.ts'
 import {placementHost,placeOverview,type PlacementHost} from './place.ts'
 import {registerSchematicGenSourceWhenReady} from './schematic-ref.ts'
 import {mountSchematicGenSidebarEntry} from './sidebar-entry.ts'
 import {insertSchematicChip,currentSessionId,resolveSessionScope,type ChipInserterDeps,type ConversationLike,type SessionsLike} from './composer-chip.ts'
 import {importingHost,openInKiCad,readProjectsDirectory,changeProjectsDirectory,type ImportHost,type ProjectsDirectory} from './open-in-eda.ts'
-import {openPreviewInSidebar,type PreviewTabHost} from './preview-tab.ts'
+import {openDocumentInSidebar,isFreshDelivery,deliveryKey,type DocumentTabHost} from './canvas-tab.ts'
 import {optionalClientHostOf} from '@huaqiu/dsh-plugin-utils/client'
 
 interface ClientContext {
@@ -23,34 +23,54 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
  let getHost:(()=>HqEdgeHost|undefined)|undefined
  // Which shell draws this card. Read once at `apply`: the composition supplies
  // the fact before any client plugin mounts, so it cannot change under a card.
- // Desktop puts the preview in the right column; every other shell keeps the
- // inline viewer, because that is the surface it actually has. The service is
- // read lazily: a deployment without a right column still gets the card.
+ // Desktop opens the delivered schematic in the right column's ECAD canvas;
+ // every other shell keeps the inline image, because that is the surface it
+ // actually has. The service is read lazily: a deployment without a right column
+ // still gets the card.
  let desktopShell=false
- let getSidebar:(()=>PreviewTabHost|undefined)|undefined
+ let getSidebar:(()=>DocumentTabHost|undefined)|undefined
+ // Wall clock when this widget bundle started. A Turn whose `turn/end` predates
+ // it is a transcript being replayed, not a result arriving now — the fact that
+ // keeps an auto-open from firing every time an old session is opened.
+ const pageEpoch=Date.now()
+ // Deliveries already shown this page, keyed by session, sheet and snapshot
+ // time. Re-renders and session switches re-run the effect; the memo is what
+ // makes "open automatically" mean once per result.
+ const autoOpened=new Set<string>()
  function Card(props:{turn?:OverviewTurn;sessionId?:string;useChat?:<T>(select:(snapshot:OverviewChat)=>T)=>T}){
   // The hook belongs to this slot's session binding. Read synchronously so history replay,
   // session switches and completion cannot race a separate watcher/effect cache.
   const chat=props.useChat?.(snapshot=>snapshot)
   const state=chat?overviewForTurn(props.turn,chat):NO_OVERVIEW,result=state.result
   const [page,setPage]=useState(0),[zoom,setZoom]=useState(1),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
-  // Open one page (or every page) as a document tab. The address is the file's,
-  // so the right column picks the viewer by suffix — a PNG lands in the builtin
-  // image body with zoom and pan — and a second click reveals the same tab
-  // instead of stacking duplicates. A host without a right column, or one with
-  // no Session on screen, falls back to the browser tab DSH already serves.
-  function openPreview(paths:(string|undefined)[]){
-   const targets=paths.filter((path):path is string=>typeof path==='string'&&path!=='')
-   const sidebar=getSidebar?.(),sessionId=props.sessionId??''
-   if(sidebar!==undefined&&sessionId!==''&&targets.length>0){
-    let opened=0
-    for(const target of targets)if(openPreviewInSidebar(sidebar,sessionId,target))opened+=1
-    if(opened===targets.length)return
-   }
-   const url=result?.pages[page]?.imageUrl
-   if(url!==undefined)try{window.open(url,'_blank','noopener,noreferrer')}catch{/* no window: the card keeps its message */}
-   else setMessage('预览暂不可用，请使用下载的工程检查。')
+  // Show the delivered sheet in the right column's ECAD canvas. The address is
+  // the file's, so the registry picks the `.kicad_sch` body by suffix — the same
+  // canvas a click on the path opens, with the sheet hierarchy inside it — and
+  // opening the same address again reveals that tab instead of stacking one.
+  // A host without a right column, or one with no Session on screen, reports
+  // false and the card says why instead of pretending.
+  function openCanvas(){
+   const sessionId=props.sessionId??'',path=result?.documentPath
+   if(openDocumentInSidebar(getSidebar?.(),sessionId,path)){setMessage('');return}
+   setMessage('当前窗口无法打开原理图画布，请使用「打开到 KiCad」或下载的工程查看。')
   }
+  // The one automatic act of this card: a delivery that arrives while the user
+  // is watching is shown immediately, without a click. The two guards are what
+  // keep that from happening on history:
+  //   * `isFreshDelivery` — the Turn ended after this page loaded, so a replayed
+  //     transcript (a reload, or the session opened tomorrow) stays quiet;
+  //   * `autoOpened` — this page already showed this exact delivery, so a
+  //     session switch or a later re-render does not pull the panel back.
+  // A host without a right column never gets here (`desktopShell`), and a
+  // failure is not memoized, so the next render can try again.
+  useEffect(()=>{
+   const sessionId=props.sessionId??'',path=result?.documentPath
+   if(!desktopShell||path===undefined||sessionId===''||result===undefined)return
+   if(!isFreshDelivery(turnEndTime(props.turn,chat),pageEpoch))return
+   const key=deliveryKey(sessionId,path,result.createdAt)
+   if(autoOpened.has(key))return
+   if(openDocumentInSidebar(getSidebar?.(),sessionId,path))autoOpened.add(key)
+  },[desktopShell,result?.downloadUrl,result?.documentPath,props.sessionId,chat,props.turn])
   // Where the NEXT project lands. Read once per mount from HQ Edge (the owner
   // of that setting) so the user can see and change it before opening.
   const [directory,setDirectory]=useState<ProjectsDirectory|undefined>(undefined)
@@ -104,19 +124,19 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
    h('div',{style:{display:'flex',justifyContent:'space-between',gap:12}},h('strong',null,'原理图概览'),h('span',null,result.status==='ok'?'● 已生成':'预览部分完成')),
    h('div',{style:{margin:'10px 0',fontSize:13}},`${result.title} · ${result.pages.length} 页预览 · ${(result.size/1024).toFixed(1)} KB`),
    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:8}},
-    result.pages.length>1?h('select',{'aria-label':'原理图页面',value:page,onChange:(event:ReactTypes.ChangeEvent<HTMLSelectElement>)=>{setPage(Number(event.target.value));setZoom(1);setMessage('')}},result.pages.map((p,i)=>h('option',{key:p.imageUrl,value:i},p.name))):null,
+    !desktopShell&&result.pages.length>1?h('select',{'aria-label':'原理图页面',value:page,onChange:(event:ReactTypes.ChangeEvent<HTMLSelectElement>)=>{setPage(Number(event.target.value));setZoom(1);setMessage('')}},result.pages.map((p,i)=>h('option',{key:p.imageUrl,value:i},p.name))):null,
     desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.max(1,z-.5)),disabled:zoom===1,'aria-label':'缩小'},'−'),
     desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.min(4,z+.5)),disabled:zoom===4,'aria-label':'放大'},'+'),
     desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(1)},'适合窗口')),
-   // Desktop draws the sheet in the right column: this card stays the index
-   // (page, size, actions) and the PNG opens as a tab the user can zoom, pan and
-   // keep beside the conversation. An older card whose payload predates
-   // `previewPath` keeps the inline viewer rather than losing its preview.
-   desktopShell&&current.previewPath!==undefined?
+   // Desktop shows the delivered sheet in the right column's canvas — the same
+   // viewer a click on the file path opens, drawn from the `.kicad_sch` itself.
+   // It opens by itself when this delivery arrives; the button remains for
+   // bringing it back after the user has closed the tab. Only an older card
+   // whose payload predates `documentPath` falls back to the inline image.
+   desktopShell&&result.documentPath!==undefined?
     h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'10px 12px',border:'1px dashed #aaa',borderRadius:6}},
-     h('span',{style:{fontSize:12}},'预览在右侧面板打开，可缩放、平移，并保留为独立标签页。'),
-     h('button',{type:'button',style:buttonStyle,onClick:()=>openPreview([current.previewPath]),'data-open-preview':'current'},'在右侧打开预览'),
-     result.pages.length>1?h('button',{type:'button',style:buttonStyle,onClick:()=>openPreview(result.pages.map(p=>p.previewPath)),'data-open-preview':'all'},`打开全部 ${result.pages.length} 页`):null):
+     h('span',{style:{fontSize:12}},'原理图在右侧画布中打开，可缩放、平移，并保留为独立标签页。'),
+     h('button',{type:'button',style:buttonStyle,onClick:openCanvas,'data-open-canvas':'schematic'},'在画布中打开原理图')):
     h('div',{style:{overflow:'auto',maxHeight:540,background:'#fff',borderRadius:6}},h('img',{key:current.imageUrl,src:current.imageUrl,alt:`${result.title} — ${current.name}`,onError:()=>setMessage('预览图片不可用，请检查本地正式预览。'),style:{display:'block',width:`${zoom*100}%`,maxWidth:'none',height:zoom===1?480:'auto',objectFit:'contain'}})),
    h('div',{style:{marginTop:12,display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}},
     h('button',{type:'button',style:buttonStyle,onClick:download,disabled:busy},'下载工程 ZIP'),
@@ -144,7 +164,7 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
   // preload global or a URL. Absent fact means "not desktop", which is the
   // conservative answer: the inline viewer needs nothing from the shell.
   desktopShell=optionalClientHostOf({get:(name:string)=>ctx.get?.(name)})?.shell==='desktop'
-  getSidebar=()=>ctx.get?.('sidebarRight') as PreviewTabHost|undefined
+  getSidebar=()=>ctx.get?.('sidebarRight') as DocumentTabHost|undefined
   // Trace the two things that decide whether the plugin is visible at all:
   // the trigger registry (the `@` menu) and the mounted sidebar row. When the
   // node half fails to import, DSH never loads this file — so silence here

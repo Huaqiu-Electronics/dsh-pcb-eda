@@ -1,83 +1,72 @@
-# 桌面端预览：从「对话里内嵌 PNG」到「右侧面板标签页」
+# 桌面端交付预览：在右侧面板的画布里直接打开原理图
 
 对象：`packages/dsh-tool-kicad-schematic-gen` 在桌面端交付的原理图预览。
 样本：`/Users/admin/code/tmp/dsh-session-session-99a18ab6-3635-49b5-b20a-6902b446ff1b`（单电阻测试图 `designs/one_resistor_test`）。
 
-## 1. 那次会话实际走了哪条路
+> 本文取代上一版「把 PNG 开成图片标签页」的方案（commit `4804ab9`）。PNG 只保留两个用途：给模型自己 `read_image` 核对，以及网页端卡片的内嵌缩略图。桌面端用户看到的应当是**画布里的原理图**，且不需要任何点击。
 
-会话里 30 次工具调用中，与预览相关的有 5 次：
+## 1. 画布从哪来
 
-| 步骤 | 调用 | 用途 |
-|---|---|---|
-| 14 | `render_kicad_module_preview({outputDir: designs/one_resistor_test/.candidate/initial/preview})` | 候选图渲染（相对路径） |
-| 16 | `render_kicad_module_preview({schematicPath: C:/…/one_resistor_test.kicad_sch, projectDir, outputDir})` | 同一张图，换成绝对路径重渲染 |
-| 17 | `read_image` ×2 | 把根图和区域图读进上下文，于是图内嵌在对话里 |
-| 19 | `render_kicad_module_preview({delivery: true})` | 正式交付，生成概览卡片 |
+DSH 右侧面板本来就认识 `.kicad_sch`：
 
-结论：**PNG 是由 `render_kicad_module_preview` 产出的，卡片里的 `<img>` 是插件的 `Card` 自己画的**（`src/client/index.ts` 的 `h('img', {src: current.imageUrl})`）。DSH 从来没有被要求参与显示，所以桌面端那套「点路径 → 右侧面板标签页」的能力一直没被用上。
+1. `ctx.sidebarRight.openResource('dsh-resource://file/session/<id>/<path>')` 认领地址、放置标签页、展开列；
+2. 文档预览类型（`@deepseek-ai/dsh-client-ui-sidebar-documentpreview`）在 `fallback` 档位接下所有 `dsh-resource://file/**`，且 `canOpen` 只接受 `scope === 'session'` —— **绝对路径无法被任何类型认领**；
+3. 标签页内部按后缀派发。`.kicad_sch` / `.kicad_pcb` 由 `@huaqiu/dsh-hardware-ui` 以 `extension` 档位注册（`document/index.ts` 的 `SCHEMATIC_EXTENSIONS = ['kicad_sch']`），优先级高于纯文本，`EcadBody` 在标签页里创建 canvas 并调 `mountEcadDocument` 渲染（`document/mount.ts:337`）；
+4. 同一地址再次打开只是「显示已存在的标签页」，不会堆叠；标签页布局按会话持久化，重开应用时随会话恢复。
 
-## 2. DSH 里「点一下就在右侧打开」是怎么实现的
+所以插件根本不需要自己画预览，也不需要自建标签页类型：**把那条地址交出去就够了**，剩下的和用户手点文件路径完全同一条路。
 
-链路有四级，全部是公开契约，没有任何一处需要插件改 DSH：
+产品侧两个插件在同一个 bundle 里（`@huaqiu/hardware-engineering` 的 `cordis.patch.yml` 同时挂 `dsh-tool-kicad-schematic-gen` 与 `dsh-hardware-ui`），画布体一定在场。
 
-1. **消息里的链接被识别成本地文件**
-   `@deepseek-ai/dsh-client-ui-primitives` 的 Markdown 渲染里，`renderAnchor()`（`src/markdown/render.tsx:617`）先调 `parseFileLink()`（`src/markdown/file-link.ts:23`）判定目的地是不是文件：
-   - `dsh-resource:`/`http(s):` 之类的绝对 URL 不算；
-   - `?query` 一律不算；
-   - `[名字](designs/x/page.png)`、`[名字](C:/x/page.png)`、`[名字](designs/x.mjs#L24)` 算，`#L24` 变成要定位的行号。
-   判为文件后渲染成 `MarkdownFileLink`；点击时调用 owner 提供的 `openFile(path, {line})`（`render.tsx:644`）。**流式输出中的消息不渲染可点链接**（`render.tsx:619`），所以链接只在消息落地后可点。
+## 2. 什么时候触发，以及为什么只触发一次
 
-2. **会话把它翻译成资源地址**
-   `packages/client/ui-chat/src/client/apply.ts:272` 的 `openFile` 把相对路径按当前工作目录解析，再用 `fileAddressFor(sessionId, cwd, path)` 拼成 `dsh-resource://file/session/<sessionId>/<path>`，最后 `ctx.sidebarRight.openResource(url)`。`ChatView` 只负责把失败变成一句提示（`chat/ChatView.tsx:132`）。
+卡片挂在 `conversation.chat.turnTail`，只在轮次正常结束时出现。交付结果到来那一刻卡片首次挂载 —— 这就是「自动打开」的时机，不需要额外的事件通道。
 
-3. **右侧栏按地址找标签页类型**
-   `packages/client/ui-sidebar-right/src/client/service.ts:380` 的 `openResource` 会「认领 → 放置 → 展开列 → 记录导航」。认领走类型注册表：文档预览包以 `fallback` 优先级声明 `patterns: ['dsh-resource://file/[\\s\\S]+']`，并且 `canOpen` 只接受 `scope === 'session'`（`ui-sidebar-documentpreview/src/client/definition.ts:50-52`）。
-   **这一条决定了绝对路径不能用**：`dsh-resource://file/absolute/…` 不属于任何类型，会被当成接线错误。
-   同一地址再次打开时是「显示已存在的标签页」，不会重复堆叠。
+难点在于同一个卡片在**回放**时也会挂载：重新打开会话、明天再打开、切换会话，都会把历史里的卡片重新画一遍。判据只用一条事实：
 
-4. **标签页内按后缀选渲染器**
-   `text` 标签页是唯一的外壳，内部按扩展名派发（`ui-sidebar-documentpreview/src/client/index.ts:127`）。`.png` 命中内置图片体（`image/index.ts:17` 的 `IMAGE_EXTENSIONS`），于是白拿缩放、平移、适应窗口和键盘操作。
+- **轮次结束时间 vs 本页启动时间**。`ChatSnapshot.legacy.turnTimings` 给出 `turn/end` 的墙钟时间（宿主写入事件的时间）；客户端 bundle 在加载时取一次 `Date.now()`。`endTime >= pageEpoch` 说明这一轮是在本页存活期间结束的 —— 是刚到的结果；否则就是回放，安静地什么都不做。
+- **同一页内的备忘**。`autoOpened` 记下 `sessionId + documentPath + createdAt`，会话切走再切回、卡片重渲染都不会再把面板拉回来；同一个工程重新交付会得到新的 `createdAt`，于是正常再打开一次。
+- 打开失败（例如当前没有会话在屏）不写备忘，下一次渲染还能重试。
 
-**顺带一条边界**：正文里的行内代码路径（`` `designs/x/page.png` ``)默认不可点——`chatFileMentions` 只为本轮「产出的文件」建词表（`ui-deliverables/src/client/index.ts:107`），而产出文件只认 `write`/`edit`。所以要让用户点，必须是 Markdown 链接，或者走第一方的 `present` 工具（它把文件登记为交付物，回复里自动变成可点的「预览」）。
+页面内换会话看到一轮在本页存活期间结束的交付，仍会打开一次 —— 那是「结果刚到」，不是回放。
 
-## 3. 改动
+## 3. 改动清单
 
-### 3.1 概览数据多带一个工作区相对路径
+### 3.1 概览带上根图路径（`src/schematic/overview.ts`）
 
-`src/schematic/overview.ts`：`pages[]` 增加 `previewPath`，由 `relative(workspace, realpath(pngPath))` 得到，正斜杠。
+`Overview` 增加 `documentPath`：`relative(workspace, schematicPath)`，正斜杠。
 
-- 为什么不是绝对路径：见 §2 第 3 条，`absolute` 作用域没人认领。
-- 为什么不额外多存一份：工作区相对路径与 `pngPath` 指向同一个文件，宿主路由的 `imageUrl` 仍是页面身份。
-- `src/schematic/tools.ts` 的输出 schema 同步声明该字段。
+- 必须是工作区相对：见 §1 第 2 条，`absolute` 作用域没人认领；
+- 只带根图，子页由画布的层级面板自己跳（`EcadBody` 会解析 `Sheet file` 并探测可读性）；
+- `pages[]` 退回 `{name, imageUrl}` —— PNG 路径不再需要进客户端。
 
-### 3.2 桌面端卡片不画图，改为「在右侧打开预览」
+### 3.2 客户端（`src/client/canvas-tab.ts`，替换 `preview-tab.ts`）
 
-`src/client/preview-tab.ts`（新）：
-
-- `sessionFileAddress(sessionId, path)`：按 `@deepseek-ai/dsh-util-workspace-path` 的语法逐段编码（`:` 保持字面量，Windows 盘符不受影响）。客户端 bundle 只能 `require` 平台自己的模块，所以这里是 6 行复述，由 `test/preview-tab.test.ts` 的用例钉住与宿主 `parseFileAddress` 的对偶关系；
-- `openPreviewInSidebar(host, sessionId, path)`：尽力而为。没有 `sidebarRight`、当前没有会话在屏、或没有类型认领时返回 `false`，调用方保留兜底，而不是让卡片整块失效。
+- `sessionFileAddress(sessionId, path)`：按 `@deepseek-ai/dsh-util-workspace-path` 的语法逐段编码（`:` 保持字面量）。客户端 bundle 只能 `require` 平台模块，所以是 6 行复述，由 `test/canvas-tab.test.ts` 钉住与宿主 `parseFileAddress` 的对偶关系；
+- `openDocumentInSidebar(host, sessionId, path)`：尽力而为，没有 `sidebarRight` / 没有会话 / 没有类型认领时返回 `false`；
+- `isFreshDelivery(endTime, pageEpoch)`、`deliveryKey(...)`：§2 的两个判据，纯函数，单测覆盖「刚结束 / 恰好同毫秒 / 历史 / 无时间戳」与「同工程新快照是新键」。
 
 `src/client/index.ts`：
 
-- 从 `@huaqiu/dsh-plugin-utils/client` 读 `hostShell`（组合层在插件挂载前提供的事实），`shell === 'desktop'` 才走标签页；读不到事实就是「不是桌面」，保持内嵌预览——旧核心不会因此坏掉；
-- 桌面端：不再 `h('img', …)`，改为一行说明 + 「在右侧打开预览」+（多页时）「打开全部 N 页」；缩放按钮只在内嵌预览时出现，避免留下没有作用的控件；
-- 兜底：标签页打不开时退回 `window.open(imageUrl)`，与改动前一致；
-- 打包：`tsdown.client.config.ts` 把 `@huaqiu/dsh-plugin-utils` 加进 `alwaysBundle`，否则产物里会留下 ModuleLoader 解析不了的 `require`。
+- 卡片在桌面端不再画 `<img>`，改为一行说明 + 「在画布中打开原理图」（用户关掉标签页后可以再叫回来）；
+- 自动打开走 `useEffect`，条件为 `desktopShell && fresh && !memoized`；`desktopShell` 仍来自 `@huaqiu/dsh-plugin-utils/client` 的 `hostShell` 事实；
+- 多页下拉与缩放按钮只在网页端内嵌预览里出现，桌面端不留无作用的控件；
+- 旧载荷（没有 `documentPath`）退回内嵌图片，而不是让卡片空掉。
 
 ### 3.3 文案
 
-- `readImageInstruction` 增补：图是给模型自己看的；要「展示」就给 `pages[].previewPath` 链接，桌面端点击即开标签页，不要为了展示而 `read_image`。
-- `SKILL.md` / `README.md` / `README.zh.md`：交付段落区分桌面端（右侧标签页）与网页端（内嵌预览）。
+- `readImageInstruction`：图是给模型自己看的；桌面端交付时原理图会自己进画布，不要为「展示」而 `read_image` 或贴 PNG 链接。
+- `SKILL.md` / `README.md` / `README.zh.md`：交付段落改为「自动进画布（同一结果只打开一次，重开会话不再触发）」，删掉 `previewPath` 链接的说法。
 
 ## 4. 验证
 
-- `tsc --noEmit` 干净；`npm test` 152 项，151 通过、1 跳过（既有跳过项）；新增 `test/preview-tab.test.ts` 4 项、卡片解析 1 项、概览 `previewPath` 断言。
-- `pnpm build`：`lib/client.js` 64.06 kB，产物内含地址语法、`hostShell` 读取与「在右侧打开预览」，且不再出现 `require("@huaqiu/…")`。
-- `pnpm check:publish`：全部包通过。
+- `tsc --noEmit` 干净；`npm test` 154 项，153 通过、1 跳过（既有跳过项）；新增 `test/canvas-tab.test.ts`（6 项），概览与卡片解析断言改为 `documentPath`。
+- `npm run build`：`lib/client.js` 66.71 kB，产物内含地址语法、`turnTimings` 判据与「在画布中打开原理图」，且没有 `require("@huaqiu/…")`。
 
-**未在真实桌面里跑**：本环境没有 Electron 会话。链路两端都有测试锚点（`AppWebEntry` 提供 `hostShell`、卡片据它分支；地址语法与宿主 `parseFileAddress` 对偶），中间那跳（`openResource` 认领到 `text` 类型再派发到图片体）是 DSH 既有行为，由 `apps/web/tests/document-preview.e2e.ts` 覆盖，未在本仓库重复验证。
+**未在真实 Electron 里跑**：本环境没有桌面会话。链路两端都有测试锚点（`hostShell` → 分支；地址语法与 `parseFileAddress` 对偶；时间判据三态），中间那跳（`openResource` → `text` 标签页 → hardware-ui 的 `.kicad_sch` canvas 体）是 DSH 与本仓库既有行为，未重复验证。
 
 ## 5. 遗留
 
-- 候选预览（非 `delivery`）仍然只有工具结果里的路径，没有卡片；要让中间检查也进标签页，需要给候选预览一个轻量入口。
+- 候选预览（非 `delivery`）仍然只有工具结果里的路径，没有卡片，也就不会自动进画布；要让中间检查也进画布，需要给候选预览一个轻量入口。
 - 卡片分支没有渲染级测试：与既有卡片一致，React 只在测试里以 shim 出现。
+- 若某个部署只装了 `dsh-tool-kicad-schematic-gen` 而没有 `dsh-hardware-ui`，`.kicad_sch` 会以纯文本标签页打开。产品 bundle 不存在这种组合；独立安装的场景尚未加探测。
