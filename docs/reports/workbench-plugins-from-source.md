@@ -35,11 +35,31 @@ The standalone repositories (`~/code/dsh-engineering-workbench`,
 | package | source now in repo | build |
 |---|---|---|
 | `dsh-engineering-workbench` | `src/` (24 files), `test/` (8 files) | `tsdown` — host `.mjs` + browser `client.js` |
-| `dsh-green-workbench` | `src/client.js`, new `src/index.ts` | `tsdown` — compiles the node seat, copies the browser script |
+| `dsh-green-workbench` | `src/index.ts` + `src/client.js` (compiled since, see below) | `tsdown` — node seat + browser half |
 | `dsh-xiaoqiu` | `src/` (DesktopPet.cs, atlas, client, host, manifest) | `build.mjs` — C# on Windows, copy + portrait inline everywhere |
 
 Each now has the same four scripts as every other package here
 (`typecheck`, `build`, `test`, `prepack`) and is version-bumped by `pnpm bump`.
+
+### The green skin is compiled too (follow-up)
+
+`dsh-green-workbench` was moved in as a hand-authored
+`window.__ModuleLoader__.load({...})` script that `tsdown` copied byte for byte.
+That kept the source in one 194-line factory function: no types, no component
+boundaries, and a `package.json` reaching into `src/` to describe its own
+output. It is now written the way `@huaqiu/dsh-ui-theme-huaqiu` is:
+
+- `src/client/index.ts` declares `inject = ['theme', 'slots']` and `apply(ctx)`;
+  the token dictionary, the two brand components and the stylesheet each moved
+  to their own module. The script's single `require("react")` becomes ordinary
+  imports (the build also picks up `react/jsx-runtime`, which the Loader
+  provides to every client module).
+- `tsdown` compiles the client as CJS and supplies the loader wrapper through
+  `banner`/`intro`/`footer`, so the id is generated from the build config
+  instead of being typed by hand in a script nobody compiles.
+- The two rules that styled the panel's destination strip are deleted: the panel
+  opens one destination per tab and no longer renders `[data-hardware-destinations]`,
+  so both blocks had been matching nothing.
 
 ### The gate exception is gone
 
@@ -105,9 +125,9 @@ the exe) is the only package here not shipped in its own tarball.
 | Check | Result |
 |---|---|
 | `pnpm install` | lockfile unchanged — the three declare only what was already hoisted |
-| `pnpm -r build` | 28 projects, all `Done`; `client.js` = 5.46 MB (EW), 6.8 kB (green), 12.6 kB + inlined portrait (xiaoqiu) |
+| `pnpm -r build` | 28 projects, all `Done`; `client.js` = 5.46 MB (EW), 9.7 kB (green, compiled), 12.6 kB + inlined portrait (xiaoqiu) |
 | `pnpm -r typecheck` | the three pass; `dsh-ui-theme-huaqiu` fails as it did before this change (module augmentation, unrelated) |
-| package tests | EW 27/27, green 4/4, xiaoqiu 6/6 |
+| package tests | EW 27/27, green 21/21, xiaoqiu 6/6 |
 | neighbourhood | `hardware-engineering` 16/16, `dsh-hardware-ui` 258/259, `hardware-artifacts` 177/191, `dsh-analytics` 19/20 — the failures are identical on a stashed clean tree |
 | `pnpm check:publish` | **all 27 packages OK**, `all workspace DSH plugins classified (16 user-visible, 6 internal-only)` |
 | `npm pack --dry-run` | xiaoqiu 2.2 MB / 6 files (exe included), green 4 kB / 8 files, EW 5.5 MB (client bundle) |

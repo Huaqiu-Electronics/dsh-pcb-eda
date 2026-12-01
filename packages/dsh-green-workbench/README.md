@@ -22,6 +22,9 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 
 本仓库的 `packages/dsh-green-workbench` 是该插件唯一的源码与发布位置，独立仓库已并入。
 
-- `src/client.js` 是浏览器侧的 `ModuleLoader` 脚本，手写成一段自执行主题注入，构建时原样复制到 `lib/client.js`：它已经自带加载器包装，再走一次打包会被包成模块工厂。
+- `src/client/index.ts` 是浏览器侧入口：只注入 `theme` 和 `slots`，占用侧栏的两个品牌位，注册一组颜色令牌并安装一张样式表。皮肤不依赖任何其他插件，`@huaqiu/dsh-ui-theme-huaqiu` 与工程工作台缺席时，对应规则只是匹配不到元素。
+- `src/client/tokens.ts` 是令牌层：每个令牌都必须给出 `light` 与 `dark` 两个值，类型上无法只写一个。
+- `src/client/workbenchSurfaces.ts` 是需要选择宿主元素的那些规则（侧栏、`.ew-*`、硬件面板）。令牌层只能改变量，选不中元素，所以这张表单独安装、卸载时移除。
+- `src/client/WorkbenchBrand.tsx` 是 Logo 与「华秋经纬 / 硬件工作台」字标两个组件。
 - `src/index.ts` 是宿主侧的空实现。DSH 会把 profile 里的每个插件同时插入宿主，只有浏览器表现、没有宿主逻辑的包也需要一个入口。
-- `pnpm build` 一次产出两者（`tsdown` 编译宿主入口，并复制浏览器脚本）。
+- `tsdown` 把浏览器侧编译成 CJS，再用 `banner`/`intro`/`footer` 包成 `window.__ModuleLoader__.load({ id, factory })`；加载器仍然从这个包装里读包名，因此包名同时出现在 `tsdown.config.ts` 与 `package.json`，由测试守住两者一致。
