@@ -46,3 +46,18 @@ test('nested tool dispatch uses leaf operations and ignores the wrapper completi
  const malformed={kind:'tool-result',seq:50,call:{name:'render_kicad_module_preview'},content:[]}
  assert.equal(overviewForTurn(completed,chat({3:[wrapper,malformed]})).result,undefined)
 })
+
+test('the card keeps one workspace-relative preview path per page and nothing else',()=>{
+ const withPaths={kind:'tool-result',seq:10,call:{name:'render_kicad_module_preview'},content:[{type:'text',text:JSON.stringify({status:'ok',overview:{title:'t',filename:'d.zip',size:1,fileCount:1,downloadUrl:`${route}/project.zip`,pages:[
+  {name:'root',imageUrl:`${route}/page-0.png`,previewPath:'designs/x/previews/a/page-1.png'},
+  // An absolute spelling belongs to the `absolute` address scope, which the
+  // document-preview type does not claim; the card must not offer it.
+  {name:'child',imageUrl:`${route}/page-1.png`,previewPath:'C:/Users/yihuo/designs/x/page-2.png'},
+  {name:'unsafe',imageUrl:`${route}/page-2.png`,previewPath:'designs/x/\u0000.png'},
+  {name:'legacy',imageUrl:`${route}/page-3.png`},
+ ]}})}]}
+ const pages=overviewForTurn(completed,chat({3:[withPaths]})).result?.pages
+ assert.deepEqual(pages?.map(page=>page.previewPath),[ 'designs/x/previews/a/page-1.png',undefined,undefined,undefined ])
+ // The image URL stays the identity of every page, so a dropped path cannot erase one.
+ assert.equal(pages?.length,4)
+})

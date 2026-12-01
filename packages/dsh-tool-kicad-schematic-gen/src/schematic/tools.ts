@@ -321,7 +321,7 @@ export function registerSchematicTools(ctx: Context, config: Config): void {
       overview: { oneOf: [{type:'null'}, {type:'object', properties: {
         title:{type:'string'},revision:{type:'string'},downloadUrl:{type:'string'},filename:{type:'string'},fileCount:{type:'integer'},size:{type:'integer'},
         projectKey:{type:'string'},createdAt:{type:'number'},
-        pages:{type:'array',items:{type:'object',properties:{name:{type:'string'},imageUrl:{type:'string'}},required:['name','imageUrl']}},
+        pages:{type:'array',items:{type:'object',properties:{name:{type:'string'},imageUrl:{type:'string'},previewPath:{type:'string',description:'Workspace-relative path of the same PNG; a Markdown link to it opens the preview in the right panel.'}},required:['name','imageUrl','previewPath']}},
       },required:['title','revision','downloadUrl','filename','fileCount','size','pages']}] },
       overviewError: {oneOf:[{type:'string'},{type:'null'}]},
       renderStatus: {type:'string',enum:['ok','partial','error']},
@@ -411,7 +411,7 @@ export function registerSchematicTools(ctx: Context, config: Config): void {
         status: deliveryStatus==='blocked'||footprintCheck?.status==='blocked'?'error':renderStatus,
         rootImagePath: rendered.pages.find(page => page.pageSchematicPath === source.path || page.exportedPageName === basename(source.path, '.kicad_sch'))?.pngPath ?? null,
         omittedPages,
-        readImageInstruction: 'For module detail read exact regionImages[].pngPath first; each image includes millimetre bounds, source and revision in regionManifestPath. Read rootImagePath for overall layout, or an exact pages[].pngPath. Do not write crop/zoom scripts for existing region images. Only listed PNGs exist; never replace an SVG extension or construct a PNG path. Check failures first: do not repeat failed pages unchanged or export a netlist to repair a preview. For unrendered pages not listed in failures, call render_kicad_module_preview with the same schematicPath and pageNames from omittedPages. Match the image to revision and its pageSchematicPath using manifestPath, pageIndex, and exportedPageName. A null pageSchematicPath means the page name could not be matched; do not infer its child file. A preview is not netlist evidence.',
+        readImageInstruction: 'For module detail read exact regionImages[].pngPath first; each image includes millimetre bounds, source and revision in regionManifestPath. Read rootImagePath for overall layout, or an exact pages[].pngPath. Do not write crop/zoom scripts for existing region images. Only listed PNGs exist; never replace an SVG extension or construct a PNG path. Check failures first: do not repeat failed pages unchanged or export a netlist to repair a preview. For unrendered pages not listed in failures, call render_kicad_module_preview with the same schematicPath and pageNames from omittedPages. Match the image to revision and its pageSchematicPath using manifestPath, pageIndex, and exportedPageName. A null pageSchematicPath means the page name could not be matched; do not infer its child file. A preview is not netlist evidence. Read images to inspect them yourself; to SHOW a preview, link pages[].previewPath in your reply — a desktop Host opens that link as a right-panel tab and the delivery card offers the same, so never read_image only to display one.',
       }
     },
     presentCall: args => ({ card: 'generic', title: 'Render KiCad module preview', kind: 'read', rawInput: args }),

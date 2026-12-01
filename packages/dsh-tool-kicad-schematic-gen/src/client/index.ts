@@ -6,6 +6,8 @@ import {registerSchematicGenSourceWhenReady} from './schematic-ref.ts'
 import {mountSchematicGenSidebarEntry} from './sidebar-entry.ts'
 import {insertSchematicChip,currentSessionId,resolveSessionScope,type ChipInserterDeps,type ConversationLike,type SessionsLike} from './composer-chip.ts'
 import {importingHost,openInKiCad,readProjectsDirectory,changeProjectsDirectory,type ImportHost,type ProjectsDirectory} from './open-in-eda.ts'
+import {openPreviewInSidebar,type PreviewTabHost} from './preview-tab.ts'
+import {optionalClientHostOf} from '@huaqiu/dsh-plugin-utils/client'
 
 interface ClientContext {
  get?:(name:string)=>unknown
@@ -19,12 +21,36 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
  // bridge (project import + settings). Both read it lazily.
  type HqEdgeHost=PlacementHost&ImportHost
  let getHost:(()=>HqEdgeHost|undefined)|undefined
+ // Which shell draws this card. Read once at `apply`: the composition supplies
+ // the fact before any client plugin mounts, so it cannot change under a card.
+ // Desktop puts the preview in the right column; every other shell keeps the
+ // inline viewer, because that is the surface it actually has. The service is
+ // read lazily: a deployment without a right column still gets the card.
+ let desktopShell=false
+ let getSidebar:(()=>PreviewTabHost|undefined)|undefined
  function Card(props:{turn?:OverviewTurn;sessionId?:string;useChat?:<T>(select:(snapshot:OverviewChat)=>T)=>T}){
   // The hook belongs to this slot's session binding. Read synchronously so history replay,
   // session switches and completion cannot race a separate watcher/effect cache.
   const chat=props.useChat?.(snapshot=>snapshot)
   const state=chat?overviewForTurn(props.turn,chat):NO_OVERVIEW,result=state.result
   const [page,setPage]=useState(0),[zoom,setZoom]=useState(1),[message,setMessage]=useState(''),[busy,setBusy]=useState(false)
+  // Open one page (or every page) as a document tab. The address is the file's,
+  // so the right column picks the viewer by suffix — a PNG lands in the builtin
+  // image body with zoom and pan — and a second click reveals the same tab
+  // instead of stacking duplicates. A host without a right column, or one with
+  // no Session on screen, falls back to the browser tab DSH already serves.
+  function openPreview(paths:(string|undefined)[]){
+   const targets=paths.filter((path):path is string=>typeof path==='string'&&path!=='')
+   const sidebar=getSidebar?.(),sessionId=props.sessionId??''
+   if(sidebar!==undefined&&sessionId!==''&&targets.length>0){
+    let opened=0
+    for(const target of targets)if(openPreviewInSidebar(sidebar,sessionId,target))opened+=1
+    if(opened===targets.length)return
+   }
+   const url=result?.pages[page]?.imageUrl
+   if(url!==undefined)try{window.open(url,'_blank','noopener,noreferrer')}catch{/* no window: the card keeps its message */}
+   else setMessage('预览暂不可用，请使用下载的工程检查。')
+  }
   // Where the NEXT project lands. Read once per mount from HQ Edge (the owner
   // of that setting) so the user can see and change it before opening.
   const [directory,setDirectory]=useState<ProjectsDirectory|undefined>(undefined)
@@ -79,10 +105,19 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
    h('div',{style:{margin:'10px 0',fontSize:13}},`${result.title} · ${result.pages.length} 页预览 · ${(result.size/1024).toFixed(1)} KB`),
    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:8}},
     result.pages.length>1?h('select',{'aria-label':'原理图页面',value:page,onChange:(event:ReactTypes.ChangeEvent<HTMLSelectElement>)=>{setPage(Number(event.target.value));setZoom(1);setMessage('')}},result.pages.map((p,i)=>h('option',{key:p.imageUrl,value:i},p.name))):null,
-    h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.max(1,z-.5)),disabled:zoom===1,'aria-label':'缩小'},'−'),
-    h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.min(4,z+.5)),disabled:zoom===4,'aria-label':'放大'},'+'),
-    h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(1)},'适合窗口')),
-   h('div',{style:{overflow:'auto',maxHeight:540,background:'#fff',borderRadius:6}},h('img',{key:current.imageUrl,src:current.imageUrl,alt:`${result.title} — ${current.name}`,onError:()=>setMessage('预览图片不可用，请检查本地正式预览。'),style:{display:'block',width:`${zoom*100}%`,maxWidth:'none',height:zoom===1?480:'auto',objectFit:'contain'}})),
+    desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.max(1,z-.5)),disabled:zoom===1,'aria-label':'缩小'},'−'),
+    desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(z=>Math.min(4,z+.5)),disabled:zoom===4,'aria-label':'放大'},'+'),
+    desktopShell?null:h('button',{type:'button',style:buttonStyle,onClick:()=>setZoom(1)},'适合窗口')),
+   // Desktop draws the sheet in the right column: this card stays the index
+   // (page, size, actions) and the PNG opens as a tab the user can zoom, pan and
+   // keep beside the conversation. An older card whose payload predates
+   // `previewPath` keeps the inline viewer rather than losing its preview.
+   desktopShell&&current.previewPath!==undefined?
+    h('div',{style:{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',padding:'10px 12px',border:'1px dashed #aaa',borderRadius:6}},
+     h('span',{style:{fontSize:12}},'预览在右侧面板打开，可缩放、平移，并保留为独立标签页。'),
+     h('button',{type:'button',style:buttonStyle,onClick:()=>openPreview([current.previewPath]),'data-open-preview':'current'},'在右侧打开预览'),
+     result.pages.length>1?h('button',{type:'button',style:buttonStyle,onClick:()=>openPreview(result.pages.map(p=>p.previewPath)),'data-open-preview':'all'},`打开全部 ${result.pages.length} 页`):null):
+    h('div',{style:{overflow:'auto',maxHeight:540,background:'#fff',borderRadius:6}},h('img',{key:current.imageUrl,src:current.imageUrl,alt:`${result.title} — ${current.name}`,onError:()=>setMessage('预览图片不可用，请检查本地正式预览。'),style:{display:'block',width:`${zoom*100}%`,maxWidth:'none',height:zoom===1?480:'auto',objectFit:'contain'}})),
    h('div',{style:{marginTop:12,display:'flex',gap:12,alignItems:'center',flexWrap:'wrap'}},
     h('button',{type:'button',style:buttonStyle,onClick:download,disabled:busy},'下载工程 ZIP'),
     // Opening the design needs HQ Edge (it owns the project directory and the
@@ -105,6 +140,11 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
  }
  return {inject:['slots','inputTriggers'],apply:(ctx:ClientContext)=>{
   getHost=()=>ctx.get?.('hqEdge') as HqEdgeHost|undefined
+  // The shell fact comes from the composition (`hostShell`), never from a
+  // preload global or a URL. Absent fact means "not desktop", which is the
+  // conservative answer: the inline viewer needs nothing from the shell.
+  desktopShell=optionalClientHostOf({get:(name:string)=>ctx.get?.(name)})?.shell==='desktop'
+  getSidebar=()=>ctx.get?.('sidebarRight') as PreviewTabHost|undefined
   // Trace the two things that decide whether the plugin is visible at all:
   // the trigger registry (the `@` menu) and the mounted sidebar row. When the
   // node half fails to import, DSH never loads this file — so silence here

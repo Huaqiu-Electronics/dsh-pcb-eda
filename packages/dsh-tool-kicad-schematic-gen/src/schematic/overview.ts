@@ -17,7 +17,7 @@ export function overviewCacheDirectory(env:NodeJS.ProcessEnv=process.env):string
 const MAX_BYTES=64*1024*1024
 export interface Overview {
  projectKey:string;createdAt:number
- title:string; revision:string; pages:{name:string;imageUrl:string}[]
+ title:string; revision:string; pages:{name:string;imageUrl:string;previewPath:string}[]
  downloadUrl:string;filename:string;fileCount:number;size:number
 }
 export async function createOverview(input:{workspace:string;projectDir:string;schematicPath:string;revision:string;pages:{exportedPageName:string;pngPath:string}[];sources?:{schematicPath:string;sha256:string}[]},store=overviewCacheDirectory()):Promise<Overview>{
@@ -56,7 +56,12 @@ export async function createOverview(input:{workspace:string;projectDir:string;s
   const key=relative(project,await realpath(source.schematicPath)).replaceAll('\\','/')
   if(!files[key]||createHash('sha256').update(files[key]!).digest('hex')!==source.sha256)throw new Error('Project changed or referenced sheet is outside projectDir; refresh the formal preview before delivery')
  }
- const images=await Promise.all(input.pages.map(async page=>({name:page.exportedPageName,bytes:await bounded(page.pngPath)})))
+ // `previewPath` is the workspace-relative spelling of the same PNG: the card
+ // hands it to the right column, whose document type claims
+ // `dsh-resource://file/session/<id>/<path>` and refuses an absolute one. Both
+ // paths are canonicalised first because `workspace` came from `realpath`.
+ const images=await Promise.all(input.pages.map(async page=>({name:page.exportedPageName,bytes:await bounded(page.pngPath),
+  previewPath:relative(workspace,await realpath(page.pngPath)).replaceAll('\\','/')})))
  const id=randomUUID(),directory=join(store,id),pending=join(store,`.pending-${id}`);
  const zip=zipSync(files,{level:6});await mkdir(pending,{recursive:true});
  try{
@@ -66,7 +71,7 @@ export async function createOverview(input:{workspace:string;projectDir:string;s
   await rename(pending,directory)
  }catch(error){await rm(pending,{recursive:true,force:true});throw error}
  return {projectKey:createHash('sha256').update(join(project,relative(project,schematicPath))).digest('hex'),createdAt:Date.now(),title:basename(schematicPath,'.kicad_sch'),revision:input.revision,
-  pages:images.map((page,i)=>({name:page.name,imageUrl:`${OVERVIEW_ROUTE}/${id}/page-${i}.png`})),
+  pages:images.map((page,i)=>({name:page.name,previewPath:page.previewPath,imageUrl:`${OVERVIEW_ROUTE}/${id}/page-${i}.png`})),
   downloadUrl:`${OVERVIEW_ROUTE}/${id}/project.zip`,filename:`${basename(schematicPath,'.kicad_sch')}.zip`,fileCount:Object.keys(files).length,size:zip.length}
 }
 

@@ -14,7 +14,10 @@ export default defineConfig({
   platform: 'browser',
   clean: false,
   deps: {
-    alwaysBundle: [/^@huaqiu\/dsh-sidebar-entry$/],
+    // Both are workspace libraries, not platform modules: the ModuleLoader can
+    // only `require` DSH's own client packages, so a workspace package left
+    // external resolves to nothing at runtime.
+    alwaysBundle: [/^@huaqiu\/dsh-sidebar-entry$/, /^@huaqiu\/dsh-plugin-utils(\/|$)/],
   },
   outputOptions: { entryFileNames: 'client.js' },
 })

@@ -22,6 +22,10 @@ test('delivery snapshots include local paired libraries, exclude scripts, surviv
  const card=await createOverview(input,store)
  assert.equal(card.fileCount,7)
  assert.match(card.projectKey,/^[0-9a-f]{64}$/);assert.ok(card.createdAt>0)
+ // The preview path travels workspace-relative: the right column claims
+ // `dsh-resource://file/session/<id>/<path>` and resolves it from that Session's
+ // workspace, so an absolute spelling would be unclaimable.
+ assert.equal(card.pages[0]!.previewPath,'project/previews/design.png')
  await writeFile(source,'schematic-v2');await writeFile(png,'png-v2')
  const server=createServer(overviewHandler(store));await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve))
  try{
@@ -49,7 +53,8 @@ test('card distinguishes review, delivery and failure and rejects nonlocal asset
  assert.deepEqual(parseCard(block({status:'ok',overview:null})),{kind:'review'})
  assert.equal(parseCard(block({status:'error',overview:null})).kind,'error')
  const id='12345678-1234-1234-1234-123456789abc'
- const overview={title:'design',filename:'design.zip',size:1024,fileCount:4,downloadUrl:`${OVERVIEW_ROUTE}/${id}/project.zip`,pages:[{name:'root',imageUrl:`${OVERVIEW_ROUTE}/${id}/page-0.png`}]}
+ const overview={title:'design',filename:'design.zip',size:1024,fileCount:4,downloadUrl:`${OVERVIEW_ROUTE}/${id}/project.zip`,pages:[{name:'root',imageUrl:`${OVERVIEW_ROUTE}/${id}/page-0.png`,previewPath:'designs/design/previews/a/page-1.png'}]}
+ assert.equal(parseCard(block({status:'ok',overview})).result?.pages[0]?.previewPath,'designs/design/previews/a/page-1.png')
  assert.equal(parseCard(block({status:'partial',overview})).result?.status,'partial')
  assert.equal(parseCard(block({overview:{...overview,downloadUrl:'https://external.example/file'}})).kind,'error')
  assert.equal(parseCard(block({overviewError:'archive unavailable'})).kind,'error')

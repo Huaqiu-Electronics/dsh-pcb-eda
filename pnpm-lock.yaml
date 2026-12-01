@@ -406,6 +406,9 @@ importers:
       '@huaqiu/dsh-plugin-log':
         specifier: workspace:*
         version: link:../dsh-plugin-log
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
       '@huaqiu/dsh-sidebar-entry':
         specifier: workspace:*
         version: link:../dsh-sidebar-entry

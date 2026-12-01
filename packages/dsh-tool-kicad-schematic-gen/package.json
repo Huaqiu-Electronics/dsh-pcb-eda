@@ -34,6 +34,7 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
     "@huaqiu/dsh-plugin-log": "workspace:*",
+    "@huaqiu/dsh-plugin-utils": "workspace:*",
     "@huaqiu/dsh-sidebar-entry": "workspace:*",
     "@huaqiu/part-search": "0.2.6",
     "fflate": "^0.8.2",
