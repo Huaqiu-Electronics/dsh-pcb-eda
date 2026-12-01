@@ -92,9 +92,10 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *     `dsh.bundle.listedByDefault: false`);
  *   - `@huaqiu/hardware-artifacts`  — host-side artifact capability;
  *   - `@huaqiu/dsh-hardware-ui`     — the product's UI shell.
- *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-green-workbench`
- *                                 — prebuilt workbench plugins consumed only
- *                                   by the product bundle, not catalogued.
+ *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-green-workbench`,
+ *     `@huaqiu/dsh-xiaoqiu`       — prebuilt workbench/companion plugins
+ *                                   consumed only by the product bundle, not
+ *                                   catalogued.
  *
  * Listing them in the catalog would advertise zero-value duplicates / internal
  * surfaces in the plugin-update panel. Classifying them here is what keeps
@@ -106,6 +107,7 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
   '@huaqiu/dsh-green-workbench',
+  '@huaqiu/dsh-xiaoqiu',
 ])
 
 /**

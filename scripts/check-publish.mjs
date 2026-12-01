@@ -43,6 +43,7 @@ const requireClean = process.argv.includes('--require-clean')
 const EXTERNAL_PREBUILT_PACKAGES = new Set([
   'dsh-engineering-workbench',
   'dsh-green-workbench',
+  'dsh-xiaoqiu',
 ])
 
 let failures = 0

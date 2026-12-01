@@ -1,7 +1,7 @@
 {
   "name": "@huaqiu/dsh-green-workbench",
   "version": "0.7.28",
-  "description": "华秋 DSH 桌面版 · 绿油工艺台与铜豆",
+  "description": "华秋 DSH · 可拖动的互动小猫伙伴小秋",
   "type": "module",
   "main": "./lib/index.mjs",
   "exports": {
@@ -16,13 +16,7 @@
     },
     "client": {
       "platform": "web",
-      "inject": [
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-client-ui-theme",
-        "@deepseek-ai/dsh-client-ui-renderer",
-        "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-conversation"
-      ]
+      "inject": ["@deepseek-ai/dsh-client-ui-renderer"]
     }
   },
   "files": [

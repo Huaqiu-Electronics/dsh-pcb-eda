@@ -46,6 +46,7 @@
     "@huaqiu/dsh-engineering-workbench": "workspace:*",
     "@huaqiu/dsh-green-workbench": "workspace:*",
     "@huaqiu/dsh-hardware-ui": "workspace:*",
+    "@huaqiu/dsh-xiaoqiu": "workspace:*",
     "@huaqiu/hardware-artifacts": "workspace:*"
   },
   "files": [
