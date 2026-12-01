@@ -121,10 +121,17 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     const next = root?.querySelector<HTMLElement>('[role=menubar]')
     if (next === bar) return
     detach()
-    const anchor = next?.querySelector<HTMLButtonElement>('button[data-place-order]')
-    if (!next || !anchor) return
+    if (!next) return
     bar = next
-    for (const button of buttons) next.insertBefore(button, anchor)
+    // The desktop's own order entry is the natural seat: our views sit left of it.
+    // That entry was renamed once already (`data-place-order` → `data-order`), so
+    // accept both and fall back to the end of the bar. A renamed or removed anchor
+    // must not silence the whole menu, which is how it went missing before.
+    const anchor = next.querySelector<HTMLButtonElement>('button[data-order], button[data-place-order]')
+    for (const button of buttons) {
+      if (anchor) next.insertBefore(button, anchor)
+      else next.append(button)
+    }
     next.addEventListener('keydown', move, true)
     update()
   }

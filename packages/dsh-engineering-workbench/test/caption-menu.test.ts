@@ -2,11 +2,11 @@
 import { expect, it, vi } from 'vitest'
 import { installCaptionMenu } from '../src/caption-menu'
 
-function mountHost() {
+function mountHost(orderEntry = '<button role="menuitem" data-order tabindex="-1">下单</button>') {
   const host = document.createElement('div')
   host.dataset.windowsMenu = ''
   const root = host.attachShadow({mode:'open'})
-  root.innerHTML = '<div role="menubar"><button role="menuitem" aria-haspopup="menu">应用</button><button role="menuitem" aria-haspopup="menu" tabindex="-1">编辑</button><button role="menuitem" data-place-order tabindex="-1">下单</button></div>'
+  root.innerHTML = '<div role="menubar"><button role="menuitem" aria-haspopup="menu">应用</button><button role="menuitem" aria-haspopup="menu" tabindex="-1">编辑</button>' + orderEntry + '</div>'
   document.body.append(host)
   return {host, root}
 }
@@ -47,4 +47,22 @@ it('mounts with the caption, follows the active session and removes its entries 
   expect(unsubscribe).toHaveBeenCalledTimes(1)
   expect(recreated.root.querySelectorAll('button')).toHaveLength(3)
   recreated.host.remove()
+})
+
+it('still mounts beside a caption that tags the order entry data-place-order', async () => {
+  const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})
+  const {host, root} = mountHost('<button role="menuitem" data-place-order tabindex="-1">下单</button>')
+  await Promise.resolve()
+  expect(Array.from(root.querySelectorAll('button')).map(b=>b.textContent))
+    .toEqual(['应用','编辑','设计','评审','制造','下单'])
+  stop(); host.remove()
+})
+
+it('mounts at the end of the bar when there is no order entry to anchor on', async () => {
+  const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})
+  const {host, root} = mountHost('')
+  await Promise.resolve()
+  expect(Array.from(root.querySelectorAll('button')).map(b=>b.textContent))
+    .toEqual(['应用','编辑','设计','评审','制造'])
+  stop(); host.remove()
 })
