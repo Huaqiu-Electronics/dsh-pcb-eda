@@ -59,8 +59,9 @@ function solidcraftInstalled(
       cliAvailable: true,
       root: 'C:/Users/dsh/AppData/Local/dsh/toolchains/solidcraft/1.2.0',
       executable: 'C:/Users/dsh/AppData/Local/dsh/toolchains/solidcraft/1.2.0/solidcraft.exe',
-      // The list the Host actually reports, from SolidCraft's own CLI surface.
-      inputFormats: ['.step', '.stp', '.sc'],
+      // The list the Host actually reports: the product's SolidCraft inputs,
+      // `.stl` included (see `solidcraft-inputs.ts`).
+      inputFormats: ['.step', '.stp', '.stl', '.sc'],
       ...overrides,
     },
   }
@@ -108,17 +109,17 @@ describe('routeDocument', () => {
   })
 
   it('routes SolidCraft inputs to SolidCraft', () => {
-    for (const path of ['/w/mech/part.step', '/w/mech/part.stp', '/w/mech/part.sc']) {
+    for (const path of ['/w/mech/part.step', '/w/mech/part.stp', '/w/mech/part.stl', '/w/mech/part.sc']) {
       expect(routeDocument(path, BOTH())).toEqual({ application: 'solidcraft', gate: { phase: 'supported' } })
     }
   })
 
   it('routes nothing it cannot verify', () => {
-    // The previewer draws STL, 3MF, OBJ, glTF, PLY and AMF; none of them is a
-    // verified SolidCraft *input*, and a KiCad worksheet has no editor
-    // resolution, so none of them gets a button (§2, §33 of the task).
+    // The previewer draws 3MF, OBJ, glTF, PLY and AMF; none of them is a
+    // SolidCraft input the product hands off, and a KiCad worksheet has no
+    // editor resolution, so none of them gets a button (§2, §33 of the task).
     for (const path of [
-      '/w/mech/part.stl', '/w/mech/part.3mf', '/w/mech/part.obj', '/w/mech/part.gltf',
+      '/w/mech/part.3mf', '/w/mech/part.obj', '/w/mech/part.gltf',
       '/w/mech/part.glb', '/w/mech/part.ply', '/w/mech/part.amf',
       '/w/layout.kicad_wks', '/w/notes/README.md', '/w/parts/Makefile', '/w/v1.2/part',
     ]) {
@@ -206,11 +207,28 @@ describe('applicationGate', () => {
     expect(applicationGate('solidcraft', '/w/mech/part.step', solidcraftInstalled({
       guiAvailable: false,
       cliAvailable: true,
+      executable: undefined,
     }))).toEqual({ phase: 'unavailable', reason: DOCUMENT_COPY.action.noGui('SolidCraft') })
 
     expect(applicationGate('solidcraft', '/w/mech/part.step', {
       solidcraft: { configured: false, inputFormats: ['.step'] },
     })).toEqual({ phase: 'unavailable', reason: DOCUMENT_COPY.action.notConfigured('SolidCraft') })
+  })
+
+  it('offers a configured portable SolidCraft, which no installer ever recorded', () => {
+    // A portable build has no registry key, no Start-menu entry and no file
+    // association: the configured GUI executable is the whole evidence there is,
+    // and the action must not ask Windows whether SolidCraft is "installed".
+    const portable = applicationGate('solidcraft', '/w/mech/part.stl', solidcraftInstalled({
+      configured: false,
+      guiAvailable: false,
+      cliAvailable: false,
+      cli: undefined,
+      version: undefined,
+      root: 'D:/tools/solidcraft-0.49.1-windows-x64-portable',
+      executable: 'D:/tools/solidcraft-0.49.1-windows-x64-portable/solidcraft.exe',
+    }))
+    expect(portable).toEqual({ phase: 'supported' })
   })
 
   it('names the application the way a person reads it', () => {
@@ -253,6 +271,26 @@ describe('OpenInApplicationAction', () => {
     expect(solidButton.getAttribute('data-open-in')).toBe('solidcraft')
     expect(solidButton.textContent).toBe(DOCUMENT_COPY.action.open('SolidCraft'))
     await act(async () => { solid.root.unmount() })
+  })
+
+  it('leads a .stl document, whatever the system associates it with', async () => {
+    // The requirement is that the *configured* SolidCraft is the primary option:
+    // the action leads the header (its registration order is below the system
+    // default control's) and says so for the one application that owns the file.
+    const { root, host } = await render(createElement(OpenInApplicationAction, props({
+      application: 'solidcraft',
+      absolutePath: '/w/mech/part.stl',
+    })))
+    const button = host.querySelector('[data-open-in]') as HTMLButtonElement
+    expect(button.getAttribute('data-open-in')).toBe('solidcraft')
+    expect(button.getAttribute('data-open-in-state')).toBe('ready')
+    expect(button.getAttribute('data-open-in-primary')).toBe('')
+    await act(async () => { root.unmount() })
+
+    // The KiCad registration is not a primary anything: it speaks for KiCad only.
+    const kicad = await render(createElement(OpenInApplicationAction, props()))
+    expect(kicad.host.querySelector('[data-open-in]')?.getAttribute('data-open-in-primary')).toBeNull()
+    await act(async () => { kicad.root.unmount() })
   })
 
   it('launches with the document\'s own path, spaces and non-ASCII included', async () => {

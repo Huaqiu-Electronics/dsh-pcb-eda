@@ -15,7 +15,7 @@
  *
  * @module @huaqiu/hardware-artifacts/toolchain/resolve
  */
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 
 /** The two tools this product configures. */
@@ -73,6 +73,13 @@ export interface ResolveInternals {
   /** Version probe; `undefined` means the executable did not answer. */
   readonly probeVersion?: (executable: string, tool: ToolchainId) => string | undefined
   readonly exists?: (path: string) => boolean
+  /**
+   * One directory listing, used to recognise a *portable* SolidCraft whose
+   * executable is not named exactly as the archive we ship (`SolidCraft.exe` /
+   * `solidcraft.exe`). A portable build carries no installer record anywhere, so
+   * the folder the user configured is the only evidence there is.
+   */
+  readonly readdir?: (path: string) => readonly string[]
 }
 
 /** Canonical absolute form used for every persisted path. */
@@ -82,6 +89,67 @@ export function canonicalPath(path: string): string {
 
 function platformOf(internals: ResolveInternals): NodeJS.Platform {
   return internals.platform ?? process.platform
+}
+
+/** One directory listing; a missing or unreadable folder is simply empty. */
+function readFolder(path: string, internals: ResolveInternals): readonly string[] {
+  const readdir = internals.readdir ?? ((folder: string): readonly string[] => {
+    try {
+      return readdirSync(folder)
+    } catch {
+      return []
+    }
+  })
+  try {
+    return readdir(path)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * SolidCraft executables a *portable* archive keeps under names we do not ship.
+ *
+ * A portable extraction carries no installer record — no registry key, no Start
+ * menu entry, no `%LOCALAPPDATA%\Programs` folder — so the configured directory
+ * is the only evidence that a GUI exists. The archive we download names its two
+ * binaries `SolidCraft.exe` and `solidcraft-cli.exe`, but other portable builds
+ * name the GUI after their release (`SolidCraft-0.49.1-win64.exe`) or keep it one
+ * folder deeper, and those used to resolve to "no executable", which is what hid
+ * `Open in SolidCraft` for a configured portable installation.
+ * @param root - configured installation root.
+ * @param internals - platform/listing injection.
+ * @returns GUI then CLI candidates found by name, in a stable order.
+ */
+function portableSolidcraft(
+  root: string,
+  internals: ResolveInternals,
+): { readonly app: readonly string[]; readonly cli: readonly string[] } {
+  const exe = platformOf(internals) === 'win32' ? '.exe' : ''
+  const folders = [root, join(root, 'bin')]
+  // One level of nesting, because a portable archive can wrap the app in a
+  // folder of its own (`…\solidcraft\app\SolidCraft.exe`). Deeper trees are not
+  // walked: an installation root that hides its binaries three levels down is a
+  // path the user should point at directly.
+  for (const folder of [root, join(root, 'bin')]) {
+    for (const name of readFolder(folder, internals)) folders.push(join(folder, name))
+  }
+  const app: string[] = []
+  const cli: string[] = []
+  // A folder can hold the product's own plumbing beside the application; none of
+  // it launches a document.
+  const plumbing = /(unins|update|setup|crash|report|repair)/u
+  for (const folder of folders) {
+    for (const name of readFolder(folder, internals)) {
+      const lower = name.toLowerCase()
+      if (exe !== '' && !lower.endsWith(exe)) continue
+      const stem = exe === '' ? lower : lower.slice(0, -exe.length)
+      if (!stem.startsWith('solidcraft') || plumbing.test(stem)) continue
+      if (lower.startsWith('solidcraft-cli')) cli.push(join(folder, name))
+      else app.push(join(folder, name))
+    }
+  }
+  return { app: app.sort(), cli: cli.sort() }
 }
 
 function existing(paths: readonly string[], internals: ResolveInternals): string | undefined {
@@ -219,8 +287,22 @@ export function installationRootOf(tool: ToolchainId, input: string): string | u
   const isExecutable = name.endsWith('.app')
     ? true
     : stems.some(candidate => stem === candidate)
+      // A file with an executable suffix is an executable, whatever it is
+      // called: a portable build names its GUI after the release
+      // (`SolidCraft-0.49.1-win64.exe`), and storing that path as a *root* left
+      // the resolved executables pointing at nothing.
+      || (/\.(exe|command|bat|cmd)$/u.test(name) && isFile(full))
   if (isExecutable) return installRootFromExecutable(full)
   return full
+}
+
+/** True when the path exists and is a regular file; a missing path is not a file. */
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
 }
 
 /** True when the path exists and is a directory; a missing path is not a directory. */
@@ -259,8 +341,14 @@ export function resolveToolchain(
   }
   const installPath = canonicalPath(root)
   const candidates = executableCandidates(tool, installPath, internals)
-  const cli = existing(candidates.cli, internals)
-  const app = existing(candidates.app, internals)
+  // A portable SolidCraft is judged from the configured folder alone, so the
+  // literal names are only the first guess: whatever else that folder holds and
+  // that calls itself `solidcraft*` is the installation too.
+  const found = tool === 'solidcraft' && platformOf(internals) !== 'darwin'
+    ? portableSolidcraft(installPath, internals)
+    : { app: [], cli: [] }
+  const cli = existing([...candidates.cli, ...found.cli], internals)
+  const app = existing([...candidates.app, ...found.app], internals)
   const pcbEditor = existing(candidates.named.pcbEditor ?? [], internals)
   const schematicEditor = existing(candidates.named.schematicEditor ?? [], internals)
   const projectManager = existing(candidates.named.projectManager ?? [], internals)

@@ -157,6 +157,51 @@ describe('path resolution', () => {
     }
   })
 
+  it('resolves a portable SolidCraft whose GUI is not named the way we ship it', () => {
+    // A portable extraction has no installer record anywhere: no registry key,
+    // no Start-menu entry, no `%LOCALAPPDATA%\Programs` folder. The folder the
+    // user configured is the only evidence, so a GUI named after its release, or
+    // kept one folder deeper, still has to resolve — otherwise the document
+    // action has nothing to offer for an installation the user did configure.
+    const root = 'D:\\tools\\solidcraft-0.49.1-windows-x64-portable'
+    const listing: Record<string, readonly string[]> = {
+      // `solidcraft-updater.exe` sorts before the real GUI and is not one: the
+      // product's own plumbing never becomes the document launcher.
+      [root]: ['solidcraft-cli.exe', 'readme.txt', 'zapp', 'solidcraft-updater.exe'],
+      [join(root, 'zapp')]: ['SolidCraft-0.49.1-win64.exe', 'assets'],
+    }
+    const exists = (path: string): boolean => path === join(root, 'zapp', 'SolidCraft-0.49.1-win64.exe')
+      || path === join(root, 'solidcraft-cli.exe')
+      || path === join(root, 'solidcraft-updater.exe')
+    const resolution = resolveToolchain('solidcraft', root, {
+      platform: 'win32',
+      exists,
+      readdir: path => listing[path] ?? [],
+      probeVersion: () => '0.49.1',
+    })
+    expect(resolution).toMatchObject({
+      configured: true,
+      guiAvailable: true,
+      cliAvailable: true,
+      app: join(root, 'zapp', 'SolidCraft-0.49.1-win64.exe'),
+      cli: join(root, 'solidcraft-cli.exe'),
+      version: '0.49.1',
+    })
+  })
+
+  it('stores a release-named portable executable as its installation root', async () => {
+    // Pasting `…\SolidCraft-0.49.1-win64.exe` used to persist the *file* as the
+    // root, which then resolved to nothing.
+    const scratch = await mkdtemp(join(tmpdir(), 'hardware-portable-'))
+    try {
+      const executable = join(scratch, 'SolidCraft-0.49.1-win64.exe')
+      await writeFile(executable, '')
+      expect(installationRootOf('solidcraft', executable)).toBe(scratch)
+    } finally {
+      await rm(scratch, { recursive: true, force: true })
+    }
+  })
+
   it('resolves an executable only when it exists and answered a version', () => {
     const root = 'C:\\tools\\kicad'
     const layout = executableCandidates('kicad', root, { platform: 'win32' })

@@ -28,6 +28,15 @@
  * the existing notice channel on click, pointing at Settings → Hardware
  * Engineering instead of a second onboarding flow (§5).
  *
+ * *SolidCraft leads for its own documents.* A `.step` or `.stl` document hands
+ * off to the configured SolidCraft as the header's primary action: it is
+ * registered ahead of the generic "open with the system default application"
+ * control, so the Windows default app — or the absence of any association —
+ * cannot push it out of the way. What decides availability is the Host's report
+ * of the *configured* installation (its GUI executable, or a verified GUI half),
+ * never an OS-level install record; a portable SolidCraft that was never run
+ * through an installer is a configured installation like any other.
+ *
  * The MDI tab is untouched: this hands a file to an external editor, it does
  * not navigate, close, save or replace the document being previewed. The
  * external process is detached by the Host, so closing the tab never terminates
@@ -165,15 +174,20 @@ export function applicationGate(
     if (solidcraft === undefined || !claims(solidcraft.inputFormats, extension)) {
       return { phase: 'unsupported' }
     }
+    // The configured GUI executable is the evidence that counts. It names the
+    // exact file the launch spawns, and it is the only proof a *portable*
+    // SolidCraft can give: such a build has no installer record — no registry
+    // key, no Start-menu entry, no `%LOCALAPPDATA%\Programs` folder — and no
+    // Windows file association, so a gate that asked the OS would hide the
+    // action for an installation the user configured themselves.
+    if (solidcraft.executable !== undefined) return { phase: 'supported' }
     // A configured CLI proves nothing about the GUI (§6.2 of the 3D/SolidCraft
     // task), so the two are read separately and only the GUI enables a launch.
+    if (solidcraft.configured === true && solidcraft.guiAvailable === true) return { phase: 'supported' }
     if (solidcraft.configured !== true) {
       return { phase: 'unavailable', reason: DOCUMENT_COPY.action.notConfigured(name) }
     }
-    if (solidcraft.guiAvailable !== true) {
-      return { phase: 'unavailable', reason: DOCUMENT_COPY.action.noGui(name) }
-    }
-    return { phase: 'supported' }
+    return { phase: 'unavailable', reason: DOCUMENT_COPY.action.noGui(name) }
   }
 
   const kicad = installed.kicad
@@ -306,6 +320,9 @@ export function OpenInApplicationAction(props: ApplicationActionProps): ReactNod
       data-open-in={application}
       data-open-in-state={gate.phase === 'unavailable' ? 'unavailable' : 'ready'}
       data-open-in-launched={launched ? 'true' : undefined}
+      // The leading action of this document's header: SolidCraft owns the
+      // `.step` / `.stl` hand-off, ahead of the system-default opening control.
+      data-open-in-primary={application === 'solidcraft' ? '' : undefined}
     >
       {label}
     </button>

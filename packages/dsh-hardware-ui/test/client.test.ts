@@ -164,7 +164,12 @@ describe('client slot registrations', () => {
     // ids and orders — and each face speaks for exactly one application (§4).
     expect(actions).toHaveLength(2)
     expect(actions.map(entry => entry.id)).toEqual([KICAD_ACTION_ID, SOLIDCRAFT_ACTION_ID])
-    expect(actions.map(entry => entry.order)).toEqual([90, 100])
+    // SolidCraft leads: a negative order puts it ahead of DSH's own "open with
+    // the system default application" control (order 0), so the configured
+    // toolchain — never the Windows association — decides the primary option for
+    // a `.step` / `.stl` document.
+    expect(actions.map(entry => entry.order)).toEqual([90, -10])
+    expect(actions[1]?.order).toBeLessThan(0)
     const faces = actions.map(entry => entry.inject?.() ?? {})
     expect(faces.map(face => face.application)).toEqual(['kicad', 'solidcraft'])
     expect(Object.keys(faces[0] ?? {}).sort()).toEqual(Object.keys(faces[1] ?? {}).sort())

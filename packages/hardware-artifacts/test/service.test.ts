@@ -238,7 +238,7 @@ describe('installation resolution and agent context', () => {
     expect(text).not.toContain(app.cli)
     expect(text).not.toContain(app.root)
     expect(text).toContain('cli_available: false')
-    expect(text).toContain('input_formats: .step, .stp, .sc')
+    expect(text).toContain('input_formats: .step, .stp, .stl, .sc')
   })
 
   it('passes validated paths only through scoped child env', () => {
@@ -447,22 +447,36 @@ describe('SolidCraft hand-off', () => {
       configured: true,
       guiAvailable: true,
       cliAvailable: true,
-      // What a hand-off would accept, verified from SolidCraft's own CLI surface.
-      inputFormats: ['.step', '.stp', '.sc'],
+      // What a hand-off would accept: the product's SolidCraft inputs, `.stl`
+      // included because the document header hands `.step` and `.stl` to it.
+      inputFormats: ['.step', '.stp', '.stl', '.sc'],
     })
     // Nothing installed: the format list still answers "what would this open?",
     // which is what the document action and the agent prompt both ask.
-    expect(new HardwareArtifactService().installations().solidcraft.inputFormats).toEqual(['.step', '.stp', '.sc'])
+    expect(new HardwareArtifactService().installations().solidcraft.inputFormats).toEqual(['.step', '.stp', '.stl', '.sc'])
   })
 
-  it('refuses a format SolidCraft does not open, including ones the previewer draws', async () => {
+  it('launches a .stl document through the configured GUI, and still refuses what it cannot read', async () => {
     const app = fakeSolidcraft()
     const stl = write('mech/bracket.stl', 'solid fixture')
-    const service = new HardwareArtifactService({ solidcraftRoot: app.root, probeVersion: () => '0.49.1' })
-    // §7.1: the previewer renders STL; SolidCraft treats it as an export target.
-    // Inheriting the renderer's list here would ask the user to open a file that
-    // SolidCraft cannot read.
+    const calls: { command: string; args: readonly string[] }[] = []
+    const service = new HardwareArtifactService({
+      solidcraftRoot: app.root,
+      probeVersion: () => '0.49.1',
+      spawnProcess: (command, args) => {
+        calls.push({ command, args })
+        return { pid: 7 }
+      },
+    })
+    // The document header hands `.step` and `.stl` to the configured SolidCraft,
+    // so the launch accepts both; the GUI, not the CLI, is what receives them.
     await expect(service.open({ application: 'solidcraft', artifactPath: stl, kind: 'mechanical-3d' }))
+      .resolves.toMatchObject({ launched: true, command: app.gui, args: [stl] })
+    expect(calls).toHaveLength(1)
+
+    // §7.1 still holds for the formats the previewer draws but nothing hands off.
+    const target = write('mech/bracket.3mf', 'solid fixture')
+    await expect(service.open({ application: 'solidcraft', artifactPath: target, kind: 'mechanical-3d' }))
       .rejects.toMatchObject({ code: 'unsupported-artifact', status: 415 })
   })
 
@@ -517,7 +531,7 @@ describe('SolidCraft hand-off', () => {
     expect(complete).toContain('installed: true')
     expect(complete).toContain('gui_launch: true')
     expect(complete).toContain('cli_available: true')
-    expect(complete).toContain('input_formats: .step, .stp, .sc')
+    expect(complete).toContain('input_formats: .step, .stp, .stl, .sc')
     // §8.2: a model provider needs the capability, not where it lives on disk.
     expect(complete).not.toContain(app.root)
     expect(complete).not.toContain(app.gui)

@@ -1,16 +1,18 @@
 /**
- * What SolidCraft verifiably opens, and what it only writes.
+ * What SolidCraft is asked to open, and what it only writes.
  *
- * This list is **evidence**, not preference. It was read from the installed
- * distribution's own command surface (`solidcraft-cli.exe --help` and
- * `solidcraft-cli.exe commands export`, SolidCraft 0.49.1, `7b2bd2be`):
+ * The **CLI** surface was read from the installed distribution (`solidcraft-cli
+ * --help` and `solidcraft-cli commands`, SolidCraft 0.49.1, `7b2bd2be`): its
+ * positional inputs are `<design.sc|part.step>`, `.stp` being the same STEP
+ * family. `.obj`, `.3mf`, `.glb` and friends are `file.export*` outputs, and
+ * other formats reach a design only through an installed importer *plugin*.
  *
- * - Native *inputs* are the two the CLI takes positionally or after `--in`:
- *   `<design.sc|part.step>`. `.stp` is the same STEP family the reader accepts.
- * - `.stl`, `.obj`, `.3mf`, `.glb` and friends are `file.export*` **outputs**,
- *   not inputs. Other formats reach a design only through an installed importer
- *   *plugin* (`file.import`, `plugin.list importers`), whose presence is per
- *   machine and therefore cannot be promised by a document action.
+ * `.stl` is listed on the product's own requirement rather than on that CLI
+ * evidence: a `.stl` document is one of the two suffixes the document header
+ * must hand to the configured SolidCraft (with `.step`), and the GUI — not the
+ * CLI — is what the launch starts, so the mesh is opened by the application
+ * instead of being passed to a command that would refuse it. The action and the
+ * launch therefore accept it here, in the one list both of them read.
  *
  * Keeping this list here — one module, imported by the launch path, the
  * capability report and the agent prompt — is what stops the product from
@@ -20,8 +22,8 @@
  * @module @huaqiu/hardware-artifacts/solidcraft-inputs
  */
 
-/** Suffixes SolidCraft 0.49.1 opens without an importer plugin, lower case, no dot. */
-export const SOLIDCRAFT_INPUT_EXTENSIONS: readonly string[] = Object.freeze(['step', 'stp', 'sc'])
+/** Suffixes a document action hands to SolidCraft, lower case, no dot. */
+export const SOLIDCRAFT_INPUT_EXTENSIONS: readonly string[] = Object.freeze(['step', 'stp', 'stl', 'sc'])
 
 /** Display form of {@link SOLIDCRAFT_INPUT_EXTENSIONS}, for capability text and prompts. */
 export const SOLIDCRAFT_INPUT_FORMATS: readonly string[] = Object.freeze(
@@ -29,9 +31,9 @@ export const SOLIDCRAFT_INPUT_FORMATS: readonly string[] = Object.freeze(
 )
 
 /**
- * Is this path one SolidCraft opens natively?
+ * Is this path one the product hands to SolidCraft?
  * @param path - any filesystem path or bare file name; only its suffix is read.
- * @returns true for a verified SolidCraft input, false for everything else.
+ * @returns true for a suffix in {@link SOLIDCRAFT_INPUT_EXTENSIONS}, false for everything else.
  */
 export function isSolidcraftInput(path: string): boolean {
   const lower = path.toLowerCase()

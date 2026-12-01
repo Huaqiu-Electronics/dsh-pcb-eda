@@ -468,11 +468,17 @@ export function apply(ctx: ClientContext): void {
   // never appear together either, because the Host's verified format lists are
   // disjoint — a document has exactly one route.
   //
-  // `order` puts KiCad first: a KiCad document is the common case in this
-  // product, and DSH orders the header by it.
+  // `order` decides which action leads the header. DSH's own "open with the
+  // system default application" control registers on this list at the default
+  // order 0, so a positive order puts ours after it. SolidCraft takes a negative
+  // one: a `.step` or `.stl` document hands off to the *configured* SolidCraft
+  // first, whatever Windows associates the suffix with — the requirement is that
+  // the toolchain configuration, not the OS default app, decides the primary
+  // option. KiCad keeps its long-standing position behind that control, because
+  // no KiCad document is shared with another application here.
   const documentActions: readonly { application: NativeApplication; id: string; order: number }[] = [
     { application: 'kicad', id: KICAD_ACTION_ID, order: 90 },
-    { application: 'solidcraft', id: SOLIDCRAFT_ACTION_ID, order: 100 },
+    { application: 'solidcraft', id: SOLIDCRAFT_ACTION_ID, order: -10 },
   ]
   for (const entry of documentActions) {
     effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
