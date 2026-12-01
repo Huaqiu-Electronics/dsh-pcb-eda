@@ -380,31 +380,6 @@ form is this package's own order form plus the endpoint's transport block, so a
 quote and an order can never describe different boards. See
 [`docs/reports/pcb-smt-price-quote.md`](../reports/pcb-smt-price-quote.md).
 
-### M4 follow-up — the right panel is the order page
-
-Once §1–§5 moved schematic, board and 3D previews into DSH's own document tabs,
-the panel's four preview destinations were a second, slower copy of the same
-drawing — and the only page in the product that is *not* a document is the order
-form. So the panel keeps exactly that:
-
-- `HardwareViewerBody` no longer draws a destination strip, a native-open button
-  or a per-destination stage. It renders `OrderPanel` and nothing else, filling
-  the tab; the tab type's title is `Order` (`COPY.destinations.order`) because the
-  page has one subject and no navigator to label.
-- The only chrome left is what the form cannot decide itself: a project select
-  when the workspace has more than one, a board select when the project has
-  more than one, plus the notice/issue line. With one project and one board there
-  is no row at all.
-- `preview.tsx` and `glb.ts` are deleted — they were reachable only from the four
-  removed destinations. `mountEcad` in `ecad.ts` and the `/bom` + `/glb` client
-  wrappers in `transport.ts` keep their host routes but now have no panel
-  consumer; they are the remaining candidates for a follow-up deletion.
-- The `Place Order` hand-off still navigates with `destination: 'order'` and
-  `orderKind`, so the intent travels. It is applied only while the navigation and
-  the page agree on the board: switching boards in the select drops the intent,
-  because otherwise choosing another board would auto-place an order nobody
-  clicked.
-
 ### M6 — bundle and installer (not attempted)
 The release step: desktop branch build, Windows x64 install, upgrade and offline
 verification. Depends on M5. The local `link:` overrides are unchanged.

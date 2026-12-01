@@ -476,8 +476,6 @@ export const COPY = {
     get 'invalid-order-url'(): string { return translateCopy('errors.invalid-order-url') },
     get 'order-unreachable'(): string { return translateCopy('errors.order-unreachable') },
     get 'order-rejected'(): string { return translateCopy('errors.order-rejected') },
-    get 'quote-unreachable'(): string { return translateCopy('errors.quote-unreachable') },
-    get 'quote-unreadable'(): string { return translateCopy('errors.quote-unreadable') },
     get 'not-found'(): string { return translateCopy('errors.not-found') },
     get 'method-not-allowed'(): string { return translateCopy('errors.method-not-allowed') },
     get 'unknown-job'(): string { return translateCopy('errors.unknown-job') },

@@ -11,19 +11,24 @@
  * ModuleLoader; every host read goes through `./transport.ts`.
  */
 import {
-  createElement, useEffect, useMemo,
+  createElement, useEffect, useMemo, useState, useSyncExternalStore,
   type ChangeEvent, type CSSProperties, type ReactNode,
 } from 'react'
 import {
-  DESTINATIONS, type HardwareActions, type HardwareArtifactInfo, type HardwareController,
-  type HardwareDestination, type HardwareState, type ViewerNavigationParams,
+  applicationFor, DESTINATIONS, DESTINATION_LABELS,
+  type ConfigFormLike, type HardwareActions, type HardwareArtifactInfo, type HardwareController,
+  type HardwareDestination, type HardwareInstallationConfig, type HardwareState,
+  type ViewerNavigationParams,
 } from './model.js'
-import { OrderPanel } from './order.js'
+import { HardwarePreview } from './preview.js'
 import { ToolchainCard, useToolchain } from './toolchain-view.js'
 import type { ToolchainController } from './toolchain.js'
 import { COPY, issueText } from './copy.js'
 import { messageOf } from './transport.js'
-import { cardStyle, C, INPUT, MUTED, pillStyle } from './theme.js'
+import {
+  buttonStyle, C, cardStyle, disabled, DOT_COLORS, dotStyle, INPUT, MUTED, MONO, MONO_TEXT,
+  pillStyle, R,
+} from './theme.js'
 
 type UseStore = <S>(selector: (state: HardwareState) => S) => S
 
@@ -68,34 +73,52 @@ export type HardwareProps = SlotProps & HardwareController & {
 const EMPTY_TAB: TabInfo = { tab: { id: '', navigation: {} } }
 const useEmptyTab = (): TabInfo => EMPTY_TAB
 
+const ROW: CSSProperties = { display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap', minWidth: 0 }
+
+const NAV_ITEM: CSSProperties = {
+  display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', borderRadius: R.md,
+  border: '1px solid transparent', background: 'transparent', color: C.text2,
+  cursor: 'pointer', font: 'inherit', fontSize: 11.5, whiteSpace: 'nowrap', flex: '0 0 auto',
+  transition: 'background 120ms ease, color 120ms ease, border-color 120ms ease',
+}
+const NAV_ITEM_ACTIVE: CSSProperties = {
+  ...NAV_ITEM,
+  color: C.text,
+  background: C.card,
+  border: `1px solid ${C.border}`,
+}
 const PANEL_ROOT: CSSProperties = {
   display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0,
   boxSizing: 'border-box', background: C.base, color: C.text,
 }
 /**
- * The strip above the order page, rendered only when it has something to say.
+ * The panel's top edge.
  *
- * With the four preview destinations gone this page is the order form and
- * nothing else, so there is no navigator here: what survives is the choice the
- * form cannot make for the user — which project, and which of its boards, is
- * being ordered. When the workspace has exactly one of each, this row does not
- * exist and the order page is the whole tab.
+ * The tab strip that used to sit here is gone: this page's destination switches
+ * ARE the panel's header. The right padding is the room the host lays its two
+ * panel controls (full screen, collapse) over — both rows are 38px, so the
+ * buttons centre on this row's centre line.
  */
-const CHROME: CSSProperties = {
-  display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0,
-  padding: '6px 10px', background: C.panel, borderBottom: `1px solid ${C.border}`,
-  flex: '0 0 auto', fontSize: 10.5,
+const HEADER: CSSProperties = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6,
+  // The panel's two controls (fullscreen + collapse) are laid over this row's
+  // right end: 28 + 8 + 28px wide, 12px from the column edge — the same inset
+  // the conversation header's own button uses. The row reserves that whole
+  // gutter, so nothing sits under them.
+  height: 38, boxSizing: 'border-box', padding: '0 76px 0 10px',
+  background: C.panel, borderBottom: `1px solid ${C.border}`, flex: '0 0 auto', minWidth: 0,
 }
-/**
- * The order page's own column.
- *
- * It scrolls rather than the page: the order form grows with the package
- * listing, and a panel that cannot scroll hides its own action buttons.
- */
-const BODY: CSSProperties = {
-  flex: '1 1 0', minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
-  display: 'flex', flexDirection: 'column', padding: 10, gap: 8,
+const STRIP_GROUP: CSSProperties = { ...ROW, gap: 2, flexWrap: 'nowrap', overflowX: 'auto', minWidth: 0 }
+const META: CSSProperties = {
+  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+  padding: '4px 10px', background: C.base, borderBottom: `1px solid ${C.borderSoft}`,
+  flex: '0 0 auto', minWidth: 0, fontSize: 10, color: C.text3,
 }
+const META_PATH: CSSProperties = {
+  ...MONO_TEXT, fontSize: 10, color: C.text2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+  minWidth: 0,
+}
+const BODY: CSSProperties = { flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column', padding: 10, gap: 8 }
 
 function option(value: string, label: string): ReactNode {
   return createElement('option', { key: value, value }, label)
@@ -173,38 +196,70 @@ export function missingState(state: HardwareState, destination: HardwareDestinat
   return undefined
 }
 
+/** Native-open affordance for the artifact currently on screen. */
+function nativeAction(
+  active: HardwareDestination,
+  artifact: HardwareArtifactInfo | undefined,
+  configured: boolean,
+  notice: (message: string) => void,
+  openNative: HardwareController['openNative'],
+): ReactNode {
+  const application = applicationFor(active)
+  if (application === undefined) return null
+  const canOpen = configured && artifact !== undefined
+  return createElement(
+    'button',
+    {
+      type: 'button',
+      style: { ...buttonStyle(canOpen ? 'secondary' : 'quiet'), fontSize: 10.5, padding: '2px 7px', ...disabled(!canOpen) },
+      disabled: !canOpen,
+      'data-hardware-native-open': true,
+      title: canOpen
+        ? COPY.viewer.openInKicadTitle(artifact.path)
+        : configured ? COPY.viewer.selectArtifactFirst : COPY.viewer.configureKicad,
+      onClick: () => {
+        if (artifact === undefined) return
+        openNative({
+          application,
+          artifactPath: artifact.path,
+          kind: active === '3d' ? 'pcb-3d' : active === 'bom' ? 'bom' : artifact.kind,
+        }).catch((error: unknown) => { notice(messageOf(error)) })
+      },
+    },
+    createElement('span', { style: dotStyle(configured ? C.ok : C.text3, 6) }),
+    COPY.viewer.openInKicad,
+  )
+}
+
+/** Keyframes the stages reference; rendered once per panel. */
+const PANEL_STYLE = `
+@keyframes dsh-hw-spin { to { transform: rotate(360deg) } }
+`
+
 /**
- * Right-panel body: the order page.
- *
- * The four preview destinations this panel used to carry are gone. A schematic,
- * a board and a 3D model are DSH documents now — `./document` registers them
- * with the host's own preview registry, so they open in document tabs at their
- * full size. A second preview inside this panel would be a slower copy of the
- * same drawing. What is left is the one thing that is not a document: placing
- * the order. So the tab *is* that page.
- *
- * `activeDestination` still carries the navigation contract (`orderProject`
- * opens this tab with `destination: 'order'`), and the tab's own title is the
- * page's title — the panel adds no header of its own.
+ * Right-panel body: one destination at a time, driven by the tab's navigation
+ * params so a navigation with unchanged params still refreshes (the revision
+ * changes), and so the viewer never depends on a remount.
  */
 export function HardwareViewerBody(props: HardwareProps): ReactNode {
   const {
     useStore, actions, useTabInfo, sessionId, useSessions, discover, installations,
+    openDestination, openNative,
   } = props
   const info = (useTabInfo ?? useEmptyTab)()
   const navigation = info.tab.navigation
   const params = useMemo(() => navigationParams(info), [navigation.params, navigation.revision])
   const navRevision = navigation.revision ?? 0
 
+  const active = useStore(state => state.activeDestination)
   const discovery = useStore(state => state.discovery)
   const projectPath = useStore(state => state.projectPath)
   const schematicPath = useStore(state => state.schematicPath)
   const pcbPath = useStore(state => state.pcbPath)
   const noticeText = useStore(state => state.notice)
   const installed = useStore(state => state.installations)
-  /** The board being ordered: this page's only subject. */
-  const artifact = useStore(state => selectedArtifact(state, 'order'))
-  const missing = useStore(state => missingState(state, 'order'))
+  const artifact = useStore(state => selectedArtifact(state, active))
+  const missing = useStore(state => missingState(state, active))
   const workspaceRoot = useStore(state => state.workspaceRoot)
   /** Operation the Place Order view picked, if this navigation came from it. */
   const orderKind = params?.orderKind
@@ -236,9 +291,50 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
 
   const selectedProject = discovery?.selected
   const kicadConfigured = installed?.kicad?.configured ?? false
+  const notice = (message: string): void => { actions.setNotice(message) }
+  const go = (destination: HardwareDestination): void => {
+    actions.setActive(destination)
+    openDestination(destination, destination === 'schematic' || destination === 'bom' ? schematicPath : pcbPath)
+  }
 
-  // Only the choices the form cannot make for the user: a second project, a
-  // second board. Everything else the order page already states itself.
+  const header = createElement(
+    'div',
+    { style: HEADER, 'data-hardware-header': true, 'data-hardware-destinations': true },
+    createElement(
+      'div',
+      { style: STRIP_GROUP },
+      ...DESTINATIONS.map(destination => createElement(
+        'button',
+        {
+          key: destination, type: 'button',
+          style: destination === active ? { ...NAV_ITEM_ACTIVE, fontSize: 11 } : { ...NAV_ITEM, fontSize: 11 },
+          'aria-pressed': destination === active,
+          'data-destination': destination,
+          title: DESTINATION_LABELS[destination],
+          onClick: () => { go(destination) },
+        },
+        createElement('span', { style: dotStyle(DOT_COLORS[destination], 6) }),
+        DESTINATION_LABELS[destination],
+      )),
+    ),
+    nativeAction(active, artifact, kicadConfigured, notice, openNative),
+  )
+
+  const meta = createElement(
+    'div',
+    { style: META },
+    createElement('span', { style: META_PATH, title: artifact?.path ?? '' },
+      artifact === undefined ? COPY.viewer.noArtifact : artifact.path),
+    createElement(
+      'span',
+      { style: { display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' } },
+      ...(selectedProject === undefined ? [] : [createElement('span', { key: 'project', style: pillStyle('muted') }, selectedProject.name)]),
+      ...(kicadConfigured
+        ? [createElement('span', { key: 'kicad', style: pillStyle('ok') }, COPY.viewer.kicadVersion(installed?.kicad?.version ?? '').trim())]
+        : [createElement('span', { key: 'kicad', style: pillStyle('warn'), title: installed?.kicad?.error ?? '' }, COPY.viewer.kicadMissing)]),
+    ),
+  )
+
   const selectors: ReactNode[] = []
   const selectStyle: CSSProperties = { ...INPUT, width: 'auto', maxWidth: 220, fontSize: 10.5 }
   if ((discovery?.projects?.length ?? 0) > 1 || discovery?.issue?.code === 'selection-required') {
@@ -258,22 +354,44 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       ...(discovery?.projects ?? []).map(project => option(project.path, project.name)),
     ))
   }
-  if (selectedProject !== undefined && (selectedProject.boards?.length ?? 0) > 1) {
-    selectors.push(createElement(
-      'select',
-      {
-        key: 'board', style: selectStyle, value: pcbPath ?? artifact?.path ?? '', 'aria-label': COPY.viewer.boardField,
-        onChange: (event: ChangeEvent<HTMLSelectElement>) => {
-          // Selecting a board re-derives this page's subject; the order form
-          // repackages from the new path without a second navigation.
-          actions.selectArtifact(event.currentTarget.value, 'pcb')
+  if ((active === 'schematic' || active === 'bom') && selectedProject !== undefined) {
+    const candidates: HardwareArtifactInfo[] = [selectedProject.schematic, ...(selectedProject.sheets ?? [])]
+      .filter((candidate): candidate is HardwareArtifactInfo => candidate !== undefined)
+    if (candidates.length > 1) {
+      selectors.push(createElement(
+        'select',
+        {
+          key: 'sheet', style: selectStyle, value: schematicPath ?? '', 'aria-label': COPY.viewer.schematicSheetField,
+          onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+            const path = event.currentTarget.value
+            actions.selectArtifact(path, 'schematic')
+            openDestination(active, path)
+          },
         },
-      },
-      ...(selectedProject.boards ?? []).map(board => option(board.path, board.title || board.path)),
-    ))
+        ...candidates.map(candidate => option(candidate.path, candidate.title)),
+      ))
+    }
+  }
+  if ((active === 'pcb' || active === '3d' || active === 'order') && selectedProject !== undefined) {
+    if ((selectedProject.boards?.length ?? 0) > 1) {
+      selectors.push(createElement(
+        'select',
+        {
+          key: 'board', style: selectStyle, value: pcbPath ?? '', 'aria-label': COPY.viewer.boardField,
+          onChange: (event: ChangeEvent<HTMLSelectElement>) => {
+            const path = event.currentTarget.value
+            actions.selectArtifact(path, 'pcb')
+            openDestination(active, path)
+          },
+        },
+        ...(selectedProject.boards ?? []).map(board => option(board.path, board.title || board.path)),
+      ))
+    }
   }
 
-  const chromeNodes: ReactNode[] = [
+  const banner = createElement(
+    'div',
+    { style: { ...ROW, gap: 6, padding: '0 2px', flex: '0 0 auto' } },
     ...selectors,
     ...(noticeText === undefined
       ? []
@@ -285,57 +403,49 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
             ...(discovery.cwd === undefined ? {} : { cwd: discovery.cwd }),
             ...(discovery.projects === undefined ? {} : { count: discovery.projects.length }),
           }))]),
-  ]
-
-  const placeholder = createElement('div', {
-    key: 'missing',
-    style: cardStyle({ alignItems: 'center', justifyContent: 'center', flex: '1 1 0', gap: 6, padding: 20 }),
-    'data-hardware-state': 'missing',
-  },
-  createElement('span', { style: pillStyle('warn') }, missing?.title ?? COPY.placeholder.title.order),
-  createElement('p', {
-    role: 'status',
-    style: { ...MUTED, fontSize: 11.5, textAlign: 'center', maxWidth: 320 },
-  }, missing?.reason ?? ''),
-  ...(missing?.guidance === undefined
-    ? []
-    : [createElement('p', {
-        key: 'guidance',
-        'data-hardware-guidance': true,
-        style: { ...MUTED, color: C.text2, fontSize: 10.5, lineHeight: 1.6, textAlign: 'center', maxWidth: 360 },
-      }, missing.guidance)]))
-
-  /**
-   * Keyed by board path, not by navigation revision: an order that was just
-   * placed stays on screen when the same board is navigated to again, and a
-   * different board starts with a clean form.
-   *
-   * The auto-place focus travels with the board it was asked for. Choosing
-   * another board in the select must not place an order nobody clicked: the
-   * navigation still says "place PCBA for board X" while the page now shows Y.
-   */
-  const focus = orderKind !== undefined && (params?.path === undefined || params.path === artifact?.path)
-    ? orderKind
-    : undefined
-  const order = artifact === undefined ? null : createElement(OrderPanel, {
-    key: `order:${artifact.path}`,
-    boardPath: artifact.path,
-    boardTitle: artifact.title || artifact.path,
-    ...(schematicPath === undefined ? {} : { schematicPath }),
-    ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
-    ...(sessionId === undefined ? {} : { session: sessionId }),
-    configured: kicadConfigured,
-    ...(focus === undefined ? {} : { focus }),
-  })
+  )
 
   return createElement(
     'div',
-    { style: PANEL_ROOT, 'data-hardware-view': 'order' },
-    chromeNodes.length === 0 ? null : createElement('div', { style: CHROME }, ...chromeNodes),
+    { style: PANEL_ROOT, 'data-hardware-destination': active },
+    createElement('style', null, PANEL_STYLE),
+    header,
+    meta,
+    selectors.length === 0 && noticeText === undefined && (discovery?.issue === undefined || discovery.issue.code === 'selection-required')
+      ? null
+      : createElement('div', { style: { padding: '6px 10px 0' } }, banner),
     createElement(
       'div',
-      { style: BODY },
-      missing === undefined ? order : placeholder,
+      { style: { ...BODY, overflow: active === 'order' || active === 'bom' ? 'auto' : 'hidden' } },
+      ...(missing === undefined
+        ? [createElement(HardwarePreview, {
+            key: `preview:${info.tab.id}:${String(navRevision)}:${active}:${artifact?.path ?? ''}`,
+            destination: active,
+            artifact,
+            ...(schematicPath === undefined ? {} : { schematicPath }),
+            ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+            ...(sessionId === undefined ? {} : { session: sessionId }),
+            revision: navRevision,
+            configured: kicadConfigured,
+            ...(orderKind === undefined ? {} : { orderKind }),
+          })]
+        : [createElement('div', {
+            key: 'missing',
+            style: cardStyle({ alignItems: 'center', justifyContent: 'center', flex: '1 1 0', gap: 6, padding: 20 }),
+            'data-hardware-state': 'missing',
+          },
+          createElement('span', { style: pillStyle('warn') }, missing.title),
+          createElement('p', {
+            role: 'status',
+            style: { ...MUTED, fontSize: 11.5, textAlign: 'center', maxWidth: 320 },
+          }, missing.reason),
+          ...(missing.guidance === undefined
+            ? []
+            : [createElement('p', {
+                key: 'guidance',
+                'data-hardware-guidance': true,
+                style: { ...MUTED, color: C.text2, fontSize: 10.5, lineHeight: 1.6, textAlign: 'center', maxWidth: 360 },
+              }, missing.guidance)]))]),
     ),
   )
 }
