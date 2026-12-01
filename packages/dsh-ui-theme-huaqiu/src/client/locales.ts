@@ -1,7 +1,7 @@
 /** HuaQiu brand dictionaries. */
 
 export const zh = {
-  name: '华秋 DSH',
+  name: '华秋经纬 · 硬件工作台',
   petName: '铜豆',
   tuckAway: '收起铜豆',
   sayHello: '和铜豆打个招呼',
@@ -14,7 +14,7 @@ export const zh = {
 export type HuaqiuBrandKey = keyof typeof zh
 
 export const en: Record<HuaqiuBrandKey, string> = {
-  name: 'HuaQiu DSH',
+  name: 'Huaqiu Weave Hardware Engineering Workbench',
   petName: 'Copperbean',
   tuckAway: 'Tuck Copperbean away',
   sayHello: 'Greet Copperbean',
