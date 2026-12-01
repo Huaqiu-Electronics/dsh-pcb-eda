@@ -1,4 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const read = (name: string): string => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
@@ -58,5 +61,36 @@ describe('packaging identity', () => {
       '@deepseek-ai/dsh-client-ui-session',
       '@deepseek-ai/dsh-client-ui-sidebar',
     ]))
+  })
+})
+
+/**
+ * A packed Desktop install keeps this package's JavaScript inside `app.asar` and
+ * unpacks only the window binary. `CreateProcess` cannot run a program that lives
+ * in an archive — `spawn` throws `EFTYPE` — so resolution has to leave it.
+ */
+describe('packed install', () => {
+  it('starts the window binary from its unpacked twin', async () => {
+    const host = await import('../src/host.mjs')
+    const root = mkdtempSync(join(tmpdir(), 'xiaoqiu-pack-'))
+    try {
+      const relative = join('dsh', 'node_modules', '@huaqiu', 'dsh-xiaoqiu', 'lib')
+      const packed = join(root, 'resources', 'app.asar', relative)
+      const unpacked = join(root, 'resources', 'app.asar.unpacked', relative)
+      mkdirSync(packed, { recursive: true })
+      mkdirSync(unpacked, { recursive: true })
+      writeFileSync(join(packed, 'host.mjs'), '')
+      writeFileSync(join(unpacked, 'Xiaoqiu.exe'), 'MZ')
+
+      expect(host.executablePath(pathToFileURL(join(packed, 'host.mjs')).href))
+        .toBe(join(unpacked, 'Xiaoqiu.exe'))
+      // A source checkout and an archive the packer forgot to unpack both keep
+      // their own path, so the failure names the path it actually tried.
+      expect(host.unpackedPath(join(root, 'checkout', 'lib', 'Xiaoqiu.exe')))
+        .toBe(join(root, 'checkout', 'lib', 'Xiaoqiu.exe'))
+      expect(host.unpackedPath(join(packed, 'Missing.exe'))).toBe(join(packed, 'Missing.exe'))
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
