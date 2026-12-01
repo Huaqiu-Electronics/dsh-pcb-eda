@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-green-workbench",
-  "version": "0.7.28",
+  "version": "0.7.29",
   "description": "华秋 DSH · 可拖动的互动小猫伙伴小秋",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -16,7 +16,9 @@
     },
     "client": {
       "platform": "web",
-      "inject": ["@deepseek-ai/dsh-client-ui-renderer"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
     }
   },
   "files": [
