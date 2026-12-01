@@ -1,9 +1,12 @@
-import { pages, type View } from './pages'
+import type { View } from './pages'
+import { captionCopyFor } from './caption-copy'
 
 export interface MountedSession {
   getSnapshot(): string | undefined
   subscribe(listener: () => void): () => void
 }
+
+const entries = ['design', 'review', 'manufacture'] as const
 
 /** The Windows caption is created by the desktop preload, sometimes after the plugins. */
 export function installCaptionMenu(mounted: MountedSession, activate: (session: string, view: View) => void) {
@@ -21,10 +24,11 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     const trigger=buttons[0]!
     if (!bar || trigger.disabled) return
     closeMenu()
+    const copy=captionCopyFor(document.documentElement.lang)
     const popup=document.createElement('div')
     popup.id='engineering-design-menu'
     popup.setAttribute('role','menu')
-    popup.setAttribute('aria-label','设计')
+    popup.setAttribute('aria-label',copy('design'))
     const rect=trigger.getBoundingClientRect()
     Object.assign(popup.style,{position:'fixed',top:rect.bottom+'px',left:rect.left+'px',minWidth:'124px',
       display:'grid',padding:'4px',border:'1px solid var(--dsw-alias-border-l2)',borderRadius:'6px',
@@ -34,7 +38,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
       item.type='button'
       item.tabIndex=-1
       item.setAttribute('role','menuitem')
-      item.textContent=pages[view].title
+      item.textContent=copy(view==='design'?'circuitDesign':'mechanicalDesign')
       item.style.textAlign='start'
       item.onclick=()=>{
         closeMenu(true)
@@ -58,12 +62,12 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     trigger.setAttribute('aria-expanded','true')
     popup.querySelector<HTMLButtonElement>(focusLast?'button:last-child':'button')?.focus()
   }
-  const buttons = (['design','review','manufacture'] as const).map(view => {
+  const buttons = entries.map(view => {
     const button = document.createElement('button')
     button.type = 'button'
     button.setAttribute('role', 'menuitem')
     button.tabIndex = -1
-    button.textContent = view==='design'?'设计':pages[view].title
+    button.textContent = captionCopyFor(document.documentElement.lang)(view)
     if(view==='design'){
       button.setAttribute('aria-haspopup','menu')
       button.setAttribute('aria-controls','engineering-design-menu')
@@ -86,11 +90,14 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
   })
   const update = () => {
     closeMenu()
+    const copy = captionCopyFor(document.documentElement.lang)
     const disabled = mounted.getSnapshot() === undefined
-    for (const button of buttons) {
+    buttons.forEach((button, index) => {
+      const label = copy(entries[index]!)
       button.disabled = disabled
-      button.title = disabled ? '请先打开会话' : '打开' + button.textContent + '页面'
-    }
+      button.textContent = label
+      button.title = disabled ? copy('needSession') : copy('openPage', { title: label })
+    })
   }
   // Preload keeps a private list for arrow navigation. Bridge the three added items
   // at its boundaries, leaving the native submenus and their own shortcuts intact.
@@ -136,6 +143,10 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     update()
   }
   const observer = new MutationObserver(mount)
+  // The desktop keeps its UI language on `html[lang]`, so follow the same seat:
+  // a language flip relabels the entries and closes an open design popup.
+  const localeObserver = new MutationObserver(update)
+  localeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] })
   const dismiss=(e:PointerEvent)=>{
     if(menu && !e.composedPath().includes(menu) && !e.composedPath().includes(buttons[0]!))closeMenu()
   }
@@ -143,5 +154,5 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
   observer.observe(document.body, {childList:true})
   const unsubscribe = mounted.subscribe(update)
   mount()
-  return () => { document.removeEventListener('pointerdown',dismiss,true);observer.disconnect(); unsubscribe(); detach() }
+  return () => { document.removeEventListener('pointerdown',dismiss,true);observer.disconnect(); localeObserver.disconnect(); unsubscribe(); detach() }
 }

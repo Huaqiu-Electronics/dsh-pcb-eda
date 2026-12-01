@@ -66,3 +66,21 @@ it('mounts at the end of the bar when there is no order entry to anchor on', asy
     .toEqual(['应用','编辑','设计','评审','制造'])
   stop(); host.remove()
 })
+
+it('labels the entries from html[lang] and follows a language flip', async () => {
+  document.documentElement.lang = 'en'
+  const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})
+  const {host, root} = mountHost()
+  await Promise.resolve()
+  const labels = () => Array.from(root.querySelectorAll('button')).map(b=>b.textContent)
+  expect(labels()).toEqual(['应用','编辑','Design','Review','Manufacture','下单'])
+  expect(root.querySelectorAll('button')[2]!.title).toBe('Open Design')
+  root.querySelectorAll<HTMLButtonElement>('button')[2]!.click()
+  expect(Array.from(root.querySelectorAll('[role=menu] button')).map(b=>b.textContent))
+    .toEqual(['Circuit Design','Mechanical Design'])
+  document.documentElement.lang = 'zh-CN'
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(labels()).toEqual(['应用','编辑','设计','评审','制造','下单'])
+  stop(); host.remove()
+  document.documentElement.lang = ''
+})
