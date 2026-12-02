@@ -1,20 +1,20 @@
 ---
 name: dsh-product-bundle-integration
-description: Integrate a new or changed Huaqiu plugin into the DSH product bundle on the dsh-pcb-eda master branch, and understand why the harness `desktop` branch is a release branch rather than an integration target. Use when adding a package under packages/, adding/removing/reordering a row in packages/hardware-engineering/cordis.patch.yml, wiring a bundle dependency, fixing "entry did not activate"/duplicate row id at boot, or deciding where a product change belongs (master vs desktop).
+description: Integrate a new or changed Huaqiu plugin into the DSH product bundle on the dsh-pcb-eda main branch, and know which harness branch a change belongs to — `master` for the desktop product, `edge-headless` for the build HQ Edge bundles. Use when adding a package under packages/, adding/removing/reordering a row in packages/hardware-engineering/cordis.patch.yml, wiring a bundle dependency, fixing "entry did not activate"/duplicate row id at boot, or deciding whether a change needs a harness checkout at all.
 agent_created: true
 ---
 
-# Product bundle integration (master integrates, desktop releases)
+# Product bundle integration (main integrates, harness master publishes)
 
 How the Huaqiu DSH product is composed, and where a change belongs. The short
-version: **`dsh-pcb-eda` master is the integration mainline; the harness
-`desktop` branch is a release branch that only pins an already-published
-version.** No product feature work happens on `desktop`.
+version: **`dsh-pcb-eda` `main` is the integration mainline; harness `master` is
+the default branch that develops and publishes the desktop product, and it is
+the only harness branch a product change needs.**
 
 ## Topology
 
 ```
-dsh-pcb-eda (master)                       npm                       deepseek-harness (desktop)
+dsh-pcb-eda (main)                         npm                       deepseek-harness (master)
   packages/<plugin>/                       @huaqiu/dsh-*             apps/cli/package.json
     src/index.ts     (node half)  build    @huaqiu/hardware-    ──►     "@huaqiu/hardware-
     src/client/      (browser half) ───►    engineering x.y.z               engineering": "x.y.z"
@@ -24,18 +24,28 @@ dsh-pcb-eda (master)                       npm                       deepseek-ha
     src/index.ts     (the ledger)
 ```
 
-- `dsh-pcb-eda` master: plugin code + **the composition** (which rows mount, in
+- `dsh-pcb-eda` `main`: plugin code + **the composition** (which rows mount, in
   what order, with what injects). This is where features, tests and UI changes land.
 - npm: the release unit. All product packages move to one version together
   (`scripts/bump.mjs`), because the tool packages peer-depend on auth/artifacts.
-- harness `desktop`: holds only what a shipped build needs — the pinned
-  `@huaqiu/hardware-engineering` dependency in `apps/cli`, the offline bundle
-  scripts, and the activation/distribution verifiers. `master` in the harness has
-  no `@huaqiu/*` dependency at all.
+- harness: the consumer of the release unit — see the branch map below.
+
+## Harness branches
+
+| Branch | What it is | What lands there |
+|---|---|---|
+| `master` (default) | the desktop product: `apps/desktop`, `apps/web`, the pinned `@huaqiu/hardware-engineering` in `apps/cli`, the offline bundle scripts, and the activation/distribution verifiers | everything product-facing, and any harness change the shipped desktop needs |
+| `edge-headless` | the headless DSH that **HQ Edge bundles** into its runtime | core/headless fixes for that build; it carries no `@huaqiu/*` dependency, so the product bundle is never mounted there |
+
+Huaqiu DSH desktop is developed and published from `master`; `edge-headless` is
+the build HQ Edge ships. Both carry the same core, so a change belongs on
+`master` unless it is specifically about the headless edge build — in which case
+it belongs on `edge-headless`.
 
 Consequence: **a product change never requires a harness checkout.** You can add a
-plugin, a tool, or a whole navigation surface without touching `deepseek-harness`
-master, and you only look at `desktop` when cutting a release.
+plugin, a tool, or a whole navigation surface without touching `deepseek-harness`,
+and you only go there when a harness-side fix or a release pin is involved — on
+`master` for anything the desktop product ships.
 
 ## Invariants
 
@@ -85,7 +95,7 @@ master, and you only look at `desktop` when cutting a release.
 | `N entries did not activate`, one row `pending` | row `inject`s a service nobody provides (`hqEdge`, a renamed provider) | drop the inject or ship the provider |
 | Plugin installed but no tools/cards appear | dependency declared, `insert:` row missing | add the row (this is the deps-vs-activation mistake) |
 | Patch test fails on order or count | patch and `HARDWARE_ENGINEERING_PLUGINS` drifted | edit both in the same commit |
-| Works locally, missing in the shipped app | package absent from the desktop branch pin, or not in `files[]` | release step: republish, bump the pin on `desktop` |
+| Works locally, missing in the shipped app | package absent from the `apps/cli` pin, or not in `files[]` | release step: republish, then bump the pin on harness `master` |
 | Boot resolves an old build | `link:` points at the checkout but `lib/` is stale | rebuild that package (the launcher's default `product` mode does three of them) |
 
 ## Where to look
@@ -96,3 +106,5 @@ master, and you only look at `desktop` when cutting a release.
 - Why not-in-bundle packages stay out: the "deliberately NOT here" block in the patch.
 - Release machinery: `README.md` § Releasing, `scripts/check-publish.mjs`,
   `release-manifest/`.
+- Harness side, on `master`: the pin in `apps/cli/package.json`, the bundle
+  scripts under `apps/desktop/scripts/`, and `verify-huaqiu-desktop-distribution`.

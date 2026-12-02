@@ -83,7 +83,10 @@ Regression tests: `kicad/hq/runtime/tests/test_auth_service.cpp`
 ## 4. Packaging split (context)
 
 Skills that hq-edge must bundle live in `release-manifest/plugins-release-manifest.json`;
-the desktop bundle (`packages/hardware-engineering`) must not contain them.
-`pcb-initial-placement` was moved out of `dsh-kicad` into the standalone
-`@huaqiu/dsh-pcb-initial-placement` for exactly this split — see
-`../huaqiu-desktop-offline-bundle/SKILL.md` before changing package counts.
+the desktop bundle (`packages/hardware-engineering`) must not contain them. The two
+consumers are different DSH branches: HQ Edge bundles its runtime from harness
+`edge-headless` (headless, no `@huaqiu/*` dependency), while the desktop app is
+developed and published from `master`. `pcb-initial-placement` was moved out of
+`dsh-kicad` into the standalone `@huaqiu/dsh-pcb-initial-placement` for exactly
+this split — see `../huaqiu-desktop-offline-bundle/SKILL.md` before changing
+package counts.

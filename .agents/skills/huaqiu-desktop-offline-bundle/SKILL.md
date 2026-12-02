@@ -23,6 +23,7 @@ $PNPM    = 'C:\node\node.exe C:\code\deepseek-harness\node_modules\pnpm\bin\pnpm
 ```
 
 - Node x64 at a space-free path (`C:\node\node.exe`), pnpm ≥ 10, `git` and `powershell.exe` on `PATH` (the Windows packer shells out to both).
+- The harness checkout is on `master`, the branch that carries `apps/desktop`, the `@huaqiu` pin in `apps/cli`, and the package-set builder. Its sibling `edge-headless` is the headless build HQ Edge bundles and holds no `@huaqiu/*` dependency, so no desktop bundle can be produced there.
 - The product workspace must build: `pnpm --dir $PRODUCT build` (or at least the 16 bundle packages) before packing.
 - Never publish to npm for this flow, and never commit `product/`.
 

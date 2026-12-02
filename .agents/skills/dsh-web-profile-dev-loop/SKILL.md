@@ -1,13 +1,14 @@
 ---
 name: dsh-web-profile-dev-loop
-description: Run and iterate on the Huaqiu DSH product plugins through the official DSH web profile instead of building the desktop app — the fast dev/test loop for dsh-pcb-eda. Use when starting the local server (pnpm launch-dsh:standalone), deciding what to rebuild after a change, diagnosing a stale bundle/port/profile, writing headless or stub-driven end-to-end checks against 127.0.0.1:3080, or when someone asks why the desktop branch is only touched at release time.
+description: Run and iterate on the Huaqiu DSH product plugins through the official DSH web profile instead of building the desktop app — the fast dev/test loop for dsh-pcb-eda. Use when starting the local server (pnpm launch-dsh:standalone), deciding what to rebuild after a change, diagnosing a stale bundle/port/profile, writing headless or stub-driven end-to-end checks against 127.0.0.1:3080, or when someone asks why the desktop app is only built at release time.
 agent_created: true
 ---
 
-# Web-profile dev loop (desktop is the release target, not the dev target)
+# Web-profile dev loop (the desktop app is the release target, not the dev target)
 
-The desktop application is the **release** artifact: it is built from the harness
-`desktop` branch, packages an offline bundle, installs an app, and is verified by
+The desktop application is the **release** artifact: it is built from harness
+`master` (the default branch, which carries `apps/desktop` and the `@huaqiu`
+pin), packages an offline bundle, installs an app, and is verified by
 activation/distribution fixtures. Using it as the inner loop means minutes per
 iteration and a second repo to keep in sync.
 
@@ -44,8 +45,8 @@ What the launcher does, in order:
 4. Frees port 3080 (a survivor would keep serving the old code) and starts
    `dsh web`.
 
-Prerequisites: the harness repo checked out **as a sibling** (`<code>/deepseek-harness`,
-`<code>/dsh-pcb-eda`) and exposing `pnpm dsh`; Node ≥ 22; pnpm 11.
+Prerequisites: the harness repo checked out **as a sibling** (`<code>/deepseek-harness`
+on `master`, `<code>/dsh-pcb-eda`) and exposing `pnpm dsh`; Node ≥ 22; pnpm 11.
 
 ## The inner loop
 
@@ -104,7 +105,7 @@ checks are safe and fast:
 
 ## Promotion to release
 
-Only when shipping: bump (`scripts/bump.mjs`), publish the tag, then on the harness
-`desktop` branch bump the `@huaqiu/hardware-engineering` pin and run the
+Only when shipping: bump (`scripts/bump.mjs`), publish the tag, then on harness
+`master` bump the `@huaqiu/hardware-engineering` pin and run the
 distribution/activation verifiers there. Everything before that point stays in this
 repo and the web profile.
