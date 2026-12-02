@@ -13,9 +13,17 @@ export type RailTool = keyof typeof tools
 export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'>
 const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
 
+/** Live width of this plugin's right-side reservation, published by DSH. */
+export interface RailReservation {
+  getSnapshot(): number
+  subscribe(listener: () => void): () => void
+}
+
+const noSubscribe = () => () => {}
+const defaultWidth = () => 54
+
 const railStyles = `
-/* Leave a dedicated strip beside the frame, including when the dock is closed. */
-:has(>[data-shell-overlay] .ew-rail){margin-inline-end:54px}
+/* The frame leaves the strip via ctx.layout.reserve; this surface only draws. */
 .ew-rail{position:fixed;inset:var(--dsh-windows-titlebar-height,0px) 0 0 auto;box-sizing:border-box;width:54px;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 3px 6px;background:var(--dsw-alias-bg-base,#20332b);color:var(--dsw-alias-label-primary,#edf4ed);border-inline-start:1px solid var(--dsw-alias-border-l2,#587062);font:500 11px/1.15 system-ui,sans-serif;pointer-events:auto}
 .ew-rail button{appearance:none;position:relative;box-sizing:border-box;width:100%;display:grid;place-content:center;justify-items:center;gap:3px;padding:2px 0;white-space:nowrap;min-height:44px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-bg-hover,rgba(123,155,137,.2));border-color:currentColor}
@@ -28,8 +36,13 @@ const railStyles = `
 .ew-tree[hidden]{display:none}
 `
 
-export function ToolRail({mounted,activate}:{mounted:MountedSession;activate:(session:string,tool:RailTool)=>void}) {
+export function ToolRail({mounted,activate,reservation}:{
+  mounted:MountedSession
+  activate:(session:string,tool:RailTool)=>void
+  reservation?:RailReservation
+}) {
   const session=useSyncExternalStore(fn=>mounted.subscribe(fn),()=>mounted.getSnapshot())
+  const width=useSyncExternalStore(reservation?.subscribe??noSubscribe,reservation?.getSnapshot??defaultWidth)
   const [expanded,setExpanded]=useState(true)
   if(session===undefined)return null
   function button(tool:RailTool) {
@@ -37,7 +50,7 @@ export function ToolRail({mounted,activate}:{mounted:MountedSession;activate:(se
     return <button type="button" key={tool} title={tool==='3d'?'板级 3D':label} onClick={()=>activate(session!,tool)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{label}</button>
   }
-  return <nav className="ew-rail" aria-label="工程工具栏"><style>{railStyles}</style>
+  return <nav className="ew-rail" style={{width}} aria-label="工程工具栏"><style>{railStyles}</style>
     <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>设计</button>
     <div className="ew-tree" role="group" aria-label="设计工具" hidden={!expanded}>{designTools.map(button)}</div>

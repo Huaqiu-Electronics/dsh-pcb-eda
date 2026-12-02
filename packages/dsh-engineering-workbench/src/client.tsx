@@ -3,14 +3,17 @@ import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
-import { ToolRail, type RailTool } from './ToolRail'
+import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 
-export const inject = ['slots','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
+export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
+const RAIL_OWNER='engineering-workbench'
+const RAIL_SIZE=54
+const NO_SUBSCRIBE=()=>()=>{}
 type UseNodes=(read:(s:{nodes?:unknown[]; legacy?:{nodes?:unknown[]}}|undefined)=>unknown[])=>unknown[]
 interface HeaderProps {sessionId:string; useChat?:UseNodes; useSession?:UseNodes; open:Face['open']}
 function ConversationNavigation({sessionId,useChat,useSession,open}:HeaderProps) {
@@ -37,8 +40,14 @@ function ConversationNavigation({sessionId,useChat,useSession,open}:HeaderProps)
   }}>在右侧查看</button>
 }
 
+interface LayoutFace {
+  reserve:(reservation:{owner:string;edge:'left'|'right'|'top'|'bottom';size:number})=>()=>void
+  reservations:{getSnapshot():readonly {owner:string;edge:string;size:number}[];subscribe(fn:()=>void):()=>void}
+}
 interface Client {
   effect:(fn:()=>void|(()=>void),label:string)=>void
+  /** Absent on an older host; the rail then keeps its 54px fallback width. */
+  layout?:LayoutFace
   slots:{inject:(name:string,cb:()=>()=>void)=>()=>void;register:(spec:Record<string,unknown>,body:unknown)=>()=>void}
   sidebarRightTabs:{register:(def:Record<string,unknown>)=>()=>void}
   sidebarRight:{mounted:MountedSession;openTab:(kind:string,opts:Record<string,unknown>)=>void}
@@ -71,8 +80,20 @@ export function apply(ctx:Client) {
     open(session,pages[view].kind,{view,project:selected.project,path,
       designTool:view==='design'?tool:undefined,requestId:crypto.randomUUID()})
   }
+  // DSH owns frame geometry: declare the strip and let the host size the frame.
+  // The disposer lives in this plugin's effect, so unload releases it.
+  ctx.effect(()=>{
+    const release=ctx.layout?.reserve({owner:RAIL_OWNER,edge:'right',size:RAIL_SIZE})
+    return ()=>{release?.()}
+  }, 'engineering rail reservation')
+  const railReservation:RailReservation={
+    getSnapshot:()=>ctx.layout?.reservations.getSnapshot()
+      .find(entry=>entry.owner===RAIL_OWNER&&entry.edge==='right')?.size??RAIL_SIZE,
+    subscribe:listener=>ctx.layout?.reservations.subscribe(listener)??NO_SUBSCRIBE(),
+  }
   ctx.effect(()=>ctx.slots.inject('shell.overlay',()=>ctx.slots.register({
-    name:'shell.overlay',id:'engineering-tool-rail',order:60,inject:()=>({mounted:ctx.sidebarRight.mounted,activate:activateTool}),
+    name:'shell.overlay',id:'engineering-tool-rail',order:60,
+    inject:()=>({mounted:ctx.sidebarRight.mounted,activate:activateTool,reservation:railReservation}),
   },ToolRail)), 'engineering tool rail')
   for (const [index, view] of views.entries()) {
     const {id, kind, title} = pages[view]
