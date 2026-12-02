@@ -20,7 +20,7 @@ import {
   type BoardFacts,
 } from './order.js'
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
-import type { ServerHostContext } from '@huaqiu/dsh-plugin-utils'
+import type { NativeToolName, NativeToolRegistry, ServerHostContext } from '@huaqiu/dsh-plugin-utils'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
 import {
   DEFAULT_QUOTE_QUANTITY, parsePcbQuote, parseSmtQuote, pcbQuoteForm, smtQuoteForm,
@@ -429,6 +429,16 @@ export interface HardwareArtifactsOptions {
   /** Cache directory for derived outputs; defaults to a temp subdirectory. */
   readonly cacheRoot?: string
   readonly glbTimeoutMs?: number
+  /**
+   * Desktop native tools staged beside `app.asar`, read lazily.
+   *
+   * Absent in a test host, on DSH Server / DSH Web and in a Desktop build that
+   * carried no optimizer — all normal. The only consumer is the optional GLB
+   * optimization, which must never become a requirement of the preview pipeline.
+   */
+  readonly nativeTools?: () => NativeToolRegistry | undefined
+  /** Warning sink for an optional step that was skipped; defaults to the console. */
+  readonly warn?: (message: string) => void
   /** Source text limit; protects the host from pathological files. */
   readonly maxSourceBytes?: number
 }
@@ -1333,6 +1343,8 @@ export class HardwareArtifactService {
    * - one in-flight export is shared by concurrent callers for the same revision
    * - output is written to a temp file and renamed only after it validates
    * - a timeout or abort leaves no partial file behind
+   * - the packaged `gltfpack` may shrink the result; when it is missing or fails,
+   *   the KiCad output is used unchanged (see {@link optimizeGlb})
    */
   async exportGlb(request: GlbRequest): Promise<GlbResult> {
     const { path } = this.authorize(request.artifactPath)
@@ -1389,12 +1401,15 @@ export class HardwareArtifactService {
         if (bytes === 0 || readFileSync(tempFile).subarray(0, 4).toString('ascii') !== 'glTF') {
           throw errorWithCode('kicad-cli wrote an invalid GLB', 'export-failed', 502)
         }
-        renameSync(tempFile, target)
+        const optimized = await this.optimizeGlb(tempFile, request.signal)
+        const produced = optimized ?? tempFile
+        const producedBytes = statSync(produced).size
+        renameSync(produced, target)
         const generated = {
           path,
           revision,
           geometry,
-          bytes,
+          bytes: producedBytes,
           generatedAt: new Date().toISOString(),
           cached: false,
           file: target,
@@ -1411,6 +1426,100 @@ export class HardwareArtifactService {
       return await running
     } finally {
       this.glbPending.delete(pendingKey)
+    }
+  }
+
+  /**
+   * Resolve one packaged native tool without ever failing the caller.
+   *
+   * Discovery belongs to the Desktop Host; this method only asks it. A missing
+   * service (DSH Server, DSH Web, a test host) is not worth a warning — it is the
+   * normal case — while a service that answers with an error or a malformed
+   * descriptor is reported, because then the packaged build is at fault.
+   * @param name - logical tool name.
+   * @returns the descriptor, or `undefined` when the tool cannot be used.
+   */
+  private nativeTool(name: NativeToolName): Promise<{ executablePath: string } | undefined> {
+    let registry: NativeToolRegistry | undefined
+    try {
+      registry = this.config.nativeTools?.()
+    } catch (error) {
+      this.warn(`hardware-artifacts: native-tool discovery is unavailable (${messageOf(error)}); ${name} is skipped`)
+      return Promise.resolve(undefined)
+    }
+    if (registry === undefined) return Promise.resolve(undefined)
+    return registry.resolve(name).then(
+      descriptor => (typeof descriptor?.executablePath === 'string' && descriptor.executablePath !== ''
+        ? { executablePath: descriptor.executablePath }
+        : undefined),
+      (error: unknown) => {
+        this.warn(`hardware-artifacts: could not resolve ${name} (${messageOf(error)}); the preview keeps the KiCad GLB`)
+        return undefined
+      },
+    )
+  }
+
+  /** Report one optional step that was skipped. */
+  private warn(message: string): void {
+    const sink = this.config.warn ?? ((text: string) => { console.warn(text) })
+    sink(message)
+  }
+
+  /**
+   * Shrink a GLB with the packaged `gltfpack`, when this build carries it.
+   *
+   * The optimizer is optional at every level: no Desktop capability, no
+   * `gltfpack.exe`, a launch failure, a non-zero exit or an unusable output all
+   * mean "keep the KiCad file", never "fail the preview". The result is validated
+   * here rather than trusted, so a truncated or empty rewrite can never replace a
+   * GLB that already passed the same check.
+   *
+   * `-kn` keeps node names, because the viewer picks components by name, and
+   * `-noq` keeps unquantized floats: quantization would add
+   * `KHR_mesh_quantization`, and the preview must keep loading the file with the
+   * same loader that reads the KiCad GLB. The file is not compressed either, for
+   * the same reason (`-c` needs a meshopt decoder the preview does not link).
+   * @param source - validated KiCad GLB inside the export's temp directory.
+   * @param signal - caller's abort signal for the export.
+   * @returns the optimized file's path, or `undefined` to keep the original.
+   */
+  private async optimizeGlb(source: string, signal?: AbortSignal): Promise<string | undefined> {
+    const tool = await this.nativeTool('gltfpack')
+    if (tool === undefined) return undefined
+    const output = join(dirname(source), 'optimized.glb')
+    try {
+      const result = await this.options.runCommand(
+        tool.executablePath,
+        ['-i', source, '-o', output, '-kn', '-noq'],
+        { cwd: dirname(source), timeoutMs: this.glbTimeoutMs, ...(signal === undefined ? {} : { signal }) },
+      )
+      if (result.timedOut) {
+        this.warn(`hardware-artifacts: gltfpack timed out after ${String(this.glbTimeoutMs)} ms; the preview keeps the KiCad GLB`)
+        return undefined
+      }
+      if (result.exitCode !== 0) {
+        const detail = (result.stderr.trim() || result.stdout.trim() || `exit ${String(result.exitCode)}`).slice(0, 400)
+        this.warn(`hardware-artifacts: gltfpack failed (${detail}); the preview keeps the KiCad GLB`)
+        return undefined
+      }
+      if (!existsSync(output)) {
+        this.warn('hardware-artifacts: gltfpack produced no output; the preview keeps the KiCad GLB')
+        return undefined
+      }
+      const bytes = statSync(output).size
+      if (bytes === 0 || readFileSync(output).subarray(0, 4).toString('ascii') !== 'glTF') {
+        rmSync(output, { force: true })
+        this.warn('hardware-artifacts: gltfpack wrote an invalid GLB; the preview keeps the KiCad GLB')
+        return undefined
+      }
+      return output
+    } catch (error) {
+      rmSync(output, { force: true })
+      // An abort is the caller's decision, not a fault worth warning about.
+      if (signal?.aborted !== true) {
+        this.warn(`hardware-artifacts: gltfpack could not run (${messageOf(error)}); the preview keeps the KiCad GLB`)
+      }
+      return undefined
     }
   }
 

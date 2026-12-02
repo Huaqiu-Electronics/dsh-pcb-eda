@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { NativeToolName } from '@huaqiu/dsh-plugin-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { HardwareArtifactService, groupBomRows, parseCsv } from '../src/service.js'
 
@@ -910,6 +911,161 @@ describe('pcb glb export', () => {
     const service = serviceWithCli(async () => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false }))
     await expect(service.exportGlb({ artifactPath: sch }))
       .rejects.toMatchObject({ code: 'unsupported-artifact', status: 415 })
+  })
+})
+
+describe('pcb glb optimization', () => {
+  const GLB = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(8, 1)])
+  const OPTIMIZED = Buffer.concat([Buffer.from('glTF'), Buffer.alloc(4, 2)])
+
+  /**
+   * A service whose KiCad CLI writes `GLB` and whose gltfpack writes `OPTIMIZED`.
+   * @param optimizer - how the second command behaves; omitted means no capability.
+   * @returns the service, the argv of every run, and the warnings it raised.
+   */
+  function serviceWithOptimizer(optimizer?: (
+    args: readonly string[],
+    output: string,
+  ) => Promise<{ exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }>): {
+    service: HardwareArtifactService
+    runs: { command: string; args: readonly string[] }[]
+    warnings: string[]
+  } {
+    const app = fakeKicad()
+    const runs: { command: string; args: readonly string[] }[] = []
+    const warnings: string[] = []
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => '10.0.7',
+      cacheRoot: join(root, '.cache'),
+      ...(optimizer === undefined ? {} : {
+        nativeTools: () => ({
+          resolve: async (name: NativeToolName) => (name === 'gltfpack'
+            ? { name, executablePath: join(root, 'native-tools', 'gltfpack.exe'), version: '1.3', platform: 'win32', architecture: 'x64' }
+            : undefined),
+        }),
+      }),
+      warn: (message: string) => { warnings.push(message) },
+      runCommand: async (command, args) => {
+        runs.push({ command, args })
+        if (command.includes('gltfpack')) {
+          return optimizer === undefined
+            ? { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+            : optimizer(args, String(args[args.indexOf('-o') + 1]))
+        }
+        const output = args[args.indexOf('--output') + 1]
+        if (output !== undefined) writeFileSync(output, GLB)
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    return { service, runs, warnings }
+  }
+
+  it('exports with the KiCad CLI alone when no native tools are packaged', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    const { service, runs, warnings } = serviceWithOptimizer()
+    const result = await service.exportGlb({ artifactPath: board })
+    // Absence is normal — a DSH Server or a Desktop build without the optimizer —
+    // so it is neither a failure nor something to warn about.
+    expect(runs).toHaveLength(1)
+    expect(warnings).toEqual([])
+    expect(result.bytes).toBe(GLB.length)
+    expect(readFileSync(result.file).equals(GLB)).toBe(true)
+  })
+
+  it('exports with the KiCad CLI alone when the capability omits gltfpack', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    const app = fakeKicad()
+    const runs: string[] = []
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => '10.0.7',
+      cacheRoot: join(root, '.cache'),
+      nativeTools: () => ({ resolve: async () => undefined }),
+      runCommand: async (command, args) => {
+        runs.push(command)
+        const output = args[args.indexOf('--output') + 1]
+        if (output !== undefined) writeFileSync(output, GLB)
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    const result = await service.exportGlb({ artifactPath: board })
+    expect(runs).toHaveLength(1)
+    expect(result.bytes).toBe(GLB.length)
+  })
+
+  it('serves the optimized GLB when gltfpack succeeds', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    const { service, runs, warnings } = serviceWithOptimizer(async (_args, output) => {
+      writeFileSync(output, OPTIMIZED)
+      return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+    })
+    const result = await service.exportGlb({ artifactPath: board })
+    expect(runs).toHaveLength(2)
+    expect(runs[1]?.command).toContain('gltfpack.exe')
+    // `-kn` keeps node names (the viewer picks components by name) and `-noq`
+    // avoids a quantization extension the preview loader may not implement.
+    expect(runs[1]?.args.slice(2)).toEqual(['-o', expect.stringMatching(/optimized\.glb$/u), '-kn', '-noq'])
+    expect(warnings).toEqual([])
+    expect(result.bytes).toBe(OPTIMIZED.length)
+    expect(readFileSync(result.file).equals(OPTIMIZED)).toBe(true)
+    // The output path and the cached entry stay the ones the KiCad run defined.
+    expect(result.file.endsWith('.glb')).toBe(true)
+    expect(result.cached).toBe(false)
+  })
+
+  /** What one run answers, as the service reads it. */
+  type Run = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }
+  /** How the fake optimizer behaves for one invocation. */
+  type Behave = (args: readonly string[], output: string) => Promise<Run>
+
+  const failures: [string, Behave][] = [
+    ['refuses to start', () => Promise.reject(new Error('spawn EFTYPE'))],
+    ['exits non-zero', async () => ({ exitCode: 2, stdout: '', stderr: 'bad mesh', timedOut: false })],
+    ['times out', async () => ({ exitCode: null, stdout: '', stderr: '', timedOut: true })],
+    ['writes nothing', async () => ({ exitCode: 0, stdout: '', stderr: '', timedOut: false })],
+    ['writes an empty file', async (_args, output) => {
+      writeFileSync(output, '')
+      return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+    }],
+    ['writes a non-GLB file', async (_args, output) => {
+      writeFileSync(output, '{"asset":{}}')
+      return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+    }],
+  ]
+
+  it.each(failures)('keeps the KiCad GLB when the optimizer %s', async (_case, behave) => {
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    const { service, runs, warnings } = serviceWithOptimizer(behave)
+    const result = await service.exportGlb({ artifactPath: board })
+    expect(runs).toHaveLength(2)
+    expect(result.bytes).toBe(GLB.length)
+    expect(readFileSync(result.file).equals(GLB)).toBe(true)
+    // Reported once, and never as a pipeline failure.
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/the preview keeps the KiCad GLB/u)
+  })
+
+  it('keeps the KiCad GLB when discovery itself fails', async () => {
+    const board = write('main.kicad_pcb', '(kicad_pcb)')
+    const app = fakeKicad()
+    const warnings: string[] = []
+    const service = new HardwareArtifactService({
+      kicadRoot: app.root,
+      probeVersion: () => '10.0.7',
+      cacheRoot: join(root, '.cache'),
+      nativeTools: () => { throw new Error('service is malformed') },
+      warn: (message: string) => { warnings.push(message) },
+      runCommand: async (_command, args) => {
+        const output = args[args.indexOf('--output') + 1]
+        if (output !== undefined) writeFileSync(output, GLB)
+        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
+      },
+    })
+    const result = await service.exportGlb({ artifactPath: board })
+    expect(result.bytes).toBe(GLB.length)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toMatch(/native-tool discovery is unavailable/u)
   })
 })
 

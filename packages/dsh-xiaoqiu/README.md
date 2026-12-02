@@ -36,6 +36,18 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 
 位置默认保存在 `~/.hq-edge/plugin-data/dsh-xiaoqiu/position.txt`。若将 `HQ_EDGE_HOME` 设为绝对路径，位置文件就保存在该目录下的 `plugin-data/dsh-xiaoqiu/` 中。
 
+## 窗口程序从哪来
+
+打包好的 Windows 桌面端把 `Xiaoqiu.exe` 放在安装目录的 `resources/native-tools/win32-x64/` 下（与 `app.asar` 同级），由桌面 Host 通过 `desktopNativeTools` 服务解析，插件只负责启动它。因此本 npm 包**不再决定**安装后的窗口程序是哪一份：安装包里的版本随桌面端构建，插件不会去猜 Electron 的安装路径，也不会自己下载或解压。
+
+需要区分三种情况：
+
+- **桌面端**：Host 解析到就启动；解析不到（安装包没带、或 Host 没有该能力）会打印一条中文诊断并保持窗口关闭，插件的「唤醒小秋」接口照常返回 `503`，侧栏据此提示重试。
+- **dsh web / 服务器部署**：没有这个能力，也不会开窗，这是正常状态，不报警。
+- **开发（源码运行桌面端）**：`DSH_DESKTOP_DEV_APP=1` 时才会退回到本包 `lib/Xiaoqiu.exe`。这个回退是显式的、只给开发用：已发布的桌面端不会因为它而启动一个旧二进制（`app.asar` 内的路径会自动换成 `app.asar.unpacked` 中的副本）。
+
+`lib/Xiaoqiu.exe` 仍然随包构建和发布，那是开发回退的产物，也是源码构建方式的验证；安装后的运行时用的是桌面端那一份。
+
 ## 从源码构建
 
 本仓库的 `packages/dsh-xiaoqiu` 是该插件唯一的源码与发布位置，独立仓库已并入。一个包里有三样东西，各有各的工具链：

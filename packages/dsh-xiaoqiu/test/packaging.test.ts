@@ -65,13 +65,87 @@ describe('packaging identity', () => {
 })
 
 /**
+ * The window binary is owned by the Desktop package, not by this npm package:
+ * the Host resolves it and this plugin starts it. A guessed installation path is
+ * exactly the failure mode that left the window closed without a diagnostic.
+ */
+describe('packaged native tool', () => {
+  const contextWith = (registry: unknown): { get: (name: string) => unknown } => ({
+    get: name => (name === 'desktopNativeTools' ? registry : undefined),
+  })
+  const packaged = join('C:', 'Program Files', 'Huaqiu', 'resources', 'native-tools', 'win32-x64', 'Xiaoqiu.exe')
+
+  it('reads the service key the shared host contract publishes', async () => {
+    const host = await import('../src/host.mjs')
+    const contract = readFileSync(new URL('../../dsh-plugin-utils/src/index.ts', import.meta.url), 'utf8')
+    expect(host.NATIVE_TOOLS_SERVICE).toBe('desktopNativeTools')
+    expect(contract).toContain(`NATIVE_TOOLS_SERVICE = '${host.NATIVE_TOOLS_SERVICE}'`)
+  })
+
+  it('launches the path the Desktop Host resolved', async () => {
+    const host = await import('../src/host.mjs')
+    const asked: string[] = []
+    const located = await host.resolveWindow({
+      context: contextWith({ resolve: async (name: string) => { asked.push(name); return { name, executablePath: packaged } } }),
+      development: false,
+      moduleUrl: import.meta.url,
+    })
+    expect(asked).toEqual(['xiaoqiu'])
+    expect(located).toEqual({ executablePath: packaged })
+  })
+
+  it('reports the missing capability instead of guessing a path', async () => {
+    const host = await import('../src/host.mjs')
+    const located = await host.resolveWindow({ context: {}, development: false, moduleUrl: import.meta.url })
+    expect(located.executablePath).toBeUndefined()
+    expect(located.diagnostic).toMatch(/desktopNativeTools/u)
+    expect(located.diagnostic).not.toMatch(/Xiaoqiu\.exe/u)
+  })
+
+  it('reports an application package that carries no window binary', async () => {
+    const host = await import('../src/host.mjs')
+    const located = await host.resolveWindow({
+      context: contextWith({ resolve: async () => undefined }),
+      development: false,
+      moduleUrl: import.meta.url,
+    })
+    expect(located.executablePath).toBeUndefined()
+    expect(located.diagnostic).toMatch(/resources\/native-tools/u)
+  })
+
+  it('reports a discovery failure rather than falling through to a stale binary', async () => {
+    const host = await import('../src/host.mjs')
+    const located = await host.resolveWindow({
+      context: contextWith({ resolve: async () => { throw new Error('manifest is unreadable') } }),
+      development: false,
+      moduleUrl: import.meta.url,
+    })
+    expect(located.executablePath).toBeUndefined()
+    expect(located.diagnostic).toMatch(/manifest is unreadable/u)
+  })
+
+  it('falls back to its own build only when the development flag was passed', async () => {
+    const host = await import('../src/host.mjs')
+    const located = await host.resolveWindow({
+      context: contextWith({ resolve: async () => undefined }),
+      development: true,
+      moduleUrl: import.meta.url,
+    })
+    // The package's own `src/Xiaoqiu.exe` does not exist in a checkout; the fallback
+    // is the path beside this module either way, never a Desktop installation guess.
+    expect(located.executablePath).toBe(host.executablePath(import.meta.url))
+    expect(located.executablePath).not.toBe(packaged)
+  })
+})
+
+/**
  * A packed Desktop install keeps this package's JavaScript inside `app.asar` and
  * unpacks only the window binary. `CreateProcess` cannot run a program that lives
- * in an archive — `spawn` throws `EFTYPE` — so resolution has to leave it.
+ * in an archive — `spawn` throws `EFTYPE` — so the development fallback has to
+ * leave it.
  */
 describe('packed install', () => {
-  it('starts the window binary from its unpacked twin', async () => {
-    const host = await import('../src/host.mjs')
+  it('starts the window binary from its unpacked twin', async () => {    const host = await import('../src/host.mjs')
     const root = mkdtempSync(join(tmpdir(), 'xiaoqiu-pack-'))
     try {
       const relative = join('dsh', 'node_modules', '@huaqiu', 'dsh-xiaoqiu', 'lib')

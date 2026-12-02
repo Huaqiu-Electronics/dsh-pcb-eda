@@ -7,7 +7,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
-import { provideHost } from '@huaqiu/dsh-plugin-utils'
+import { optionalNativeTools, provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
 import Schema from '@deepseek-ai/schemastery'
 import { createHardwareHandler, HARDWARE_ROUTE_PREFIX } from './routes.js'
@@ -233,6 +233,10 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
         return null
       }
     },
+    // The optimizer is resolved per export rather than captured at mount: the
+    // Desktop Host publishes it before this row, but a test host never does, and
+    // absence must stay a normal state instead of a startup failure.
+    nativeTools: () => optionalNativeTools(ctx),
   })
   ctx.effect(() => ctx.provide('hardwareArtifacts', service))
 

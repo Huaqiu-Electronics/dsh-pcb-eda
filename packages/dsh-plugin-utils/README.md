@@ -132,6 +132,34 @@ fact is missing or malformed. `optionalHostOf`, `optionalServerHostOf` and
 a malformed one. Registering a *different* fact twice is an error rather than a
 silent override.
 
+## Desktop native tools
+
+Programs the Windows Desktop package installs outside `app.asar` — the Xiaoqiu
+window and the optional `gltfpack` GLB optimizer — are resolved by the Desktop
+Host, which publishes them as the `desktopNativeTools` Cordis service before any
+row mounts. A plugin reads that service instead of deriving an Electron
+installation path:
+
+```ts
+import { optionalNativeTools } from '@huaqiu/dsh-plugin-utils'
+
+const gltfpack = await optionalNativeTools(ctx)?.resolve('gltfpack')
+if (gltfpack !== undefined) optimizeWith(gltfpack.executablePath)
+```
+
+| Situation | `optionalNativeTools(ctx)` |
+|---|---|
+| DSH Desktop with the tool staged | registry; `resolve` answers a descriptor |
+| DSH Desktop without that tool | registry; `resolve` answers `undefined` |
+| DSH Server / DSH Web | `undefined` (no such capability exists) |
+| Service present but not a registry | throws `HostContextError` |
+
+Absence is the normal case and belongs in a `??` fallback, never in a disk
+search: an installation path guessed inside a plugin is exactly what this
+contract removes. The descriptor carries `executablePath`, `version`, `platform`
+and `architecture`; the path stays inside the backend process and is never
+returned by an HTTP route.
+
 ## Install
 
 ```bash

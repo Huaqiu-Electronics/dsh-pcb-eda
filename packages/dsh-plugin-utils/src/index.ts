@@ -90,6 +90,41 @@ export const DESKTOP_PROFILE = 'desktop'
 /** Boot fact the client composition supplies about its shell. */
 export const SHELL_FACT = 'hostShell'
 
+/**
+ * Service key the Desktop Host publishes for packaged native helpers.
+ *
+ * The programs themselves live beside `app.asar` (`resources/native-tools/`) and
+ * are resolved by that Host, never by a plugin: an installation path derived
+ * here would be a guess about Electron's layout, and on DSH Server / DSH Web
+ * there is no such tree at all. A consumer therefore treats `undefined` — an
+ * absent service or an absent descriptor — as "this build does not carry the
+ * tool" and degrades, rather than searching the disk.
+ */
+export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
+
+/** Programs the Desktop package may install. */
+export type NativeToolName = 'xiaoqiu' | 'gltfpack'
+
+/** One installed program, as the Desktop Host describes it. */
+export interface NativeToolDescriptor {
+  readonly name: NativeToolName
+  /** Absolute path of an executable that exists on this machine. */
+  readonly executablePath: string
+  readonly version: string
+  readonly platform: string
+  readonly architecture: string
+}
+
+/** Desktop native-tool discovery; every deployment without it has none. */
+export interface NativeToolRegistry {
+  /**
+   * Resolve one program.
+   * @param name - logical tool name.
+   * @returns the descriptor, or `undefined` when this build does not carry it.
+   */
+  resolve(name: NativeToolName): Promise<NativeToolDescriptor | undefined>
+}
+
 /** A host fact was missing or malformed; the caller must not guess a default. */
 export class HostContextError extends Error {
   override readonly name = 'HostContextError'
@@ -253,3 +288,31 @@ export function sameFact(left: HostContext, right: HostContext): boolean {
     ? left.deployment === (right as ServerHostContext).deployment
     : left.shell === (right as ClientHostContext).shell
 }
+
+/** Whether a value is a registry this package would accept. */
+function isNativeToolRegistry(value: unknown): value is NativeToolRegistry {
+  return typeof value === 'object' && value !== null
+    && typeof (value as { resolve?: unknown }).resolve === 'function'
+}
+
+/**
+ * Read the Desktop native-tool registry when this deployment has one.
+ *
+ * Absence is the normal case — DSH Server, DSH Web, a test host and a Desktop
+ * build that carried no native tools — so this returns `undefined` instead of
+ * throwing. A service that exists but cannot resolve is reported, because that is
+ * a fault in the Host rather than a deployment without the capability.
+ *
+ * @param ctx - Cordis context.
+ * @returns the registry, or `undefined` when none was published.
+ * @throws HostContextError when the service exists but is malformed.
+ */
+export function optionalNativeTools(ctx: HostContextCarrier): NativeToolRegistry | undefined {
+  const value = ctx.get(NATIVE_TOOLS_SERVICE)
+  if (value === undefined) return undefined
+  if (!isNativeToolRegistry(value)) {
+    throw new HostContextError(`host: the ${NATIVE_TOOLS_SERVICE} service is not a native-tool registry`)
+  }
+  return value
+}
+

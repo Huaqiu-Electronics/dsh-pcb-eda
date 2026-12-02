@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  HOST_SERVICE, HostContextError, clientCapabilities, clientHostContext, hostOf, isHostContext,
-  optionalHostOf, provideHost, serverCapabilities, serverHostContext,
+  HOST_SERVICE, HostContextError, NATIVE_TOOLS_SERVICE, clientCapabilities, clientHostContext, hostOf, isHostContext,
+  optionalHostOf, optionalNativeTools, provideHost, serverCapabilities, serverHostContext,
 } from '../src/index'
 import { fakeCtx } from './fake-ctx'
 
@@ -68,6 +68,23 @@ describe('hostOf', () => {
   it('optionalHostOf distinguishes absent from malformed', () => {
     expect(optionalHostOf(fakeCtx())).toBeUndefined()
     expect(() => optionalHostOf(fakeCtx({ [HOST_SERVICE]: {} }))).toThrow(HostContextError)
+  })
+})
+
+describe('optionalNativeTools', () => {
+  it('returns the registry the Desktop Host published', () => {
+    const registry = { resolve: async () => undefined }
+    expect(optionalNativeTools(fakeCtx({ [NATIVE_TOOLS_SERVICE]: registry }))).toBe(registry)
+  })
+
+  it('treats an absent service as a build without native tools', () => {
+    expect(optionalNativeTools(fakeCtx())).toBeUndefined()
+  })
+
+  it('reports a service that cannot resolve rather than degrading silently', () => {
+    expect(() => optionalNativeTools(fakeCtx({ [NATIVE_TOOLS_SERVICE]: {} }))).toThrow(HostContextError)
+    expect(() => optionalNativeTools(fakeCtx({ [NATIVE_TOOLS_SERVICE]: { resolve: 'xiaoqiu' } })))
+      .toThrow(/not a native-tool registry/)
   })
 })
 
