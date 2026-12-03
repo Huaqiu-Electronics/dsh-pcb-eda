@@ -51,6 +51,13 @@ function stubEnv(overrides: Partial<SymbolFootprintEnv> = {}): SymbolFootprintEn
     setCredentials: () => {},
     invalidate: () => {},
     hostMode: false,
+    // HQ Edge injects these through overlay config; a standalone stub has none.
+    subscriptionBalancesUrl: null,
+    subscriptionApiBaseUrl: null,
+    subscriptionOrigin: null,
+    profileUrl: null,
+    isOnboardingSuppressed: () => false,
+    suppressOnboarding: () => {},
   }
   const created: CreateArtifactResult[] = []
   const artifacts: HuaqiuArtifacts = {

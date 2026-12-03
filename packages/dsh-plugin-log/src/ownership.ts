@@ -127,9 +127,12 @@ function bindServer(endpoint: string): Promise<{ server: Server; ok: boolean; co
 }
 
 function delay(ms: number): Promise<void> {
+  // Referenced on purpose. This delay runs inside the ownership handshake,
+  // which is the only work a freshly started DSH process is waiting for; with
+  // an unref'd timer the event loop could empty mid-retry and Node exited 0
+  // with no directory, no report and no error (seen when two launches race).
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms)
-    timer.unref()
+    setTimeout(resolve, ms)
   })
 }
 

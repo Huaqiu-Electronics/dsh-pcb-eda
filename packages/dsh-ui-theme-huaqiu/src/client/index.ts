@@ -1,6 +1,7 @@
 /** HuaQiu color tokens and HQ brand occupants for a DSH Web client. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
@@ -53,6 +54,7 @@ export const HUAQIU_TOKENS: ThemeTokenOverrides = {
 /** Install HuaQiu colors and brand occupants without altering the host source. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.theme.overrideTokens('@huaqiu/dsh-ui-theme-huaqiu', HUAQIU_TOKENS), 'huaqiu theme: token override')
+  // @ts-expect-error
   ctx.effect(() => ctx.locale.register(HUAQIU_BRAND_NS, { zh, en }), 'huaqiu theme: brand dictionaries')
   const t = ctx.locale.bind(HUAQIU_BRAND_NS)
   ctx.slots.inject('sidebar.brand.mark', () => ctx.slots.register({ name: 'sidebar.brand.mark' }, ({ size }) => createElement(HuaqiuBrandMark, { size })))

@@ -25,6 +25,12 @@
  *
  * @module @huaqiu/dsh-tool-symbol-footprint
  */
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    huaqiuAuth: HuaqiuAuthService;
+  }
+}
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type { HuaqiuArtifacts } from '@huaqiu/dsh-artifacts'

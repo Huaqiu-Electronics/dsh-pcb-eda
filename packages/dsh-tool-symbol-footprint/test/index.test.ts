@@ -22,6 +22,13 @@ function ctxStub() {
     setCredentials: () => {},
     invalidate: () => {},
     hostMode: false,
+    // HQ Edge injects these through overlay config; a standalone stub has none.
+    subscriptionBalancesUrl: null,
+    subscriptionApiBaseUrl: null,
+    subscriptionOrigin: null,
+    profileUrl: null,
+    isOnboardingSuppressed: () => false,
+    suppressOnboarding: () => {},
   }
   const artifacts: HuaqiuArtifacts = {
     create: async (): Promise<CreateArtifactResult> => ({ id: 'art_test', type: 'footprint', filename: 'x.kicad_mod', size: 1 }),

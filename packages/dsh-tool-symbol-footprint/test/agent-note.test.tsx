@@ -63,7 +63,9 @@ function needsConfirmationBlock(): unknown {
         kind: 'footprint',
         pkgType: 'sop',
         fileName: 'SOIC-8.kicad_mod',
-        dimensions: { W: 6.2, L: 5.0, pitch: 1.27 },
+        // The card draws the dimensions the SOP silhouette declares (b/d/e…),
+        // not the legacy W/L spelling: an unknown key renders as 0.
+        dimensions: { b_max: 6.2, d_max: 5.0, e_max: 1.27, pitch: 1.27 },
         agentNote: AGENT_NOTE,
       }),
     }],

@@ -59,8 +59,13 @@ describe('isTrackedTool', () => {
     expect(isTrackedTool('analyze_kicad_module')).toBe(true)
   })
 
-  it('includes defineTool names declared by same-file constants', () => {
-    expect(isTrackedTool('kicad_drc_run')).toBe(true)
+  it('includes every in-repo tool the generated allowlist discovered', () => {
+    // The allowlist is regenerated from `defineTool()` sites at build time, so a
+    // tool that is still shipped can never silently drop out of analytics.
+    // (`kicad_drc_run` used to be the same-file-constant example here; it now
+    // lives in its own repository and is no longer part of this bundle.)
+    expect(isTrackedTool('generate_symbol_from_image')).toBe(true)
+    expect(isTrackedTool('generate_footprint_from_dimensions')).toBe(true)
   })
 })
 

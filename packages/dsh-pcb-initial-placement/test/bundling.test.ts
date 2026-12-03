@@ -64,6 +64,12 @@ describe('packaging manifest', () => {
   })
 
   it('keeps the workspace lockstep version', () => {
-    expect(manifest.version).toBe('0.7.17')
+    // Read the workspace version instead of pinning a literal, so a release
+    // bump does not need a test edit (`scripts/bump.mjs` moves all packages at
+    // once).
+    const root = JSON.parse(
+      readFileSync(resolve(packageRoot, '..', '..', 'package.json'), 'utf8'),
+    ) as { version: string }
+    expect(manifest.version).toBe(root.version)
   })
 })

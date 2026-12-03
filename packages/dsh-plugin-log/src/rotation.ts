@@ -648,7 +648,10 @@ export class DshLogWriter {
     }
 
     const activeName = `${this.baseName}.${this.currentDate}.log`
-    const now = Date.now()
+    // The sweep ages archives against the SAME clock rotation stamps them with.
+    // Using the wall clock here deleted archives that had just been published
+    // whenever `now` was frozen (tests, replay tooling, a host that pins time).
+    const now = this.now().getTime()
     const retentionMs = this.cfg.retentionDays * 24 * 60 * 60 * 1000
     const candidates: Array<{ name: string; path: string; size: number; mtime: number }> = []
     let totalSize = 0

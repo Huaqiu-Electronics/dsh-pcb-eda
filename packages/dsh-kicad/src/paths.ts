@@ -35,8 +35,15 @@ import { existsSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** Path segment that marks a location inside an Electron asar archive. */
-const PACKED_SEGMENT = `${sep}app.asar${sep}`
+/**
+ * Path segment that marks a location inside an Electron asar archive.
+ *
+ * Spelled with forward slashes and matched after normalising both separators:
+ * the paths this function sees can come from a persisted Windows setting even
+ * when the code runs on POSIX (and the other way round in a test), so `sep`
+ * alone would miss them.
+ */
+const PACKED_SEGMENT = '/app.asar/'
 
 /**
  * Whether a path designates a file *inside* an Electron asar archive.
@@ -48,7 +55,7 @@ const PACKED_SEGMENT = `${sep}app.asar${sep}`
  * @returns `true` when the path crosses an `app.asar` archive.
  */
 export function isPackedArchivePath(path: string): boolean {
-  return path.replaceAll('/', sep).includes(PACKED_SEGMENT)
+  return path.replaceAll('\\', '/').includes(PACKED_SEGMENT)
 }
 
 /**
@@ -62,10 +69,11 @@ export function isPackedArchivePath(path: string): boolean {
  */
 export function unpackedPath(path: string): string {
   if (!isPackedArchivePath(path)) return path
-  const normalized = path.replaceAll('/', sep)
+  const normalized = path.replaceAll('\\', '/')
   const index = normalized.indexOf(PACKED_SEGMENT)
-  const twin = `${normalized.slice(0, index)}${sep}app.asar.unpacked${sep}${normalized.slice(index + PACKED_SEGMENT.length)}`
-  return existsSync(twin) ? twin : path
+  const twin = `${normalized.slice(0, index)}${PACKED_SEGMENT.replace('app.asar', 'app.asar.unpacked')}${normalized.slice(index + PACKED_SEGMENT.length)}`
+  const nativeTwin = twin.replaceAll('/', sep)
+  return existsSync(nativeTwin) ? nativeTwin : path
 }
 
 /**

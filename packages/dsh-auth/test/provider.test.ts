@@ -22,7 +22,7 @@ import {
   type SettingsDescriptorView,
   type SettingsPort,
 } from '../src/provider.js'
-import { resolveAiEndpoints } from '../src/gateway.js'
+import { HUAQIU_WORKBENCH_AUTO_MODEL_ID, resolveAiEndpoints } from '../src/gateway.js'
 
 type UpdateMock = ((ns: string, patch: object) => Promise<void>) & {
   mock: { calls: [string, object][] }
@@ -63,8 +63,10 @@ describe('huaqiuProviderEntry', () => {
     expect(entry.api).toBe('openai-completions')
     expect(entry.baseURL).toBe('http://www.fdatasheets.com/user-rest/ai/v1')
     expect(entry.models).toEqual([{
-      id: 'auto-model',
-      name: 'auto-model',
+      // The standalone product build seeds its own model id; HQ Edge's
+      // supervisor injects `auto-model` into a different DSH home.
+      id: HUAQIU_WORKBENCH_AUTO_MODEL_ID,
+      name: HUAQIU_WORKBENCH_AUTO_MODEL_ID,
       contextWindow: 1_000_000,
       maxTokens: 256_000,
       input: ['text', 'image'],
@@ -93,7 +95,7 @@ describe('ensureHuaqiuGatewayProvider', () => {
       .toBe('https://www.eda.cn/user-rest/ai/v1')
     expect(settings.update.mock.calls[1]).toEqual([
       DEFAULT_MODEL_SETTINGS_NS,
-      { provider: 'huaqiu', model: 'auto-model' },
+      { provider: 'huaqiu', model: HUAQIU_WORKBENCH_AUTO_MODEL_ID },
     ])
   })
 
