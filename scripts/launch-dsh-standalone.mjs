@@ -44,6 +44,19 @@ const PRODUCT_PACKAGES = [
   'dsh-hardware-ui',
   'hardware-engineering',
 ]
+/**
+ * Plugin packages whose client half this loop edits.
+ *
+ * Their rows come from the product bundle, but the *module* is resolved by
+ * name: DSH's client-module service asks the profile tree for
+ * `@huaqiu/<name>/package.json` and falls back to the tree that owns the
+ * loader — the harness checkout, whose hoisted `node_modules` holds the
+ * published copy. The panel then keeps running the last release no matter how
+ * often `lib/` is rebuilt, so each package edited here is also pinned as a
+ * profile dependency. A dependency is not a bundle row, so this adds no
+ * duplicate entry ids.
+ */
+const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench']
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
@@ -160,13 +173,17 @@ function selectProductBundle(dir) {
   const drops = []
 
   const dependencies = { ...(manifest.dependencies ?? {}) }
+  const kept = new Set([PRODUCT_BUNDLE, ...PRODUCT_PLUGIN_LINKS.map(name => `@huaqiu/${name}`)])
   for (const name of Object.keys(dependencies)) {
-    if (name.startsWith('@huaqiu/') && name !== PRODUCT_BUNDLE) {
+    if (name.startsWith('@huaqiu/') && !kept.has(name)) {
       delete dependencies[name]
       drops.push(name)
     }
   }
   dependencies[PRODUCT_BUNDLE] = `link:${BUNDLE_DIR}`
+  for (const name of PRODUCT_PLUGIN_LINKS) {
+    dependencies[`@huaqiu/${name}`] = `link:${path.join(REPO_ROOT, 'packages', name)}`
+  }
 
   const previous = manifest.dsh?.profile?.bundles ?? []
   const bundles = previous.filter((name) => !name.startsWith('@huaqiu/'))
