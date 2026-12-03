@@ -9,7 +9,11 @@ export default defineConfig([{
   entry: { client: './src/client.tsx' },
   outDir: 'lib',
   format: 'cjs', platform: 'browser', clean: false, dts: false, sourcemap: false,
-  deps: { neverBundle: ['react', 'react-dom', /^react\//], alwaysBundle: [/^@huaqiu\//, 'three', /^three\//, 'immutable', 'jszip'] },
+  // The structural panel previews the same 3D formats as the document bodies, so
+  // it pulls in the STEP reader's emscripten glue: the ModuleLoader can only
+  // `require` the platform's own modules, never an npm package, so it has to ride
+  // inside this bundle. Its `.wasm` is fetched from the host route at runtime.
+  deps: { neverBundle: ['react', 'react-dom', /^react\//], alwaysBundle: [/^@huaqiu\//, 'three', /^three\//, 'occt-import-js', 'immutable', 'jszip'] },
   outputOptions: {
     entryFileNames: 'client.js',
     banner: 'window.__ModuleLoader__.load({id:"@huaqiu/dsh-engineering-workbench",factory:(require)=>{',

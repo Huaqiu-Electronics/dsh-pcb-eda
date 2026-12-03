@@ -1,6 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test"],
+  // The structural panel previews the document renderer's 3D formats, including
+  // the STEP reader. Importing that reader's module does not pull in the ambient
+  // types beside it — an ambient `.d.ts` only counts when the program includes
+  // it — so the file is listed here instead of being copied into this package.
+  "include": ["src", "test", "../dsh-hardware-ui/src/client/document/occt.d.ts"],
   "compilerOptions": {
     "allowJs": true,
     "types": ["node", "vitest/globals"]
