@@ -91,23 +91,27 @@ export const SCHEMATIC_ICON =
 `
 
 /**
- * Row styles — matched to the shipped `sidebar.panellist` rows and to the
- * component-gen rows, so the family block sits flush with the shell's own
- * entries.
+ * Row styles — copied from the shell's own `sidebar.panellist` rows
+ * (ui-sidebar `.panelRow`): 32px min-height, 5px/9px padding plus the 3px
+ * paint inset, 6px label gap, 0 margin. The shared helper mounts this row
+ * inside `nav.panelList`, so it inherits the same 2px gap as the official
+ * Plugins / More buttons instead of sitting in a separate block.
  */
 const ENTRY_CSS_TEXT = `
 .hqcg-schematic-sidebar-entry {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--dsh-sidebar-label-gap, 6px);
   width: 100%;
-  margin: 0 2px;
-  min-height: 36px;
-  padding: 7px 8px;
+  margin: 0;
+  min-height: 32px;
+  padding: 5px calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
   background: transparent;
+  background-clip: padding-box;
   border: none;
-  border-radius: 12px;
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  border-radius: var(--dsw-radius-md, 12px);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
   font: inherit;
@@ -121,6 +125,10 @@ const ENTRY_CSS_TEXT = `
 .hqcg-schematic-sidebar-entry[data-active] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
+}
+.hqcg-schematic-sidebar-entry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 .hqcg-schematic-sidebar-entry__icon {
   display: inline-flex;
@@ -146,6 +154,8 @@ const ENTRY_CSS_TEXT = `
   height: 36px;
   margin: 0;
   padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
 }
 [data-dsh-frame][data-sidebar-collapsed] .hqcg-schematic-sidebar-entry__icon svg,
 [data-sidebar-collapsed] .hqcg-schematic-sidebar-entry__icon svg {

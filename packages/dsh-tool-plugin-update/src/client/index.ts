@@ -70,8 +70,10 @@ function entryCopy(lang: HostLocale | undefined): { label: string; tooltip: stri
  *  (`IconPluginPinwheelOutlineRegular`), so both rows read as one feature. */
 export const UPDATE_ICON = PLUGIN_ICON(16)
 
-/** Sidebar entry styles — matched to the family rows (same inset/padding/gap
- *  as the shell's own Plugins entry, `SidebarRoot.module.css` `.panelRow`).
+/** Sidebar entry styles — copied from the shell's own Plugins row geometry
+ *  (`SidebarRoot.module.css` `.panelRow`): 32px min-height, 5px/9px padding
+ *  plus the 3px paint inset, 6px label gap, 0 margin. The shared helper
+ *  mounts this row inside `nav.panelList`, so the nav's 2px gap applies too.
  *  Every colour rides a `--dsw-alias-*` token so the row follows the shell's
  *  light/dark theme; the badge foreground uses the toast label, the shell's
  *  "always light ink on a saturated surface" token. */
@@ -80,14 +82,16 @@ const ENTRY_CSS_TEXT = `
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--dsh-sidebar-label-gap, 6px);
   width: 100%;
-  margin: 0 2px;
-  min-height: 36px;
-  padding: 7px 8px;
+  margin: 0;
+  min-height: 32px;
+  padding: 5px calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
   background: transparent;
+  background-clip: padding-box;
   border: none;
-  border-radius: var(--dsw-radius-md);
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  border-radius: var(--dsw-radius-md, 12px);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
   font: inherit;
@@ -148,6 +152,8 @@ const ENTRY_CSS_TEXT = `
   height: 36px;
   margin: 0;
   padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
 }
 [data-sidebar-collapsed] .hqpu-sidebar-entry__icon svg {
   width: 18px;

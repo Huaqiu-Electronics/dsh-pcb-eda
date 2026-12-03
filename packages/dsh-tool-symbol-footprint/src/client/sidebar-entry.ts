@@ -60,24 +60,27 @@ const ENTRY_CSS: Record<string, string> = {
 }
 
 /**
- * Sidebar entry styles — matched to the official `sidebar.panellist` rows
- * (ui-sidebar `.panelRow`): same 2px inset, 7px/8px padding, 8px gap, 12px
- * radius and 16px glyph, so 封装生成 / Symbol 生成 sit flush with the shell's
- * own Plugins entry instead of drifting right of it.
+ * Sidebar entry styles — copied from the shell's own `sidebar.panellist`
+ * rows (ui-sidebar `.panelRow`): 32px min-height, 5px/9px padding plus the
+ * 3px paint inset, 6px label gap, 0 margin. The shared helper mounts these
+ * rows inside `nav.panelList`, so the nav's 2px row gap applies too; the
+ * result is the same geometry and rhythm as the official Plugins row.
  */
 const ENTRY_CSS_TEXT = `
 .hqcg-sidebar-entry {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--dsh-sidebar-label-gap, 6px);
   width: 100%;
-  margin: 0 2px;
-  min-height: 36px;
-  padding: 7px 8px;
+  margin: 0;
+  min-height: 32px;
+  padding: 5px calc(var(--dsh-sidebar-row-padding, 12px) - var(--dsh-sidebar-paint-inset, 3px));
   background: transparent;
+  background-clip: padding-box;
   border: none;
-  border-radius: 12px;
+  border-inline: var(--dsh-sidebar-paint-inset, 3px) solid transparent;
+  border-radius: var(--dsw-radius-md, 12px);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
   font: inherit;
@@ -91,6 +94,10 @@ const ENTRY_CSS_TEXT = `
 .hqcg-sidebar-entry[data-active] {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
+}
+.hqcg-sidebar-entry:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 .hqcg-sidebar-entry__icon {
   display: inline-flex;
@@ -116,6 +123,8 @@ const ENTRY_CSS_TEXT = `
   height: 36px;
   margin: 0;
   padding: 0;
+  border-inline: 0;
+  background-clip: border-box;
 }
 [data-dsh-frame][data-sidebar-collapsed] .hqcg-sidebar-entry__icon svg,
 [data-sidebar-collapsed] .hqcg-sidebar-entry__icon svg {

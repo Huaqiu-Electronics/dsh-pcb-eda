@@ -147,8 +147,24 @@ function createEntry(options: SidebarEntryOptions): {
 }
 
 /**
- * Re-insert the entry after the New Session row, in the family's intended
- * order.
+ * The shell's own panel list (Plugins / More), when mounted.
+ *
+ * Injecting the family rows INTO this nav — rather than as bare siblings of
+ * the New Session button — is what makes their spacing identical to DSH's
+ * official buttons: the nav owns the 2px inter-row gap, the 8px group margin
+ * and the shared scroll-area inset. A bare sibling looks similar but leaves a
+ * visible shell-sized gap before the Plugins row.
+ */
+function panelList(root: HTMLElement): HTMLElement | undefined {
+  const nav = root.querySelector<HTMLElement>('nav[class*="panelList"]')
+  if (nav !== null) return nav
+  const fallback = root.querySelector<HTMLElement>('[class*="panelList"]')
+  return fallback ?? undefined
+}
+
+/**
+ * Re-insert the entry into the official panel list (or, on shells without one,
+ * after the New Session row), in the family's intended order.
  *
  * The `familySelectors` array order is the single source of truth for visual
  * order, so the rendered order is stable regardless of which plugin mounts
@@ -161,14 +177,19 @@ function createEntry(options: SidebarEntryOptions): {
 function placeEntry(root: HTMLElement, entry: HTMLButtonElement, options: SidebarEntryOptions): boolean {
   const button = newSessionButton(root)
   if (button === undefined) return false
-  if (entry.parentElement !== root) {
+  const list = panelList(root)
+  const container = list ?? root
+  if (entry.parentElement !== container) {
     const row = button.closest('[class*="logoRow"]')
     const base = (row !== null && row.parentElement === root) ? row : button
+    // Inside the panel list the family rows lead the official buttons; in the
+    // legacy root they follow the New Session button.
+    const fallbackAnchor = list !== undefined ? list.firstElementChild : base.nextElementSibling
 
     // Present family members, each tagged with its index in the intended
     // order. The entry being placed is detached here, so it is never counted.
     const order = options.familySelectors
-    const present = Array.from(root.children)
+    const present = Array.from(container.children)
       .filter((el): el is HTMLElement => el instanceof HTMLElement && el.matches(order.join(', ')))
       .map((el) => ({ el, idx: order.findIndex((sel) => el.matches(sel)) }))
 
@@ -177,21 +198,21 @@ function placeEntry(root: HTMLElement, entry: HTMLButtonElement, options: Sideba
     if (selfIndex === -1) {
       // Not part of the ordered family: keep the legacy position rule.
       anchor = options.position === 'before'
-        ? (present.length > 0 ? present[0]!.el : base.nextElementSibling)
-        : (present.length > 0 ? present[present.length - 1]!.el.nextElementSibling : base.nextElementSibling)
+        ? (present.length > 0 ? present[0]!.el : fallbackAnchor)
+        : (present.length > 0 ? present[present.length - 1]!.el.nextElementSibling : fallbackAnchor)
     } else {
       // Insert before the first present member that should come AFTER this
       // entry; otherwise insert after the last present member that should come
-      // BEFORE it; otherwise sit right after the New Session button.
+      // BEFORE it; otherwise lead the official panel list.
       const later = present.find((member) => member.idx > selfIndex)
       if (later !== undefined) {
         anchor = later.el
       } else {
         const earlier = [...present].reverse().find((member) => member.idx < selfIndex)
-        anchor = earlier !== undefined ? earlier.el.nextElementSibling : base.nextElementSibling
+        anchor = earlier !== undefined ? earlier.el.nextElementSibling : fallbackAnchor
       }
     }
-    root.insertBefore(entry, anchor ?? null)
+    container.insertBefore(entry, anchor ?? null)
   }
   return true
 }

@@ -84,6 +84,41 @@ describe('mountSidebarEntry', () => {
     dispose()
   })
 
+  it('injects the family into the official panel list, ahead of the Plugins row', () => {
+    // DSH's real shell owns a nav.panelList with the Plugins / More rows and
+    // a 2px row gap. Our rows must live in THAT list, not beside it, or the
+    // shell's scroll-area spacer opens a visible gap before Plugins.
+    const root = mountShell()
+    const scrollRegion = document.createElement('div')
+    scrollRegion.className = 'scrollRegion'
+    const nav = document.createElement('nav')
+    nav.className = 'panelList'
+    const plugins = document.createElement('div')
+    plugins.className = 'panelEntry'
+    plugins.innerHTML = '<button class="panelRow" aria-label="Plugins">插件</button>'
+    nav.appendChild(plugins)
+    scrollRegion.appendChild(nav)
+    root.appendChild(scrollRegion)
+
+    const family = ['[data-row-a]', '[data-row-b]'] as const
+    const disposeA = mountSidebarEntry(options({
+      rowAttribute: 'data-row-a', rowSelector: family[0], familySelectors: family,
+    }))
+    const disposeB = mountSidebarEntry(options({
+      rowAttribute: 'data-row-b', rowSelector: family[1], familySelectors: family,
+    }))
+    const a = root.querySelector<HTMLElement>(family[0])!
+    const b = root.querySelector<HTMLElement>(family[1])!
+
+    expect(a.parentElement).toBe(nav)
+    expect(b.parentElement).toBe(nav)
+    expect(a.nextElementSibling).toBe(b)
+    expect(b.nextElementSibling).toBe(plugins)
+
+    disposeA()
+    disposeB()
+  })
+
   it('is DOM-level idempotent', () => {
     mountShell()
     const a = mountSidebarEntry(options())
