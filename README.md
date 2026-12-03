@@ -11,7 +11,7 @@ preview-artifact store.
 The codebase is migrated out of the HQ Edge monorepo into self-contained DSH plugins,
 each able to stand on its own and be published to npm. The products are composed by a
 single bundle package; see [Product composition](#product-composition-one-bundle-many-plugins)
-and [Branch topology](#branch-topology-master-integrates-desktop-releases).
+and [Branch topology](#branch-topology-product-mainline-and-harness-consumers).
 
 ## Packages
 
@@ -78,7 +78,7 @@ A profile never lists the individual plugins. It selects **one** bundle:
 "dsh": { "profile": { "bundles": [
   "@deepseek-ai/dsh-base",
   "@deepseek-ai/dsh-web-app",
-  "@huaqiu/hardware-engineering"      // mounts all eleven Huaqiu rows
+  "@huaqiu/hardware-engineering"      // mounts the Huaqiu product rows
 ] } }
 ```
 
@@ -99,25 +99,43 @@ Two rules explain most boot failures:
   uses the same id as the bundle row on purpose, so double-mounting (bundle *and*
   profile-local `plugin add`) fails loudly instead of running two copies.
 
-### Branch topology: master integrates, desktop releases
+### Branch topology: product mainline and Harness consumers
 
 ```
-dsh-pcb-eda master ──► npm (@huaqiu/hardware-engineering x.y.z) ──► harness `desktop` branch
-  plugin code + composition        the release unit                 pinned in apps/cli + packaging
+dsh-pcb-eda main
+  plugin code + product composition
+       │
+       ▼
+npm (@huaqiu/hardware-engineering x.y.z)
+       │ pinned by
+       ▼
+deepseek-harness master ──► DSH Desktop (Electron)
+       │
+       └── Desktop packaging + activation/distribution verification
+
+deepseek-harness edge-headless ──► HQ Edge headless runtime
+       (separate consumer; no @huaqiu product bundle)
 ```
 
-- **This repo's `master` is the integration mainline.** Features, UI work and the
-  composition live here; the harness `master` branch carries no `@huaqiu/*`
-  dependency at all.
-- **The harness `desktop` branch is a release branch.** It only holds what a
-  shipped build needs: the pinned bundle version in `apps/cli/package.json`, the
-  offline bundle scripts, and the activation/distribution verifiers. Product work
-  is never done there, and no feature change requires a harness checkout.
-- All `@huaqiu/dsh-*` packages move to one version together (`scripts/bump.mjs`),
-  because the tool packages peer-depend on auth/artifacts.
+- **This repo's `main` is the product integration mainline.** Plugin features,
+  browser UI, shared product capabilities, tests, and the
+  `@huaqiu/hardware-engineering` composition belong here.
+- **Harness `master` owns the DSH Desktop product.** It contains the Electron
+  shell, Desktop packaging workflow, and the pinned Huaqiu bundle version in
+  `apps/cli/package.json`. Harness changes required by the shipped Desktop
+  product land on this branch.
+- **Harness `edge-headless` is the HQ Edge consumer build.** It is a separate
+  headless distribution line and does not mount the Huaqiu Desktop bundle.
+  Do not treat it as a Desktop release branch.
+- The former Harness `desktop` branch is deprecated. Do not target it for new
+  development or release work.
+- All `@huaqiu/*` packages are versioned and released as one coordinated unit
+  (`scripts/bump.mjs`); the bundle is the consumer-facing release unit.
 
-The day-to-day loop therefore runs the **official DSH web profile**, not the
-desktop build — see [Dev loop](#dev-loop-web-profile).
+A product feature normally requires changes only in this repository. Work in
+`deepseek-harness` when a Harness-owned capability is missing or when updating
+the Desktop consumer pin / packaging integration. See [Dev loop](#dev-loop-web-profile)
+for the normal product inner loop and the Desktop integration path.
 
 ### Node half (cordis plugin)
 
@@ -235,23 +253,29 @@ pnpm run check:publish # pre-publish integrity gate (entry/client/patch/exports)
 
 ### Dev loop (web profile)
 
-The desktop application is the release target: it is built from the harness
-`desktop` branch, packages an offline bundle, installs an app, and is gated by
-activation/distribution fixtures. Using it as the inner loop costs minutes per
-iteration and keeps a second repo in sync.
+The official DSH **web profile** is the default product inner loop. The isolated
+`$DSH_HOME/profiles/web` profile links `@huaqiu/hardware-engineering` from this
+checkout with `link:`, so the running server loads the locally built
+`packages/*/lib` output. This exercises the same plugin rows, browser bundle,
+and routes without rebuilding or reinstalling the Electron application.
 
-The official DSH **web profile** runs the same code straight from this checkout —
-`$DSH_HOME/profiles/web` links `@huaqiu/hardware-engineering` with `link:`, so the
-running server loads `packages/*/lib`. Same node rows, same client bundle, same
-routes; none of the packaging, install or signing steps.
+DSH Desktop is developed from the Harness `master` checkout. Its official
+development command is `pnpm run dev:desktop`; it builds the Harness Host,
+Client bundles, Web frontend, and Electron shell, prepares a disposable Desktop
+project and primary runtime, then launches Electron. Use
+`pnpm run start:desktop` only when those build artifacts are already current.
+This is the Harness desktop-shell development loop, **not** an automatic link to
+the uncommitted `dsh-pcb-eda` workspace. By default, the Desktop dependency
+closure uses the published Huaqiu bundle version pinned in Harness
+`apps/cli/package.json`.
 
-| Step | Desktop (release loop) | Web profile (dev loop) |
+| Step | Web profile (product inner loop) | DSH Desktop (Harness loop) |
 |---|---|---|
-| Code under test | published bundle pinned on `desktop` | `link:` to this checkout |
-| Build | harness + bundle packaging | three product packages (or none with `--no-build`) |
-| Install | desktop app install/reinstall | profile `pnpm install`, only when deps change |
-| Boot | app launch + activation fixture | `dsh web`, one command |
-| Feedback | packaged app | reload the browser tab |
+| Code under test | local product workspace via `link:` | Harness checkout + pinned bundle dependency |
+| Build | three product packages (or none with `--no-build`) | Harness Host, Client, Web, Electron and runtime preparation |
+| Install | profile `pnpm install`, only when dependencies/links change | disposable Desktop project prepared by the Harness script |
+| Boot | `dsh web` at `127.0.0.1:3080` | Electron via `dev:desktop` / `start:desktop` |
+| Feedback | reload the browser tab; restart server for Host changes | Electron reload/restart; these actions do not rebuild source |
 
 ```bash
 pnpm launch-dsh:standalone             # build the 3 product packages, reset the profile, boot
@@ -260,8 +284,8 @@ pnpm launch-dsh:standalone --all       # rebuild every workspace package
 pnpm launch-dsh:standalone --no-install  # skip the profile install (links already correct)
 ```
 
-It requires the harness repo as a **sibling** (`<code>/deepseek-harness`, exposing
-`pnpm dsh`), then:
+It requires the Harness repo as a **sibling** (`<code>/deepseek-harness`, normally
+checked out on `master` and exposing `pnpm dsh`), then:
 
 1. builds `hardware-artifacts`, `dsh-hardware-ui`, `hardware-engineering` (the three
    packages this loop edits; the rest already ship a built `lib/`);
@@ -287,6 +311,22 @@ it `plugin add`s every workspace package into the profile. It still works for a
 single-package experiment, but it pollutes the profile and fights the bundle — the
 bundled launcher is the supported loop.
 
+#### Testing unreleased product code in DSH Desktop
+
+The normal `dev:desktop` command does not automatically consume this repository's
+uncommitted workspace packages. For a Desktop build that must include unreleased
+Huaqiu code (for example, pre-release validation or an offline build), use the
+dedicated procedure in
+`.agents/skills/huaqiu-desktop-offline-bundle/SKILL.md`. It packs the product
+dependency closure into local tarballs, applies explicit local overrides in the
+Harness checkout, refreshes the lockfile and Desktop runtime package set, and
+verifies package inclusion and plugin activation.
+
+Do not substitute ad hoc `link:` dependencies or manual edits under
+`node_modules`. For normal development, keep iterating in the Web profile; for
+normal releases, publish the coordinated package set and update the bundle pin
+on Harness `master` through the release procedure.
+
 Per-package layout:
 
 ```
@@ -303,22 +343,23 @@ packages/<pkg>/
 Smoke-test scratch space lives in `.smoke/` (a throwaway `DSH_HOME` so nothing touches the
 real DSH home).
 
-### Repo skills
+### Repository skills
 
-`.workbuddy/skills/` holds the design notes for this workflow as agent skills, so a
-future session (human or agent) does not have to re-derive them:
+`.agents/skills/` contains repo-scoped Codex skills for workflows that need
+more detail than the root instructions. Read the relevant skill when doing that
+work; there is no need to install or symlink them into a user-level skill store.
 
-| Skill | Answers |
+| Skill | Use it for |
 |---|---|
-| `dsh-product-bundle-integration` | How a plugin joins the master branch: package shape, the three places a row is registered, why dependencies do not activate, the duplicate-row-id / `pending` failure modes, and why the `desktop` branch is release-only |
-| `dsh-web-profile-dev-loop` | How the web profile replaces the desktop build in the inner loop: launcher flags, what to rebuild after each kind of change, stub-driven e2e, and the pitfalls (stale `lib/`, port 3080, profile pollution) |
+| `dsh-product-bundle-integration` | Plugin package shape, bundle row/dependency/ledger parity, activation failure modes, and choosing the correct Harness branch |
+| `dsh-web-profile-dev-loop` | Starting the local Web profile, deciding what to rebuild/restart, and validating product changes |
+| `huaqiu-desktop-offline-bundle` | Testing unreleased Huaqiu packages inside a Desktop build using local tarballs |
+| `eda-host-integration` | EDA host identity, authentication, and host integration boundaries |
+| `dsh-prompt-authoring` | Prompt composition and agent context |
 
-They are repo-scoped. To use them in a session, link them into the user skill store:
-
-```bash
-ln -s "$PWD/.workbuddy/skills/dsh-product-bundle-integration" ~/.workbuddy/skills/dsh-product-bundle-integration
-ln -s "$PWD/.workbuddy/skills/dsh-web-profile-dev-loop"        ~/.workbuddy/skills/dsh-web-profile-dev-loop
-```
+DSH runtime skills shipped inside plugin packages (for example,
+`packages/dsh-kicad/skills/`) are product assets and are distinct from these
+repository/Codex skills.
 
 ## Releasing to npm
 
