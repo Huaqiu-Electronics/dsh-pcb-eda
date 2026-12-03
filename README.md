@@ -509,5 +509,5 @@ The final URLs are the ones the page itself uses —
   `hardware-engineering` — project discovery, five-destination viewer, BOM / 3D export,
   native launch, PCB / SMT ordering: implemented; gate-by-gate evidence in
   `docs/m1/hardware-engineering-artifact-viewer-poc-impl-report.md`. Desktop
-  distribution verification (Windows x64, 24/24 activation) stays on the release
-  branch.
+  distribution verification (Windows x64, 24/24 activation) is performed in the
+  Harness `master` checkout.
