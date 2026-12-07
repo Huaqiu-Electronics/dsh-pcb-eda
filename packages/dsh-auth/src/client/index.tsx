@@ -2,8 +2,10 @@
  * `@huaqiu/dsh-auth` — browser half (the Phase 0A POC).
  *
  * Opens the auth.eda.cn login page in an overlay iframe, STRICTLY validates
- * the postMessage origin, caches credentials in localStorage (reload restore),
- * and pushes them to the node half over the plugin-owned webServer routes.
+ * the postMessage origin, caches credentials in memory, and pushes them to the
+ * node half over the plugin-owned webServer routes. The durable session lives
+ * in `~/.dsh/auth/session.json` (node half): browser storage is unusable
+ * because every DSH launch binds a new loopback port, i.e. a new origin.
  * Provides the client-side `huaqiuAuth` service mirroring the node surface.
  *
  * On top of the credential flow it wires the two UI surfaces the login UX
@@ -18,7 +20,7 @@
  *     mode (hq-edge started this dsh inside an EDA host). Standalone desktop
  *     already has an obvious account entrypoint and must not see it.
  */
-import { createAuthStorage } from './storage.js'
+import { createMemoryAuthStorage } from './storage.js'
 import { createWebServerAuthTransport } from './transport.js'
 import { createAuthClient, type AuthClient } from './client.js'
 import { disposeAuth, registerAuth, registerAuthSync, registerHqEdgeGetter } from './auth-state.js'
@@ -74,7 +76,7 @@ export interface ClientContext {
 
 export function apply(ctx: ClientContext): () => void {
   const client: AuthClient = createAuthClient({
-    storage: createAuthStorage(localStorage),
+    storage: createMemoryAuthStorage(),
     transport: createWebServerAuthTransport(),
     windowLike: window,
     documentLike: document,
@@ -114,11 +116,11 @@ export function apply(ctx: ClientContext): () => void {
     void client.syncNow()
   }))
 
-  // Healing: the node half keeps auth in memory, so a server restart drops it
-  // while the browser still holds the token. Re-sync whenever the tab regains
-  // focus/visibility so the tool gate flips back to authenticated without a
-  // reload. In host mode there is nothing stored locally to push, so instead
-  // re-pull the host-owned session — an EDA-side login/logout performed while
+  // Healing: re-sync on focus/visibility. The node half now owns the durable
+  // session file, so this ADOPTS what the node has (surviving a new port); it
+  // only re-pushes when the node has no session but this page does (e.g. an
+  // earlier push failed). In host mode there is nothing local to push, so the
+  // host-owned session is re-pulled — an EDA-side login/logout performed while
   // this tab was hidden can only be discovered by asking.
   const sync = (): void => {
     void client.syncNow()

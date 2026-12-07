@@ -444,6 +444,27 @@ export function createAuthHandler(service: HuaqiuAuthService): AuthHandler {
         return
       }
 
+      // Acknowledged reset-grant baseline. Node-owned file, not browser
+      // storage: each DSH launch binds a new loopback port (new origin), so
+      // `localStorage` cannot remember that the reminder was already seen.
+      if (pathname === `${AUTH_ROUTE_PREFIX}/reset-grants/record`) {
+        if (req.method === 'GET') {
+          sendJson(res, 200, { record: service.getResetGrantRecord() })
+          return
+        }
+        if (req.method === 'POST') {
+          const body = JSON.parse(await readBody(req) || '{}') as Record<string, unknown>
+          const count = body.count
+          if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+            sendJson(res, 400, { error: 'a non-negative integer count is required' })
+            return
+          }
+          service.setResetGrantRecord(count)
+          sendJson(res, 200, { ok: true })
+          return
+        }
+      }
+
       if (req.method === 'GET' && pathname === `${AUTH_ROUTE_PREFIX}/reset-grants`) {
         // Same origin + credential resolution as /ai-usage: the node half
         // owns the upstream call, the browser reads a same-origin route.

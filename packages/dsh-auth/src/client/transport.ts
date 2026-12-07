@@ -77,6 +77,20 @@ export interface AuthTransport {
    * afterwards regardless of the outcome.
    */
   useResetGrant?(grantId: number): Promise<ResetUseResultVO | null>
+  /**
+   * Acknowledged reset-grant baseline, stored by the NODE half on this PC
+   * (`~/.dsh/auth/reset-grants.json`). `localStorage` cannot hold it: every
+   * launch binds a new loopback port, i.e. a new browser origin.
+   */
+  fetchResetGrantRecord?(): Promise<ResetGrantRecord | null>
+  /** Persist the acknowledged reset-grant count through the node half. */
+  writeResetGrantRecord?(count: number): Promise<void>
+}
+
+/** Node-persisted baseline behind the reset reminder. */
+export interface ResetGrantRecord {
+  count: number
+  time: number
 }
 
 /** Minimal session user shape returned by the node `/session` route. */
@@ -315,6 +329,31 @@ export function createWebServerAuthTransport(
       } catch {
         return null
       }
+    },
+    async fetchResetGrantRecord() {
+      try {
+        const res = await doFetch(`${base}/reset-grants/record`, {
+          method: 'GET',
+          headers: { accept: 'application/json' },
+        })
+        if (!res.ok) return null
+        const body = await res.json() as { record?: unknown }
+        const record = body.record
+        if (!record || typeof record !== 'object') return null
+        const { count, time } = record as { count?: unknown; time?: unknown }
+        if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return null
+        return { count, time: typeof time === 'number' && Number.isFinite(time) ? time : 0 }
+      } catch {
+        return null
+      }
+    },
+    async writeResetGrantRecord(count) {
+      const res = await doFetch(`${base}/reset-grants/record`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ count }),
+      })
+      if (!res.ok) throw new Error(`reset grant record failed: HTTP ${res.status}`)
     },
   }
 }

@@ -127,6 +127,21 @@ export interface HuaqiuAuthService {
   isOnboardingSuppressed(): boolean
   /** Persist「never show the launch wizard again」for this PC (best-effort). */
   suppressOnboarding(): void
+  /**
+   * Last acknowledged quota-reset grant count for this PC
+   * (`~/.dsh/auth/reset-grants.json`). The browser cannot hold it: every DSH
+   * launch binds a new loopback port, so `localStorage` is a new origin.
+   * Read fresh on every call so another DSH instance on this PC is seen.
+   */
+  getResetGrantRecord(): ResetGrantRecord | null
+  /** Persist the acknowledged reset-grant count (best-effort). */
+  setResetGrantRecord(count: number): void
+}
+
+/** Baseline behind the「新增了AI额度重置机会」reminder. */
+export interface ResetGrantRecord {
+  count: number
+  time: number
 }
 
 const PERSIST_FILE = 'session.json'
@@ -277,6 +292,40 @@ function writeOnboardingPrefs(prefs: OnboardingPrefs): void {
   }
 }
 
+/**
+ * Reset-grant reminder baseline. Same shape as onboarding: a per-PC file that
+ * survives a DSH relaunch (new port → new browser origin) and is NOT wiped by
+ * logout, so signing out never resurrects an already acknowledged reminder.
+ */
+const RESET_GRANTS_FILE = 'reset-grants.json'
+
+function readResetGrantRecord(): ResetGrantRecord | null {
+  try {
+    const file = join(PERSIST_DIR(), RESET_GRANTS_FILE)
+    if (!existsSync(file)) return null
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    const count = raw.count
+    if (typeof count !== 'number' || !Number.isFinite(count) || count < 0) return null
+    const time = typeof raw.time === 'number' && Number.isFinite(raw.time) ? raw.time : 0
+    return { count, time }
+  } catch {
+    return null
+  }
+}
+
+function writeResetGrantRecord(count: number): void {
+  try {
+    const dir = PERSIST_DIR()
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, RESET_GRANTS_FILE)
+    const tmp = `${file}.${process.pid}.tmp`
+    writeFileSync(tmp, JSON.stringify({ count, time: Date.now() } satisfies ResetGrantRecord), 'utf8')
+    renameSync(tmp, file)
+  } catch {
+    /* best-effort: a read-only profile must not break the account menu */
+  }
+}
+
 export class InMemoryHuaqiuAuthService implements HuaqiuAuthService {
   private current: HuaqiuUserInfo | null = null
   private listeners = new Set<(info: HuaqiuUserInfo | null) => void>()
@@ -361,6 +410,14 @@ export class InMemoryHuaqiuAuthService implements HuaqiuAuthService {
 
   suppressOnboarding(): void {
     writeOnboardingPrefs({ ...readOnboardingPrefs(), wizardSuppressed: true })
+  }
+
+  getResetGrantRecord(): ResetGrantRecord | null {
+    return readResetGrantRecord()
+  }
+
+  setResetGrantRecord(count: number): void {
+    writeResetGrantRecord(count)
   }
 
   readonly auth: HuaqiuAuthApi = {

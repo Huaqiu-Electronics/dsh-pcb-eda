@@ -18,8 +18,14 @@ interface StubInfo {
   phone?: string
 }
 
-function stubAuth(initial: StubInfo | null, hostMode = false, profile: { nickname?: string; headimage?: string } | null = null) {
+function stubAuth(
+  initial: StubInfo | null,
+  hostMode = false,
+  profile: { nickname?: string; headimage?: string } | null = null,
+  resetRecord: { count: number; time: number } | null = null,
+) {
   let current = initial
+  let record = resetRecord
   const listeners = new Set<(info: StubInfo | null) => void>()
   let profileOverride = profile
   return {
@@ -36,6 +42,11 @@ function stubAuth(initial: StubInfo | null, hostMode = false, profile: { nicknam
     getSubscriptionQuota: vi.fn(async () => null),
     getProfileUrl: () => null,
     getAiTokenUsage: vi.fn(async () => null),
+    // Node-persisted baseline (replaces the old localStorage record).
+    getResetGrantRecord: vi.fn(async () => record),
+    acknowledgeResetGrants: vi.fn(async (count: number) => {
+      record = { count, time: Date.now() }
+    }),
     onAuthStateChanged: (cb: (info: StubInfo | null) => void) => {
       listeners.add(cb)
       return () => listeners.delete(cb)
@@ -568,25 +579,23 @@ describe('avatar popup color schema', () => {
 })
 
 describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
-  const RECORD_KEY = 'huaqiu.dsh.auth.reset-grants'
   type GrantView = { count: number; pendingGrantId: number | null }
 
   /** One stub whose getResetGrants() answers each call from `views` in order. */
-  function grantsStub(views: Array<GrantView | null>) {
-    const base = stubAuth({ id: 'u1', token: 'tok', nickname: '老铁' })
+  function grantsStub(views: Array<GrantView | null>, record?: { count: number; time: number }) {
+    const base = stubAuth({ id: 'u1', token: 'tok', nickname: '老铁' }, false, null, record ?? null)
     const getResetGrants = vi.fn(async () => views.shift() ?? null)
     const useResetGrant = vi.fn(async () => undefined)
     return {
       stub: { ...base, getResetGrants, useResetGrant } as never,
       getResetGrants,
       useResetGrant,
+      acknowledgeResetGrants: base.acknowledgeResetGrants,
     }
   }
 
   async function mountWith(views: Array<GrantView | null>, record?: { count: number; time: number }) {
-    if (record) window.localStorage.setItem(RECORD_KEY, JSON.stringify(record))
-    else window.localStorage.removeItem(RECORD_KEY)
-    const grants = grantsStub(views)
+    const grants = grantsStub(views, record)
     registerAuth(grants.stub)
     const container = render()
     // Flush the store's getUserInfo() and the session-start grants fetch.
@@ -608,22 +617,21 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     expect(menu()?.textContent).toContain('兑换')
   })
 
-  it('shows the avatar reminder with no local record and clears it only via ×', async () => {
-    const { container } = await mountWith([{ count: 1, pendingGrantId: 9 }])
+  it('shows the avatar reminder with no persisted record and clears it only via ×', async () => {
+    const { container, acknowledgeResetGrants } = await mountWith([{ count: 1, pendingGrantId: 9 }])
     expect(reminder()?.textContent).toContain('新增了AI额度重置机会')
     // The bubble yields to the account menu, but that is NOT an acknowledgement.
     click(trigger(container))
     expect(reminder()).toBeNull()
-    expect(window.localStorage.getItem(RECORD_KEY)).toBeNull()
+    expect(acknowledgeResetGrants).not.toHaveBeenCalled()
     click(trigger(container))
     expect(reminder()).not.toBeNull()
     const close = reminder()?.querySelector('button')
     if (!close) throw new Error('reminder dismiss button not found')
     click(close)
     expect(reminder()).toBeNull()
-    const saved = JSON.parse(window.localStorage.getItem(RECORD_KEY) ?? 'null')
-    expect(saved.count).toBe(1)
-    expect(typeof saved.time).toBe('number')
+    // The baseline is written through the node half, not localStorage.
+    expect(acknowledgeResetGrants).toHaveBeenCalledWith(1)
   })
 
   it('reminds when the API count rises above the acknowledged baseline', async () => {
@@ -637,7 +645,7 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
   })
 
   it('re-reads the count after a redemption and keeps the baseline in step', async () => {
-    const { container, getResetGrants, useResetGrant } = await mountWith(
+    const { container, getResetGrants, useResetGrant, acknowledgeResetGrants } = await mountWith(
       [{ count: 2, pendingGrantId: 9 }, { count: 1, pendingGrantId: 10 }],
       { count: 2, time: Date.now() },
     )
@@ -659,7 +667,7 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     expect(useResetGrant).toHaveBeenCalledWith(9)
     expect(getResetGrants).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(window.localStorage.getItem(RECORD_KEY) ?? 'null').count).toBe(1)
+    expect(acknowledgeResetGrants).toHaveBeenCalledWith(1)
   })
 
   it('cancels the redemption without consuming a grant', async () => {

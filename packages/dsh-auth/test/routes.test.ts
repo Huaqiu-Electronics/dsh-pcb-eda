@@ -124,6 +124,30 @@ describe('auth webServer routes (browser→node transport)', () => {
     expect(nextLaunch.isOnboardingSuppressed()).toBe(true)
   })
 
+  it('persists the reset-grant reminder baseline across launches (node file, not browser storage)', async () => {
+    const url = `${AUTH_ROUTE_PREFIX}/reset-grants/record`
+    expect(JSON.parse((await get(url)).text)).toEqual({ record: null })
+
+    const res = await post(url, { count: 2 })
+    expect(res.status).toBe(200)
+    const body = JSON.parse((await get(url)).text)
+    expect(body.record.count).toBe(2)
+    expect(typeof body.record.time).toBe('number')
+
+    // A new service = the next DSH launch on a new loopback port. The baseline
+    // must survive that, which is why it is not in localStorage.
+    const nextLaunch = new InMemoryHuaqiuAuthService({})
+    expect(nextLaunch.getResetGrantRecord()?.count).toBe(2)
+  })
+
+  it('rejects invalid reset-grant baseline writes', async () => {
+    const url = `${AUTH_ROUTE_PREFIX}/reset-grants/record`
+    expect((await post(url, {})).status).toBe(400)
+    expect((await post(url, { count: -1 })).status).toBe(400)
+    expect((await post(url, { count: 1.5 })).status).toBe(400)
+    expect(JSON.parse((await get(url)).text)).toEqual({ record: null })
+  })
+
   it('requires suppressed: true (no accidental reset path)', async () => {
     expect((await post(`${AUTH_ROUTE_PREFIX}/onboarding`, {})).status).toBe(400)
     expect((await post(`${AUTH_ROUTE_PREFIX}/onboarding`, { suppressed: false })).status).toBe(400)

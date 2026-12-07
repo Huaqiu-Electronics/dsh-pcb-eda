@@ -1,10 +1,10 @@
 /**
- * localStorage-backed credential cache (client side). Survives reload, which
- * is what makes the fingerprint silent-login restore (acceptance group D) work.
+ * In-memory credential cache (client side). The authoritative copy lives in
+ * the NODE half's `~/.dsh/auth/session.json`; browser storage is deliberately
+ * not used: every DSH launch binds a new loopback port, i.e. a new browser
+ * origin, so anything kept there would not survive a restart.
  */
 import type { AuthTokenPayload } from './lib.js'
-
-export const DEFAULT_STORAGE_KEY = 'huaqiu.dsh.auth'
 
 export interface AuthStorage {
   get(): AuthTokenPayload | null
@@ -12,32 +12,20 @@ export interface AuthStorage {
   clear(): void
 }
 
-export function createAuthStorage(
-  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
-  key: string = DEFAULT_STORAGE_KEY,
-): AuthStorage {
+/** Session-scoped cache. Cross-launch restore comes from the node file. */
+export function createMemoryAuthStorage(): AuthStorage {
+  let current: AuthTokenPayload | null = null
   return {
     get() {
-      const raw = storage.getItem(key)
-      if (!raw) return null
-      try {
-        const parsed = JSON.parse(raw) as AuthTokenPayload
-        if (!parsed || typeof parsed.token !== 'string' || typeof parsed.id !== 'string') return null
-        // Parity with auth.eda.cn's 5-day token window.
-        if (parsed.expiresAt !== undefined && parsed.expiresAt * 1000 <= Date.now()) {
-          storage.removeItem(key)
-          return null
-        }
-        return parsed
-      } catch {
+      if (current === null) return null
+      // Never hand out an expired token (5-day window parity with auth.eda.cn).
+      if (current.expiresAt !== undefined && current.expiresAt * 1000 <= Date.now()) {
+        current = null
         return null
       }
+      return current
     },
-    set(info) {
-      storage.setItem(key, JSON.stringify(info))
-    },
-    clear() {
-      storage.removeItem(key)
-    },
+    set(info) { current = info },
+    clear() { current = null },
   }
 }
