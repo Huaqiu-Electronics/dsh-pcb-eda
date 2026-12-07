@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Drawing } from './Drawings'
 import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
-import { basename, defaultCircuitProject, filesOf, matches, type Part } from './files'
+import { basename, defaultCircuitProject, filesOf, matches, partsOf, type Part } from './files'
 import { loadProjects, messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { DiscoveryInfo,HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
+import { EcadWorkspace } from './ecad/EcadWorkspace'
+import { useProjectModel } from './ecad/useProjectModel'
 import { validRequest } from './navigation.mjs'
 import { styles } from './styles'
 
@@ -108,6 +109,15 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   const boardKey=boardPath+'@'+(board?.revision??'')
   const parts=parsedBoard?.key===boardKey?parsedBoard.parts:[]
   const rememberParts=useCallback((parts:Part[])=>setParsedBoard({key:boardKey,parts}),[boardKey])
+  // 整个工程读一次模型，双 pane 共用一份（同一份工程解析两遍没有意义）。
+  // 位号表也从这里出，替代原来每个 Drawing 各自 parse 一遍的做法。
+  const ecad=useProjectModel(project,session,cwd)
+  const ecadModel=ecad.model
+  useEffect(()=>{
+    if(!ecadModel) return
+    const board=ecadModel.pcbs.get(boardPath) ?? [...ecadModel.pcbs.values()][0]
+    rememberParts(board ? partsOf(board.footprints ?? []) : [])
+  },[ecadModel,boardPath,rememberParts])
   useEffect(()=>{
     if(!request?.requestId || seen.current===request.requestId)return
     seen.current=request.requestId
@@ -208,7 +218,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         if (!file || closed[type] || (!visible && !visited[type])) return null
         return <section className="ew-pane" hidden={!visible} key={type}>
           {view==='review'&&<small>{type==='pcb'?'PCB':'原理图'}</small>}
-          <Drawing key={file.path+'@'+(file.revision??'')} kind={type} path={file.path} session={session} cwd={cwd} onParts={type==='pcb'?rememberParts:undefined}/>
+          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}/>
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}

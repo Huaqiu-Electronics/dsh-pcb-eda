@@ -237,6 +237,12 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     // Desktop Host publishes it before this row, but a test host never does, and
     // absence must stay a normal state instead of a startup failure.
     nativeTools: () => optionalNativeTools(ctx),
+    // The 32 MB default is meant to keep a pathological file off the host, but
+    // real boards reach it: a dense 40-layer VME backplane with poured copper
+    // lands at ~70 MB, and the viewer then gets a 413 instead of a schematic.
+    // The whole file still has to be read, hashed and serialized as one JSON
+    // string, so this stays a preview limit rather than "no limit".
+    maxSourceBytes: 256 * 1024 * 1024,
   })
   ctx.effect(() => ctx.provide('hardwareArtifacts', service))
 

@@ -4,11 +4,15 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import { loadProjects } from '../../dsh-hardware-ui/src/client/transport'
 
-vi.mock('../src/Drawings', () => ({
-  Drawing: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
+// 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
+// 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
+vi.mock('../src/ecad/EcadWorkspace', () => ({
+  EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   loadProjects: vi.fn(), messageOf: String,
+  // `useProjectModel` 会用它拉工程文件；挂起即可，画布已经被上面的桩替换
+  loadArtifactSource: vi.fn(() => new Promise(() => {})),
 }))
 afterEach(cleanup)
 
