@@ -43,38 +43,12 @@ const AVATAR_SIZE = 26
 const ICON_SIZE = 22
 
 /**
- * Local baseline behind the「新增了AI额度重置机会」avatar reminder. A reminder
- * is owed when no record exists yet, or when the API reports MORE pending
- * resets than the count the user last acknowledged. `time` is stored for
- * diagnostics only — it never expires the record.
+ * The「新增了AI额度重置机会」baseline is persisted by the NODE half in
+ * `~/.dsh/auth/reset-grants.json`, not in `localStorage`: each DSH launch binds
+ * a new loopback port, so browser storage is a new origin every time. Read and
+ * write it through the auth client (`getResetGrantRecord` /
+ * `acknowledgeResetGrants`) instead of touching browser storage here.
  */
-const RESET_RECORD_KEY = 'huaqiu.dsh.auth.reset-grants'
-
-interface ResetGrantRecord {
-  count: number
-  time: number
-}
-
-function readResetGrantRecord(): ResetGrantRecord | null {
-  try {
-    const raw = window.localStorage.getItem(RESET_RECORD_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw) as { count?: unknown; time?: unknown } | null
-    if (!parsed || typeof parsed.count !== 'number' || !Number.isFinite(parsed.count) || parsed.count < 0) return null
-    return { count: parsed.count, time: typeof parsed.time === 'number' ? parsed.time : 0 }
-  } catch {
-    return null
-  }
-}
-
-function writeResetGrantRecord(count: number): void {
-  try {
-    const record: ResetGrantRecord = { count, time: Date.now() }
-    window.localStorage.setItem(RESET_RECORD_KEY, JSON.stringify(record))
-  } catch {
-    // Private mode / quota exceeded: the reminder simply stays available.
-  }
-}
 
 /**
  * The popup's color schema. Every painted value comes from here, so the dark
@@ -987,8 +961,10 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         if (cancelled) return
         setResetGrants(grants ?? null)
         if (!grants) return
-        const record = readResetGrantRecord()
-        if (record === null || record.count < grants.count) setResetReminder(true)
+        // node-persisted baseline (new port = new browser origin, so this
+        // cannot live in localStorage). Older transports return null.
+        const record = await authClient.getResetGrantRecord?.()
+        if (record === null || record === undefined || record.count < grants.count) setResetReminder(true)
       } catch {
         if (!cancelled) setResetGrants(null)
       }
@@ -1151,7 +1127,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         // Keep the acknowledged baseline in step with the redemption. Without
         // this, a later increase would be compared against a stale, higher
         // count and never raise the reminder.
-        if (fresh) writeResetGrantRecord(fresh.count)
+        if (fresh) void auth?.acknowledgeResetGrants?.(fresh.count)
       } catch {
         setResetGrants(null)
       }
@@ -1161,7 +1137,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
 
   /** × is the only way to acknowledge the avatar reminder. */
   const dismissResetReminder = (): void => {
-    if (resetGrants) writeResetGrantRecord(resetGrants.count)
+    if (resetGrants) void auth?.acknowledgeResetGrants?.(resetGrants.count)
     setResetReminder(false)
   }
 

@@ -1,6 +1,7 @@
 /**
  * Auth client core — the Phase 0A POC logic, factored as a testable factory.
- * `apply()` in index.ts wires this to the real window/document/localStorage.
+ * `apply()` in index.ts wires this to the real window/document and an in-memory
+ * credential cache; the durable session is the node half's session.json.
  */
 import {
   AUTH_ORIGIN,
@@ -20,7 +21,9 @@ import {
 import { closeLoginDialog, isLoginDialogOpen, openLoginDialog } from './ui/login-dialog.js'
 import { closeSubscriptionDialog, isSubscriptionDialogOpen, openSubscriptionDialog } from './ui/subscription-dialog.js'
 import type { AuthStorage } from './storage.js'
-import type { AuthTransport } from './transport.js'
+import type { AuthTransport, ResetGrantRecord } from './transport.js'
+
+export type { ResetGrantRecord } from './transport.js'
 
 export interface AuthClientDeps {
   storage: AuthStorage
@@ -120,6 +123,10 @@ export interface AuthClient {
      * failure; never throws.
      */
     useResetGrant(grantId: number): Promise<ResetUseResultVO | null>
+    /** Acknowledged reset-grant baseline read from the node-side file. */
+    getResetGrantRecord(): Promise<ResetGrantRecord | null>
+    /** Persist the acknowledged reset-grant count on this PC. */
+    acknowledgeResetGrants(count: number): Promise<void>
     /**
      * Open the subscription landing page (`gen.eda.cn/subscription` with the
      * token). Host mode: ask the EDA host to open its NATIVE dialog through
@@ -207,6 +214,23 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
     if (isLoginDialogOpen()) closeLoginDialog()
   }
   /**
+   * Cross-launch restore. `storage` is only an in-memory cache: the durable
+   * copy is the node half's `~/.dsh/auth/session.json`, served by GET /session.
+   * One shared promise keeps the first-paint reads from issuing three fetches.
+   */
+  let restorePromise: Promise<void> | null = null
+  const adoptPersistedSession = async (): Promise<AuthTokenPayload | null> => {
+    try {
+      const session = await transport.fetchSession()
+      if (!session.authenticated || !session.user) return null
+      const info = normalizeHostUserPayload(session.user)
+      if (info) storage.set(info)
+      return info
+    } catch {
+      return null
+    }
+  }
+  /**
    * Open the login dialog (backdrop + centered card + auth.eda.cn iframe).
    *
    * The dialog is ALWAYS transparent (no `transparent` option exists): the
@@ -267,12 +291,14 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
     isHostMode: (): boolean => hostMode,
     getAccessToken: async (): Promise<string | null> => {
       if (hostMode && !hostSessionLoaded) await resolveHost()
+      if (!hostMode && storage.get() === null) await restore()
       return hostMode
         ? (hostSession?.token ?? null)
         : (hostSession?.token ?? storage.get()?.token ?? null)
     },
     getUserInfo: async (): Promise<AuthTokenPayload | null> => {
       if (hostMode && !hostSessionLoaded) await resolveHost()
+      if (!hostMode && storage.get() === null) await restore()
       return hostMode ? hostSession : (hostSession ?? storage.get())
     },
     isOnboardingSuppressed: (): Promise<boolean> => transport.fetchOnboardingSuppressed(),
@@ -360,6 +386,15 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       if (!(await auth.getAccessToken())) return null
       return (await transport.useResetGrant?.(grantId)) ?? null
     },
+    getResetGrantRecord: async (): Promise<ResetGrantRecord | null> => {
+      // Older transports (test stubs / harnesses) simply have no baseline;
+      // treat that as "never acknowledged", same as a missing file.
+      return (await transport.fetchResetGrantRecord?.()) ?? null
+    },
+    acknowledgeResetGrants: async (count: number): Promise<void> => {
+      if (!transport.writeResetGrantRecord) return
+      await transport.writeResetGrantRecord(count)
+    },
     openSubscriptionDialog: async (): Promise<SubscriptionDialogOutcome> => {
       if (hostMode && !hostSessionLoaded) await resolveHost()
       const token = await auth.getAccessToken()
@@ -421,15 +456,22 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
 
   deps.windowLike.addEventListener('message', onWindowMessage)
 
-  const restore = async (): Promise<void> => {
-    const restored = storage.get()
-    if (restored) {
-      try {
-        await transport.pushSession(restored)
-      } catch {
-        /* boot push is best-effort; syncNow heals */
-      }
+  /**
+   * Restore the durable session from the NODE file, never from browser
+   * storage (new loopback port on each DSH launch = new origin). Emit only on
+   * a real change so a missing node session does not falsely sign out a
+   * credential that is still in the in-memory cache after a failed push.
+   */
+  const restore = (): Promise<void> => {
+    if (restorePromise === null) {
+      const before = storage.get()?.token ?? null
+      restorePromise = (async () => {
+        if (hostMode) return
+        const info = await adoptPersistedSession()
+        if ((info?.token ?? null) !== before) emit(info ?? storage.get())
+      })()
     }
+    return restorePromise
   }
 
   return {
@@ -463,6 +505,10 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       hostMode = mode
       hostSessionLoaded = false
       await resolveHost()
+      // Standalone: the node file (writePersisted) is the durable credential.
+      // Adopt it so a newly bound port — a fresh browser origin — still comes
+      // back signed in without any localStorage.
+      if (!mode) await adoptPersistedSession()
       const next = hostSession ?? storage.get()
       if (next?.token !== prevToken) emit(next)
       return hostMode
@@ -481,7 +527,17 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
      * the actual browser login without requiring a page reload.
      */
     async syncNow(): Promise<void> {
+      // Host mode has no browser-side credential to reconcile; `refreshHost()`
+      // owns the host session and deliberately emits only on real changes.
+      if (hostMode) return
+      // The node file is authoritative; only re-push when it has no session
+      // (e.g. an earlier push failed after the browser accepted the token).
+      const nodeInfo = await adoptPersistedSession()
       const info = storage.get()
+      if (nodeInfo) {
+        if ((nodeInfo.token ?? null) !== (info?.token ?? null)) emit(nodeInfo)
+        return
+      }
       if (!info) return
       try {
         await transport.pushSession(info)
@@ -496,6 +552,7 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       hostMode = false
       hostSession = null
       hostSessionLoaded = false
+      restorePromise = null
       subscriptionOrigin = null
       subscriptionApiBaseUrl = null
       profileUrl = null

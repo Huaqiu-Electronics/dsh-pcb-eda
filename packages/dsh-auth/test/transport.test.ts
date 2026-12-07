@@ -98,6 +98,27 @@ describe('createWebServerAuthTransport', () => {
     await expect(t.fetchSession()).resolves.toEqual({ authenticated: true, user: null })
   })
 
+  it('reset-grant baseline is read from and written to the node file route', async () => {
+    const doFetch = vi.fn(async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => (init?.method === 'POST'
+        ? { ok: true }
+        : { record: { count: 2, time: 123 } }),
+    })) as unknown as typeof fetch
+    const t = createWebServerAuthTransport('/api/v1/huaqiu/auth', doFetch)
+
+    await expect(t.fetchResetGrantRecord?.()).resolves.toEqual({ count: 2, time: 123 })
+    expect(doFetch).toHaveBeenCalledWith(
+      '/api/v1/huaqiu/auth/reset-grants/record',
+      expect.objectContaining({ method: 'GET' }),
+    )
+    await t.writeResetGrantRecord?.(3)
+    expect(doFetch).toHaveBeenCalledWith(
+      '/api/v1/huaqiu/auth/reset-grants/record',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ count: 3 }) }),
+    )
+  })
+
   it('fetchAiUsage reads the /ai-usage route (never the external endpoint)', async () => {
     const usage = { quotaRemainPercent: 99.68 }
     const doFetch = vi.fn(async () => ({

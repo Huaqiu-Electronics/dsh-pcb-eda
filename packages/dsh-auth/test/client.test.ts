@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { AUTH_ORIGIN, buildLoginUrl, parseAuthMessage, handleAuthMessage, type AiUsage, type AuthTokenPayload } from '../src/client/lib.js'
-import { createAuthStorage } from '../src/client/storage.js'
+import { createMemoryAuthStorage } from '../src/client/storage.js'
 import { createAuthClient } from '../src/client/client.js'
 import type { HostSessionUser } from '../src/client/transport.js'
 import {
@@ -60,8 +60,10 @@ function makeClient(deps: {
     fetchAiUsage: vi.fn(async (): Promise<AiUsage | null> => null),
     fetchOnboardingSuppressed: vi.fn(async () => false),
     suppressOnboarding: vi.fn(async () => undefined),
+    fetchResetGrantRecord: vi.fn(async (): Promise<{ count: number; time: number } | null> => null),
+    writeResetGrantRecord: vi.fn(async () => undefined),
   }
-  const storage = createAuthStorage(localStorage)
+  const storage = createMemoryAuthStorage()
   const listeners: Array<(e: MessageEvent) => void> = []
   const windowLike = {
     addEventListener: vi.fn((_t: string, fn: (e: MessageEvent) => void) => listeners.push(fn)),
@@ -179,32 +181,11 @@ describe('parseAuthMessage / handleAuthMessage', () => {
   })
 })
 
-describe('createAuthStorage', () => {
-  beforeEach(() => localStorage.clear())
-  afterEach(() => localStorage.clear())
-
-  it('round-trips and expires', () => {
-    const storage = createAuthStorage(localStorage)
-    expect(storage.get()).toBeNull()
-    storage.set({ id: 'u', token: 't' })
-    expect(storage.get()).toEqual({ id: 'u', token: 't' })
-    storage.clear()
-    expect(storage.get()).toBeNull()
-  })
-
-  it('drops expired tokens (5-day parity)', () => {
-    const storage = createAuthStorage(localStorage)
-    storage.set({ id: 'u', token: 't', expiresAt: Math.floor(Date.now() / 1000) - 10 })
-    expect(storage.get()).toBeNull()
-  })
-})
-
 describe('login dialog DOM (auth client surface)', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
     document.body.removeAttribute('data-ds-dark-theme')
     document.documentElement.removeAttribute('lang')
-    localStorage.clear()
   })
   afterEach(() => {
     closeLoginDialog()
@@ -381,12 +362,10 @@ describe('auth client behaviors (acceptance groups A–D)', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
     closeLoginDialog()
-    localStorage.clear()
   })
   afterEach(() => {
     closeLoginDialog()
     document.body.innerHTML = ''
-    localStorage.clear()
   })
 
   it('group A: token message → stored + pushed to node + dialog closed', () => {
@@ -458,26 +437,51 @@ describe('auth client behaviors (acceptance groups A–D)', () => {
     expect(isLoginDialogOpen()).toBe(false)
   })
 
-  it('group D: restore() re-pushes persisted credentials on boot (reload restore)', async () => {
-    const { client, transport } = makeClient()
-    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope)) // persists to localStorage
+  it('group D: restore() adopts the node file on boot (new port per launch)', async () => {
+    const { client } = makeClient()
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
     client.dispose()
 
+    // A new DSH launch = a fresh client with an empty in-memory cache.
     const { client: client2, transport: transport2 } = makeClient()
+    transport2.fetchSession.mockResolvedValue({
+      authenticated: true,
+      user: { id: 'u1', token: 'tok-1', nickname: 'Alice', expiresAt: 9999999999 },
+    })
     await client2.restore()
-    expect(transport2.pushSession).toHaveBeenCalledWith(expect.objectContaining({ token: 'tok-1' }))
+    // The node file is already the copy; no browser→node re-push is needed.
+    expect(transport2.pushSession).not.toHaveBeenCalled()
     expect(await client2.auth.getAccessToken()).toBe('tok-1')
   })
 
-  it('syncNow() re-pushes persisted credentials when the node half was reset', async () => {
+  it('syncNow() adopts the node session, not a browser copy', async () => {
     const { client, transport } = makeClient()
-    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope)) // persists to localStorage (+1 push)
-    await client.syncNow() // healing re-push (+1)
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope)) // +1 push to node
+    transport.fetchSession.mockResolvedValue({
+      authenticated: true,
+      user: { id: 'u1', token: 'tok-1' },
+    })
+    await client.syncNow()
+    expect(transport.fetchSession).toHaveBeenCalled()
+    expect(transport.pushSession).toHaveBeenCalledTimes(1) // no duplicate push
+  })
+
+  it('syncNow() re-pushes only when the node half has no session', async () => {
+    const { client, transport } = makeClient()
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope)) // persists in memory (+1 push)
+    await client.syncNow() // node has no file → healing re-push (+1)
     expect(transport.pushSession).toHaveBeenCalledTimes(2)
     expect(transport.pushSession).toHaveBeenLastCalledWith(expect.objectContaining({ token: 'tok-1', id: 'u1' }))
-    // A further sync pushes again (idempotent re-push for healing).
     await client.syncNow()
     expect(transport.pushSession).toHaveBeenCalledTimes(3)
+  })
+
+  it('reset-grant baseline is read/written through the node transport', async () => {
+    const { client, transport } = makeClient()
+    transport.fetchResetGrantRecord.mockResolvedValue({ count: 2, time: 123 })
+    await expect(client.auth.getResetGrantRecord()).resolves.toEqual({ count: 2, time: 123 })
+    await client.auth.acknowledgeResetGrants(2)
+    expect(transport.writeResetGrantRecord).toHaveBeenCalledWith(2)
   })
 
   it('syncNow() is a no-op when nothing is stored', async () => {
@@ -576,8 +580,8 @@ describe('host mode (hq-edge integration)', () => {
 
   it('refreshHost notifies only when the credential actually changed', async () => {
     const { client, transport, storage } = makeClient()
-    // makeClient uses the real shared localStorage and earlier cases leave a
-    // credential behind; host mode must never fall back to it.
+    // Each makeClient gets a fresh in-memory cache; clear defensively so host
+    // mode can never fall back to a standalone credential.
     storage.clear()
     transport.fetchRuntimeConfig.mockResolvedValue({ hostMode: true, subscriptionOrigin: null, subscriptionApiBaseUrl: null, profileUrl: null })
     transport.fetchSession.mockResolvedValue({ authenticated: true, user: { id: 7, token: 't7' } })
@@ -592,6 +596,8 @@ describe('host mode (hq-edge integration)', () => {
     // identical payload would re-render every mounted card on every tick.
     await client.refreshHost()
     await client.refreshHost()
+    // A focus-triggered sync must not re-emit the same host token either.
+    await client.syncNow()
     expect(seen).toHaveLength(1)
 
     // The host really logs out → exactly one further notification, and the
@@ -788,9 +794,9 @@ describe('subscription (quota + dialog)', () => {
   })
 
   it('openSubscriptionDialog opens the in-app iframe dialog in standalone mode', async () => {
-    // Standalone path: a token envelope persists to localStorage (shared
-    // backing store), then openSubscriptionDialog must open the in-app
-    // iframe dialog at the preferred 1400-wide card size.
+    // Standalone path: a token envelope is cached in memory, then
+    // openSubscriptionDialog must open the in-app iframe dialog at the
+    // preferred 1400-wide card size.
     const c2 = makeClient()
     c2.client.handleMessageEvent({ origin: AUTH_ORIGIN, data: JSON.stringify(validEnvelope) })
     await c2.client.auth.openSubscriptionDialog()
@@ -812,7 +818,7 @@ describe('subscription (quota + dialog)', () => {
 
     const openHostDialog = vi.fn(async (_url: string, _opts?: Record<string, unknown>) => undefined)
     const hostClient = createAuthClient({
-      storage: createAuthStorage(localStorage),
+      storage: createMemoryAuthStorage(),
       transport,
       windowLike: window as never,
       documentLike: document,
@@ -838,7 +844,7 @@ describe('subscription (quota + dialog)', () => {
     transport.fetchSession.mockResolvedValue({ authenticated: true, user: { id: 'h1', token: 'h1-tok' } })
     const openHostDialog = vi.fn(async (_url: string, _opts?: Record<string, unknown>) => undefined)
     const hostClient = createAuthClient({
-      storage: createAuthStorage(localStorage),
+      storage: createMemoryAuthStorage(),
       transport,
       windowLike: window as never,
       documentLike: document,
