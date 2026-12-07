@@ -142,7 +142,9 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
   }
 
   const [tab, setTab] = useState<DrawerTab>(kind === 'schematic' ? 'hierarchy' : 'layer')
-  const [drawerOpen, setDrawerOpen] = useState(true)
+  // 默认收起：右侧 pane 本来就不宽，抽屉（层次树 / 层列表）一展开就吃掉
+  // 三成宽度，板子直接缩成一小块。收起后画布吃满，把手留在左上角随时可开。
+  const [drawerOpen, setDrawerOpen] = useState(false)
   // 原理图和 PCB 各记一套宽度：PCB 的层名比层次树的节点名长，分开更合用
   const drawer = useDrawerWidth(
     `ecad.drawer.width.${kind}`,
@@ -422,7 +424,7 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
             onClick={() => setDrawerOpen(true)}
             title="展开面板"
           >
-            <span aria-hidden>›</span>
+            <span aria-hidden className="home-button-chevron">›</span>
             <span className="home-button-label">{kind === 'schematic' ? '层次' : '层'}</span>
           </button>
         )}
