@@ -193,6 +193,14 @@ ${S} .home-button:hover {
 ${S} .home-button:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 2px; }
 ${S} .home-button-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* 「›」在汉字行高里天然坐在基线上，看上去比标签低一截；单独抬起来对齐光学中线 */
+${S} .home-button-chevron {
+  display: inline-block;
+  font-size: 14px;
+  line-height: 1;
+  transform: translateY(-1.5px);
+}
+
 /* ===== 侧栏拖拽条 ===== */
 
 /* 平时是一条透明的 6px 热区，只有 hover / 拖拽中才显色 */
