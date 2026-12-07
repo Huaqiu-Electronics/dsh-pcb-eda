@@ -25,6 +25,10 @@
       "types": "./lib/server.d.mts",
       "default": "./lib/server.mjs"
     },
+    "./huaqiu-upload": {
+      "types": "./lib/huaqiu-upload.d.mts",
+      "default": "./lib/huaqiu-upload.mjs"
+    },
     "./package.json": "./package.json"
   },
   "files": [

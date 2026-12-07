@@ -8,8 +8,8 @@ function code(name: string): string {
 }
 
 describe('entrypoint boundaries', () => {
-  it('keeps the shared root and the server entry free of browser and Node globals', () => {
-    for (const name of ['index', 'server']) {
+  it('keeps the shared root, server and upload entries free of browser and Node globals', () => {
+    for (const name of ['index', 'server', 'huaqiu-upload']) {
       const source = code(name)
       expect(source, `${name} must not read a browser global`).not.toMatch(/\b(?:window|document|navigator|localStorage)\s*\./)
       expect(source, `${name} must not import Electron`).not.toMatch(/from\s+['"]electron['"]/)
@@ -24,7 +24,7 @@ describe('entrypoint boundaries', () => {
   })
 
   it('does not bundle anything from the DSH application', () => {
-    for (const name of ['index', 'server', 'client']) {
+    for (const name of ['index', 'server', 'client', 'huaqiu-upload']) {
       expect(code(name), `${name} must stay free of @deepseek-ai imports`).not.toMatch(/from\s+['"]@deepseek-ai\//)
     }
   })

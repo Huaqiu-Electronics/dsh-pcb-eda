@@ -54,9 +54,10 @@ not the user's KiCad projects — do not present them as if they were.
 ## Exports
 
 ```jsonc
-"@huaqiu/dsh-plugin-utils"         // types, capability tables, hostOf/provideHost
-"@huaqiu/dsh-plugin-utils/server"  // serverHostOf, provideServerHost, readDeployment
-"@huaqiu/dsh-plugin-utils/client"  // clientHostOf, provideClientHost, readShell
+"@huaqiu/dsh-plugin-utils"             // types, capability tables, hostOf/provideHost
+"@huaqiu/dsh-plugin-utils/server"      // serverHostOf, provideServerHost, readDeployment
+"@huaqiu/dsh-plugin-utils/client"      // clientHostOf, provideClientHost, readShell
+"@huaqiu/dsh-plugin-utils/huaqiu-upload" // HQ datastream upload + plugin archive policy
 ```
 
 The root entry is runtime-neutral: no Electron, no Node built-ins, no browser
@@ -159,6 +160,97 @@ search: an installation path guessed inside a plugin is exactly what this
 contract removes. The descriptor carries `executablePath`, `version`, `platform`
 and `architecture`; the path stays inside the backend process and is never
 returned by an HTTP route.
+
+## Huaqiu datastream upload (Host side)
+
+`src/huaqiu-upload.ts` is a dependency-free client for
+`POST https://www.eda.cn/openapi/datastream/upload`, the endpoint HQ EDA uses to
+host KiCad project archives. It is a **Host/backend** facility: build or upload
+the ZIP from a server-side plugin and hand the returned URL to the client, the
+same way `hq-eda-ai`'s `sch_sub_gen/upload_zip` route does.
+
+```ts
+import { uploadZip, selectDistributablePluginFiles } from '@huaqiu/dsh-plugin-utils/huaqiu-upload'
+
+const files = selectDistributablePluginFiles(candidateFiles) // audit §10.4 policy
+const { url } = await uploadZip(files, { filename: 'my-plugin.zip' })
+```
+
+Or bring your own ZIP bytes (fflate, JSZip, a streamed archive):
+
+```ts
+import { uploadArchive } from '@huaqiu/dsh-plugin-utils/huaqiu-upload'
+
+await uploadArchive(zipBytes, { filename: 'my-plugin.zip', signal })
+```
+
+### Wire contract (observed, not assumed)
+
+| Aspect | Value |
+|---|---|
+| Method / endpoint | `POST` to `https://www.eda.cn/openapi/datastream/upload` (GET returns 405) |
+| Body | `multipart/form-data`, one part named `file` |
+| Part filename / type | conventionally `<name>.zip` / `application/zip` |
+| Success | HTTP 200 **and** `{ code: 200000, result: { url } }` |
+| Business failure | HTTP 200 with `{ code: 500000, message, result: null }` — checking `response.ok` alone is not enough |
+| Malformed request | HTTP 400 with a plain Spring error document (`timestamp`, `status`, `error`, `path`) |
+| Unsupported suffix | HTTP 200 with `{code:50000, message:"上传文件返回失败: 不支持的文件类型"}` |
+
+`uploadArchive`/`uploadZip` throw `HuaqiuUploadError` with `code`, `status` and
+`raw` attached for every failure mode. The endpoint, multipart field name,
+filename, content type, headers, abort signal and `fetch` implementation are all
+overridable, so the same client works in tests and behind a proxy.
+
+### Accepted artifact types (verified with live uploads)
+
+The service filters by **filename suffix**, case-insensitively, using the last
+suffix of a multi-dot name. It ignores the MIME type and the bytes: plain text
+named `.zip` is accepted, while a real ZIP named `.js` is rejected. Identical
+bytes are deduplicated, so the suffix on the returned URL reflects the first
+upload of that content.
+
+| Accepted | Rejected |
+|---|---|
+| `.zip`, `.gz`, `.tar.gz`, `.7z`, `.rar` | `.tgz`, `.tar` (npm tarballs) |
+| `.json` | `.yml`, `.yaml` |
+| `.png`, `.jpg`, `.jpeg`, `.gif` | `.svg`, `.webp`, `.ico`, `.bmp` |
+| `.txt`, `.csv`, `.pdf`, `.docx`, `.xlsx`, `.mp4` | `.js`, `.mjs`, `.cjs`, `.d.mts`, `.md`, `.html`, `.css`, `.wasm`, `.map`, no suffix |
+
+**Consequence for plugin sharing:** a DSH plugin must be uploaded as one `.zip`.
+Its internal `.js`/`.mjs`/`.d.mts`/`cordis.patch.yml` files are *entries inside
+the ZIP* and are fine; individual plugin source files and npm `.tgz` artifacts
+are not accepted by this endpoint. A real `pnpm pack` tarball
+(`huaqiu-dsh-plugin-utils-0.7.32.tgz`) was uploaded and rejected with code
+`50000`. A static market index (`.json`) and PNG/JPEG icons can be uploaded
+directly. This is an observed allow-list, not a server guarantee —
+`isAcceptedHuaqiuUploadFilename` is a UI preflight helper only; the server
+remains authoritative.
+
+### What goes into a plugin archive
+
+The endpoint accepts any ZIP; the *content policy* comes from
+`docs/research/huaqiu-plugin-market-source-audit.md` §10.4, and
+`selectDistributablePluginFiles` implements it as an allow-list:
+
+- **Include:** `package.json`, `cordis.patch.yml`, `README*`, `lib/**`, locale
+  JSON under `locale/` or `locales/`, icon images (`.svg`, `.png`, `.jpg`,
+  `.jpeg`, `.webp`), and `src/**` only when `includeSrc: true`.
+- **Exclude:** `node_modules/` (often symlinks into the publisher's workspace),
+  `test/`, `tests/`, `.git/`, `.plugin-manager/`, `.env*`, `tsconfig.json`,
+  `tsdown.config.ts`, source maps, and the publisher's `src/` unless explicitly
+  opted in.
+- **Safety:** entry paths must be relative POSIX paths; absolute paths, drive
+  letters and `..` segments are rejected before a ZIP is built.
+
+`include`/`exclude` predicates override the default policy for callers with a
+different publishing contract. The default ZIP writer uses STORE (no
+compression) for deterministic bytes; pass prebuilt bytes to `uploadArchive`
+when deflate matters.
+
+`test/huaqiu-upload.test.ts` records the wire contract with a stubbed `fetch`.
+`test/huaqiu-upload.live.test.ts` contains read-only live probes and an opt-in
+artifact-type matrix that performs real uploads; neither touches the network
+unless explicitly enabled (see the comments in that file).
 
 ## Install
 

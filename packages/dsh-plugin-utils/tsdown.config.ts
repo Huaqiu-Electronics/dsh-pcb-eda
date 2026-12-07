@@ -5,6 +5,7 @@ export default defineConfig({
     index: './src/index.ts',
     client: './src/client.ts',
     server: './src/server.ts',
+    'huaqiu-upload': './src/huaqiu-upload.ts',
   },
   format: ['esm'],
   dts: true,
