@@ -73,11 +73,15 @@ describe('auth webServer routes (browser→node transport)', () => {
   }
 
   it('accepts a session push and exposes it to the node auth capability (group A)', async () => {
-    const res = await post(`${AUTH_ROUTE_PREFIX}/session`, { token: 'tok-9', userId: 'u9', nickname: 'Nine' })
+    const res = await post(`${AUTH_ROUTE_PREFIX}/session`, {
+      token: 'tok-9', userId: 'u9', nickname: 'Nine', avatar: 'https://cdn.eda.cn/nine.png',
+    })
     expect(res.status).toBe(200)
     expect(await svc.auth.isAuthenticated()).toBe(true)
     expect(await svc.auth.getAccessToken()).toBe('tok-9')
-    expect(await svc.auth.getUserInfo()).toEqual({ id: 'u9', token: 'tok-9', nickname: 'Nine' })
+    expect(await svc.auth.getUserInfo()).toEqual({
+      id: 'u9', token: 'tok-9', nickname: 'Nine', avatar: 'https://cdn.eda.cn/nine.png',
+    })
   })
 
   it('accepts expiresAt in a session push and uses it for local expiry', async () => {
@@ -90,10 +94,13 @@ describe('auth webServer routes (browser→node transport)', () => {
   it('GET /session reports the current node auth state', async () => {
     const before = JSON.parse((await get(`${AUTH_ROUTE_PREFIX}/session`)).text)
     expect(before.authenticated).toBe(false)
-    await post(`${AUTH_ROUTE_PREFIX}/session`, { token: 't', userId: 'u' })
+    await post(`${AUTH_ROUTE_PREFIX}/session`, {
+      token: 't', userId: 'u', avatar: 'https://cdn.eda.cn/u.png',
+    })
     const after = JSON.parse((await get(`${AUTH_ROUTE_PREFIX}/session`)).text)
     expect(after.authenticated).toBe(true)
     expect(after.user.token).toBe('t')
+    expect(after.user.avatar).toBe('https://cdn.eda.cn/u.png')
   })
 
   it('logout invalidates the node cache (group C)', async () => {

@@ -98,6 +98,7 @@ export interface HostSessionUser {
   id?: string | number
   token?: string
   nickname?: string
+  avatar?: string
   expiresAt?: number
 }
 
@@ -187,6 +188,7 @@ export function createWebServerAuthTransport(
           token: info.token,
           userId: info.id,
           ...(info.nickname !== undefined ? { nickname: info.nickname } : {}),
+          ...(info.avatar !== undefined ? { avatar: info.avatar } : {}),
           ...(info.expiresAt !== undefined ? { expiresAt: info.expiresAt } : {}),
         }),
       })

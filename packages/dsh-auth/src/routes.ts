@@ -314,6 +314,7 @@ function normalizeUserInfo(data: Record<string, unknown>): HuaqiuUserInfo | null
     : null
   if (!token || !id) return null
   const nickname = typeof data.nickname === 'string' && data.nickname.length > 0 ? data.nickname : undefined
+  const avatar = typeof data.avatar === 'string' && data.avatar.length > 0 ? data.avatar : undefined
   const expiresAt = typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt)
     ? data.expiresAt
     : undefined
@@ -321,6 +322,7 @@ function normalizeUserInfo(data: Record<string, unknown>): HuaqiuUserInfo | null
     id,
     token,
     ...(nickname ? { nickname } : {}),
+    ...(avatar ? { avatar } : {}),
     ...(expiresAt !== undefined ? { expiresAt } : {}),
   }
 }

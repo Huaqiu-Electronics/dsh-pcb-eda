@@ -30,10 +30,22 @@ describe('InMemoryHuaqiuAuthService', () => {
 
   it('stores credentials and exposes them via the auth capability', async () => {
     const svc = new InMemoryHuaqiuAuthService({}, { fetchImpl: authFetch() })
-    svc.setCredentials({ id: 'u1', token: 'tok-1', nickname: 'Alice' })
+    svc.setCredentials({ id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png' })
     expect(await svc.auth.isAuthenticated()).toBe(true)
     expect(await svc.auth.getAccessToken()).toBe('tok-1')
-    expect(await svc.auth.getUserInfo()).toEqual({ id: 'u1', token: 'tok-1', nickname: 'Alice' })
+    expect(await svc.auth.getUserInfo()).toEqual({
+      id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png',
+    })
+  })
+
+  it('persists avatar and restores it from disk in a fresh service', async () => {
+    const svc = new InMemoryHuaqiuAuthService()
+    svc.setCredentials({ id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png' })
+    // A new service models the next DSH launch: empty memory, same profile dir.
+    const restored = new InMemoryHuaqiuAuthService()
+    expect(await restored.auth.getUserInfo()).toEqual({
+      id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png',
+    })
   })
 
   it('update replaces the previous credentials (acceptance group B)', async () => {

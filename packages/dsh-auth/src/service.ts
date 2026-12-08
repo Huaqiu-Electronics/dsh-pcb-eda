@@ -36,6 +36,8 @@ export interface HuaqiuUserInfo {
   id: string
   token: string
   nickname?: string
+  /** Avatar URL from auth.eda.cn (`headimage` in the iframe payload). */
+  avatar?: string
   /** Unix seconds; known for browser-pushed sessions (auth.eda.cn window). */
   expiresAt?: number
 }
@@ -221,6 +223,9 @@ function readPersisted(): HuaqiuUserInfo | null {
     const nickname = typeof raw.nickname === 'string' && raw.nickname.length > 0
       ? raw.nickname
       : undefined
+    const avatar = typeof raw.avatar === 'string' && raw.avatar.length > 0
+      ? raw.avatar
+      : undefined
     const expiresAt = typeof raw.expiresAt === 'number' && Number.isFinite(raw.expiresAt)
       ? raw.expiresAt
       : undefined
@@ -228,6 +233,7 @@ function readPersisted(): HuaqiuUserInfo | null {
       id,
       token,
       ...(nickname ? { nickname } : {}),
+      ...(avatar ? { avatar } : {}),
       ...(expiresAt !== undefined ? { expiresAt } : {}),
     }
   } catch {
