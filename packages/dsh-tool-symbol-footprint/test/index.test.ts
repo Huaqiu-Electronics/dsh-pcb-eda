@@ -29,6 +29,8 @@ function ctxStub() {
     profileUrl: null,
     isOnboardingSuppressed: () => false,
     suppressOnboarding: () => {},
+    getResetGrantRecord: () => null,
+    setResetGrantRecord: () => {},
   }
   const artifacts: HuaqiuArtifacts = {
     create: async (): Promise<CreateArtifactResult> => ({ id: 'art_test', type: 'footprint', filename: 'x.kicad_mod', size: 1 }),

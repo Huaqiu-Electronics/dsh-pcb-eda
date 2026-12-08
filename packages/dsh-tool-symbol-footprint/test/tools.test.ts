@@ -58,6 +58,8 @@ function stubEnv(overrides: Partial<SymbolFootprintEnv> = {}): SymbolFootprintEn
     profileUrl: null,
     isOnboardingSuppressed: () => false,
     suppressOnboarding: () => {},
+    getResetGrantRecord: () => null,
+    setResetGrantRecord: () => {},
   }
   const created: CreateArtifactResult[] = []
   const artifacts: HuaqiuArtifacts = {
