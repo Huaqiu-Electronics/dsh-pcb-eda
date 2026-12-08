@@ -446,12 +446,15 @@ describe('auth client behaviors (acceptance groups A–D)', () => {
     const { client: client2, transport: transport2 } = makeClient()
     transport2.fetchSession.mockResolvedValue({
       authenticated: true,
-      user: { id: 'u1', token: 'tok-1', nickname: 'Alice', expiresAt: 9999999999 },
+      user: { id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png', expiresAt: 9999999999 },
     })
     await client2.restore()
     // The node file is already the copy; no browser→node re-push is needed.
     expect(transport2.pushSession).not.toHaveBeenCalled()
     expect(await client2.auth.getAccessToken()).toBe('tok-1')
+    await expect(client2.auth.getUserInfo()).resolves.toEqual(expect.objectContaining({
+      id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png',
+    }))
   })
 
   it('syncNow() adopts the node session, not a browser copy', async () => {

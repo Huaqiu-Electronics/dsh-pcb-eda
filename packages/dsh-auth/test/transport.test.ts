@@ -66,19 +66,32 @@ describe('createWebServerAuthTransport', () => {
     })
   })
 
-  it('fetchSession parses an authenticated host session', async () => {
+  it('pushSession sends the avatar to the node session file route', async () => {
+    const doFetch = vi.fn(async () => ({ ok: true }))
+    const t = createWebServerAuthTransport('/api/v1/huaqiu/auth', doFetch as unknown as typeof fetch)
+    await t.pushSession({
+      id: 'u1', token: 'tok-1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png',
+    })
+    const [url, init] = doFetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('/api/v1/huaqiu/auth/session')
+    expect(JSON.parse(String(init.body))).toEqual({
+      token: 'tok-1', userId: 'u1', nickname: 'Alice', avatar: 'https://cdn.eda.cn/a.png',
+    })
+  })
+
+  it('fetchSession parses an authenticated host session with avatar', async () => {
     const doFetch = vi.fn(async () => ({
       ok: true,
       json: async () => ({
         authenticated: true,
-        user: { id: '6215935', token: 'host-tok', nickname: '老铁' },
+        user: { id: '6215935', token: 'host-tok', nickname: '老铁', avatar: 'https://cdn.eda.cn/a.png' },
       }),
     })) as unknown as typeof fetch
     const t = createWebServerAuthTransport('/api/v1/huaqiu/auth', doFetch)
     const session = await t.fetchSession()
     expect(session).toEqual({
       authenticated: true,
-      user: { id: '6215935', token: 'host-tok', nickname: '老铁' },
+      user: { id: '6215935', token: 'host-tok', nickname: '老铁', avatar: 'https://cdn.eda.cn/a.png' },
     })
     expect(doFetch).toHaveBeenCalledWith('/api/v1/huaqiu/auth/session', expect.objectContaining({ method: 'GET' }))
   })

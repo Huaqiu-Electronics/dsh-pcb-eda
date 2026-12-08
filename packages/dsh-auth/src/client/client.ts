@@ -563,7 +563,7 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
 
 /** Map the node `/session` user into the client payload shape. */
 function normalizeHostUserPayload(
-  user: { id?: string | number; token?: string; nickname?: string; expiresAt?: number } | null,
+  user: { id?: string | number; token?: string; nickname?: string; avatar?: string; expiresAt?: number } | null,
 ): AuthTokenPayload | null {
   if (!user) return null
   const token = typeof user.token === 'string' && user.token.length > 0 ? user.token : null
@@ -576,6 +576,7 @@ function normalizeHostUserPayload(
     id,
     token,
     ...(user.nickname !== undefined && typeof user.nickname === 'string' ? { nickname: user.nickname } : {}),
+    ...(user.avatar !== undefined && typeof user.avatar === 'string' ? { avatar: user.avatar } : {}),
     ...(user.expiresAt !== undefined && typeof user.expiresAt === 'number' ? { expiresAt: user.expiresAt } : {}),
   }
 }
