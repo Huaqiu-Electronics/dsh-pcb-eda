@@ -15,8 +15,14 @@
 /** The product default; overridable and documented, never compiled into the UI. */
 export const DEFAULT_MARKET_BASE_URL = 'https://market.eda.cn'
 
-/** Hosts an artifact URL may point at, unless configured otherwise. */
-export const DEFAULT_ARTIFACT_HOSTS: readonly string[] = Object.freeze(['www.eda.cn', 'eda.cn'])
+/**
+ * Hosts an artifact URL may point at, unless configured otherwise.
+ *
+ * `file.eda.cn` is not cosmetic: the datastream upload endpoint on
+ * `www.eda.cn` returns `https://file.eda.cn/web1/…zip`, so the bytes the
+ * marketplace publishes are served from a host the upload API never mentions.
+ */
+export const DEFAULT_ARTIFACT_HOSTS: readonly string[] = Object.freeze(['www.eda.cn', 'file.eda.cn', 'eda.cn'])
 
 export interface RawPluginConfig {
   readonly marketBaseUrl?: string

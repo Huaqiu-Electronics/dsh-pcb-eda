@@ -88,6 +88,7 @@ function harness(options: {
   const plugin = options.plugin ?? eligible
   const uploads: string[] = []
   const discarded: string[] = []
+  let invalidations = 0
   const lifecycle: Lifecycle = {
     list: async () => [plugin],
     find: async (name) => (name === plugin.name ? plugin : null),
@@ -137,7 +138,9 @@ function harness(options: {
     isAuthenticated: async () => options.token !== null,
     token: async () => options.token ?? null,
     user: async () => ({ id: 'u1', name: 'Fixture' }),
-    invalidate() {},
+    invalidate() {
+      invalidations += 1
+    },
   }
   const installer = {
     metadata: async () => {
@@ -165,7 +168,7 @@ function harness(options: {
       discarded.push(name)
     },
   })
-  return { service, uploads, discarded }
+  return { service, uploads, discarded, invalidations: () => invalidations }
 }
 
 describe('shareSubmit', () => {
@@ -321,6 +324,35 @@ describe('discover', () => {
     // catalog entry's requirement is not met by this Host.
     expect(result.items[0]).toMatchObject({ compatible: false, installState: 'installed' })
   })
+
+  it('accepts a 0.2.x range on the shipped prerelease runtime', async () => {
+    // The live combination that reported "no installable plugins in the market
+    // yet": runtime 0.2.2-rc.1, plugin declaring >=0.2.0-rc.1 <0.3.0-0 and
+    // pinning no manager. Every part of it must read as compatible.
+    const { service } = harness({
+      catalog: async () => ({
+        items: [
+          {
+            name: 'dsh-theme-holo',
+            displayName: 'Holo',
+            description: 'd',
+            category: 'other',
+            iconUrl: null,
+            publisher: { id: 'u', name: 'p' },
+            latestVersion: '1.0.11',
+            compatibility: { dsh: '>=0.2.0-rc.1 <0.3.0-0' },
+            updatedAt: '2026-12-08T08:49:10.406Z',
+          },
+        ],
+        page: 1,
+        pageSize: 24,
+        total: 1,
+        totalPages: 1,
+      }),
+    })
+    const result = await service.discover({})
+    expect(result.items[0]).toMatchObject({ compatible: true, installState: 'not_installed' })
+  })
 })
 
 describe('status', () => {
@@ -358,5 +390,22 @@ describe('uninstall', () => {
     const { service, discarded } = harness({ bundle: null })
     await expect(service.uninstall('@fixture/other')).rejects.toMatchObject({ code: 'not_installed' })
     expect(discarded).toEqual([])
+  })
+})
+
+describe('a marketplace refusal is not a credential verdict', () => {
+  it('does not sign the Host out of Huaqiu when the marketplace answers 401', async () => {
+    const { service, invalidations } = harness({
+      submit: async () => {
+        throw new MarketError('unauthorized', 'sign in to Huaqiu to use /api/v1/submissions: authentication is required')
+      },
+    })
+    await expect(
+      service.shareSubmit({ name: '@fixture/plugin', displayName: 'Fixture', description: '', category: 'other' }),
+    ).rejects.toBeInstanceOf(MarketError)
+    // The marketplace is one consumer of the credential, not its authority: a
+    // 401 there must not log the person out of every other Huaqiu surface
+    // (ordering included). It is usually the marketplace's own config anyway.
+    expect(invalidations()).toBe(0)
   })
 })

@@ -102,6 +102,17 @@ export interface CreateSubmissionInput {
  */
 export type TokenResolver = () => Promise<string | null>
 
+/**
+ * Resolve the identity the Host's session belongs to.
+ *
+ * The marketplace proves the token with the platform's own check, and that
+ * check answers `result: boolean` — it never says *whose* token it is. It
+ * therefore needs the Host to name the caller, and reading it from the same
+ * session that produced the token keeps the two consistent. It is sent only
+ * alongside a token, and the marketplace only reads it after accepting one.
+ */
+export type IdentityResolver = () => Promise<{ id: string; name: string } | null>
+
 export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000
 
 export interface MarketplaceClientOptions {
@@ -112,6 +123,8 @@ export interface MarketplaceClientOptions {
   readonly fetchImpl?: typeof fetch
   /** Reads the Host-owned credential; omitted means "never authenticated". */
   readonly token?: TokenResolver
+  /** Reads the identity behind that credential; omitted means "not named". */
+  readonly identity?: IdentityResolver
   readonly userAgent?: string
 }
 
@@ -141,6 +154,17 @@ function encodeName(name: string): string {
 }
 
 /**
+ * Make a display name safe for a header value.
+ *
+ * Header values are byte strings: `fetch` throws on a name like "张工". The
+ * nickname is percent-encoded and the marketplace decodes it, so a
+ * non-Latin display name survives the trip instead of being dropped.
+ */
+function encodeHeaderValue(value: string): string {
+  return encodeURIComponent(value)
+}
+
+/**
  * Build the client.
  *
  * `baseUrl` must already be validated by {@link resolveConfig}; this module
@@ -153,6 +177,7 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
   const doFetch = options.fetchImpl ?? globalThis.fetch
   const userAgent = options.userAgent ?? '@huaqiu/dsh-plugin-market'
   const resolveToken = options.token ?? (async () => null)
+  const resolveIdentity: IdentityResolver = options.identity ?? (async () => null)
 
   async function request<T>(request: RequestOptions, decode: (value: unknown) => T): Promise<T> {
     const url = new URL(`${base}${request.path}`)
@@ -171,6 +196,15 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
       // The token is attached here and nowhere else: it never reaches the
       // renderer, a log line, a config file or a manifest.
       headers['x-user-token'] = token
+
+      // The token check the marketplace runs answers yes/no, not "who". Name
+      // the caller from the same session, and only with a token in hand — the
+      // marketplace refuses to read this without one.
+      const identity = await resolveIdentity()
+      if (identity !== null) {
+        headers['x-huaqiu-user'] = identity.id
+        if (identity.name !== '') headers['x-huaqiu-nickname'] = encodeHeaderValue(identity.name)
+      }
     }
 
     // One signal for two reasons: the caller's cancellation and our own

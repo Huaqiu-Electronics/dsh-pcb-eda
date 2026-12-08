@@ -230,17 +230,21 @@ remains authoritative.
 
 The endpoint accepts any ZIP; the *content policy* comes from
 `docs/research/huaqiu-plugin-market-source-audit.md` §10.4, and
-`selectDistributablePluginFiles` implements it as an allow-list:
+`selectDistributablePluginFiles` implements it as "ship the package as it is":
 
-- **Include:** `package.json`, `cordis.patch.yml`, `README*`, `lib/**`, locale
-  JSON under `locale/` or `locales/`, icon images (`.svg`, `.png`, `.jpg`,
-  `.jpeg`, `.webp`), and `src/**` only when `includeSrc: true`.
-- **Exclude:** `node_modules/` (often symlinks into the publisher's workspace),
-  `test/`, `tests/`, `.git/`, `.plugin-manager/`, `.env*`, `tsconfig.json`,
-  `tsdown.config.ts`, source maps, and the publisher's `src/` unless explicitly
-  opted in.
+- **Include:** everything in the package directory — entry points wherever the
+  manifest puts them, `lib/**`, `src/**`, `docs/**`, `assets/**`, media, tests,
+  lockfiles, `tsconfig.json`, source maps, `README`, `LICENSE`.
+- **Exclude:** only what is never artifact content — `node_modules/`, `.git/`,
+  `.plugin-manager/` — plus credential files (`.env*`, `.npmrc`, `.yarnrc`,
+  `.netrc`), which the marketplace refuses and which must not be uploaded.
 - **Safety:** entry paths must be relative POSIX paths; absolute paths, drive
   letters and `..` segments are rejected before a ZIP is built.
+
+Earlier versions guessed what a plugin needs at runtime (an allow-list of
+`lib/**` and images, then a deny-list that still dropped `src/`). Every guess
+dropped something a publisher meant to ship and the marketplace refused the
+artifact for it, so the policy is now the publisher's answer rather than ours.
 
 `include`/`exclude` predicates override the default policy for callers with a
 different publishing contract. The default ZIP writer uses STORE (no

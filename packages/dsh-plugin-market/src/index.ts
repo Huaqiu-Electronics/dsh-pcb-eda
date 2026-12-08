@@ -188,6 +188,9 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     baseUrl: config.marketBaseUrl,
     timeoutMs: config.requestTimeoutMs,
     token: tokenResolverOf(auth),
+    // The marketplace's token check is boolean, so it needs the caller named.
+    // Both values come from the one session dsh-auth owns.
+    identity: () => auth.user(),
     userAgent: `@huaqiu/dsh-plugin-market/${resolveManagerVersion() ?? '0.0.0'}`,
   })
 

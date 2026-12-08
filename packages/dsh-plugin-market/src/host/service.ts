@@ -440,7 +440,14 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await pending.save({ ...record, lastError: message })
-        if (error instanceof MarketError && error.kind === 'unauthorized') options.auth.invalidate()
+        // A 401 here is the *marketplace's* answer, not the credential
+        // authority's. Invalidating the Host's Huaqiu session because a
+        // third-party service refused a request would sign the person out of
+        // every other Huaqiu surface too (ordering included), and the panel
+        // would report "signed out" for something that is usually the
+        // marketplace's own configuration. dsh-auth re-validates the token
+        // upstream on its own schedule, so a genuinely dead credential heals
+        // there without this plugin forcing it.
         throw error instanceof MarketError
           ? error
           : new ServiceError('submission_failed', message)
@@ -475,7 +482,8 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         await pending.save({ ...record, lastError: message })
-        if (error instanceof MarketError && error.kind === 'unauthorized') options.auth.invalidate()
+        // Same reasoning as `shareSubmit`: the marketplace is not the credential
+        // authority, so its 401 must not sign the Host out of Huaqiu.
         throw error instanceof MarketError ? error : new ServiceError('submission_failed', message)
       }
     },

@@ -366,30 +366,85 @@ export interface PluginArchiveEntry {
 
 /** Optional policy overrides for {@link selectDistributablePluginFiles}. */
 export interface PluginSelectionOptions {
-  /** Include `src/**` when the publisher deliberately ships source. Default false. */
-  readonly includeSrc?: boolean
   /** Force-include a path the default policy omits (never safety/denied paths). */
   readonly include?: (path: string) => boolean
   /** Force-exclude a path the default policy allows. */
   readonly exclude?: (path: string) => boolean
 }
 
-const DENIED_ROOT = /^(?:node_modules|test|tests|\.git|\.plugin-manager)(?:\/|$)/i
-const DENIED_FILE = /(?:^|\/)(?:\.env(?:\..*)?|tsconfig\.json|tsdown\.config\.ts|.*\.map)$/i
-const ROOT_METADATA = /^(?:package\.json|cordis\.patch\.ya?ml|readme(?:\.[a-z0-9]+)?)$/i
-const LOCALE_JSON = /^(?:locale|locales)\/.*\.json$/i
-const IMAGE = /\.(?:svg|png|jpe?g|webp)$/i
+/**
+ * Roots that are never distributable content: dependency trees and local state.
+ *
+ * Deliberately short. Everything else in a package directory ships — `src/`,
+ * `test/`, `docs/`, `examples/`, media, lockfiles, build configuration — because
+ * the publisher decides what their artifact contains, not the packager.
+ */
+const DENIED_ROOT = /^(?:node_modules|\.git|\.plugin-manager)(?:\/|$)/i
+/**
+ * Files that must never leave the machine: the credentials a package directory
+ * accumulates. The marketplace refuses these too, so dropping them here turns a
+ * rejected submission into a preview the publisher can read.
+ */
+const DENIED_FILE = /(?:^|\/)(?:\.env(?:\.[^/]*)?|\.npmrc|\.yarnrc|\.netrc)$/i
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /**
- * Apply the distributable-content policy from
- * `docs/research/huaqiu-plugin-market-source-audit.md` §10.4.
+ * Every path a package manifest names as a file it needs at runtime.
  *
- * This is a *recommendation* for what to put in an uploaded plugin archive,
- * not a restriction of the datastream endpoint: the API accepts any ZIP.
- * The default allow-list is `package.json`, `cordis.patch.yml`, README,
- * `lib/**`, locale JSON, icon images, and `src/**` only when requested.
- * `node_modules/`, tests, `.git/`, `.plugin-manager/`, `.env*`, TypeScript
- * config, build config and source maps are always denied.
+ * Covers `main`, `module`, `types`, `browser`, `bin`, every string in `exports`,
+ * `dsh.bundle.patch` and `dsh.client`. Anything else in a manifest (a
+ * description, a version) is not a path and is ignored on purpose.
+ *
+ * @param manifest - a parsed `package.json`, or anything else.
+ * @returns relative POSIX paths, `./` prefixes removed.
+ */
+export function manifestEntryPoints(manifest: unknown): string[] {
+  if (!isRecord(manifest)) return []
+  const found = new Set<string>()
+  const add = (value: unknown): void => {
+    if (typeof value !== 'string') return
+    let path = value.trim()
+    while (path.startsWith('./')) path = path.slice(2)
+    if (path !== '') found.add(path)
+  }
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') add(value)
+    else if (Array.isArray(value)) value.forEach(walk)
+    else if (isRecord(value)) Object.values(value).forEach(walk)
+  }
+
+  for (const field of ['main', 'module', 'types', 'typings', 'browser', 'bin', 'exports']) {
+    walk(manifest[field])
+  }
+  const dsh = isRecord(manifest.dsh) ? manifest.dsh : undefined
+  if (dsh !== undefined) {
+    const bundle = isRecord(dsh.bundle) ? dsh.bundle : undefined
+    if (bundle !== undefined) walk(bundle.patch)
+    walk(dsh.client)
+  }
+  return [...found]
+}
+
+/**
+ * Apply the distributable-content policy: **ship the package as it is**.
+ *
+ * Three earlier versions of this function tried to guess what a plugin needs at
+ * runtime — an allow-list of `lib/**`, locale JSON and images, then a deny-list
+ * that still dropped `src/`, tests, lockfiles and build configuration, with
+ * `src/` conditional on the manifest's entry points. Every one of them dropped
+ * something a publisher meant to ship (`dsh-theme-holo` lost `index.js` and its
+ * whole `tavern/` runtime; `dsh-tiny-aquarium` lost `src/` and `presets.json`),
+ * and the marketplace then refused the artifact for not containing what its own
+ * manifest declared. Guessing was the defect.
+ *
+ * So the rule is now the simple one the publisher expects: everything in the
+ * package directory ships, except the three things that are never artifact
+ * content — dependency trees (`node_modules/`), version-control metadata
+ * (`.git/`) and DSH manager state (`.plugin-manager/`) — plus credential files
+ * (`.env*`, `.npmrc`, `.yarnrc`, `.netrc`), which the marketplace refuses
+ * anyway and which must never be uploaded to a public bucket.
  *
  * @param path - relative POSIX path of a candidate file.
  * @param options - policy overrides.
@@ -402,14 +457,12 @@ export function isDistributablePluginFile(path: string, options: PluginSelection
   } catch {
     return false
   }
-  // Path safety and the always-denied set are not overridable: a caller's
-  // include predicate must not turn a workspace symlink into an artifact.
+  // Denials are not overridable: a caller's `include` predicate must not turn a
+  // workspace symlink or a .env file into an artifact.
   if (DENIED_ROOT.test(normalised) || DENIED_FILE.test(normalised)) return false
-  if (options.include?.(normalised) === true) return true
   if (options.exclude?.(normalised) === true) return false
-  if (normalised.startsWith('lib/')) return true
-  if (normalised.startsWith('src/')) return options.includeSrc === true
-  return ROOT_METADATA.test(normalised) || LOCALE_JSON.test(normalised) || IMAGE.test(normalised)
+  if (options.include?.(normalised) === true) return true
+  return true
 }
 
 /**

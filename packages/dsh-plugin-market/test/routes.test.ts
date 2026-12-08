@@ -210,4 +210,15 @@ describe('statusForError', () => {
     expect(statusForError(new InstallError('register', 'x')).status).toBe(500)
     expect(statusForError(new Error('boom')).status).toBe(500)
   })
+
+  it('keeps the upstream status for a refused request', () => {
+    // 400 and 409 mean different things to the person reading the panel: "this
+    // client sent something unusable" vs "that version already exists".
+    const rejected = (status: number) =>
+      statusForError(new MarketError('rejected', 'x', { status, detail: 'the x-huaqiu-user header is required' }))
+    expect(rejected(400).status).toBe(400)
+    expect(rejected(422).status).toBe(422)
+    // A refusal with no status keeps the historical answer.
+    expect(statusForError(new MarketError('rejected', 'x')).status).toBe(409)
+  })
 })

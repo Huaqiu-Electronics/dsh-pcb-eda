@@ -270,20 +270,22 @@ Exclude by default:
 - `node_modules/`
 - `.git/`
 - `.plugin-manager/`
-- `.env*`
-- Tests.
-- Build configuration.
-- TypeScript configuration.
-- Source maps.
-- Logs.
-- Caches.
-- User configuration.
-- Credentials.
-- Runtime databases.
-- Generated user data.
-- Workspace-specific links and files.
+- Credentials: `.env*`, `.npmrc`, `.yarnrc`, `.netrc`.
 
-Do not include publisher source directories unless the contributor explicitly selects an appropriate source-submission mode.
+Everything else ships, including `src/`, tests, docs, lockfiles and build
+configuration.
+
+> **Implementation note (what the lists above turned into).** They are
+> illustrative, not the shipped rule. Read as an allow-list, they assumed every
+> plugin is a compiled `lib/` package: a theme shipping `index.js`, `client.js`,
+> an HTML/JS runtime under `tavern/` and media under `assets/` lost its entry
+> point, and the marketplace correctly refused the artifact ("the declared entry
+> point is missing"); `dsh-tiny-aquarium` lost `src/` and `presets.json` the same
+> way. The shipped rule is therefore **package the package directory as it is**,
+> minus `node_modules/`, `.git/`, `.plugin-manager/` and credential files
+> (`.env*`, `.npmrc`, `.yarnrc`, `.netrc`). `src/`, tests, docs and lockfiles are
+> included: the publisher decides what their artifact contains, and the only
+> things dropped are the ones that are never artifact content.
 
 ### Archive safety
 

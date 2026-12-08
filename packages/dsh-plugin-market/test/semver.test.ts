@@ -22,10 +22,19 @@ describe('satisfies', () => {
     expect(satisfies('2.0.0', '^1.2.3')).toBe(false)
   })
 
-  it('requires an explicit prerelease comparator before admitting a prerelease', () => {
-    expect(satisfies('0.3.0-rc.1', '>=0.2.0')).toBe(false)
+  it('admits a prerelease when its release satisfies the range', () => {
+    // DSH ships prerelease runtimes, so a plugin's `>=0.2.0` must not become
+    // uninstallable merely because the desktop is an `rc`: the candidate is
+    // judged on the version it would be once released, and the range's own
+    // bounds still apply.
+    expect(satisfies('0.3.0-rc.1', '>=0.2.0')).toBe(true)
     expect(satisfies('0.3.0-rc.1', '>=0.3.0-rc.0')).toBe(true)
     expect(satisfies('0.2.2-rc.1', '^0.2.2-rc.1')).toBe(true)
+    // The shape a published theme declared, against the shipped runtime.
+    expect(satisfies('0.2.2-rc.1', '>=0.2.0-rc.1 <0.3.0-0')).toBe(true)
+    // Bounds still bite, and an exact pin still means the release.
+    expect(satisfies('0.3.0-rc.1', '>=0.2.0-rc.1 <0.3.0-0')).toBe(false)
+    expect(satisfies('1.0.0-rc.1', '1.0.0')).toBe(false)
   })
 
   it('supports comparator conjunctions and rejects a malformed range', () => {

@@ -6,12 +6,12 @@
  * (spec §8). Two passes enforce that:
  *
  * 1. **The walk** visits the package directory DSH resolved for the bundle,
- *    prunes workspace/build/test roots without descending into them, follows a
- *    symlink only when it resolves inside the package root, and refuses
- *    anything that is not a regular file.
- * 2. **The allow-list** (`selectDistributablePluginFiles` from
- *    `@huaqiu/dsh-plugin-utils/huaqiu-upload`) decides what actually ships.
- *    That policy is shared with the plugin-update tooling rather than
+ *    prunes only `node_modules/`, `.git/` and `.plugin-manager/`, follows a
+ *    symlink only when it resolves inside the package root, and refuses anything
+ *    that is not a regular file.
+ * 2. **The policy** (`selectDistributablePluginFiles` from
+ *    `@huaqiu/dsh-plugin-utils/huaqiu-upload`) ships the package as it is, minus
+ *    credential files. It is shared with the plugin-update tooling rather than
  *    re-implemented here.
  *
  * The ZIP is built by `createZip`, which writes STORE entries with fixed
@@ -26,7 +26,7 @@ import { join, resolve, sep } from 'node:path'
 import {
   createZip,
   selectDistributablePluginFiles,
-  uploadZip,
+  uploadArchive,
   type ArchiveEntry,
   type PluginArchiveEntry,
 } from '@huaqiu/dsh-plugin-utils/huaqiu-upload'
@@ -41,21 +41,17 @@ export const DEFAULT_MAX_SHARE_BYTES = 100 * 1024 * 1024
 /**
  * Roots never descended into.
  *
- * `node_modules` is not the package's content, `.git` and `.plugin-manager` are
- * local state, and `src` is publisher source that the allow-list excludes
- * unless the contributor deliberately asks for it. Pruning them keeps the walk
- * cheap and makes the preview say *why* they are missing instead of silently
- * dropping thousands of files.
+ * Only three: `node_modules` is not the package's content, and `.git` /
+ * `.plugin-manager` are local state. Everything else — `src/`, `test/`, `docs/`,
+ * media, lockfiles — is the publisher's package as they built it, so it ships
+ * (see `isDistributablePluginFile`). Pruning here keeps the walk cheap and makes
+ * the preview say *why* something is missing instead of dropping it silently.
  */
 const PRUNED_ROOTS: ReadonlyMap<string, string> = new Map([
   ['node_modules', 'installed dependencies are resolved by DSH, not shipped in the artifact'],
-  ['src', 'publisher source is not part of the distributable artifact'],
-  ['test', 'tests are not part of the distributable artifact'],
-  ['tests', 'tests are not part of the distributable artifact'],
-  ['coverage', 'test coverage output is not part of the distributable artifact'],
 ])
 
-const PRUNED_ANYWHERE: ReadonlySet<string> = new Set(['.git', '.plugin-manager', '.turbo', '.cache', 'node_modules'])
+const PRUNED_ANYWHERE: ReadonlySet<string> = new Set(['.git', '.plugin-manager', 'node_modules'])
 
 /** A share that cannot be produced, with a reason the user reads. */
 export class ShareError extends Error {
@@ -77,6 +73,8 @@ export interface PackageServiceOptions {
   readonly locatePackage: (name: string) => Promise<string | undefined>
   /** Upload transport; defaults to the shared Datastream utility. */
   readonly upload?: UploadPort
+  /** Injectable `fetch` for the default transport, so a test can inspect the request. */
+  readonly uploadFetch?: typeof fetch
   readonly maxFiles?: number
   readonly maxBytes?: number
 }
@@ -230,6 +228,28 @@ function assertDistributable(manifest: Readonly<Record<string, unknown>>, name: 
 }
 
 /**
+ * Read a package's manifest from disk before selection.
+ *
+ * Selection needs `main`/`exports`/`dsh.*` to know whether `src/` is publisher
+ * source or the runtime, and a package without a readable manifest cannot be
+ * distributed at all — so this fails early with a sentence the panel can show.
+ */
+async function readManifestAt(dir: string, name: string): Promise<Record<string, unknown>> {
+  const text = await readFile(join(dir, 'package.json'), 'utf8').catch(() => undefined)
+  if (text === undefined) throw new ShareError('invalid-package', `${name} has no package.json at its root`)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new ShareError('invalid-package', `${name} has a package.json that is not valid JSON`)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new ShareError('invalid-package', `${name} has a package.json that is not a JSON object`)
+  }
+  return parsed as Record<string, unknown>
+}
+
+/**
  * Build the packaging service.
  *
  * @param options - package resolution, upload transport and size bounds.
@@ -242,10 +262,20 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
       // The shared Datastream utility owns transport: it refuses ZIP-slip entry
       // names, requires both HTTP success *and* business code 200000, and never
       // treats an HTTP 200 alone as success.
-      const result = await uploadZip(
-        [{ name: filename, data: bytes }],
-        { filename, ...(signal === undefined ? {} : { signal }) },
-      )
+      //
+      // `uploadArchive`, not `uploadZip`: the bytes are already the finished
+      // artifact, and the digest and size the submission declares were computed
+      // from exactly them. Wrapping them in a second ZIP — `uploadZip([{ name:
+      // filename, data: bytes }])` — uploads a zip *containing* a zip, whose
+      // length and digest match nothing the marketplace was told to expect, so
+      // every share was refused with "the artifact size does not match the
+      // submission".
+      const result = await uploadArchive(bytes, {
+        filename,
+        contentType: 'application/zip',
+        ...(options.uploadFetch === undefined ? {} : { fetchImpl: options.uploadFetch }),
+        ...(signal === undefined ? {} : { signal }),
+      })
       return { url: result.url }
     })
 
@@ -262,6 +292,11 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
       throw new ShareError('unresolved', `${name} resolves to a path that is not a directory`)
     }
 
+    // Read the manifest first: a package without one cannot be distributed at
+    // all, and refusing before a 100 MB walk is a better error.
+    const manifest = await readManifestAt(packageDir, name)
+    const patchPath = assertDistributable(manifest, name)
+
     const walked = await walkPackage(packageDir, { maxFiles, maxBytes })
     if (walked.files.length === 0) {
       throw new ShareError('empty', `${name} has no files to package`)
@@ -272,21 +307,11 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
     if (selected.length === 0) {
       throw new ShareError(
         'empty',
-        `${name} has no distributable files; the package has no lib/, package.json or cordis.patch.yml`,
+        `${name} has no distributable files; every file in the package is a dependency or local state`,
       )
     }
 
     const byName = new Map(selected.map((entry) => [entry.name, entry]))
-    const manifestEntry = byName.get('package.json')
-    if (manifestEntry === undefined) {
-      throw new ShareError('invalid-package', `${name} has no package.json among its distributable files`)
-    }
-    const manifest = JSON.parse(
-      typeof manifestEntry.data === 'string'
-        ? manifestEntry.data
-        : Buffer.from(manifestEntry.data as Uint8Array).toString('utf8'),
-    ) as Record<string, unknown>
-    const patchPath = assertDistributable(manifest, name)
     if (!byName.has(patchPath)) {
       throw new ShareError(
         'invalid-package',

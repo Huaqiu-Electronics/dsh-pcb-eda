@@ -121,10 +121,15 @@ export function statusForError(error: unknown): { status: number; code: string; 
     return { status, code: error.code, message: error.message }
   }
   if (error instanceof MarketError) {
+    // A refused request keeps the upstream 4xx when it has one: a 400 (this
+    // client sent something the marketplace could not accept) and a 409 (the
+    // version already exists) are different answers, and the panel shows the
+    // status next to the message.
+    const rejected = error.status !== undefined && error.status >= 400 && error.status < 500 ? error.status : 409
     const status = error.kind === 'unauthorized' ? 401
       : error.kind === 'not-found' ? 404
         : error.kind === 'rate-limited' ? 429
-          : error.kind === 'rejected' ? 409
+          : error.kind === 'rejected' ? rejected
             : error.kind === 'contract' ? 502
               : error.kind === 'timeout' ? 504
                 : 502

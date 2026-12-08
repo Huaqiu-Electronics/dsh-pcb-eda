@@ -91,8 +91,10 @@ Tests (`test/`, 94 cases): `semver.test.ts`, `eligibility.test.ts`,
 | 6 | validate responses at the boundary | `shared/validate.ts` | `marketplace-client.test.ts` ("drifted from the contract") |
 | 6 | a listing is not installation authorization | `host/install-service.ts` installs from `getVersion` only | `install-service.test.ts` |
 | 7 | reuse existing Huaqiu auth; no second login | `host/auth.ts` over `ctx.huaqiuAuth` | `service.test.ts` ("refuses before uploading when nobody is signed in") |
+| 7 | the marketplace can attribute a submission to its owner | `marketplace-client.ts` sends `x-huaqiu-user` / `x-huaqiu-nickname` from the same session as the token; `host/auth.ts` `user()` | `marketplace-client.test.ts` ("names the caller alongside the token") |
+| 7 | a marketplace 401 is not a credential verdict | `service.ts` no longer calls `auth.invalidate()` on `MarketError('unauthorized')` | `service.test.ts` ("does not sign the Host out of Huaqiu…") |
 | 8 | eligibility from real bundle metadata | `host/eligibility.ts` | `eligibility.test.ts` |
-| 8 | allow-listed packaging, no user data | `host/package-service.ts` | `share.test.ts` ("packages the distributable allow-list and nothing else") |
+| 8 | ship the package as it is, minus dependencies and credentials | `host/package-service.ts` → `isDistributablePluginFile` ships the whole package directory — entry points, `src/`, tests, docs, media, lockfiles — and excludes only `node_modules/`, `.git/`, `.plugin-manager/` and credential files (`.env*`, `.npmrc`, `.yarnrc`, `.netrc`) | `share.test.ts` ("packages the package as it is, minus dependencies and credentials", "ships a declared patch that lives outside the conventional roots"), `huaqiu-upload.test.ts` ("ships the package as it is, minus dependencies, VCS state and credentials", "never filters out publisher source") |
 | 8 | SHA-512 over actual ZIP bytes | `sha512Hex(createZip(...))` | `share.test.ts` (determinism) |
 | 8 | retry submission without re-upload | `host/pending.ts`, `service.shareSubmit` / `retrySubmission` | `service.test.ts` (two retry cases) |
 | 9 | metadata → compatibility → download → verify → inspect → extract → manifest → register → enable | `host/install-service.ts` (`InstallStage`) | `install-service.test.ts` (one case per stage) |

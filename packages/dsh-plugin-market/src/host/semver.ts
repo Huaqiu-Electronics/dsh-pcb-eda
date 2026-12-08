@@ -135,9 +135,19 @@ export function satisfies(version: string, range: string): boolean {
   }
   if (!comparators.every((comparator) => allows(candidate, comparator))) return false
   if (candidate.prerelease.length === 0) return true
-  return comparators.some(
-    (comparator) => comparator.version.prerelease.length > 0 && sameCore(comparator.version, candidate),
-  )
+  // npm's opt-in rule: a prerelease is admissible when the range names a
+  // prerelease of the same version core.
+  if (comparators.some((comparator) => comparator.version.prerelease.length > 0 && sameCore(comparator.version, candidate))) {
+    return true
+  }
+  // DSH ships prerelease runtimes, so `>=0.2.0-rc.1 <0.3.0-0` must admit
+  // `0.2.2-rc.1` or no plugin with an ordinary range installs on a prerelease
+  // build. Admit the candidate when its release counterpart satisfies the range;
+  // exact pins keep the strict reading. Kept identical to
+  // `huaqiu-plugin-market/src/lib/semver.ts`.
+  if (!comparators.some((comparator) => comparator.operator !== '=' && comparator.operator !== '')) return false
+  const release: ParsedVersion = { ...candidate, prerelease: [] }
+  return comparators.every((comparator) => allows(release, comparator))
 }
 
 /** Whether a range string is syntactically usable. */

@@ -297,6 +297,16 @@ Separate these roles:
 
 Never trust role names or user IDs supplied by the browser. Resolve identity and permissions server-side.
 
+**POC exception (accepted):** the proof-of-concept build also accepts a password at
+`/login` — one configured account, `admin` / `huaqiu` by default
+(`POC_ADMIN_USERNAME`, `POC_ADMIN_PASSWORD`, `POC_PASSWORD_LOGIN=0` to remove it) —
+so a demo can open the review queue without a Huaqiu session. It is a fallback:
+it answers only when a request carries no Huaqiu credential, a rejected token is
+never rescued by its cookie, and the account's role comes from the ordinary
+`ADMIN_USER_IDS` bootstrap grant. One shared account, no lockout, no per-user
+audit trail — it must be switched off before the service faces anything but the
+POC.
+
 The DSH plugin must not receive administrator credentials.
 
 ## 8. Marketplace UI

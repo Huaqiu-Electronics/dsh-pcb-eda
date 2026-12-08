@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   createZip, HUAQIU_DATASTREAM_UPLOAD_URL, HUAQIU_UPLOAD_SUCCESS_CODE,
   HuaqiuUploadError, huaqiuUploadSuffix, isAcceptedHuaqiuUploadFilename,
-  isDistributablePluginFile, normalizeEntryName,
+  isDistributablePluginFile, manifestEntryPoints, normalizeEntryName,
   selectDistributablePluginFiles, uploadArchive, uploadZip,
   type HuaqiuUploadResponse,
 } from '../src/huaqiu-upload'
@@ -213,25 +213,73 @@ describe('distributable plugin file policy (audit §10.4)', () => {
     '.env', '.env.local', 'lib/index.mjs.map', 'random.tmp',
   ]
 
-  it('includes exactly the published-tarball content', () => {
+  it('ships the package as it is, minus dependencies, VCS state and credentials', () => {
     expect(selectDistributablePluginFiles(candidates.map(path => ({ path, data: path }))).map(entry => entry.name))
       .toEqual([
         'package.json', 'cordis.patch.yml', 'README.md', 'lib/index.mjs', 'lib/index.d.mts',
         'locale/zh-CN.json', 'locales/en.json', 'icon.png', 'assets/logo.svg',
+        'src/index.ts', 'test/a.test.ts', 'tsconfig.json', 'tsdown.config.ts',
+        'lib/index.mjs.map', 'random.tmp',
       ])
   })
 
-  it('keeps src only when the publisher deliberately ships it', () => {
-    expect(isDistributablePluginFile('src/index.ts')).toBe(false)
-    expect(isDistributablePluginFile('src/index.ts', { includeSrc: true })).toBe(true)
-    expect(selectDistributablePluginFiles([{ path: 'src/index.ts', data: 'x' }], { includeSrc: true }))
+  it('never filters out publisher source', () => {
+    // Every earlier version of this policy dropped `src/`, which is the one
+    // thing a publisher most obviously means to ship. There is no option to
+    // drop it any more, and no manifest field that changes the answer.
+    for (const path of ['src/index.ts', 'src/nested/deep/file.tsx', 'src/index.js']) {
+      expect(isDistributablePluginFile(path), path).toBe(true)
+    }
+    expect(selectDistributablePluginFiles([{ path: 'src/index.ts', data: 'x' }]))
       .toEqual([{ name: 'src/index.ts', data: 'x' }])
   })
 
-  it('lets callers override the policy in both directions', () => {
-    expect(isDistributablePluginFile('random.tmp', { include: path => path === 'random.tmp' })).toBe(true)
+  it('ships a package whose runtime is not a compiled lib/ tree', () => {
+    // dsh-theme-holo@1.0.11 is the real case: entry points at the root, an
+    // HTML/JS runtime under tavern/, media under assets/ and 素材/. The old
+    // allow-list dropped index.js, client.js and every tavern/ file, so the
+    // marketplace refused the artifact with "the declared entry point is missing".
+    const shipped = [
+      'package.json', 'cordis.patch.yml', 'README.md', 'index.js', 'client.js',
+      'tavern/lesson/index.html', 'tavern/lesson/js/holo.js', 'tavern/vendor/three.module.js',
+      'assets/intro.mp3', 'assets/peek-voice.wav', '素材/动画/缪莉开心1.webm',
+      'docs/gui-overview.png', 'locale/zh.json', 'CHANGELOG.md', 'INSTALL.md', 'LICENSE',
+      'NOTICE.md', 'tavern-kit/tar.mjs',
+    ]
+    for (const path of shipped) {
+      expect(isDistributablePluginFile(path), path).toBe(true)
+    }
+    // The only things that do not ship.
+    for (const path of ['.npmrc', '.env.local', 'node_modules/three/package.json', '.git/HEAD', '.plugin-manager/x.json']) {
+      expect(isDistributablePluginFile(path), path).toBe(false)
+    }
+  })
+
+  it('keeps a package that ships its own lockfile and source maps intact', () => {
+    // `npm pack` would carry them, and a plugin whose runtime loads its own
+    // `.map` or a bundled lockfile must not silently lose it.
+    for (const path of ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock', 'lib/a.js.map', 'tsconfig.json', 'tsdown.config.ts', '.DS_Store']) {
+      expect(isDistributablePluginFile(path), path).toBe(true)
+    }
+  })
+
+  it('reads entry points out of the manifest fields that can name a file', () => {
+    expect(manifestEntryPoints({ main: './index.js' })).toEqual(['index.js'])
+    expect(manifestEntryPoints({
+      exports: { '.': { require: './dist/a.cjs', import: './dist/a.mjs' }, './x': './dist/x.mjs' },
+      bin: { cli: 'bin/cli.mjs' },
+      dsh: { bundle: { patch: './cordis.patch.yml' }, client: { entry: './client.js' } },
+    }).sort()).toEqual(['bin/cli.mjs', 'client.js', 'cordis.patch.yml', 'dist/a.cjs', 'dist/a.mjs', 'dist/x.mjs'])
+    expect(manifestEntryPoints({ description: 'not a path', version: '1.0.0' })).toEqual([])
+    expect(manifestEntryPoints(null)).toEqual([])
+  })
+
+  it('lets callers override the policy in both directions, but never the safety denials', () => {
+    expect(isDistributablePluginFile('notes.txt', { include: path => path === 'notes.txt' })).toBe(true)
     expect(isDistributablePluginFile('package.json', { exclude: path => path === 'package.json' })).toBe(false)
     expect(isDistributablePluginFile('node_modules/pkg/index.js', { include: () => true })).toBe(false)
+    expect(isDistributablePluginFile('.env', { include: () => true })).toBe(false)
+    expect(isDistributablePluginFile('.yarnrc', { include: () => true })).toBe(false)
   })
 
   it('drops unsafe paths rather than packaging them', () => {

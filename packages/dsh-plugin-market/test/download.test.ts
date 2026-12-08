@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ArtifactUrlError, assertArtifactUrl, downloadArtifact, hostAllowed } from '../src/host/download'
+import { resolveConfig } from '../src/host/config'
 import { fakeFetch, hangingFetch } from './support/host'
 
 const limits = {
@@ -14,6 +15,14 @@ describe('assertArtifactUrl', () => {
     expect(assertArtifactUrl('https://www.eda.cn/a/b.zip', limits).hostname).toBe('www.eda.cn')
     expect(hostAllowed('cdn.eda.cn', limits.allowedHosts)).toBe(true)
     expect(hostAllowed('evil-eda.cn', limits.allowedHosts)).toBe(false)
+  })
+
+  it('accepts the hosted URL the datastream upload returns, with the shipped defaults', () => {
+    // Observed live: POST www.eda.cn/openapi/datastream/upload answers
+    // result.url = https://file.eda.cn/web1/M00/…zip — a different host from
+    // the API that accepted the bytes.
+    const shipped = { allowedHosts: resolveConfig({}, {}).artifactAllowedHosts, maxBytes: 1024, timeoutMs: 50 }
+    expect(assertArtifactUrl('https://file.eda.cn/web1/M00/E0/56/a.zip', shipped).hostname).toBe('file.eda.cn')
   })
 
   it('refuses credentials, plain http, bare IPs and foreign hosts', () => {

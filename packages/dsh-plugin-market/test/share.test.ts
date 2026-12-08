@@ -50,18 +50,31 @@ afterEach(async () => {
 })
 
 describe('prepare', () => {
-  it('packages the distributable allow-list and nothing else', async () => {
+  it('packages the package as it is, minus dependencies and credentials', async () => {
     const dir = await makePackage()
     const service = createPackageService({ locatePackage: async () => dir })
     const prepared = await service.prepare('@fixture/plugin', '1.0.0')
 
-    expect(prepared.preview.files).toEqual(['README.md', 'cordis.patch.yml', 'lib/index.mjs', 'package.json'])
-    expect(prepared.preview.excluded.join('\n')).toMatch(/node_modules\//)
-    expect(prepared.preview.excluded.join('\n')).toMatch(/src\//)
-    expect(prepared.preview.files.join(' ')).not.toMatch(/src\//)
+    // Everything the publisher has, including `src/`, the source map and
+    // `tsconfig.json`: the packager no longer guesses what the runtime needs,
+    // because every guess it made dropped something the manifest declared.
+    expect(prepared.preview.files).toEqual([
+      'README.md',
+      'cordis.patch.yml',
+      'lib/index.mjs',
+      'lib/index.mjs.map',
+      'package.json',
+      'src/source.ts',
+      'tsconfig.json',
+    ])
+    const excluded = prepared.preview.excluded.join('\n')
+    expect(excluded).toMatch(/node_modules\//)
+    // Credentials never leave the machine, and the marketplace refuses them.
+    expect(excluded).toMatch(/\.env\.local/)
+    expect(prepared.preview.files.join(' ')).not.toMatch(/node_modules\//)
     expect(prepared.preview.files.join(' ')).not.toMatch(/\.env/)
     expect(prepared.preview.sha512).toMatch(/^[a-f0-9]{128}$/)
-    expect(prepared.preview.fileCount).toBe(4)
+    expect(prepared.preview.fileCount).toBe(7)
     expect(prepared.preview.byteSize).toBe(prepared.archive.byteLength)
     expect(prepared.manifest).toMatchObject({ name: '@fixture/plugin', version: '1.0.0' })
   })
@@ -94,6 +107,22 @@ describe('prepare', () => {
   })
 
   it('refuses when the declared patch file is not distributable', async () => {
+    // The patch is declared but lives where nothing is ever shipped from, so the
+    // artifact would arrive without the file its own manifest points at.
+    const dir = await makePackage({
+      manifest: {
+        name: '@fixture/plugin',
+        version: '1.0.0',
+        dsh: { bundle: { patch: './node_modules/@fixture/core/patch.yml' } },
+      },
+    })
+    const service = createPackageService({ locatePackage: async () => dir })
+    await expect(service.prepare('@fixture/plugin', '1.0.0')).rejects.toThrow(/neither present nor distributable/)
+  })
+
+  it('ships a declared patch that lives outside the conventional roots', async () => {
+    // A patch under scripts/ used to be dropped by the old allow-list, which then
+    // refused the package for a file the publisher plainly meant to ship.
     const dir = await makePackage({
       manifest: {
         name: '@fixture/plugin',
@@ -103,7 +132,8 @@ describe('prepare', () => {
       files: { 'scripts/patch.yml': '- insert: []\n' },
     })
     const service = createPackageService({ locatePackage: async () => dir })
-    await expect(service.prepare('@fixture/plugin', '1.0.0')).rejects.toThrow(/neither present nor distributable/)
+    const prepared = await service.prepare('@fixture/plugin', '1.0.0')
+    expect(prepared.preview.files).toContain('scripts/patch.yml')
   })
 
   it('refuses a symlink that resolves outside the package', async () => {
@@ -143,5 +173,38 @@ describe('upload', () => {
     expect(result.url).toBe('https://www.eda.cn/datastream/abc.zip')
     expect(sent[0]?.filename).toBe('fixture-plugin-1.0.0.zip')
     expect(sent[0]?.bytes.byteLength).toBe(prepared.archive.byteLength)
+  })
+
+  it('uploads the artifact bytes unchanged, so the declared size and digest are true', async () => {
+    // The default transport is the one production uses, and it is the one that
+    // was wrong: it wrapped the finished archive in another ZIP, so the uploaded
+    // object was `archive.byteLength + ~120` bytes and the marketplace refused
+    // every share with "the artifact size does not match the submission".
+    const dir = await makePackage()
+    let uploaded: { filename: string; bytes: Uint8Array } | undefined
+    const service = createPackageService({
+      locatePackage: async () => dir,
+      uploadFetch: (async (_url: unknown, init: RequestInit) => {
+        const body = init.body as FormData
+        const part = body.get('file') as File
+        uploaded = { filename: part.name, bytes: new Uint8Array(await part.arrayBuffer()) }
+        return new Response(
+          JSON.stringify({ code: 200000, message: 'success', result: { url: 'https://file.eda.cn/web1/a.zip' } }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }) as unknown as typeof fetch,
+    })
+    const prepared = await service.prepare('@fixture/plugin', '1.0.0')
+    const result = await service.upload(prepared)
+
+    expect(result.url).toBe('https://file.eda.cn/web1/a.zip')
+    expect(uploaded?.filename).toBe('fixture-plugin-1.0.0.zip')
+    expect(uploaded?.bytes.byteLength).toBe(prepared.archive.byteLength)
+    expect(Buffer.from(uploaded?.bytes ?? new Uint8Array()).equals(Buffer.from(prepared.archive))).toBe(true)
+    expect(sha512Hex(uploaded?.bytes ?? new Uint8Array())).toBe(prepared.preview.sha512)
+    // A zip whose single entry is the archive itself would be larger by the
+    // local + central headers and the file name; assert it is the archive.
+    expect(Buffer.from(uploaded?.bytes ?? new Uint8Array()).readUInt32LE(0)).toBe(0x04034b50)
+    expect(Buffer.from(uploaded?.bytes ?? new Uint8Array()).includes(Buffer.from('fixture-plugin-1.0.0.zip'))).toBe(false)
   })
 })

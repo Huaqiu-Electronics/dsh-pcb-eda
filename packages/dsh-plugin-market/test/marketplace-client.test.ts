@@ -149,6 +149,48 @@ describe('authentication', () => {
     expect(sent[0]?.['x-user-token']).toBeUndefined()
   })
 
+  it('names the caller alongside the token, and only there', async () => {
+    const sent: Record<string, string>[] = []
+    const recording = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push(Object.fromEntries(new Headers(init?.headers).entries()))
+      const url = typeof input === 'string' ? input : input.toString()
+      if (url.includes('/submissions')) return new Response(JSON.stringify(submissionBody), { status: 201 })
+      return new Response(JSON.stringify(listBody), { status: 200 })
+    }) as unknown as typeof fetch
+    const authClient = createMarketplaceClient({
+      baseUrl,
+      timeoutMs: 100,
+      fetchImpl: recording,
+      token: async () => 'sekret',
+      // A non-Latin display name must survive: header values are byte strings,
+      // so it is percent-encoded rather than dropped.
+      identity: async () => ({ id: 'user-42', name: '张工' }),
+    })
+
+    await authClient.createSubmission(input)
+    expect(sent[0]?.['x-user-token']).toBe('sekret')
+    expect(sent[0]?.['x-huaqiu-user']).toBe('user-42')
+    expect(sent[0]?.['x-huaqiu-nickname']).toBe(encodeURIComponent('张工'))
+    // The name is recoverable, not mangled.
+    expect(decodeURIComponent(sent[0]?.['x-huaqiu-nickname'] ?? '')).toBe('张工')
+
+    sent.length = 0
+    await authClient.listPlugins({ page: 1 })
+    expect(sent[0]?.['x-huaqiu-user']).toBeUndefined()
+  })
+
+  it('sends no identity when the Host cannot name one', async () => {
+    const sent: Record<string, string>[] = []
+    const recording = (async (input: string | URL | Request, init?: RequestInit) => {
+      sent.push(Object.fromEntries(new Headers(init?.headers).entries()))
+      return new Response(JSON.stringify(submissionBody), { status: 201 })
+    }) as unknown as typeof fetch
+    const authClient = createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: recording, token: async () => 'sekret' })
+    await authClient.createSubmission(input)
+    expect(sent[0]?.['x-user-token']).toBe('sekret')
+    expect(sent[0]?.['x-huaqiu-user']).toBeUndefined()
+  })
+
   it('refuses an authenticated call when nobody is signed in', async () => {
     const authClient = createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: fakeFetch({}), token: async () => null })
     await expect(authClient.createSubmission(input)).rejects.toMatchObject({ kind: 'unauthorized' })

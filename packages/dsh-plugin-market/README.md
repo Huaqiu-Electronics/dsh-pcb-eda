@@ -39,7 +39,7 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 | key | default | meaning |
 | --- | --- | --- |
 | `marketBaseUrl` | `https://market.eda.cn` | the marketplace origin |
-| `artifactAllowedHosts` | `www.eda.cn`, `eda.cn` | hosts an artifact URL may point at |
+| `artifactAllowedHosts` | `www.eda.cn`, `file.eda.cn`, `eda.cn` | hosts an artifact URL may point at (`*.suffix` covers subdomains) |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |
@@ -65,6 +65,11 @@ metadata → compatibility → download → verify → inspect → extract
 
 - **Nothing extracts before the digest matches.** A missing SHA-512 is a refusal,
   not a skip, and the size must match too.
+- **Compatibility is judged on this Host's own versions**, and a silent
+  requirement is not a refusal: a plugin that pins no `minManagerVersion` imposes
+  no manager requirement, and a prerelease runtime is admitted by a range that
+  would accept its release — the desktop itself ships prereleases, so
+  `>=0.2.0-rc.1 <0.3.0-0` must install on `0.2.2-rc.1`.
 - **The marketplace's approval does not excuse local validation.** The archive is
   re-checked here: absolute paths, traversal, duplicate names, symlinks, roots,
   entry counts, expanded size and compression ratios.
@@ -96,15 +101,20 @@ never the installation directory wholesale.
    is potentially shareable; a `link:` checkout, a `file:` install, a Git
    install and anything the installation ships are refused, each with its own
    sentence shown next to the disabled button.
-2. **The walk** prunes `node_modules/`, `src/`, tests and local state, refuses a
-   symlink that resolves outside the package, and refuses non-regular files.
-3. **The allow-list** is `selectDistributablePluginFiles` from
+2. **The walk** visits the resolved package directory and prunes only
+   `node_modules/`, `.git/` and `.plugin-manager/`; it refuses a symlink that
+   resolves outside the package and refuses non-regular files.
+3. **The policy** is `selectDistributablePluginFiles` from
    `@huaqiu/dsh-plugin-utils/huaqiu-upload` — the same policy the update tooling
-   uses.
+   uses. It ships the package as it is (entry points, `src/`, tests, docs, media,
+   lockfiles) and drops only credential files: no second guess about what the
+   runtime needs, because every earlier guess dropped something the manifest
+   declared.
 4. **The ZIP is deterministic**: STORE entries, fixed timestamps, sorted names, so
    the same package always produces the same bytes and the same digest.
-5. **Upload** goes through `uploadZip`, which requires both an HTTP success *and*
-   business code `200000`; an HTTP 200 alone is not success.
+5. **Upload** sends the finished archive verbatim through `uploadArchive` (an
+   HTTP success *and* business code `200000` are both required), so the size and
+   digest the submission declares are the ones the marketplace fetches.
 6. **If the submission fails after the upload**, the artifact URL, digest and
    metadata are kept in `<DSH_HOME>/plugin-market/pending-submissions.json` so a
    retry does not upload a second copy. No credential is ever written there.
@@ -116,6 +126,20 @@ token. It is attached to authenticated marketplace requests inside
 `src/host/marketplace-client.ts` and appears in no response body, no log line, no
 config file and no manifest. There is no second login system, and no token is
 sent to artifact storage.
+
+Two headers go out on an authenticated request, because the marketplace cannot
+derive one from the other:
+
+- `x-user-token` — the credential;
+- `x-huaqiu-user` (+ percent-encoded `x-huaqiu-nickname`) — who holds it, from
+  the same session. Huaqiu's token endpoint answers `result: boolean` and no user
+  id, so this is what gives a submission an owner.
+
+A `401` from the marketplace is reported as-is and **does not invalidate the
+Huaqiu session**: the marketplace is one consumer of the credential, not its
+authority, and signing the person out of it would also drop ordering and every
+other Huaqiu surface. `dsh-auth` re-validates the token upstream on its own
+schedule, so a genuinely dead credential heals there.
 
 ## Security posture
 
@@ -129,8 +153,8 @@ sent to artifact storage.
 
 ## Tests
 
-`pnpm test` in this package runs 102 cases: SemVer parity with the marketplace,
-eligibility classification, allow-list packaging and determinism, symlink escape,
+`pnpm test` in this package runs 109 cases: SemVer parity with the marketplace,
+eligibility classification, packaging policy and determinism, symlink escape,
 URL/redirect refusals, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
 idempotence, uninstall cleanup and its failure path, submission retry without
