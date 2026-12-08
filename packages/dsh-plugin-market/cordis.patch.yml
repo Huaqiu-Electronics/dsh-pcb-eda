@@ -1,0 +1,18 @@
+# DSH bundle patch: inserts the Huaqiu Plugin Market.
+#
+# The row injects `webServer` (the Host HTTP surface the browser half calls) and
+# `pluginManager` (the DSH-owned lifecycle deciding what is installed and active).
+# `pluginManager` is REQUIRED: this plugin owns discovery, artifact verification
+# and installation staging, but registration, enable/disable and removal stay
+# with DSH. Without it the plugin refuses to mount rather than presenting a UI
+# that cannot change anything.
+- insert:
+    - id: huaqiu-plugin-market
+      name: '@huaqiu/dsh-plugin-market'
+      inject: ['webServer', 'pluginManager']
+      # The marketplace base URL is deployment configuration, never a
+      # renderer constant. Leaving `marketBaseUrl` unset falls back to
+      # `HUAQIU_PLUGIN_MARKET_URL`, then to the product default
+      # (see src/host/config.ts).
+      config:
+        marketBaseUrl: https://market.eda.cn

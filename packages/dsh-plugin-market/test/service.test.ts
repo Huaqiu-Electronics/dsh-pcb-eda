@@ -1,0 +1,362 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AuthBridge } from '../src/host/auth'
+import type { ResolvedConfig } from '../src/host/config'
+import type { BundleInfoLike, InstallService } from '../src/host/install-service'
+import type { Lifecycle } from '../src/host/lifecycle'
+import { MarketError, type CreateSubmissionInput, type MarketplaceClient } from '../src/host/marketplace-client'
+import type { PackageService, PreparedShare } from '../src/host/package-service'
+import { createPendingStore } from '../src/host/pending'
+import { createPluginMarketService, ServiceError } from '../src/host/service'
+import type { InstalledPlugin, MarketPluginList, MarketSubmission } from '../src/shared/contracts'
+
+let root: string
+let pendingFile: string
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'hqpm-service-'))
+  pendingFile = join(root, 'pending-submissions.json')
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+const config: ResolvedConfig = {
+  marketBaseUrl: 'https://market.example.cn',
+  artifactAllowedHosts: ['www.eda.cn'],
+  requestTimeoutMs: 1_000,
+  maxArtifactBytes: 1024,
+  maxArchiveEntries: 10,
+  maxExpandedBytes: 1024,
+  maxCompressionRatio: 200,
+}
+
+const eligible: InstalledPlugin = {
+  name: '@fixture/plugin',
+  displayName: 'Fixture',
+  version: '1.0.0',
+  enabled: true,
+  installed: true,
+  official: false,
+  removable: true,
+  rowCount: 1,
+  sourceKind: 'registry',
+  eligibility: { eligible: true, kind: 'registry', reason: 'installed from a registry package' },
+}
+
+/** The bundle record `uninstall` needs: the manager side, not the marketplace view. */
+const fixtureBundle: BundleInfoLike = {
+  name: '@fixture/plugin',
+  official: false,
+  availability: 'profile',
+  installed: true,
+  enabled: true,
+  removable: true,
+  version: '1.0.0',
+  rows: [],
+}
+
+const submission = (overrides: Partial<MarketSubmission> = {}): MarketSubmission => ({
+  id: 's1',
+  status: 'submitted',
+  pluginName: '@fixture/plugin',
+  version: '1.0.0',
+  submitter: 'u1',
+  artifact: { url: 'https://www.eda.cn/a.zip', sha512: 'a'.repeat(128), size: 10 },
+  releaseNotes: null,
+  submittedAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  publishedAt: null,
+  rejectionReason: null,
+  reviews: [],
+  ...overrides,
+})
+
+function harness(options: {
+  readonly plugin?: InstalledPlugin
+  readonly token?: string | null
+  readonly submit?: (input: CreateSubmissionInput) => Promise<MarketSubmission>
+  readonly getSubmission?: (id: string) => Promise<MarketSubmission>
+  readonly upload?: () => Promise<{ url: string }>
+  readonly catalog?: () => Promise<MarketPluginList>
+  readonly uninstallApplication?: 'applied' | 'restart-required' | 'failed' | 'cancelled'
+  readonly bundle?: BundleInfoLike | null
+}) {
+  const plugin = options.plugin ?? eligible
+  const uploads: string[] = []
+  const discarded: string[] = []
+  const lifecycle: Lifecycle = {
+    list: async () => [plugin],
+    find: async (name) => (name === plugin.name ? plugin : null),
+    bundle: async () => options.bundle === undefined ? null : options.bundle,
+    setEnabled: async () => ({ changed: true, application: 'applied' }),
+    uninstall: async () => ({ changed: true, application: options.uninstallApplication ?? 'applied' }),
+  }
+  const prepared: PreparedShare = {
+    name: plugin.name,
+    version: '1.0.0',
+    manifest: { name: plugin.name, version: '1.0.0', description: 'fixture', engines: { dsh: '^0.2.2-rc.1' } },
+    packageDir: '/tmp/fixture',
+    entries: [],
+    archive: new Uint8Array([1, 2, 3]),
+    preview: {
+      name: plugin.name,
+      version: '1.0.0',
+      fileCount: 1,
+      byteSize: 3,
+      sha512: 'b'.repeat(128),
+      files: ['package.json'],
+      excluded: [],
+      warnings: [],
+    },
+  }
+  const packages: PackageService = {
+    prepare: async () => prepared,
+    upload: async () => {
+      uploads.push('upload')
+      return options.upload === undefined ? { url: 'https://www.eda.cn/datastream/x.zip' } : options.upload()
+    },
+  }
+  const client = {
+    listPlugins: options.catalog ?? (async () => ({ items: [], page: 1, pageSize: 24, total: 0, totalPages: 0 })),
+    getPlugin: async () => {
+      throw new MarketError('not-found', 'no such plugin')
+    },
+    listVersions: async () => [],
+    getVersion: async () => {
+      throw new MarketError('not-found', 'no such version')
+    },
+    createSubmission: options.submit ?? (async () => submission()),
+    getSubmission: options.getSubmission ?? (async () => submission()),
+  } as unknown as MarketplaceClient
+  const auth: AuthBridge = {
+    available: true,
+    isAuthenticated: async () => options.token !== null,
+    token: async () => options.token ?? null,
+    user: async () => ({ id: 'u1', name: 'Fixture' }),
+    invalidate() {},
+  }
+  const installer = {
+    metadata: async () => {
+      throw new MarketError('not-found', 'no such version')
+    },
+    install: async () => {
+      throw new Error('not used')
+    },
+    isStored: async () => false,
+  } as unknown as InstallService
+
+  const service = createPluginMarketService({
+    config,
+    client,
+    auth,
+    lifecycle,
+    installer,
+    packages,
+    pending: createPendingStore(pendingFile),
+    dshVersion: '0.2.2-rc.1',
+    managerVersion: '0.7.32',
+    platform: 'darwin',
+    pluginHome: root,
+    discardStoredArtifacts: async (name) => {
+      discarded.push(name)
+    },
+  })
+  return { service, uploads, discarded }
+}
+
+describe('shareSubmit', () => {
+  it('uploads, submits, and records the submission locally', async () => {
+    const { service, uploads } = harness({ token: 'sekret' })
+    const result = await service.shareSubmit({ name: '@fixture/plugin', category: 'pcb' })
+    expect(result).toMatchObject({ uploaded: true })
+    expect(result.submission.id).toBe('s1')
+    expect(uploads).toEqual(['upload'])
+
+    const stored = JSON.parse(await readFile(pendingFile, 'utf8')) as { records: { submissionId?: string; sha512: string }[] }
+    expect(stored.records[0]?.submissionId).toBe('s1')
+    expect(stored.records[0]?.sha512).toBe('b'.repeat(128))
+  })
+
+  it('declares the artifact engines range as the submission compatibility', async () => {
+    let submitted: CreateSubmissionInput | null = null
+    const { service } = harness({
+      token: 'sekret',
+      submit: async (input) => {
+        submitted = input
+        return submission()
+      },
+    })
+    await service.shareSubmit({ name: '@fixture/plugin' })
+    expect(submitted).not.toBeNull()
+    expect(submitted!.compatibility).toEqual({ dsh: '^0.2.2-rc.1' })
+    expect(submitted!.source).toEqual({ kind: 'local' })
+  })
+
+  it('refuses before uploading when nobody is signed in', async () => {
+    const { service, uploads } = harness({ token: null })
+    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'unauthorized' })
+    expect(uploads).toEqual([])
+  })
+
+  it('refuses a plugin whose source is not shareable', async () => {
+    const ineligible: InstalledPlugin = {
+      ...eligible,
+      sourceKind: 'link',
+      eligibility: { eligible: false, kind: 'link', reason: 'this is a development checkout linked into the profile' },
+    }
+    const { service, uploads } = harness({ token: 'sekret', plugin: ineligible })
+    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toBeInstanceOf(ServiceError)
+    expect(uploads).toEqual([])
+  })
+
+  it('refuses an unknown category', async () => {
+    const { service } = harness({ token: 'sekret' })
+    await expect(service.shareSubmit({ name: '@fixture/plugin', category: 'nope' }))
+      .rejects.toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('keeps the uploaded artifact so a failed submission can be retried without re-uploading', async () => {
+    let attempt = 0
+    const { service, uploads } = harness({
+      token: 'sekret',
+      submit: async () => {
+        attempt += 1
+        if (attempt === 1) throw new MarketError('server', 'the marketplace failed with HTTP 503')
+        return submission({ id: 's2' })
+      },
+    })
+
+    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'server' })
+    expect(uploads).toHaveLength(1)
+
+    const stored = JSON.parse(await readFile(pendingFile, 'utf8')) as {
+      records: { artifactUrl: string; lastError?: string; id: string }[]
+    }
+    const record = stored.records[0]!
+    expect(record.lastError).toMatch(/HTTP 503/)
+    expect(record.artifactUrl).toMatch(/^https:\/\/www\.eda\.cn/)
+
+    // The retry reuses the stored artifact: no second upload.
+    const retried = await service.retrySubmission(record.id)
+    expect(retried).toMatchObject({ uploaded: false })
+    expect(retried.submission.id).toBe('s2')
+    expect(uploads).toHaveLength(1)
+  })
+
+  it('re-submitting the same digest does not upload a second copy', async () => {
+    let attempt = 0
+    const { service, uploads } = harness({
+      token: 'sekret',
+      submit: async () => {
+        attempt += 1
+        if (attempt === 1) throw new MarketError('timeout', 'the marketplace did not answer')
+        return submission({ id: 's3' })
+      },
+    })
+    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'timeout' })
+    const second = await service.shareSubmit({ name: '@fixture/plugin' })
+    expect(second).toMatchObject({ uploaded: false })
+    expect(uploads).toHaveLength(1)
+  })
+})
+
+describe('retrySubmission', () => {
+  it('refreshes an existing submission instead of creating a second one', async () => {
+    const { service } = harness({
+      token: 'sekret',
+      getSubmission: async () => submission({ status: 'approved', publishedAt: '2026-01-02T00:00:00.000Z' }),
+    })
+    const first = await service.shareSubmit({ name: '@fixture/plugin' })
+    const refreshed = await service.retrySubmission(first.submission.id)
+    expect(refreshed.submission.status).toBe('approved')
+    expect(refreshed.uploaded).toBe(false)
+  })
+
+  it('refuses an id it does not know', async () => {
+    const { service } = harness({ token: 'sekret' })
+    await expect(service.retrySubmission('nope')).rejects.toMatchObject({ code: 'invalid_input' })
+  })
+})
+
+describe('discover', () => {
+  it('survives a marketplace outage with a warning instead of an error', async () => {
+    const { service } = harness({
+      catalog: async () => {
+        throw new MarketError('network', 'the marketplace is unreachable')
+      },
+    })
+    const result = await service.discover({})
+    expect(result.items).toEqual([])
+    expect(result.warning).toMatch(/unreachable/)
+  })
+
+  it('marks an entry compatible or not from this Host’s own versions', async () => {
+    const { service } = harness({
+      catalog: async () => ({
+        items: [
+          {
+            name: '@fixture/plugin',
+            displayName: 'Fixture',
+            description: 'd',
+            category: 'pcb',
+            iconUrl: null,
+            publisher: { id: 'u', name: 'p' },
+            latestVersion: '1.0.0',
+            compatibility: { dsh: '^0.3.0' },
+            updatedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        page: 1,
+        pageSize: 24,
+        total: 1,
+        totalPages: 1,
+      }),
+    })
+    const result = await service.discover({})
+    // Installed locally, so "installed" is the honest state even though the
+    // catalog entry's requirement is not met by this Host.
+    expect(result.items[0]).toMatchObject({ compatible: false, installState: 'installed' })
+  })
+})
+
+describe('status', () => {
+  it('reports reachability, versions and the store location', async () => {
+    const { service } = harness({ token: 'sekret' })
+    const status = await service.status()
+    expect(status).toMatchObject({
+      marketBaseUrl: 'https://market.example.cn',
+      reachable: true,
+      authenticated: true,
+      dshVersion: '0.2.2-rc.1',
+      pluginHome: root,
+    })
+  })
+})
+
+describe('uninstall', () => {
+  it('removes the artifacts this plugin stored once the manager applied the removal', async () => {
+    const { service, discarded } = harness({ bundle: fixtureBundle })
+    const result = await service.uninstall('@fixture/plugin')
+    expect(result).toMatchObject({ name: '@fixture/plugin', enabled: false, application: 'applied' })
+    expect(discarded).toEqual(['@fixture/plugin'])
+  })
+
+  it('keeps the artifacts when the manager could not remove the package', async () => {
+    const { service, discarded } = harness({ bundle: fixtureBundle, uninstallApplication: 'failed' })
+    const result = await service.uninstall('@fixture/plugin')
+    expect(result.application).toBe('failed')
+    // The bytes are the retry's only copy, so a failed uninstall must not
+    // delete them.
+    expect(discarded).toEqual([])
+  })
+
+  it('refuses a package that is not part of the profile', async () => {
+    const { service, discarded } = harness({ bundle: null })
+    await expect(service.uninstall('@fixture/other')).rejects.toMatchObject({ code: 'not_installed' })
+    expect(discarded).toEqual([])
+  })
+})

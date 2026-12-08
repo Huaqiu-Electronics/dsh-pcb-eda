@@ -16,19 +16,23 @@
  *      insert the same row ids the product bundle inserts, so leaving them in
  *      place fails boot with duplicate-entry errors.
  *   3. `pnpm install` in the profile so the `link:` points at this checkout.
- *   4. Boots `dsh web` (default http://127.0.0.1:3080).
+ *   4. Repoints the dsh *installation*'s copy of the bundle at this checkout —
+ *      without this the boot composes the published bundle instead (see
+ *      `pointInstallAnchorAtWorkspace`).
+ *   5. Boots `dsh web` (default http://127.0.0.1:3080).
  *
  * Usage:
  *   pnpm launch-dsh:standalone            # build the product packages, then boot
  *   pnpm launch-dsh:standalone --no-build # boot the current lib/ as-is
  *   pnpm launch-dsh:standalone --all      # build every workspace package first
  *   pnpm launch-dsh:standalone --no-install
+ *   pnpm launch-dsh:standalone --keep-install-anchor  # leave the pinned copy alone
  */
 
 'use strict'
 
 import { execSync, spawn } from 'node:child_process'
-import { accessSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { accessSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -42,6 +46,7 @@ const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 const PRODUCT_PACKAGES = [
   'hardware-artifacts',
   'dsh-hardware-ui',
+  'dsh-plugin-market',
   'hardware-engineering',
 ]
 /**
@@ -56,7 +61,7 @@ const PRODUCT_PACKAGES = [
  * profile dependency. A dependency is not a bundle row, so this adds no
  * duplicate entry ids.
  */
-const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench']
+const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench', 'dsh-plugin-market']
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
@@ -66,6 +71,7 @@ const BUNDLE_DIR = path.join(REPO_ROOT, 'packages', 'hardware-engineering')
 const args = new Set(process.argv.slice(2))
 const buildMode = args.has('--no-build') ? 'none' : args.has('--all') ? 'all' : 'product'
 const doInstall = !args.has('--no-install')
+const keepInstallAnchor = args.has('--keep-install-anchor')
 
 /** Child environment for harness commands. */
 function childEnv() {
@@ -219,6 +225,59 @@ function build() {
   run('pnpm', [...filters, 'build'])
 }
 
+/**
+ * Point the dsh *installation* at this checkout's bundle.
+ *
+ * `resolveBundleDir` (packages/boot/app-boot/src/profile.ts) resolves a profile
+ * bundle from the **installation anchor first** — the `package.json` of the
+ * running `dsh` app — and only then from the profile directory. The harness
+ * pins `@huaqiu/hardware-engineering` in `apps/cli/package.json` (the desktop
+ * distribution check needs that pin), so the profile's `link:` never wins: the
+ * boot composes the *published* bundle's `cordis.patch.yml` and loads the
+ * published copy of every plugin row, complete with its own `node_modules`.
+ *
+ * That is the difference between "the panel looks right" and "the code you
+ * edited is running": edits to a row, a route, or any host half were silently
+ * discarded. Repointing the anchor at `packages/hardware-engineering` makes the
+ * bundle patch and every row resolve inside the workspace instead, which is
+ * what the rest of this launcher already assumes.
+ *
+ * The previous target is recorded so the pin can be put back — `pnpm install`
+ * in the harness does it too. A harness without the pin is left untouched.
+ */
+function pointInstallAnchorAtWorkspace() {
+  const anchorDir = path.join(HARNESS_DIR, 'apps', 'cli', 'node_modules', '@huaqiu')
+  const anchor = path.join(anchorDir, 'hardware-engineering')
+  if (!existsSync(anchor)) {
+    console.log(`Install anchor: no ${anchor}; the profile link is authoritative.`)
+    return
+  }
+  const previous = readlinkSync(anchor)
+  const resolved = path.resolve(anchorDir, previous)
+  if (resolved === BUNDLE_DIR) {
+    console.log(`Install anchor: already this checkout (${anchor}).`)
+    return
+  }
+  if (keepInstallAnchor) {
+    console.warn(
+      `Install anchor: leaving ${anchor} at\n  ${resolved}\n` +
+      'The boot will load that copy, so edits in this checkout will NOT take effect.',
+    )
+    return
+  }
+  const recordPath = path.join(dshHome(), '.standalone-install-anchor.json')
+  try {
+    mkdirSync(path.dirname(recordPath), { recursive: true })
+    writeFileSync(recordPath, JSON.stringify({ anchor, previous, replacedAt: new Date().toISOString() }, undefined, 2) + '\n')
+  } catch { /* a missing record only costs one manual `pnpm install` */ }
+  rmSync(anchor, { force: true })
+  symlinkSync(BUNDLE_DIR, anchor, 'dir')
+  console.log(`Install anchor: ${anchor}`)
+  console.log(`  was ${resolved}`)
+  console.log(`  now ${BUNDLE_DIR}`)
+  console.log(`  (restore with \`pnpm install\` in ${HARNESS_DIR})`)
+}
+
 function main() {
   assertHarness()
   const dir = profileDir()
@@ -233,6 +292,8 @@ function main() {
   if (doInstall) {
     dsh(['plugin', '--profile', PROFILE, 'install'])
   }
+
+  pointInstallAnchorAtWorkspace()
 
   const linked = path.join(dir, 'node_modules', '@huaqiu', 'hardware-engineering')
   if (!existsSync(linked)) {

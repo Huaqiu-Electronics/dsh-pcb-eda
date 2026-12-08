@@ -377,6 +377,37 @@ importers:
         specifier: ^24.0.0
         version: 24.13.3
 
+  packages/dsh-plugin-market:
+    dependencies:
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: ^0.2.1-rc.2
+        version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.5)
+      '@huaqiu/dsh-plugin-log':
+        specifier: workspace:*
+        version: link:../dsh-plugin-log
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
+      '@huaqiu/dsh-sidebar-entry':
+        specifier: workspace:*
+        version: link:../dsh-sidebar-entry
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.2
+        version: 4.0.5
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.5
+        version: 18.3.7(@types/react@18.3.31)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+
   packages/dsh-plugin-utils:
     devDependencies:
       '@types/node':
@@ -699,6 +730,9 @@ importers:
       '@huaqiu/dsh-kicad':
         specifier: workspace:*
         version: link:../dsh-kicad
+      '@huaqiu/dsh-plugin-market':
+        specifier: workspace:*
+        version: link:../dsh-plugin-market
       '@huaqiu/dsh-tool-kicad-schematic-gen':
         specifier: workspace:*
         version: link:../dsh-tool-kicad-schematic-gen

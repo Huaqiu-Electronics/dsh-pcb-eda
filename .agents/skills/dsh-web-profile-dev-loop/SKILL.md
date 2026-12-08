@@ -33,16 +33,24 @@ pnpm launch-dsh:standalone --no-install  # skip the profile pnpm install (links 
 
 What the launcher does, in order:
 
-1. Builds `hardware-artifacts`, `dsh-hardware-ui`, `hardware-engineering` — the
-   three packages this loop actually edits. Everything else already ships a built
-   `lib/`; `--all` is for the rare cross-workspace change.
+1. Builds `hardware-artifacts`, `dsh-hardware-ui`, `dsh-plugin-market`,
+   `hardware-engineering` — the packages this loop actually edits. Everything
+   else already ships a built `lib/`; `--all` is for the rare cross-workspace change.
 2. Rewrites `$DSH_HOME/profiles/web/package.json` so `bundles` is exactly
    `dsh-base`, `dsh-web-app`, `@huaqiu/hardware-engineering`, and **deletes** every
    other `@huaqiu/*` dependency. This is what makes the loop idempotent: a previous
    `pnpm launch-dsh` run links every plugin into the profile, which inserts the same
    row ids the bundle inserts and fails boot.
 3. Installs the profile so the `link:` resolves to this checkout.
-4. Frees port 3080 (a survivor would keep serving the old code) and starts
+4. **Repoints the dsh installation's copy of `@huaqiu/hardware-engineering` at
+   this checkout.** `resolveBundleDir` resolves a profile bundle from the
+   *installation anchor* (`<harness>/apps/cli/package.json`) **before** the
+   profile directory, and the harness pins the published `0.7.32` there. Without
+   this step the boot composes the **published** patch and loads the published
+   copy of every row — edits to a row, a route or a host half are silently
+   discarded. `--keep-install-anchor` opts out; `pnpm install` in the harness
+   restores the pin.
+5. Frees port 3080 (a survivor would keep serving the old code) and starts
    `dsh web`.
 
 Prerequisites: the harness repo checked out **as a sibling** (`<code>/deepseek-harness`
@@ -90,6 +98,7 @@ checks are safe and fast:
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| a new row never activates, a route answers `401 unauthorized`, and a rebuilt `lib/` changes nothing | the boot resolved the bundle from the installation anchor (the published `@huaqiu/hardware-engineering` pinned in `<harness>/apps/cli/package.json`), not from the profile `link:` | rerun the launcher (it repoints the anchor) or check `readlink <harness>/apps/cli/node_modules/@huaqiu/hardware-engineering` |
 | boot aborts, duplicate ids | profile still links individual plugins | rerun without `--no-install` (the launcher purges them) |
 | `412 not-configured` from `/bom`, `/3d`, `/order` | `kicad-cli` not configured in settings | expected gate; configure a KiCad root or skip that stage |
 | one test file fails on macOS only | `/var` vs `/private/var` symlink | canonicalize fixture roots with `realpathSync` |

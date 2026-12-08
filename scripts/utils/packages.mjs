@@ -100,6 +100,14 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *                                   on their own: they assume the desktop
  *                                   product's shell, and the bundle is what
  *                                   installs them.
+ *   - `@huaqiu/dsh-plugin-market`   — the product's own plugin-market panel
+ *                                   (Discover / Installed / Share). It is the
+ *                                   *client* of the marketplace, not a
+ *                                   catalog plugin: listing it would let the
+ *                                   update panel replace the very surface that
+ *                                   installs plugins, and its Host half needs
+ *                                   `pluginManager` and `webServer` from the
+ *                                   product profile.
  *
  * Listing them in the catalog would advertise zero-value duplicates / internal
  * surfaces in the plugin-update panel. Classifying them here is what keeps
@@ -112,6 +120,7 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-engineering-workbench',
   '@huaqiu/dsh-green-workbench',
   '@huaqiu/dsh-xiaoqiu',
+  '@huaqiu/dsh-plugin-market',
 ])
 
 /**

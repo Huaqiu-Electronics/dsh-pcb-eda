@@ -3,7 +3,7 @@
 # THE PRODUCT BUNDLE. A profile selects this one package
 # (`dsh.profile.bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
 # '@huaqiu/hardware-engineering']`); this patch is what actually mounts the
-# thirteen Huaqiu plugin rows. The plugin packages are plain `dependencies` of
+# fourteen Huaqiu plugin rows. The plugin packages are plain `dependencies` of
 # this package — declaring a dependency installs it, it does not activate it.
 #
 # ── Why the rows live here and not in the profile ──────────────────────────
@@ -105,6 +105,18 @@
 
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'
+
+    # Huaqiu Plugin Market: discover approved plugins, install their ZIP
+    # artifacts locally, and share an installed plugin as a distributable
+    # artifact. It drives DSH's own plugin manager (installed/enabled truth stays
+    # in the profile); the marketplace only decides what is approved, and this
+    # plugin only owns the artifacts it downloaded under DSH_HOME/plugin-market.
+    - id: huaqiu-plugin-market
+      name: '@huaqiu/dsh-plugin-market'
+      # Only `webServer` is declared: the plugin manager is read lazily per
+      # request, so a profile that disables it still gets the Discover catalog
+      # (and a clear 503 on the mutations) instead of a dead row.
+      inject: ['webServer']
 
     # Product-owned engineering navigation and right-panel viewer.
     - id: dsh-hardware-ui

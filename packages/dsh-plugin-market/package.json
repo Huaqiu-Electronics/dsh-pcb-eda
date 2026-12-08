@@ -1,0 +1,72 @@
+{
+  "name": "@huaqiu/dsh-plugin-market",
+  "version": "0.7.32",
+  "type": "module",
+  "description": "Huaqiu Plugin Market for DSH: discover approved plugins, install their signed ZIPs locally, and share an installed plugin as a distributable artifact.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "huaqiu",
+    "plugin-market",
+    "plugin-manager"
+  ],
+  "license": "MIT",
+  "main": "./lib/index.mjs",
+  "types": "./lib/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.2.2-rc.1"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-host-webserver": "^0.2.1-rc.2"
+  },
+  "dependencies": {
+    "@huaqiu/dsh-plugin-log": "workspace:*",
+    "@huaqiu/dsh-plugin-utils": "workspace:*",
+    "@huaqiu/dsh-sidebar-entry": "workspace:*"
+  },
+  "files": [
+    "lib",
+    "src",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "test": "vitest run",
+    "prepack": "pnpm build"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2",
+    "@types/react": "~18.3.1",
+    "@types/react-dom": "^18.3.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}
