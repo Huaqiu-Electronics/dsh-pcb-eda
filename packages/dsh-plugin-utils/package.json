@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-plugin-utils",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "type": "module",
   "description": "Host context and shared runtime utilities for DSH plugins: deployment, client shell and capability checks that a plugin reads instead of re-detecting its environment.",
   "keywords": [
