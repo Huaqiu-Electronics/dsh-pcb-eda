@@ -78,7 +78,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
         }
       }
     }
-    // Like Edit and Place Order, preserve the composer selection on pointer activation.
+    // Like the official Application and Edit entries, preserve the composer selection on pointer activation.
     button.onpointerdown = button.onmousedown = event => event.preventDefault()
     button.onclick = () => {
       if(view==='design'){if(menu)closeMenu(true);else showMenu();return}
@@ -130,15 +130,11 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     detach()
     if (!next) return
     bar = next
-    // The desktop's own order entry is the natural seat: our views sit left of it.
-    // That entry was renamed once already (`data-place-order` → `data-order`), so
-    // accept both and fall back to the end of the bar. A renamed or removed anchor
-    // must not silence the whole menu, which is how it went missing before.
-    const anchor = next.querySelector<HTMLButtonElement>('button[data-order], button[data-place-order]')
-    for (const button of buttons) {
-      if (anchor) next.insertBefore(button, anchor)
-      else next.append(button)
-    }
+    // The bar is the only thing this menu shares with the shell: the shell keeps
+    // Application and Edit, and the product's views are appended after them. No
+    // particular entry has to stay put for the menu to survive, so a renamed or
+    // removed neighbour cannot silence it.
+    for (const button of buttons) next.append(button)
     next.addEventListener('keydown', move, true)
     update()
   }

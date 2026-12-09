@@ -2,11 +2,12 @@
 import { expect, it, vi } from 'vitest'
 import { installCaptionMenu } from '../src/caption-menu'
 
-function mountHost(orderEntry = '<button role="menuitem" data-order tabindex="-1">下单</button>') {
+/** The shell's own caption: Application and Edit, and nothing else. */
+function mountHost() {
   const host = document.createElement('div')
   host.dataset.windowsMenu = ''
   const root = host.attachShadow({mode:'open'})
-  root.innerHTML = '<div role="menubar"><button role="menuitem" aria-haspopup="menu">应用</button><button role="menuitem" aria-haspopup="menu" tabindex="-1">编辑</button>' + orderEntry + '</div>'
+  root.innerHTML = '<div role="menubar"><button role="menuitem" aria-haspopup="menu">应用</button><button role="menuitem" aria-haspopup="menu" tabindex="-1">编辑</button></div>'
   document.body.append(host)
   return {host, root}
 }
@@ -20,7 +21,7 @@ it('mounts with the caption, follows the active session and removes its entries 
   const {host, root} = mountHost()
   await Promise.resolve()
   const buttons = Array.from(root.querySelectorAll('button'))
-  expect(buttons.map(b=>b.textContent)).toEqual(['应用','编辑','设计','评审','制造','下单'])
+  expect(buttons.map(b=>b.textContent)).toEqual(['应用','编辑','设计','评审','制造'])
   expect(buttons[2]!.disabled).toBe(true)
   session='first';refresh()
   buttons[2]!.click()
@@ -36,34 +37,25 @@ it('mounts with the caption, follows the active session and removes its entries 
   expect(activate.mock.calls).toEqual([['first','design'],['first','mechanical'],['second','review'],['second','manufacture']])
   buttons[1]!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}))
   expect(root.activeElement).toBe(buttons[2])
-  buttons[5]!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))
-  expect(root.activeElement).toBe(buttons[4])
+  buttons[4]!.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))
+  expect(root.activeElement).toBe(buttons[3])
   host.remove()
   const recreated = mountHost()
   await Promise.resolve()
-  expect(root.querySelectorAll('button')).toHaveLength(3)
-  expect(recreated.root.querySelectorAll('button')).toHaveLength(6)
+  expect(root.querySelectorAll('button')).toHaveLength(2)
+  expect(recreated.root.querySelectorAll('button')).toHaveLength(5)
   stop()
   expect(unsubscribe).toHaveBeenCalledTimes(1)
-  expect(recreated.root.querySelectorAll('button')).toHaveLength(3)
+  expect(recreated.root.querySelectorAll('button')).toHaveLength(2)
   recreated.host.remove()
 })
 
-it('still mounts beside a caption that tags the order entry data-place-order', async () => {
+it('appends its entries after the caption own buttons', async () => {
   const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})
-  const {host, root} = mountHost('<button role="menuitem" data-place-order tabindex="-1">下单</button>')
+  const {host, root} = mountHost()
   await Promise.resolve()
-  expect(Array.from(root.querySelectorAll('button')).map(b=>b.textContent))
-    .toEqual(['应用','编辑','设计','评审','制造','下单'])
-  stop(); host.remove()
-})
-
-it('mounts at the end of the bar when there is no order entry to anchor on', async () => {
-  const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})
-  const {host, root} = mountHost('')
-  await Promise.resolve()
-  expect(Array.from(root.querySelectorAll('button')).map(b=>b.textContent))
-    .toEqual(['应用','编辑','设计','评审','制造'])
+  const buttons = Array.from(root.querySelectorAll('button'))
+  expect(buttons.map(b=>b.textContent)).toEqual(['应用','编辑','设计','评审','制造'])
   stop(); host.remove()
 })
 
@@ -73,14 +65,14 @@ it('labels the entries from html[lang] and follows a language flip', async () =>
   const {host, root} = mountHost()
   await Promise.resolve()
   const labels = () => Array.from(root.querySelectorAll('button')).map(b=>b.textContent)
-  expect(labels()).toEqual(['应用','编辑','Design','Review','Manufacture','下单'])
+  expect(labels()).toEqual(['应用','编辑','Design','Review','Manufacture'])
   expect(root.querySelectorAll('button')[2]!.title).toBe('Open Design')
   root.querySelectorAll<HTMLButtonElement>('button')[2]!.click()
   expect(Array.from(root.querySelectorAll('[role=menu] button')).map(b=>b.textContent))
     .toEqual(['Circuit Design','Mechanical Design'])
   document.documentElement.lang = 'zh-CN'
   await new Promise(resolve => setTimeout(resolve, 0))
-  expect(labels()).toEqual(['应用','编辑','设计','评审','制造','下单'])
+  expect(labels()).toEqual(['应用','编辑','设计','评审','制造'])
   stop(); host.remove()
   document.documentElement.lang = ''
 })
