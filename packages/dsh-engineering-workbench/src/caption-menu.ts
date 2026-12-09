@@ -6,7 +6,10 @@ export interface MountedSession {
   subscribe(listener: () => void): () => void
 }
 
-const entries = ['design', 'review', 'manufacture'] as const
+// The account's order list is a caption entry of its own: it is not a design
+// tool and, unlike the three views, it reads no project, so it sits at the end
+// of the bar next to 制造 and opens straight into the orders page.
+const entries = ['design', 'review', 'manufacture', 'orders'] as const
 
 /** The Windows caption is created by the desktop preload, sometimes after the plugins. */
 export function installCaptionMenu(mounted: MountedSession, activate: (session: string, view: View) => void) {
@@ -99,7 +102,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
       button.title = disabled ? copy('needSession') : copy('openPage', { title: label })
     })
   }
-  // Preload keeps a private list for arrow navigation. Bridge the three added items
+  // Preload keeps a private list for arrow navigation. Bridge the added items
   // at its boundaries, leaving the native submenus and their own shortcuts intact.
   const move = (event: KeyboardEvent) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return

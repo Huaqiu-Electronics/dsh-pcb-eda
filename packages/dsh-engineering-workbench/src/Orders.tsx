@@ -3,8 +3,9 @@
  *
  * It is a page of the engineering workbench like 电路设计 / 结构设计 / 评审 /
  * 制造 — same panel, same frame reservation, same entry points (the right-hand
- * tool rail, the shell's tab, the agent's navigation tool) — so there is no new
- * navigation system and no second visual language to learn.
+ * tool rail, the shell's tab, the desktop caption menu's 订单 entry, the agent's
+ * navigation tool) — so there is no new navigation system and no second visual
+ * language to learn.
  *
  * Three deliberate refusals shape the screen:
  *

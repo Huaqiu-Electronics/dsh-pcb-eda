@@ -16,8 +16,9 @@ way to pay, cancel or submit anything.
 
 It is a page of the existing workbench, not a new surface: the same right-hand
 panel, the same tab, the same `pages.ts` registry, a new rail entry beside
-`评审` / `制造`. It needs no project open (`navigation.mjs` refuses `path` /
-`project` / `reference` for `orders`, `tool.mjs` says so in its description).
+`评审` / `制造`, and a matching `订单` entry in the desktop caption menu. It
+needs no project open (`navigation.mjs` refuses `path` / `project` /
+`reference` for `orders`, `tool.mjs` says so in its description).
 
 | File | Lines | Role |
 | --- | ---: | --- |
@@ -32,11 +33,13 @@ panel, the same tab, the same `pages.ts` registry, a new rail entry beside
 | `src/Orders.tsx` | 278 | The page (filters, cards, details, refresh, load more). |
 | `src/manufacturing-host.mjs` | +27 | Registers `GET /api/v1/engineering-workbench/orders`. |
 | `src/ToolRail.tsx`, `src/client.tsx`, `src/pages.ts`, `src/navigation.mjs`, `src/tool.mjs` | +26 | Rail entry, page registration, view routing, navigation contract. |
+| `src/caption-menu.ts`, `src/caption-copy.ts` | +5/−2 | `订单` / `Orders` entry in the Windows caption, zh + en copy. |
 | `test/orders-normalize.test.ts` | 172 | 9 tests: value coercion, status rules, time zone, privacy drops. |
 | `test/orders-provider.test.ts` | 167 | 9 tests: request shapes, envelope, pagination, failure states. |
 | `test/orders-service.test.ts` | 136 | 6 tests: merge order, partial failure, cache, missing token. |
 | `test/orders-ui.test.tsx` | 256 | 8 tests: filters, cards, details, failures, handoff link. |
 | `test/orders-open.test.ts` | 107 | 9 tests: token handoff, kill switch, category refusals, allow-list. |
+| `test/caption-menu.test.ts`, `test/caption-copy.test.ts` | 97 | Caption entry: label in both languages, activation, unload, pack parity. |
 | `scripts/huaqiu-order-discovery.mjs` | 171 | Dev-only Playwright capture (not a runtime dependency). |
 | `scripts/huaqiu-order-discovery/services.mjs` | 688 | Per-service match + allow-list sanitiser + leak guard. |
 | `scripts/__tests__/huaqiu-order-discovery.test.mjs` | 254 | 7 tests: the sanitiser cannot be talked into leaking. |
