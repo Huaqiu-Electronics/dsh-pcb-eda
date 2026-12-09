@@ -1,0 +1,72 @@
+{
+  "_provenance": {
+    "source": "synthetic",
+    "endpoint": "GET https://www.hqpcb.com/Ucenter/PcbOrder/items",
+    "note": "Not a real order. Built from the captured PCB shape to exercise the unpaid / in-production labels and an order whose optional fields are absent; the account behind the capture holds no paid PCB order to copy.",
+    "sanitization": "No personal data of any kind — every value is invented."
+  },
+  "retCode": 0,
+  "retMsg": "操作成功",
+  "result": {
+    "list": [
+      {
+        "id": "9000101",
+        "blayer": "6",
+        "blength": "80",
+        "bwidth": "60",
+        "bcount": "10",
+        "bheight": "1.60",
+        "color": "蓝色",
+        "board_type": "FR-4",
+        "spray": "沉金",
+        "deltime": "正常3天",
+        "ordertime": "2026-11-02 09:15",
+        "paytime": "0",
+        "status": "1",
+        "order_status": 1,
+        "status_desc": "待付款",
+        "fee": "268.00",
+        "total": "268.00",
+        "final_amount": 268,
+        "filename": "gateway-board.zip",
+        "thumb_image": "https://static.example.com/huaqiu/pcb/9000101-thumb.png",
+        "big_images": [],
+        "schedule": []
+      },
+      {
+        "id": "9000102",
+        "blayer": "4",
+        "blength": "42.5",
+        "bwidth": "38",
+        "bcount": "20",
+        "bheight": "1.60",
+        "color": "绿色",
+        "board_type": "FR-4",
+        "spray": "无铅喷锡",
+        "deltime": "正常4天",
+        "ordertime": "2026-10-21 16:40",
+        "paytime": "2026-10-21 16:52",
+        "status": "2",
+        "order_status": 3,
+        "status_desc": "生产中",
+        "fee": "512.00",
+        "total": "512.00",
+        "final_amount": 512,
+        "filename": "motor-driver.zip",
+        "thumb_image": "https://static.example.com/huaqiu/pcb/9000102-thumb.png",
+        "big_images": [],
+        "schedule": [
+          { "stage": "开料", "time": "2026-10-22 08:00" },
+          { "stage": "钻孔", "time": "2026-10-22 13:00" }
+        ]
+      }
+    ],
+    "stats": { "total": 2 }
+  },
+  "pageInfo": {
+    "pageNum": 1,
+    "pageSize": 20,
+    "pages": 1,
+    "total": 2
+  }
+}

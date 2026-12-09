@@ -11,6 +11,7 @@ import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
 import { validSnapshot } from './bom-snapshot.ts'
 import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
+import { ORDERS_OPEN_ROUTE, ORDERS_ROUTE, listHuaqiuOrders, openHuaqiuOrders } from './orders/host.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -155,4 +156,56 @@ export function apply(ctx) {
       }
     },
   }), 'manufacturing preview and quotes'))
+  // The account's Huaqiu orders (read-only). Kept off the manufacture route:
+  // that one is a POST of the caller's own arguments, this one is a GET whose
+  // answer depends on who is signed in.
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:ORDERS_ROUTE, async handler(req,res) {
+      if (req.method !== 'GET') { res.writeHead(405, {allow:'GET'}); res.end(); return }
+      res.setHeader('Content-Type','application/json; charset=utf-8')
+      res.setHeader('Cache-Control','no-store')
+      const ctrl = new AbortController()
+      res.on('close', () => ctrl.abort())
+      try {
+        const url = new URL(req.url ?? '/', 'http://dsh.internal')
+        const data = await listHuaqiuOrders(ctx, {
+          category: url.searchParams.get('category'),
+          page: url.searchParams.get('page'),
+          pageSize: url.searchParams.get('pageSize'),
+          refresh: url.searchParams.get('refresh'),
+        }, AbortSignal.any([ctrl.signal, AbortSignal.timeout(30000)]))
+        res.end(JSON.stringify(data))
+      } catch(error) {
+        if (res.destroyed) return
+        res.statusCode = typeof error?.status === 'number' ? error.status : 400
+        res.end(JSON.stringify({error:error instanceof Error ? error.message : String(error)}))
+      }
+    },
+  }), 'huaqiu orders'))
+  // Signed-in handoff to the vendor's own order list. The token is attached
+  // here, on the way out, and never returned to the panel: the browser tab gets
+  // a 302 and follows it, and this handler keeps no copy of the URL it built.
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:ORDERS_OPEN_ROUTE, async handler(req,res) {
+      if (req.method !== 'GET') { res.writeHead(405, {allow:'GET'}); res.end(); return }
+      // No caching, and no referrer on the way out: the query carries a session.
+      res.setHeader('Cache-Control','no-store')
+      res.setHeader('Referrer-Policy','no-referrer')
+      try {
+        const url = new URL(req.url ?? '/', 'http://dsh.internal')
+        const location = await openHuaqiuOrders(ctx, { category: url.searchParams.get('category') })
+        res.writeHead(302, {
+          Location: location,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        })
+        res.end()
+      } catch(error) {
+        if (res.destroyed) return
+        res.statusCode = typeof error?.status === 'number' ? error.status : 400
+        res.setHeader('Content-Type','application/json; charset=utf-8')
+        res.end(JSON.stringify({error:error instanceof Error ? error.message : String(error)}))
+      }
+    },
+  }), 'huaqiu order handoff'))
 }

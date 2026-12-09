@@ -3,6 +3,7 @@ import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
+import { Orders } from './Orders'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
@@ -75,8 +76,8 @@ export function apply(ctx:Client) {
   }
   function activateTool(session:string,tool:RailTool) {
     const selected=selectionFor(session)
-    const view=tool==='review'||tool==='manufacture'||tool==='mechanical'?tool:'design'
-    const path=tool==='schematic'?selected.sheet:tool==='mechanical'?undefined:selected.board
+    const view=tool==='review'||tool==='manufacture'||tool==='mechanical'||tool==='orders'?tool:'design'
+    const path=tool==='schematic'?selected.sheet:tool==='mechanical'||tool==='orders'?undefined:selected.board
     open(session,pages[view].kind,{view,project:selected.project,path,
       designTool:view==='design'?tool:undefined,requestId:crypto.randomUUID()})
   }
@@ -101,9 +102,13 @@ export function apply(ctx:Client) {
       id, kind, keepMounted: true, title: () => title,
       guide: [{id:'open', order:15+index, title:() => title, icon:() => <span aria-hidden="true">▤</span>}],
     }), 'engineering tab: ' + view)
+    // The structural panel and the order list are pages of their own: neither
+    // reads a KiCad project, so neither is wrapped in the project workbench.
+    const body = view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-      name:'sidebar.right.pane.tab', key:id, inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:{open, draft, view, selectionFor},
-    }, view==='mechanical'?Mechanical:Workbench)), 'engineering page: ' + view)
+      name:'sidebar.right.pane.tab', key:id,
+      inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{open,draft,view,selectionFor},
+    }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer
   // would watch for a menubar that can never appear. The shell fact says which

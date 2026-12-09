@@ -7,7 +7,7 @@ export const inject = ['tools']
 export function apply(ctx) {
   ctx.effect(() => ctx.tools.register({
     name: TOOL,
-    description: 'Open the engineering workbench in the current conversation’s right pane. Use only when the user asks to open, show, compare or locate an engineering artifact. Choose design for a schematic/PCB, mechanical for enclosure or part models, review for side-by-side, manufacture for BOM. Never use for general questions. This is navigation only and does not place orders. Supply the project when multiple KiCad projects exist.',
+    description: 'Open the engineering workbench in the current conversation’s right pane. Use only when the user asks to open, show, compare or locate an engineering artifact. Choose design for a schematic/PCB, mechanical for enclosure or part models, review for side-by-side, manufacture for BOM, orders for the account’s Huaqiu PCB/PCBA/3D-print order list. Never use for general questions. This is navigation only and does not place orders. Supply the project when multiple KiCad projects exist; orders needs no project.',
     parameters: { type: 'object', additionalProperties: false, required: ['view'], properties: {
       view: { type: 'string', enum: MODES },
       action: { type: 'string', enum: ['open','suggest'], description: 'open when explicitly requested; suggest displays a button that the engineer can choose.' },

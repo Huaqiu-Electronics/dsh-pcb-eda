@@ -1,12 +1,14 @@
 export const TOOL = 'hardware_open_workbench'
 export const KIND = 'huaqiu-engineering-workbench'
-export const MODES = ['design', 'mechanical', 'review', 'manufacture']
+export const MODES = ['design', 'mechanical', 'review', 'manufacture', 'orders']
 
 export function validRequest(value) {
   return !!value && MODES.includes(value.view)
     && (value.designTool === undefined || (value.view === 'design' && ['schematic','pcb','3d'].includes(value.designTool)))
     && (value.action === undefined || ['open','suggest'].includes(value.action))
     && [value.path, value.project, value.reference].every(s => s === undefined || (typeof s === 'string' && s.trim() && s.length <= 4096))
+    // The order list is account-scoped and reads no design file.
+    && (value.view === 'orders' ? value.path === undefined && value.project === undefined && value.reference === undefined : true)
     && (value.path === undefined || /\.kicad_(pcb|sch)$/i.test(value.path))
     && (value.project === undefined || /\.kicad_pro$/i.test(value.project))
 }

@@ -8,9 +8,10 @@ const tools = {
   mechanical: {label:'结构件', path:'M2 11 12 6l10 5-10 5z M2 11v5l10 5 10-5v-5 M12 16v5 M7 8.5V5l5-2.5L17 5v3.5 M7 5l5 2.5L17 5 M12 7.5V11'},
   review: {label:'评审', path:'M13 21H4V3h11l4 4v4 M14 3v5h5 M7 11h6 M7 15h3 M13 16l3 3 6-7'},
   manufacture: {label:'制造', path:'M2 21V10l7-4v6l6-4v5h7v8z M17 12l1-9h3l1 10 M5 17h2m3 0h2m3 0h3'},
+  orders: {label:'订单', path:'M4 4h11l5 5v11H4z M15 4v5h5 M8 13h8 M8 17h5 M8 9h3'},
 } as const
 export type RailTool = keyof typeof tools
-export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'>
+export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'>
 const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
 
 /** Live width of this plugin's right-side reservation, published by DSH. */
@@ -54,6 +55,6 @@ export function ToolRail({mounted,activate,reservation}:{
     <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>设计</button>
     <div className="ew-tree" role="group" aria-label="设计工具" hidden={!expanded}>{designTools.map(button)}</div>
-    {button('review')}{button('manufacture')}
+    {button('review')}{button('manufacture')}{button('orders')}
   </nav>
 }

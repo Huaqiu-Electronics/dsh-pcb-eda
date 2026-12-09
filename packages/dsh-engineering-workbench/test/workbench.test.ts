@@ -26,6 +26,14 @@ it('rejects unsupported workbench views and artifacts', async () => {
   await expect(tool.execute({view:'design',path:'file.txt'})).rejects.toThrow()
   expect((await tool.execute({view:'manufacture',action:'suggest'})).action).toBe('suggest')
 })
+it('accepts the order list as a view of its own, with no design file', async () => {
+  const tool = registeredTool()
+  expect(await tool.execute({view:'orders'})).toMatchObject({view:'orders'})
+  expect(await tool.execute({view:'orders',action:'suggest'})).toMatchObject({action:'suggest'})
+  // The order list is account-scoped: a board path would be a promise it cannot keep.
+  await expect(tool.execute({view:'orders',path:'boards/a.kicad_pcb'})).rejects.toThrow()
+  await expect(tool.execute({view:'orders',project:'boards/a.kicad_pro'})).rejects.toThrow()
+})
 it('matches whole workspace-relative paths and respects platform case', () => {
   expect(matches('C:/demo/pcb/a.kicad_pcb', './pcb/A.kicad_pcb')).toBe(true)
   expect(matches('/demo/alpha.kicad_pcb', 'pha.kicad_pcb')).toBe(false)

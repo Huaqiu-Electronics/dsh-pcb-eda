@@ -65,3 +65,14 @@ it('falls back to 54px when no reservation is published', () => {
   const app = render(<ToolRail mounted={mounted} activate={() => {}} />)
   expect(app.getByRole('navigation').style.width).toBe('54px')
 })
+
+it('offers the order list beside review and manufacture, outside the design group', () => {
+  const mounted = { getSnapshot: () => 'session-1', subscribe: () => () => {} }
+  const app = render(<ToolRail mounted={mounted} activate={() => {}} />)
+  const rail = app.getByRole('navigation', { name: '工程工具栏' })
+  const labels = Array.from(rail.querySelectorAll('button')).map(button => button.textContent)
+  expect(labels.slice(-3)).toEqual(['评审', '制造', '订单'])
+  // Orders is account-scoped, like review and manufacture: it is a page of its
+  // own, not a way of looking at a design document.
+  expect(rail.querySelector('.ew-tree')?.textContent).not.toContain('订单')
+})

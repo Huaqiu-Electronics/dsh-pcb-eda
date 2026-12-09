@@ -57,6 +57,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@huaqiu/dsh-plugin-utils": "workspace:*"
+    "@huaqiu/dsh-plugin-utils": "workspace:*",
+    "zod": "4.4.3"
   }
 }

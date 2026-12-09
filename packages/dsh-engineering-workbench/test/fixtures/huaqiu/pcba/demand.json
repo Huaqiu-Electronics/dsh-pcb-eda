@@ -1,0 +1,89 @@
+{
+  "_provenance": {
+    "source": "captured",
+    "endpoint": "POST https://pcba.huaqiu.com/pcba/app/demand/list",
+    "capturedAt": "2026-05-18",
+    "sanitization": "The single captured demand. Demand ids, product name and file names replaced; the invoice block and the delivery block were dropped entirely (both carry encoded personal data), and file URLs are example values.",
+    "note": "demandStatus 99 / payStatus 0 / quoteStatus 0 are the raw codes behind the PCBA 'unknown' status decision: no display label exists in this payload."
+  },
+  "result": [
+    {
+      "pcbaDataVoList": [
+        {
+          "demandBomVo": {
+            "modelSelectionFile": "",
+            "bomOrderWideDiscountPrice": 0,
+            "bomSn": "",
+            "qty": 5,
+            "bomItemSource": 0,
+            "modelSelectionType": 0,
+            "bomPrice": 0,
+            "discountPriceVersion": 0
+          },
+          "smtDetailVo": {
+            "singleOrDoubleTechnique": 1
+          },
+          "demandFileVoList": [
+            {
+              "fileName": "sensor-board-design.zip",
+              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-design.zip",
+              "fileType": 2
+            },
+            {
+              "fileName": "sensor-board-positions.csv",
+              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-positions.csv",
+              "fileType": 3
+            },
+            {
+              "fileName": "sensor-board-bom.csv",
+              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-bom.csv",
+              "fileType": 1
+            }
+          ],
+          "buyBom": 1,
+          "demandPcbaId": "9100002"
+        }
+      ],
+      "referer": 5,
+      "demandEqStatus": 0,
+      "isSourceDemand": 0,
+      "memo": "",
+      "demandSupplementStatus": 0,
+      "productName": "传感器板 PCBA",
+      "quoteStatus": 0,
+      "demandType": 1,
+      "isReturnOrder": false,
+      "demandSampleStatus": 0,
+      "demandId": "9100001",
+      "demandSn": "BA12605182339",
+      "payType": 1,
+      "demandMaterialsExceptionStatus": 1,
+      "demandEqCreateTime": "2026-05-18 11:30:00",
+      "mailingType": 0,
+      "demandMaterialsNumber": 1,
+      "isProjectCust": 0,
+      "demandStatus": 99,
+      "orderPriceTotal": 560.5,
+      "payablePrice": 560.5,
+      "externalOrderSn": "",
+      "isDevelopOrder": 0,
+      "originalOrderPriceTotal": 560.5,
+      "isAfterSales": false,
+      "createTime": "2026-05-18 10:20:21",
+      "goodsPrice": 560.5,
+      "qty": 5,
+      "reviewStatus": 0,
+      "payStatus": 0
+    }
+  ],
+  "errInfo": "",
+  "page": {
+    "total": 1,
+    "pages": 1,
+    "counted": true,
+    "pageSize": 10,
+    "pageNum": 1
+  },
+  "retCode": 0,
+  "retMsg": ""
+}
