@@ -209,6 +209,9 @@ importers:
       '@huaqiu/dsh-plugin-utils':
         specifier: workspace:*
         version: link:../dsh-plugin-utils
+      zod:
+        specifier: 4.4.3
+        version: 4.4.3
     devDependencies:
       '@huaqiu/ecad-renderer':
         specifier: 0.2.6

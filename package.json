@@ -25,7 +25,8 @@
     "launch-dsh:standalone": "node scripts/launch-dsh-standalone.mjs",
     "link-plugins:kicad": "node scripts/link-plugins-kicad.mjs",
     "unlink-plugins:kicad": "node scripts/link-plugins-kicad.mjs --unlink",
-    "plugin-status:kicad": "node scripts/link-plugins-kicad.mjs --status"
+    "plugin-status:kicad": "node scripts/link-plugins-kicad.mjs --status",
+    "discover:orders": "node scripts/huaqiu-order-discovery.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
