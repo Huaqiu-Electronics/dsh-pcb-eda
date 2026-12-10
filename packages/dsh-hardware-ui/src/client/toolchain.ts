@@ -22,8 +22,8 @@
 import { COPY } from './copy.js'
 import { messageOf } from './transport.js'
 import {
-  browseToolchain, cancelToolchain, installToolchain, loadToolchainStatus,
-  saveToolchain, startToolchainDiscovery, validateToolchain,
+  acceptToolchainSetupRequest, browseToolchain, cancelToolchain, installToolchain,
+  loadToolchainSetupRequest, loadToolchainStatus, saveToolchain, startToolchainDiscovery, validateToolchain,
 } from './transport.js'
 
 export type ToolchainId = 'kicad' | 'solidcraft'
@@ -87,10 +87,26 @@ export interface ToolchainPicker {
   readonly refreshing: boolean
 }
 
+/**
+ * The installer's hardware-environment request (`docs/tasks/more-robust-way.md`).
+ *
+ * Only `remaining` is actionable: the installer names components, the Host says
+ * which of them are still missing, and the page opens for those. A request is
+ * never proof that anything is installed.
+ */
+export interface SetupRequestView {
+  readonly state: 'none' | 'pending' | 'rejected'
+  readonly components?: readonly ToolchainId[]
+  readonly remaining?: readonly ToolchainId[]
+  readonly requestedAt?: string
+  readonly error?: { readonly code: string; readonly message: string }
+}
+
 /** Everything both surfaces need, from one poll. */
 export interface ToolchainStatus {
   readonly kicad: ToolStatus
   readonly solidcraft: ToolStatus
+  readonly setupRequest: SetupRequestView
   readonly manifest:
     | { readonly state: 'unknown' | 'loading' }
     | { readonly state: 'ready'; readonly schemaVersion: number; readonly url: string }
@@ -192,7 +208,7 @@ export interface ToolchainSnapshot {
   readonly picker?: ToolchainPicker
 }
 
-/** The Host calls the controller needs; injectable so tests need no HTTP. */
+/** Transport surface the controller needs; injectable so tests need no HTTP. */
 export interface ToolchainTransport {
   status(jobIds?: readonly string[]): Promise<ToolchainStatus>
   validate(tool: ToolchainId, path: string): Promise<ValidationOutcome>
@@ -201,6 +217,9 @@ export interface ToolchainTransport {
   install(tool: ToolchainId): Promise<InstallJob | undefined>
   cancel(id: string): Promise<boolean>
   discover(tool?: ToolchainId): Promise<void>
+  acceptSetupRequest(): Promise<boolean>
+  /** The handoff alone, for the idle beat (no toolchain probing on the Host). */
+  setupRequest(): Promise<SetupRequestView>
 }
 
 /** Real transport: the plugin's own route prefix, via `transport.ts`. */
@@ -212,12 +231,23 @@ export const HOST_TRANSPORT: ToolchainTransport = {
   install: tool => installToolchain(tool),
   cancel: id => cancelToolchain(id),
   discover: tool => startToolchainDiscovery(tool),
+  acceptSetupRequest: () => acceptToolchainSetupRequest(),
+  setupRequest: () => loadToolchainSetupRequest(),
 }
 
 /** How long one toast stays before it fades on its own. */
 const TOAST_MS = 7000
 /** Poll cadence while a job or a discovery run is live. */
 const POLL_MS = 700
+/**
+ * Idle cadence for the installer handoff.
+ *
+ * The request is written by another process while this window is already open,
+ * and nothing in the page changes when that happens — so a slow beat is the only
+ * way the news can arrive. It asks the Host for the handoff alone, which is one
+ * stat, and only a changed answer costs a full status poll.
+ */
+export const SETUP_REQUEST_BEAT_MS = 30_000
 /** How long a typed path must settle before its validity is asked of the Host. */
 const CHECK_MS = 500
 /** How long the "saved" badge stays on a card after the Host accepted the write. */
@@ -257,15 +287,53 @@ export function jobPercent(job: InstallJob | undefined): number | undefined {
   return Math.min(100, Math.round((job.received / job.total) * 100))
 }
 
-/** Both tools configured and validated — the condition that ends the nudges. */
-export function setupComplete(status: ToolchainStatus | undefined): boolean {
-  return status?.kicad.state === 'configured' && status.solidcraft.state === 'configured'
+/**
+ * Availability of each tool, as the Host validated it.
+ *
+ * The only honest source of "is this installed", and the only thing first-launch
+ * behaviour may branch on. Onboarding disposition (`toolchainSetup`) is a
+ * separate fact and is never derived from this, nor the other way round.
+ * @param status - last status the Host reported, if any.
+ * @returns per-tool availability; false before the first answer.
+ */
+export function toolchainAvailability(status: ToolchainStatus | undefined): Readonly<Record<ToolchainId, boolean>> {
+  return {
+    kicad: status?.kicad.state === 'configured',
+    solidcraft: status?.solidcraft.state === 'configured',
+  }
 }
 
-/** True while any tool still needs the user (§10.4 sidebar dot). */
+/**
+ * Both tools are installed and validated.
+ *
+ * Availability only — *not* "the wizard has been answered", and not a condition
+ * any flow may force the user to reach: SolidCraft is optional, and a user who
+ * skipped it in the installer or in Settings stays skipped
+ * (`docs/tasks/more-robust-way.md` §4).
+ */
+export function setupComplete(status: ToolchainStatus | undefined): boolean {
+  const available = toolchainAvailability(status)
+  return available.kicad && available.solidcraft
+}
+
+/** True while any tool is missing; drives the sidebar dot, never a modal (§10.4). */
 export function setupIncomplete(status: ToolchainStatus | undefined): boolean {
   if (status === undefined) return false
-  return status.kicad.state !== 'configured' || status.solidcraft.state !== 'configured'
+  const available = toolchainAvailability(status)
+  return !available.kicad || !available.solidcraft
+}
+
+/** The installer left a request this page still has work for. */
+export function pendingSetupRequest(status: ToolchainStatus | undefined): SetupRequestView | undefined {
+  const request = status?.setupRequest
+  if (request === undefined || request.state !== 'pending') return undefined
+  return request
+}
+
+/** A request whose components the Host already resolves: nothing left to do. */
+export function setupRequestSatisfied(status: ToolchainStatus | undefined): boolean {
+  const request = pendingSetupRequest(status)
+  return request !== undefined && (request.remaining?.length ?? 0) === 0
 }
 
 /** One status line for the sidebar indicator's tooltip. */
@@ -316,6 +384,8 @@ export class ToolchainController {
   private capabilitySignature = ''
   private toastSeq = 0
   private timer?: ReturnType<typeof setTimeout>
+  /** The idle handoff beat (see {@link SETUP_REQUEST_BEAT_MS}). */
+  private beat?: ReturnType<typeof setTimeout>
   private readonly timers = new Map<number, ReturnType<typeof setTimeout>>()
   private stopped = false
   private started = false
@@ -378,6 +448,7 @@ export class ToolchainController {
     this.started = true
     void this.refresh()
     void this.transport.discover().catch(() => { /* discovery failure is a state, not an error */ })
+    this.scheduleSetupRequestBeat()
   }
 
   /** Stop polling and drop timers (plugin unload). */
@@ -385,6 +456,8 @@ export class ToolchainController {
     this.stopped = true
     if (this.timer !== undefined) clearTimeout(this.timer)
     this.timer = undefined
+    if (this.beat !== undefined) clearTimeout(this.beat)
+    this.beat = undefined
     for (const timer of this.timers.values()) clearTimeout(timer)
     this.timers.clear()
     for (const timer of this.checkTimers.values()) clearTimeout(timer)
@@ -393,6 +466,43 @@ export class ToolchainController {
     this.confirmTimers.clear()
     this.listeners.clear()
     this.capabilityListeners.clear()
+  }
+
+  /** Signature of the last handoff the client acted on (`state:components:time`). */
+  private requestSignature = ''
+
+  /** One slow beat, re-armed by its own answer. */
+  private scheduleSetupRequestBeat(): void {
+    if (this.stopped) return
+    if (this.beat !== undefined) clearTimeout(this.beat)
+    this.beat = setTimeout(() => {
+      this.beat = undefined
+      void this.checkSetupRequest()
+    }, SETUP_REQUEST_BEAT_MS)
+  }
+
+  /**
+   * Notice a handoff written while this window is already open.
+   *
+   * The installer launches a second process, which hands the lock back and quits;
+   * the only trace left for this process is the request file, so the page has to
+   * ask. A changed answer pulls the full status, which is what decides `remaining`
+   * and lets the onboarding step open.
+   */
+  async checkSetupRequest(): Promise<void> {
+    if (this.stopped) return
+    try {
+      const request = await this.transport.setupRequest()
+      if (this.stopped) return
+      const signature = `${request.state}:${(request.components ?? []).join(',')}:${request.requestedAt ?? ''}`
+      if (signature !== this.requestSignature) {
+        this.requestSignature = signature
+        if (request.state !== 'none') await this.refresh()
+      }
+    } catch {
+      // A Host that cannot answer is a state the next beat re-asks about.
+    }
+    this.scheduleSetupRequestBeat()
   }
 
   /** Read the Host status, asking about every job a card is watching. */
@@ -418,6 +528,9 @@ export class ToolchainController {
         if (solidcraft !== undefined) checks.solidcraft = { state: 'valid', installPath: solidcraft }
       }
       this.set({ status, loading: false, error: undefined, drafts, jobs, checks })
+      // Adopt the handoff the status carried, so the idle beat does not treat a
+      // request this poll already answered as news and poll again.
+      this.requestSignature = `${status.setupRequest.state}:${(status.setupRequest.components ?? []).join(',')}:${status.setupRequest.requestedAt ?? ''}`
       for (const job of Object.values(jobs)) {
         if (job !== undefined) this.noteJob(job)
       }
@@ -558,9 +671,28 @@ export class ToolchainController {
     }
   }
 
-  /** Stop a running download or extraction. */
-  async cancel(id: string): Promise<void> {
+  /**
+   * Accept the installer's handoff, once the setup page owns it.
+   *
+   * Called after the page has opened with the requested selection, never before:
+   * a request that was never accepted stays on disk and is delivered again, which
+   * is also the recovery path when the first launch fails (§3 of the revised
+   * design). A failed accept is not worth a modal — the next poll re-offers it.
+   * @returns true when the Host consumed a pending request.
+   */
+  async acceptSetupRequest(): Promise<boolean> {
     try {
+      const accepted = await this.transport.acceptSetupRequest()
+      if (accepted) await this.refresh()
+      return accepted
+    } catch (error) {
+      this.toast('warn', messageOf(error))
+      return false
+    }
+  }
+
+  /** Stop a running download or extraction. */
+  async cancel(id: string): Promise<void> {    try {
       await this.transport.cancel(id)
     } catch (error) {
       this.toast('error', messageOf(error))

@@ -4,7 +4,7 @@ import type {
   DiscoveryInfo, HardwareProjectInfo, InstallationsInfo, NativeApplication,
 } from './model.js'
 import type {
-  BrowseOutcome, InstallJob, ToolchainId, ToolchainStatus, ToolSource, ValidationOutcome,
+  BrowseOutcome, InstallJob, SetupRequestView, ToolchainId, ToolchainStatus, ToolSource, ValidationOutcome,
 } from './toolchain.js'
 
 const PREFIX = '/api/v1/hardware'
@@ -372,5 +372,33 @@ export async function startToolchainDiscovery(tool?: ToolchainId): Promise<void>
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(tool === undefined ? {} : { tool }),
   })
+}
+
+/**
+ * Read only the installer's handoff (`/toolchain/setup-request`).
+ *
+ * Cheap enough for an idle beat: the Host answers from one stat, without
+ * resolving either toolchain. A pending answer is the client's cue to take the
+ * full status (which is what derives `remaining`).
+ */
+export async function loadToolchainSetupRequest(): Promise<SetupRequestView> {
+  const body = await request<{ readonly setupRequest: SetupRequestView }>('/toolchain/setup-request')
+  return body.setupRequest
+}
+
+/**
+ * Consume the installer's hardware-environment handoff.
+ *
+ * The request itself arrives inside the status poll, so this call carries no
+ * payload: it is the acknowledgement that the page opened with that selection,
+ * and the only write that deletes the file (§3 step 6).
+ */
+export async function acceptToolchainSetupRequest(): Promise<boolean> {
+  const body = await request<{ readonly accepted?: boolean }>('/toolchain/setup-request/accept', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  return body.accepted === true
 }
 

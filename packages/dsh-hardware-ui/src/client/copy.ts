@@ -320,6 +320,8 @@ export const COPY = {
     get title(): string { return translateCopy('wizard.title') },
     get badge(): string { return translateCopy('wizard.badge') },
     get lead(): string { return translateCopy('wizard.lead') },
+    /** Lead line when the Windows installer opened this page for a chosen component set. */
+    requestLead: (components: string): string => translateCopy('wizard.requestLead', { components }),
     get callout(): string { return translateCopy('wizard.callout') },
     get kicadTitle(): string { return translateCopy('wizard.kicadName') },
     get kicadChip(): string { return translateCopy('wizard.kicadChip') },

@@ -21,6 +21,10 @@ import {
 } from './discovery.js'
 import { ToolchainInstaller, type InstallJobSnapshot, type InstallOutcome } from './install.js'
 import { fetchManifest, MANIFEST_URL, type ManifestEntry, type ManifestFailure, type ToolchainManifest } from './manifest.js'
+import {
+  remainingComponents, SetupRequestSource, setupRequestPath,
+  type SetupRequestRead, type SetupRequestStatus,
+} from './setup-request.js'
 import { SOLIDCRAFT_INPUT_FORMATS } from '../solidcraft-inputs.js'
 import {
   canonicalPath, installationRootOf, label, normalizeVersion, resolveToolchain,
@@ -83,6 +87,12 @@ export interface ToolStatus {
 export interface ToolchainStatus {
   readonly kicad: ToolStatus
   readonly solidcraft: ToolStatus
+  /**
+   * The Windows installer's hardware-environment request, when one is waiting
+   * (§3 of `docs/tasks/more-robust-way.md`). Deliberately *not* installation
+   * state: `remaining` is derived from the live availability above.
+   */
+  readonly setupRequest: SetupRequestStatus
   readonly manifest:
     | { readonly state: 'unknown' | 'loading' }
     | { readonly state: 'ready'; readonly schemaVersion: number; readonly url: string }
@@ -137,6 +147,13 @@ export interface ToolchainManagerOptions {
   /** Plugin-level native file dialog (overridable for tests). */
   readonly pickFile?: (request: Parameters<typeof pickFile>[0], internals: { signal?: AbortSignal }) => Promise<PickFileResult>
   readonly discoveryInternals?: DiscoveryInternals
+  /**
+   * Handoff file the Windows installer writes. Defaults to the product home's
+   * `toolchain-setup-request.json`; tests point it at a scratch directory.
+   */
+  readonly setupRequestPath?: string
+  /** Watch the handoff directory for a request delivered to an already-running DSH. */
+  readonly watchSetupRequest?: boolean
   readonly now?: () => number
 }
 
@@ -188,6 +205,8 @@ export class ToolchainManager {
   private readonly env: Readonly<Record<string, string | undefined>>
   private readonly home: string
   private readonly now: () => number
+  /** The installer's handoff, watched for the life of the capability. */
+  private readonly setupRequests: SetupRequestSource
   private readonly probeCache = new Map<string, { readonly at: number; readonly version?: string }>()
   private readonly discovery: Record<ToolchainId, ToolDiscovery>
   private readonly discovering = new Set<ToolchainId>()
@@ -206,10 +225,22 @@ export class ToolchainManager {
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       now: this.now,
     })
+    this.setupRequests = new SetupRequestSource({
+      path: options.setupRequestPath ?? setupRequestPath(this.env, this.home),
+      ...(options.watchSetupRequest === undefined ? {} : { watchFile: options.watchSetupRequest }),
+    })
     this.discovery = {
       kicad: { tool: 'kicad', state: 'idle', candidates: [] },
       solidcraft: { tool: 'solidcraft', state: 'idle', candidates: [] },
     }
+    // Delivery has to work for a second launch into an already-running DSH, so
+    // the handoff is watched from mount time rather than read once at startup.
+    this.setupRequests.start()
+  }
+
+  /** Release the handoff watcher (plugin unload). */
+  dispose(): void {
+    this.setupRequests.dispose()
   }
 
   /** The per-user root this capability installs into, for diagnostics. */
@@ -316,12 +347,63 @@ export class ToolchainManager {
     return {
       kicad,
       solidcraft,
+      // The pending set is decided here, against the availability the same poll
+      // reports: a component the Host already resolves never becomes "missing"
+      // merely because the installer named it.
+      setupRequest: this.setupRequestStatus({
+        kicad: kicad.state === 'configured',
+        solidcraft: solidcraft.state === 'configured',
+      }),
       manifest,
       target: { platform: this.platform, arch: this.arch, downloadsSupported },
       official: OFFICIAL_DOWNLOAD_PAGES,
       ...(jobs.length === 0 ? {} : { jobs }),
       ...(jobs.length === 0 ? {} : { job: jobs[0] }),
     }
+  }
+
+  /**
+   * The handoff as the client should see it.
+   *
+   * Re-read on every status poll (a stat, not a parse) so a request written by
+   * the installer while the window is already open is picked up even if the
+   * native watcher missed it.
+   */
+  private setupRequestStatus(available?: Readonly<Record<ToolchainId, boolean>>): SetupRequestStatus {
+    this.setupRequests.refresh()
+    const read: SetupRequestRead = this.setupRequests.current()
+    if (read.state === 'none') return { state: 'none' }
+    if (read.state === 'rejected') {
+      return { state: 'rejected', error: { code: read.code, message: read.message } }
+    }
+    return {
+      state: 'pending',
+      components: read.request.components,
+      // `remaining` costs a probe of both toolchains, so the cheap watch below
+      // omits it; the client asks for the full status once it sees a request.
+      ...(available === undefined ? {} : { remaining: remainingComponents(read.request, available) }),
+      ...(read.request.requestedAt === undefined ? {} : { requestedAt: read.request.requestedAt }),
+    }
+  }
+
+  /**
+   * The handoff alone, without resolving either toolchain.
+   *
+   * This is what an idle window polls to learn that the installer asked for
+   * something — a stat and a small JSON body, not two version probes. Deriving
+   * `remaining` is the full status's job, which the client requests next.
+   * @returns the request state, without `remaining`.
+   */
+  setupRequestOnly(): SetupRequestStatus {
+    return this.setupRequestStatus()
+  }
+
+  /**
+   * Consume the installer's request, once its page has accepted it (§3 step 6).
+   * @returns true when a pending request was deleted.
+   */
+  acceptSetupRequest(): boolean {
+    return this.setupRequests.accept()
   }
 
   /** Manifest projection for the status poll. */

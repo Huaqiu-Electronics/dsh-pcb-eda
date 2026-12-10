@@ -115,6 +115,12 @@ async function handleToolchain(
     sendJson(res, 200, { ok: true, ...await manager.capabilities() })
     return true
   }
+  if (req.method === 'GET' && route === '/setup-request') {
+    // Cheap watch for an idle window: the installer writes the request while the
+    // application is already running, and only a poll can carry that news.
+    sendJson(res, 200, { ok: true, setupRequest: manager.setupRequestOnly() })
+    return true
+  }
   if (req.method === 'GET' && route === '/job') {
     const id = asString(url.searchParams.get('id') ?? undefined)
     const job = id === undefined ? undefined : manager.job(id)
@@ -181,6 +187,13 @@ async function handleToolchain(
     const tool = body.tool === undefined ? undefined : toolOf(body.tool)
     if (body.tool !== undefined && tool === undefined) return badRequest('tool must be kicad or solidcraft')
     sendJson(res, 200, { ok: true, ...manager.startDiscovery(tool) })
+    return true
+  }
+  if (route === '/setup-request/accept') {
+    // Consuming the installer's handoff is the client's acknowledgement that the
+    // setup page opened with the requested selection (§3 step 6). The status poll
+    // carries the request itself, so there is no GET counterpart to keep in sync.
+    sendJson(res, 200, { ok: true, accepted: manager.acceptSetupRequest() })
     return true
   }
   badRequest(`unknown toolchain route ${route}`)

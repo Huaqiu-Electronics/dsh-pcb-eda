@@ -34,7 +34,8 @@ import { COPY } from './copy.js'
 import type { ConfigFormLike, HardwareInstallationConfig } from './model.js'
 import { ToolchainCard, TOOLCHAIN_ICONS } from './toolchain-view.js'
 import {
-  jobRunning, setupComplete, type ToolchainController, type ToolchainId, type ToolchainSnapshot, type ToolchainStatus,
+  jobRunning, pendingSetupRequest, setupComplete,
+  type SetupRequestView, type ToolchainController, type ToolchainId, type ToolchainSnapshot, type ToolchainStatus,
 } from './toolchain.js'
 import { buttonStyle, C, disabled, MUTED, R } from './theme.js'
 
@@ -67,7 +68,9 @@ export type OnboardingPhase =
   | 'open'
   /** Both tools already validate: complete silently, no modal. */
   | 'configured'
-  /** Previously completed or skipped: stay away. */
+  /** An installer request whose components are all available: consume it, paint nothing. */
+  | 'satisfied'
+  /** Previously completed, skipped or never requested: stay away. */
   | 'dismissed'
 
 /**
@@ -75,26 +78,43 @@ export type OnboardingPhase =
  *
  * The regression this guards is the flash: the previous panel-mounted wizard
  * decided on initial `loading`/`undefined` values and appeared before the status
- * was known. Here `waiting` renders null, and only a definite "incomplete"
- * answer yields `open`.
+ * was known. Here `waiting` renders null, and only a definite answer yields a
+ * decision.
+ *
+ * Two independent facts feed that decision, and they are never conflated
+ * (`docs/tasks/more-robust-way.md` §4):
+ *   - **Onboarding disposition** (`toolchainSetup`) records what the user said
+ *     when asked. `complete` and `deferred` both mean "never interrupt again".
+ *   - **Availability** is what the Host validated. A missing tool after a normal
+ *     first launch is guidance — the sidebar dot and Settings — never a blocking
+ *     wizard.
+ *
+ * The installer's handoff is the one thing that outranks both: it is an explicit
+ * request to open this page, made in a different window, and it is honoured even
+ * for a profile that dismissed onboarding earlier. It is answered with the
+ * components the Host has not already resolved, so a handoff never reinstalls
+ * what is there.
  */
 export function onboardingPhase(input: {
   readonly hasController: boolean
   readonly status?: ToolchainStatus
   readonly loading: boolean
   readonly setup?: string
+  /** Re-opened from the launcher rather than offered on first run. */
+  readonly explicit?: boolean
 }): OnboardingPhase {
   if (!input.hasController) return 'no-controller'
-  // `toolchainSetup` is the only record of what the first-run step was told:
-  // `complete` and `deferred` both mean "never interrupt again". The old
-  // `onboardingComplete` boolean is deliberately not honoured — this product is
-  // still in internal test, and one source of truth is worth more than the
-  // compatibility. A profile that only carries the legacy flag is treated as
-  // unanswered.
-  if (input.setup === 'complete' || input.setup === 'deferred') return 'dismissed'
+  // The pending set is computed by the Host against live availability, so the
+  // decision waits for the first status rather than assuming "everything".
   if (input.status === undefined || input.loading) return 'waiting'
+  const request = input.status.setupRequest
+  if (request.state === 'pending') {
+    return (request.remaining?.length ?? 0) === 0 ? 'satisfied' : 'open'
+  }
+  if (input.explicit === true) return 'open'
+  if (input.setup === 'complete' || input.setup === 'deferred') return 'dismissed'
   if (setupComplete(input.status)) return 'configured'
-  return 'open'
+  return 'dismissed'
 }
 
 /**
@@ -221,11 +241,17 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
     controller === undefined ? emptySnapshot : controller.getSnapshot,
   )
   const autoCompleted = useRef(false)
+  const requestHandled = useRef(false)
+  /** The page stays on screen until the user ends it, whatever the poll says next. */
+  const [latched, setLatched] = useState(false)
+  /** Components the installer asked for; kept for the header after the handoff is consumed. */
+  const [requested, setRequested] = useState<readonly ToolchainId[]>([])
   const phase = onboardingPhase({
     hasController: controller !== undefined,
     ...(snapshot.status === undefined ? {} : { status: snapshot.status }),
     loading: snapshot.loading,
     ...(value?.toolchainSetup === undefined ? {} : { setup: value.toolchainSetup }),
+    ...(props.explicit === undefined ? {} : { explicit: props.explicit }),
   })
 
   const persist = async (patch: Partial<HardwareInstallationConfig>): Promise<void> => {
@@ -234,18 +260,61 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
     }
   }
 
+  const complete = props.complete
+
+  // A request whose components the Host already resolves asks for nothing: it is
+  // accepted and answered silently, so it is not delivered on the next launch
+  // either (§3 step 4/6).
+  useEffect(() => {
+    if (phase !== 'satisfied' || controller === undefined) return
+    void (async () => {
+      await persist({ toolchainSetup: 'complete' })
+      await controller.acceptSetupRequest()
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase])
+
   // §4.7: both tools configured means the step has nothing left to ask, so it
   // completes itself the moment the Host confirms — the user never sees a
   // redundant "Save & Get Started".
-  const complete = props.complete
   useEffect(() => {
     if (phase !== 'configured' || autoCompleted.current) return
     autoCompleted.current = true
+    setLatched(false)
     void persist({ toolchainSetup: 'complete' }).then(() => complete?.())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase])
 
-  if (phase !== 'open' || controller === undefined) return null
+  useEffect(() => {
+    if (phase === 'open') setLatched(true)
+  }, [phase])
+
+  /**
+   * The installer's request, answered by the existing page.
+   *
+   * The installer already asked which components the user wants, so this profile
+   * has answered onboarding: it is recorded as complete before anything else, and
+   * the handoff is consumed before the first download starts. Only the components
+   * the Host still reports as missing are started — never a reinstall of one that
+   * was detected. Each card owns its own progress, cancellation and failure, so a
+   * failure in one component leaves the other's run untouched.
+   */
+  useEffect(() => {
+    if (phase !== 'open' || controller === undefined || requestHandled.current) return
+    const request = pendingSetupRequest(controller.getSnapshot().status)
+    if (request === undefined) return
+    requestHandled.current = true
+    setRequested(request.components ?? [])
+    void (async () => {
+      await persist({ toolchainSetup: 'complete' })
+      await controller.acceptSetupRequest()
+      for (const tool of request.remaining ?? []) await controller.install(tool)
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase])
+
+  const visible = phase === 'open' || (latched && phase === 'dismissed')
+  if (!visible || controller === undefined) return null
 
   const skip = async (): Promise<void> => {
     await persist({ toolchainSetup: 'deferred' })
@@ -273,6 +342,13 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
   // *not* "everything is configured" — SolidCraft is optional, and a disabled
   // primary button with no other way to submit was a dead end.
   const ready = saveReady(snapshot)
+
+  // Opened by the installer: say so, instead of pretending this is first run.
+  const lead = requested.length === 0
+    ? COPY.wizard.lead
+    : COPY.wizard.requestLead(requested
+      .map(id => (id === 'kicad' ? COPY.wizard.kicadTitle : COPY.wizard.solidcraftTitle))
+      .join(' · '))
 
   return createElement(
     'div',
@@ -325,7 +401,7 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
                 },
               }, COPY.wizard.badge),
             ),
-            createElement('p', { style: { ...MUTED, margin: 0, lineHeight: 1.5 } }, COPY.wizard.lead),
+            createElement('p', { style: { ...MUTED, margin: 0, lineHeight: 1.5 } }, lead),
           ),
         ),
         createElement('button', {

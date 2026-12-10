@@ -1,5 +1,15 @@
 # Implementation Specification: Install KiCad and SolidCraft from the DSH Desktop Installer
 
+> **Superseded in part.** The installation flow described here (installer detects,
+> downloads, extracts and reports toolchain progress) was replaced by
+> [`more-robust-way.md`](./more-robust-way.md): the installer now owns intent only
+> — it collects the selection, writes a versioned handoff and launches the app,
+> and the existing Hardware Environment page does the provisioning. The sections
+> below that describe NSIS-side toolchain work (§2.1 provisioning, §10 progress,
+> the provisioner CLI boundary) are historical. What is implemented:
+> `hardware-artifacts/src/toolchain/setup-request.ts` (handoff reader) and
+> `deepseek-harness/apps/desktop/installer/handoff.nsh` (writer).
+
 **Repositories**
 - Upstream desktop: `deepseek-ai/deepseek-harness`
 - Huaqiu toolchain integration: `Huaqiu-Electronics/dsh-pcb-eda`

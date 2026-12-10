@@ -349,47 +349,80 @@ describe('product store', () => {
  *
  * The step also moved from the right panel to `settings.onboarding`, so its
  * gate now reads the Host toolchain status instead of the config form.
+ *
+ * Revised behaviour (`docs/tasks/more-robust-way.md` §4): availability and
+ * onboarding disposition are separate facts, a missing toolchain is guidance
+ * rather than a gate, and the only thing that may open this page on its own is
+ * the installer's handoff.
  */
 describe('first-run onboarding gating', () => {
   const status = (
     kicad: 'configured' | 'unconfigured',
     solidcraft: 'configured' | 'unconfigured',
+    request: ToolchainStatus['setupRequest'] = { state: 'none' },
   ): ToolchainStatus => ({
     kicad: { tool: 'kicad', state: kicad, discovery: { tool: 'kicad', state: 'done', candidates: [] } },
     solidcraft: { tool: 'solidcraft', state: solidcraft, discovery: { tool: 'solidcraft', state: 'done', candidates: [] } },
+    setupRequest: request,
     manifest: { state: 'ready', schemaVersion: 1, url: 'https://example.test/agent-toolchains.json' },
     target: { platform: 'win32', arch: 'x64', downloadsSupported: true },
     official: { kicad: 'https://www.kicad.org/download/', solidcraft: 'https://example.test/' },
   })
   const firstRun = { hasController: true, status: status('unconfigured', 'unconfigured'), loading: false }
 
-  it('opens on a genuine first run', () => {
-    expect(onboardingPhase(firstRun)).toBe('open')
+  it('never blocks a first launch on a missing toolchain', () => {
+    // All four availability combinations open the workspace: KiCad's own setup
+    // guidance is the sidebar dot and Settings, not a modal.
+    expect(onboardingPhase(firstRun)).toBe('dismissed')
+    expect(onboardingPhase({ ...firstRun, status: status('configured', 'unconfigured') })).toBe('dismissed')
+    expect(onboardingPhase({ ...firstRun, status: status('unconfigured', 'configured') })).toBe('dismissed')
+  })
+
+  it('opens for the installer handoff, which outranks a dismissed first run', () => {
+    const request: ToolchainStatus['setupRequest'] = {
+      state: 'pending', components: ['kicad', 'solidcraft'], remaining: ['solidcraft'],
+    }
+    expect(onboardingPhase({ ...firstRun, setup: 'deferred', status: status('configured', 'unconfigured', request) })).toBe('open')
+  })
+
+  it('accepts a handoff whose components are all installed without painting', () => {
+    const satisfied: ToolchainStatus['setupRequest'] = {
+      state: 'pending', components: ['kicad', 'solidcraft'], remaining: [],
+    }
+    expect(onboardingPhase({ ...firstRun, status: status('configured', 'configured', satisfied) })).toBe('satisfied')
+  })
+
+  it('opens when the user reopens it from the launcher', () => {
+    expect(onboardingPhase({ ...firstRun, explicit: true })).toBe('open')
+    expect(onboardingPhase({ ...firstRun, explicit: true, setup: 'complete' })).toBe('open')
   })
 
   it('mounts nothing while the host status is still in flight', () => {
     expect(onboardingPhase({ ...firstRun, status: undefined })).toBe('waiting')
     expect(onboardingPhase({ ...firstRun, loading: true })).toBe('waiting')
+    // Even a handoff waits for the availability it is decided against.
+    expect(onboardingPhase({
+      ...firstRun,
+      loading: true,
+      status: status('unconfigured', 'unconfigured', { state: 'pending', components: ['kicad'], remaining: ['kicad'] }),
+    })).toBe('waiting')
   })
 
   it('stays shut once the user completed or skipped it', () => {
-    expect(onboardingPhase({ ...firstRun, status: undefined, setup: 'complete' })).toBe('dismissed')
-    expect(onboardingPhase({ ...firstRun, status: undefined, setup: 'deferred' })).toBe('dismissed')
+    expect(onboardingPhase({ ...firstRun, status: undefined, setup: 'complete' })).toBe('waiting')
+    expect(onboardingPhase({ ...firstRun, setup: 'complete' })).toBe('dismissed')
+    expect(onboardingPhase({ ...firstRun, setup: 'deferred' })).toBe('dismissed')
   })
 
   it('does not honour the dropped legacy boolean', () => {
     // `onboardingComplete` no longer exists: a profile that only carries it is
-    // unanswered, so the step still asks instead of silently assuming consent.
-    const legacy = { hasController: true, loading: false, status: undefined, onboardingComplete: true } as unknown as Parameters<typeof onboardingPhase>[0]
-    expect(onboardingPhase(legacy)).toBe('waiting')
+    // unanswered, and an unanswered first run is not a reason to interrupt.
+    const legacy = { hasController: true, loading: false, status: status('unconfigured', 'unconfigured'), onboardingComplete: true } as unknown as Parameters<typeof onboardingPhase>[0]
+    expect(onboardingPhase(legacy)).toBe('dismissed')
   })
 
-  it('never flashes on a machine whose toolchain already validates', () => {
+  it('completes itself, without a modal, on a machine whose toolchain already validates', () => {
     expect(onboardingPhase({ ...firstRun, status: status('configured', 'configured') })).toBe('configured')
-  })
-
-  it('still asks when only one of the two tools is configured', () => {
-    expect(onboardingPhase({ ...firstRun, status: status('configured', 'unconfigured') })).toBe('open')
   })
 
   it('renders nowhere without the shared controller', () => {
@@ -407,6 +440,7 @@ describe('wizard primary button readiness', () => {
   const status = (kicad: 'configured' | 'unconfigured'): ToolchainStatus => ({
     kicad: { tool: 'kicad', state: kicad, discovery: { tool: 'kicad', state: 'done', candidates: [] } },
     solidcraft: { tool: 'solidcraft', state: 'unconfigured', discovery: { tool: 'solidcraft', state: 'done', candidates: [] } },
+    setupRequest: { state: 'none' },
     manifest: { state: 'ready', schemaVersion: 1, url: 'https://example.test/agent-toolchains.json' },
     target: { platform: 'win32', arch: 'x64', downloadsSupported: true },
     official: { kicad: 'https://www.kicad.org/download/', solidcraft: 'https://example.test/' },

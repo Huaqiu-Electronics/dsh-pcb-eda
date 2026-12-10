@@ -7,8 +7,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  ToolchainController, jobPercent, jobRunning, setupComplete, setupIncomplete, setupSummary,
-  type InstallJob, type ToolchainStatus, type ToolchainTransport,
+  SETUP_REQUEST_BEAT_MS,
+  ToolchainController, jobPercent, jobRunning, pendingSetupRequest, setupComplete, setupIncomplete, setupRequestSatisfied, setupSummary,
+  toolchainAvailability,
+  type InstallJob, type SetupRequestView, type ToolchainStatus, type ToolchainTransport,
 } from '../src/client/toolchain.js'
 import { statusPill, discoveryLine } from '../src/client/toolchain-view.js'
 
@@ -29,6 +31,7 @@ function tool(
 function status(overrides: {
   kicad?: ToolchainStatus['kicad']
   solidcraft?: ToolchainStatus['solidcraft']
+  setupRequest?: ToolchainStatus['setupRequest']
   job?: InstallJob
   jobs?: readonly InstallJob[]
 } = {}): ToolchainStatus {
@@ -36,6 +39,7 @@ function status(overrides: {
   return {
     kicad: overrides.kicad ?? tool('kicad', 'configured', { version: '10.0.7', installPath: '/opt/kicad' }),
     solidcraft: overrides.solidcraft ?? tool('solidcraft', 'configured', { version: '0.49.1', installPath: '/opt/sc' }),
+    setupRequest: overrides.setupRequest ?? { state: 'none' },
     manifest: { state: 'ready', schemaVersion: 1, url: 'https://example.test/manifest.json' },
     target: { platform: 'win32', arch: 'x64', downloadsSupported: true },
     official: { kicad: 'https://www.kicad.org/download/', solidcraft: 'https://example.test/sc' },
@@ -54,6 +58,7 @@ function job(phase: InstallJob['phase'], extra: Partial<InstallJob> = {}): Insta
 /** A transport that answers from a script, and records what was asked. */
 function fakeTransport(script: {
   status?: ToolchainStatus | (() => ToolchainStatus)
+  setupRequest?: () => SetupRequestView
   save?: (tool: string, path: string) => { ok: boolean; error?: string; version?: string; installPath?: string }
   validate?: (tool: string, path: string) => { ok: boolean; error?: string; version?: string; installPath?: string }
 } = {}): ToolchainTransport & { readonly calls: string[] } {
@@ -74,6 +79,11 @@ function fakeTransport(script: {
     install: async () => { calls.push('install'); return job('download') },
     cancel: async id => { calls.push(`cancel:${id}`); return true },
     discover: async () => { calls.push('discover') },
+    acceptSetupRequest: async () => { calls.push('accept-setup-request'); return true },
+    setupRequest: async () => {
+      calls.push('setup-request')
+      return script.setupRequest?.() ?? { state: 'none' }
+    },
   }
 }
 
@@ -115,6 +125,29 @@ describe('toolchain status projections', () => {
     expect(setupComplete(status({ solidcraft: tool('solidcraft', 'unconfigured') }))).toBe(false)
     expect(setupSummary(status({ solidcraft: tool('solidcraft', 'unconfigured') })))
       .toContain('SolidCraft')
+  })
+
+  it('reports each tool independently, and never infers availability from the wizard flag', () => {
+    const oneMissing = status({ solidcraft: tool('solidcraft', 'unconfigured') })
+    expect(toolchainAvailability(oneMissing)).toEqual({ kicad: true, solidcraft: false })
+    // The sidebar dot is guidance; it is not a first-launch gate.
+    expect(setupIncomplete(oneMissing)).toBe(true)
+    expect(setupComplete(oneMissing)).toBe(false)
+  })
+
+  it('offers only the components the installer asked for and the host still lacks', () => {
+    const request = status({
+      solidcraft: tool('solidcraft', 'unconfigured'),
+      setupRequest: { state: 'pending', components: ['kicad', 'solidcraft'], remaining: ['solidcraft'] },
+    })
+    expect(pendingSetupRequest(request)?.remaining).toEqual(['solidcraft'])
+    expect(setupRequestSatisfied(request)).toBe(false)
+    // A request whose components all resolve is satisfied, not pending work.
+    const satisfied = status({
+      setupRequest: { state: 'pending', components: ['kicad', 'solidcraft'], remaining: [] },
+    })
+    expect(setupRequestSatisfied(satisfied)).toBe(true)
+    expect(pendingSetupRequest(status())).toBeUndefined()
   })
 
   it('derives percent from bytes when the host has no estimate', () => {
@@ -245,6 +278,84 @@ describe('toolchain controller', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('notices an installer handoff written while the window is already open', async () => {
+    // The reported scenario the idle beat exists for: the user launches the app,
+    // then runs the installer over it. The installer's second process writes the
+    // request, hands the single-instance lock back and quits — so no launch, no
+    // IPC and no poll tells this window anything. Only the beat asks.
+    vi.useFakeTimers()
+    try {
+      let pending = false
+      const request: SetupRequestView = { state: 'pending', components: ['kicad'], remaining: ['kicad'], requestedAt: '2026-01-01T00:00:00.000Z' }
+      const transport = fakeTransport({
+        status: () => status({
+          setupRequest: pending ? request : { state: 'none' },
+          kicad: tool('kicad', pending ? 'unconfigured' : 'configured', pending ? {} : { version: '10.0.7' }),
+        }),
+        setupRequest: () => (pending ? request : { state: 'none' }),
+      })
+      controller = new ToolchainController(transport, 1_000_000)
+      controller.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(pendingSetupRequest(controller.getSnapshot().status)).toBeUndefined()
+      const readsBefore = transport.calls.filter(call => call === 'status').length
+
+      // The file appears out of band; nothing in this process observed it.
+      pending = true
+      await vi.advanceTimersByTimeAsync(SETUP_REQUEST_BEAT_MS)
+
+      expect(transport.calls).toContain('setup-request')
+      // A changed answer pulls the full status, which is what decides `remaining`.
+      expect(transport.calls.filter(call => call === 'status').length).toBeGreaterThan(readsBefore)
+      expect(pendingSetupRequest(controller.getSnapshot().status)).toMatchObject({ state: 'pending', remaining: ['kicad'] })
+      // …and the beat is still armed, so a request that never landed is re-asked.
+      expect(transport.calls.filter(call => call === 'setup-request').length).toBeGreaterThanOrEqual(1)
+    } finally {
+      controller.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('a repeat beat with the same request does not churn the status', async () => {
+    vi.useFakeTimers()
+    try {
+      const request: SetupRequestView = { state: 'pending', components: ['solidcraft'], remaining: ['solidcraft'], requestedAt: '2026-01-01T00:00:00.000Z' }
+      const transport = fakeTransport({
+        status: () => status({ setupRequest: request }),
+        setupRequest: () => request,
+      })
+      controller = new ToolchainController(transport, 1_000_000)
+      controller.start()
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(SETUP_REQUEST_BEAT_MS)
+      const readsAfterFirstBeat = transport.calls.filter(call => call === 'status').length
+      // A request this client already adopted is not news on the next beat.
+      await vi.advanceTimersByTimeAsync(SETUP_REQUEST_BEAT_MS)
+      expect(transport.calls.filter(call => call === 'status').length).toBe(readsAfterFirstBeat)
+    } finally {
+      controller.stop()
+      vi.useRealTimers()
+    }
+  })
+
+  it('accepting the handoff consumes it and re-reads the status', async () => {
+    const transport = fakeTransport()
+    controller = new ToolchainController(transport, 1_000_000)
+    const accepted = await controller.acceptSetupRequest()
+    expect(accepted).toBe(true)
+    expect(transport.calls).toContain('accept-setup-request')
+    // The page accepted the request, so the next status must not offer it again.
+    expect(transport.calls).toContain('status')
+  })
+
+  it('an accept the host cannot do is a warning, and the request survives', async () => {
+    const transport = fakeTransport()
+    transport.acceptSetupRequest = async () => { throw new Error('EBUSY') }
+    controller = new ToolchainController(transport, 1_000_000)
+    expect(await controller.acceptSetupRequest()).toBe(false)
+    expect(controller.getSnapshot().toasts.at(-1)).toMatchObject({ tone: 'warn' })
   })
 
   it('typing a path asks the Host for its verdict instead of trusting the text', async () => {

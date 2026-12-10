@@ -65,8 +65,9 @@ export type { HardwareHandlerOptions, WorkspaceResolver } from './routes.js'
 export { ToolchainManager } from './toolchain/index.js'
 export type {
   InstallErrorCode, InstallJobSnapshot, InstallPhase, ManifestEntry, ManifestFailure,
-  ToolDiscovery, ToolStatus, ToolchainConfigPatch, ToolchainManagerOptions, ToolchainSettings,
-  ToolchainStatus, ToolchainId, ToolchainSource, ValidationOutcome,
+  SetupRequest, SetupRequestStatus, ToolDiscovery, ToolStatus, ToolchainConfigPatch,
+  ToolchainManagerOptions, ToolchainSettings, ToolchainStatus, ToolchainId, ToolchainSource,
+  ValidationOutcome,
 } from './toolchain/index.js'
 
 export const name = '@huaqiu/hardware-artifacts'
@@ -297,7 +298,10 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     persist: persistToolchain,
     pickFolder,
   })
-  ctx.effect(() => ctx.provide('hardwareToolchains', toolchains))
+  ctx.effect(() => {
+    ctx.provide('hardwareToolchains', toolchains)
+    return (): void => { toolchains.dispose() }
+  })
   // The manifest is resolved once at boot, off the first UI request (§4.2).
   ctx.effect(() => {
     void toolchains.loadManifest()?.catch(() => undefined)
