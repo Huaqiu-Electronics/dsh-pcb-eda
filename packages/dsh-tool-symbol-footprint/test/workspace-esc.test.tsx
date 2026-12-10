@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 /**
- * Regression guard: the workspace popup opened by our sidebar tool buttons
- * closes on Escape (in addition to backdrop-click).
+ * Regression guard: the generation workspace opened by our sidebar tool buttons
+ * renders in the central `main` panel (not a modal overlay) and closes on Escape.
  *
  * Drives the real `installWorkspace` path — mounts the two sidebar rows, opens
  * the footprint workspace by clicking the injected row, then dispatches a
- * window `keydown` Escape and asserts the overlay unmounts. The app module is
- * stubbed so no history fetch fires in jsdom.
+ * window `keydown` Escape and asserts the panel content unmounts. The app module
+ * is stubbed so no history fetch fires in jsdom.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, type ReactElement } from 'react'
@@ -60,11 +60,11 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-it('closes the workspace popup on Escape', () => {
+it('closes the workspace panel on Escape', () => {
   mountShell()
 
-  // installWorkspace registers the overlay through the (fake) slots and mounts
-  // the two sidebar rows.
+  // installWorkspace registers the central `main` panel through the (fake)
+  // slots and mounts the two sidebar rows.
   const registrations = new Map<string, unknown>()
   const ctx = {
     slots: {
@@ -78,13 +78,13 @@ it('closes the workspace popup on Escape', () => {
   }
   workspaceDispose = installWorkspace(ctx as never, undefined)
 
-  const Overlay = registrations.get('shell.overlay') as (() => ReactElement) | undefined
-  expect(Overlay).toBeTruthy()
+  const Panel = registrations.get('main') as (() => ReactElement) | undefined
+  expect(Panel).toBeTruthy()
 
   const container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  act(() => { root!.render(Overlay ? <Overlay /> : null) })
+  act(() => { root!.render(Panel ? <Panel /> : null) })
 
   // Closed initially.
   expect(document.body.querySelector('.cga-stub')).toBeNull()
@@ -94,11 +94,10 @@ it('closes the workspace popup on Escape', () => {
   expect(foot).toBeTruthy()
   act(() => { foot.click() })
   expect(document.body.querySelector('.cga-stub')).not.toBeNull()
-  // The popup is portalled beside the render container, not nested inside the
-  // frame's overlay layer (whose z-index 20 loses to the drawer sidebar at 71).
-  expect(container.querySelector('.cga-stub')).toBeNull()
+  // The workspace renders inside the main-panel mount, not a body portal.
+  expect(container.querySelector('.cga-stub')).not.toBeNull()
 
-  // Escape closes the popup.
+  // Escape closes the panel.
   act(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
   })
@@ -111,6 +110,55 @@ it('closes the workspace popup on Escape', () => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
   })
   expect(document.body.querySelector('.cga-stub')).not.toBeNull()
+})
+
+it('triggers the shared login dialog instead of opening when signed out', () => {
+  mountShell()
+  const openLoginDialog = vi.fn().mockResolvedValue(undefined)
+  const login = vi.fn().mockResolvedValue(undefined)
+  const auth = { isAuthenticated: () => false, openLoginDialog, login }
+  workspaceDispose = installWorkspace({} as never, auth as never)
+
+  document.querySelector<HTMLButtonElement>('[data-hqcg-footprint-entry]')!.click()
+  expect(openLoginDialog).toHaveBeenCalledOnce()
+  expect(login).not.toHaveBeenCalled()
+
+  document.querySelector<HTMLButtonElement>('[data-hqcg-symbol-entry]')!.click()
+  expect(openLoginDialog).toHaveBeenCalledTimes(2)
+})
+
+it('selects the central main panel and returns to the conversation on close', () => {
+  mountShell()
+  const selectPanel = vi.fn()
+  const registrations = new Map<string, unknown>()
+  const ctx = {
+    slots: {
+      inject: (_key: string, callback: () => () => void): (() => void) => callback(),
+      register: (spec: { name: string }, component: unknown): unknown => {
+        registrations.set(spec.name, component)
+        return () => {}
+      },
+    },
+    get: (name: string): unknown => name === 'layout'
+      ? {
+          selectPanel,
+          panelInfo: {
+            getSnapshot: () => ({ activePanelId: null }),
+            subscribe: () => () => {},
+          },
+        }
+      : undefined,
+  }
+  workspaceDispose = installWorkspace(ctx as never, undefined)
+  expect(registrations.get('main')).toBeTruthy()
+
+  const foot = document.querySelector<HTMLButtonElement>('[data-hqcg-footprint-entry]')!
+  foot.click()
+  expect(selectPanel).toHaveBeenLastCalledWith('huaqiu-component-gen')
+
+  // Toggling the same row closes it back to the Conversation panel.
+  foot.click()
+  expect(selectPanel).toHaveBeenLastCalledWith(null)
 })
 
 it('tracks click_generate_symbol whenever its sidebar entry is clicked', () => {

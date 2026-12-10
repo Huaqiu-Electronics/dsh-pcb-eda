@@ -5,9 +5,9 @@
  *
  * Injects two compact rows — 封装生成 and Symbol 生成 — between the shell's New
  * Session button and the workspace browser, instead of the previous cramped
- * `sidebar.footer.action` buttons. Each row toggles the shared
- * `shell.overlay` workspace on its page. The row is plain DOM (no React tree);
- * the overlay it toggles is the React workspace owned by `workspace.tsx`.
+ * `sidebar.footer.action` buttons. Each row toggles the shared central `main`
+ * panel on its page. The row is plain DOM (no React tree); the panel it
+ * selects is the React workspace owned by `workspace.tsx`.
  *
  * The injection core now lives in `@huaqiu/dsh-sidebar-entry` so
  * `dsh-tool-kicad-schematic-gen` can mount a sibling row with identical placement,

@@ -1213,16 +1213,24 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         ) : null}
       </button>
 
-      {resetReminder && authenticated && reminderStyle && !menuOpen
+      {resetReminder && authenticated && showLabel && reminderStyle && !menuOpen
         ? createPortal(
-            <div role="status" style={reminderStyle}>
+            <div
+              role="status"
+              onClick={() => setMenuOpen(true)}
+              style={{ ...reminderStyle, cursor: 'pointer' }}
+            >
               <ResetIcon />
               <span style={{ flex: '1 1 auto' }}>{t('subscription.resetReminder')}</span>
               <button
                 type="button"
                 aria-label={t('subscription.resetReminderDismiss')}
                 title={t('subscription.resetReminderDismiss')}
-                onClick={dismissResetReminder}
+                onClick={(event) => {
+                  // The bubble itself opens the account menu; × only dismisses.
+                  event.stopPropagation()
+                  dismissResetReminder()
+                }}
                 style={{
                   width: 18,
                   height: 18,

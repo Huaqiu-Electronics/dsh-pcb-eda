@@ -168,16 +168,15 @@ const CSS = `
 .cga-history-dialog__title { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary, currentColor); }
 .cga-history-dialog__body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px 24px; }
 
-/* Workspace popup panel (host shell.overlay) — size lives here so the
-   portrait breakpoint below can take it full-screen. */
-.cga-ws-panel { width: min(760px, 100%); height: min(510px, 100%); border-radius: 24px; }
+/* Central-panel host (dsh main slot): the workspace fills the content area
+   and owns its own scrolling instead of floating as a modal. */
+.cga-main { flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; overflow-y: auto; box-sizing: border-box; }
 
 /* ── mobile / portrait ────────────────────────────────────────────────────
    Narrow viewports stack the two-column layouts vertically and keep the
    dimension canvas aligned by scaling it as a whole (zoom also scales the
    absolutely-positioned data points, so they stay on the artwork). */
 @media (max-width: 720px) {
-  .cga-ws-panel { width: 100%; height: auto; max-height: 100%; border-radius: 16px; }
   .cga-app { padding: 0 12px 12px; }
   .cga-app__head { padding: 12px 0 10px; }
   .cga-app__head-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

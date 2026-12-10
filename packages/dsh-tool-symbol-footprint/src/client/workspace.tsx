@@ -3,11 +3,16 @@
  *
  * Two sidebar entry rows (封装生成 / Symbol 生成), injected between the shell's
  * New Session button and the workspace browser (task-board style), + one
- * `shell.overlay` that draws the `@huaqiu/component-gen-app` workspace. A
- * single shared `{ open, page }` state drives both rows and the overlay, and
- * the app is the single HIL driver — generation runs through the plugin's own
- * webServer routes (`/api/v1/huaqiu/component-gen/*`) with no agent tool
- * involved.
+ * `main` panel entry that draws the `@huaqiu/component-gen-app` workspace in
+ * the central content area (not a modal overlay). A single shared
+ * `{ open, page }` state drives both rows and the panel, and the app is the
+ * single HIL driver — generation runs through the plugin's own webServer routes
+ * (`/api/v1/huaqiu/component-gen/*`) with no agent tool involved.
+ *
+ * Clicking either row while signed out opens the shared Huaqiu login dialog
+ * (`huaqiuAuth.auth.openLoginDialog`, the same surface the sidebar account
+ * button uses) instead of the workspace; the generation pages no longer own a
+ * login popup of their own.
  *
  * Copy follows the host UI language: the sidebar rows translate through the
  * app's copy pack (`app.footprintTitle` / `app.symbolTitle` / tooltips) and
@@ -23,8 +28,7 @@
  * same sanctioned source the GenHit card uses. The ports adapter only
  * consumes its public surface.
  */
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useState } from 'react'
 import {
   ComponentGenApp, createHttpPorts, injectAppStyles, translateFor,
   type ComponentGenAuthPort, type ComponentGenPage, type ComponentGenPorts,
@@ -36,13 +40,32 @@ import {
 import type { HuaqiuAuthClientService } from './index.js'
 import { placeSupportOf, type HqEdgePlaceLike } from './place.js'
 
-/** Shared workspace state for the two sidebar actions + the overlay. */
+/** Stable key of the central panel this workspace occupies. */
+export const COMPONENT_GEN_PANEL_KEY = 'huaqiu-component-gen'
+
+/** Shared workspace state for the two sidebar actions + the main panel. */
 interface WorkspaceState {
   open: boolean
   page: ComponentGenPage
 }
 const listeners = new Set<() => void>()
 const state: WorkspaceState = { open: false, page: 'footprint' }
+
+/**
+ * Central-panel selector from `ctx.layout` (`ui-layout`). The sidebar rows are
+ * plain DOM, so they cannot go through the shell's own panel list; selecting
+ * the registered `main` key is what puts the workspace in the content area.
+ * Absent in unit tests / hosts without ui-layout — the local `open` state then
+ * drives the panel on its own.
+ */
+type MainPanelLayout = {
+  selectPanel?(panelId: string | null): void
+  panelInfo?: {
+    getSnapshot(): { activePanelId: string | null }
+    subscribe(listener: () => void): () => void
+  }
+}
+let layout: MainPanelLayout | undefined
 
 function announce(): void {
   for (const fn of [...listeners]) {
@@ -56,21 +79,47 @@ export function subscribeWorkspace(listener: () => void): () => void {
   return () => { listeners.delete(listener) }
 }
 
-function setOpen(open: boolean): void {
+/** Ask the shell to show/leave our central panel (no-op without a layout). */
+function selectMainPanel(panelId: string | null): void {
+  try {
+    layout?.selectPanel?.(panelId)
+  } catch {
+    /* the main key was not registered yet — the local state still holds */
+  }
+}
+
+/**
+ * Mirror the shell's active panel into the local state: selecting any other
+ * destination (Conversation, Plugins, …) closes our panel's open flag so the
+ * sidebar row stops highlighting even when navigation did not come from us.
+ */
+function syncOpenFromLayout(activePanelId: string | null): void {
+  const open = activePanelId === COMPONENT_GEN_PANEL_KEY
   if (state.open === open) return
   state.open = open
   announce()
 }
 
 function openPage(page: ComponentGenPage): void {
+  const changed = !state.open || state.page !== page
   state.page = page
   state.open = true
-  announce()
+  if (changed) announce()
+  selectMainPanel(COMPONENT_GEN_PANEL_KEY)
+}
+
+/** Close the workspace and return the main area to the Conversation. */
+function closeWorkspace(): void {
+  if (state.open) {
+    state.open = false
+    announce()
+  }
+  selectMainPanel(null)
 }
 
 /** Toggle: close when already open on this page, otherwise open it. */
 function togglePage(page: ComponentGenPage): void {
-  if (state.open && state.page === page) setOpen(false)
+  if (state.open && state.page === page) closeWorkspace()
   else openPage(page)
 }
 
@@ -82,6 +131,12 @@ function useWorkspaceState(): WorkspaceState {
     return () => { listeners.delete(listener) }
   }, [])
   return { open: state.open, page: state.page }
+}
+
+/** Host color scheme marker written by ui-layout's theme presenter. */
+function detectTheme(): 'dark' | 'light' {
+  if (typeof document === 'undefined') return 'light'
+  return document.body?.hasAttribute('data-ds-dark-theme') ? 'dark' : 'light'
 }
 
 /** Host UI language from `<html lang>` (same heuristic as the GenHit theme). */
@@ -125,7 +180,7 @@ let localeObserverUsers = 0
  * Watch `<html lang>` — `dsh-client-locale` rewrites it on every language
  * change (dsh web) and HQ Edge mirrors it too. On change, re-resolve the
  * language and announce so the sidebar rows re-apply their localized labels
- * and the open overlay re-renders with the new language.
+ * and the open panel re-renders with the new language.
  *
  * @returns disposer for THIS caller; the shared observer is only disconnected
  *   once every caller has disposed (a reload applies the new instance before
@@ -182,7 +237,8 @@ export function createWorkspacePorts(
       try { return (await auth?.getUserInfo()) ?? null } catch { return null }
     },
     login: async () => {
-      try { await auth?.login?.() } catch { /* dsh-auth owns the dialog */ }
+      const openLogin = auth?.openLoginDialog ?? auth?.login
+      try { await openLogin?.call(auth) } catch { /* dsh-auth owns the dialog */ }
     },
     onAuthStateChanged: (cb) => {
       if (!auth?.onAuthStateChanged) return () => {}
@@ -210,78 +266,30 @@ export function createWorkspacePorts(
 }
 
 /**
- * Full-viewport overlay panel hosting the app.
+ * Central-panel body hosting the app in the main content area.
  *
- * Portalled to `document.body`, the same layer dsh's own `Modal` and `Toast`
- * primitives use: `shell.overlay` entries render inside the frame's
- * `.overlayLayer` (z-index 20), whose stacking context caps any child —
- * including this fixed layer — so in drawer mode (viewport < 768px) the
- * absolute, z-index 71 sidebar column paints over the whole workspace.
- * Escaping the frame puts the modal overlay back on the root layer, above the
- * drawer chrome and below nothing it needs to be behind.
+ * This is a `main` slot occupant (keyed by {@link COMPONENT_GEN_PANEL_KEY}),
+ * not a modal: the shell's own navigation decides whether it is shown, and
+ * the sidebar rows select it through `ctx.layout.selectPanel`. The close
+ * button returns to the Conversation (`selectPanel(null)`).
  */
-function WorkspaceOverlay({ ports }: { ports: ComponentGenPorts }): JSX.Element {
+function ComponentGenPanel({ ports }: { ports: ComponentGenPorts }): JSX.Element {
   const { open, page } = useWorkspaceState()
   const lang = detectLocale()
-  const close = useCallback(() => setOpen(false), [])
-  // Esc closes the workspace popup, matching the backdrop-click close. Active
-  // only while the overlay is open; removed on close/unmount.
+  // Esc also returns to the Conversation while the panel is open.
   useEffect(() => {
     if (!open) return
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') close()
+      if (event.key === 'Escape') closeWorkspace()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, close])
+  }, [open])
   if (!open) return <></>
-  // Chrome follows dsh's Modal primitive (which the settings dialog shares):
-  // mask-1 + mask-blur overlay, layer-2 surface with elevation-prominent,
-  // r24 panel, l2 scrollbar rebinding.
-  // Size + radius live in the app stylesheet (`.cga-ws-panel`) so the portrait
-  // breakpoint can make the panel full-screen.
-  const panelStyle = {
-    position: 'relative' as const,
-    zIndex: 1,
-    display: 'flex',
-    flexDirection: 'column',
-    overflow: 'hidden',
-    background: 'var(--dsw-alias-bg-layer-2)',
-    boxShadow: 'var(--dsw-elevation-prominent)',
-    '--dsh-scrollbar-thumb': 'var(--dsw-alias-scrollbar-bg-l2)',
-    '--dsh-scrollbar-thumb-hover': 'var(--dsw-alias-scrollbar-hover-l2)',
-  } as CSSProperties
-  return createPortal(
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 1000,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 'clamp(8px, 2.5vh, 28px)',
-        boxSizing: 'border-box',
-        pointerEvents: 'auto',
-      }}
-    >
-      <div
-        aria-hidden="true"
-        onClick={(e) => { if (e.target === e.currentTarget) close() }}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: 'var(--dsw-alias-bg-mask-1)',
-          backdropFilter: 'var(--dsw-mask-blur)',
-        }}
-      />
-      <div className="cga-ws-panel" style={panelStyle}>
-        <div style={{ flex: '1 1 auto', minHeight: 0, overflowY: 'auto', overflowX: 'hidden' }}>
-          <ComponentGenApp ports={ports} page={page} lang={lang} onClose={close} />
-        </div>
-      </div>
-    </div>,
-    document.body,
+  return (
+    <div className="cga-main">
+      <ComponentGenApp ports={ports} page={page} lang={lang} onClose={closeWorkspace} />
+    </div>
   )
 }
 
@@ -305,6 +313,30 @@ export function installWorkspace(
   const ports = createWorkspacePorts(auth, getHqEdge, (event, properties) => getAnalytics()?.track?.(event, properties))
   disposers.push(startLocaleObserver())
 
+  // Central-panel selection + external-navigation sync. `layout` is a core
+  // shell service; a host without it (tests / minimal shells) keeps the local
+  // open flag as the only source of truth.
+  const layoutService = (typeof ctx.get === 'function' ? ctx.get('layout') : undefined) as MainPanelLayout | undefined
+  layout = layoutService
+  if (layoutService?.panelInfo) {
+    const sync = (): void => {
+      syncOpenFromLayout(layoutService.panelInfo!.getSnapshot().activePanelId)
+    }
+    disposers.push(layoutService.panelInfo.subscribe(sync))
+    sync()
+  }
+
+  /** Trigger the shared Huaqiu login when the panel needs a signed-in account. */
+  const needsLogin = (): boolean => {
+    if (auth === undefined || auth.isAuthenticated()) return false
+    const openLogin = auth.openLoginDialog ?? auth.login
+    if (typeof openLogin !== 'function') return false
+    void openLogin
+      .call(auth, { lang: resolveLang(), theme: detectTheme() })
+      .catch(() => { /* dialog dismissed / host refused — stay signed out */ })
+    return true
+  }
+
   // Two task-board-style sidebar rows (between New Session and the workspace
   // browser). Ordered deterministically: footprint first, symbol second.
   // Labels/tooltips are functions so the shared refresh subscription re-applies
@@ -318,9 +350,10 @@ export function installWorkspace(
       tooltip: () => translateFor(resolveLang())('app.footprintTooltip'),
       position: 'before',
       onToggle: () => {
-        togglePage('footprint')
-        // 神策埋点：点击封装生成
+        // 神策埋点：点击封装生成（无论是否登录都计数）
         getAnalytics()?.track?.('click_generate_footprint')
+        if (needsLogin()) return
+        togglePage('footprint')
       },
       isOpen: () => state.open && state.page === 'footprint',
     },
@@ -332,9 +365,10 @@ export function installWorkspace(
       tooltip: () => translateFor(resolveLang())('app.symbolTooltip'),
       position: 'after',
       onToggle: () => {
-        togglePage('symbol')
-        // 神策埋点：点击符号生成
+        // 神策埋点：点击符号生成（无论是否登录都计数）
         getAnalytics()?.track?.('click_generate_symbol')
+        if (needsLogin()) return
+        togglePage('symbol')
       },
       isOpen: () => state.open && state.page === 'symbol',
     },
@@ -342,13 +376,14 @@ export function installWorkspace(
 
   const slots = ctx.slots
   if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
-    const Overlay = (): JSX.Element => <WorkspaceOverlay ports={ports} />
-    disposers.push(slots.inject('shell.overlay', () => slots.register({ name: 'shell.overlay', id: 'huaqiu-component-gen' }, Overlay) as () => void))
+    const Panel = (): JSX.Element => <ComponentGenPanel ports={ports} />
+    disposers.push(slots.inject('main', () => slots.register({ name: 'main', key: COMPONENT_GEN_PANEL_KEY }, Panel) as () => void))
   }
 
   injectAppStyles()
 
   return () => {
+    layout = undefined
     for (const dispose of disposers) {
       try { dispose() } catch { /* already disposed */ }
     }

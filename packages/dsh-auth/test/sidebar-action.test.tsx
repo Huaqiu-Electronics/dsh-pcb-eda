@@ -594,10 +594,14 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     }
   }
 
-  async function mountWith(views: Array<GrantView | null>, record?: { count: number; time: number }) {
+  async function mountWith(
+    views: Array<GrantView | null>,
+    record?: { count: number; time: number },
+    wide?: boolean,
+  ) {
     const grants = grantsStub(views, record)
     registerAuth(grants.stub)
-    const container = render()
+    const container = render(wide)
     // Flush the store's getUserInfo() and the session-start grants fetch.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
     return { container, ...grants }
@@ -632,6 +636,25 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     expect(reminder()).toBeNull()
     // The baseline is written through the node half, not localStorage.
     expect(acknowledgeResetGrants).toHaveBeenCalledWith(1)
+  })
+
+  it('opens the account menu when the reminder bubble is clicked, like the avatar', async () => {
+    const { acknowledgeResetGrants } = await mountWith([{ count: 1, pendingGrantId: 9 }])
+    const bubble = reminder()
+    if (!bubble) throw new Error('reminder bubble not found')
+    click(bubble)
+    expect(menu()).not.toBeNull()
+    expect(reminder()).toBeNull()
+    // Opening the menu is not an acknowledgement.
+    expect(acknowledgeResetGrants).not.toHaveBeenCalled()
+  })
+
+  it('hides the reminder while the sidebar is collapsed', async () => {
+    const { container } = await mountWith([{ count: 1, pendingGrantId: 9 }], undefined, false)
+    expect(reminder()).toBeNull()
+    // The account menu still works from the rail avatar.
+    click(trigger(container))
+    expect(menu()).not.toBeNull()
   })
 
   it('reminds when the API count rises above the acknowledged baseline', async () => {

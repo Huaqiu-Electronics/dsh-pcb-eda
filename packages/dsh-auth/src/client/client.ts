@@ -81,6 +81,16 @@ export interface AuthClient {
     getUserProfile(): Promise<{ nickname?: string; headimage?: string } | null>
     login(options?: LoginOptions): Promise<void>
     /**
+     * Open the shared Huaqiu login surface.
+     *
+     * This is the single public entry point other plugins should call instead
+     * of embedding their own auth UI: standalone opens the dsh-auth login
+     * dialog (backdrop + card + auth.eda.cn iframe), host mode asks the EDA
+     * host to open its own login dialog. Same behaviour as {@link login}; the
+     * explicit name makes the intent clear at call sites.
+     */
+    openLoginDialog(options?: LoginOptions): Promise<void>
+    /**
      * Request logout. In host mode this asks the EDA host (through the node
      * half → hq-edge → TriggerLogout) to log out; it never declares the
      * operator logged out locally. Throws when the request is rejected, so
@@ -281,6 +291,34 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
     }
   }
 
+  /**
+   * The one login entry point: standalone opens the shared auth dialog, host
+   * mode single-flights the EDA-held login trigger. Both `login()` and
+   * `openLoginDialog()` point here so callers cannot drift apart.
+   */
+  const openLogin = async (options?: LoginOptions): Promise<void> => {
+    // Host mode: hq-edge owns the session — ask the host (EDA) to open its
+    // own login dialog instead of the auth.eda.cn iframe. The node route
+    // blocks until the dialog completes; then re-resolve and emit (only on
+    // a real change, so a redundant trigger never re-renders every card).
+    if (hostMode) {
+      // One trigger per dialog (see `inflightLogin`).
+      if (inflightLogin !== null) return inflightLogin
+      const attempt = (async (): Promise<void> => {
+        const prevToken = hostSession?.token
+        await transport.triggerLogin()
+        hostSessionLoaded = false
+        await resolveHost()
+        if (hostSession?.token !== prevToken) emit(hostSession)
+      })()
+      inflightLogin = attempt.finally(() => {
+        inflightLogin = null
+      })
+      return inflightLogin
+    }
+    openIframe(options ?? {})
+  }
+
   const auth = {
     // Host mode is STRICT (mirrors the node half): hq-edge is the single
     // source of truth, so a pushed/persisted credential left behind by an
@@ -308,28 +346,8 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       if (!(await auth.getAccessToken())) return null
       return transport.fetchUserInfo()
     },
-    login: async (options?: LoginOptions): Promise<void> => {
-      // Host mode: hq-edge owns the session — ask the host (EDA) to open its
-      // own login dialog instead of the auth.eda.cn iframe. The node route
-      // blocks until the dialog completes; then re-resolve and emit (only on
-      // a real change, so a redundant trigger never re-renders every card).
-      if (hostMode) {
-        // One trigger per dialog (see `inflightLogin`).
-        if (inflightLogin !== null) return inflightLogin
-        const attempt = (async (): Promise<void> => {
-          const prevToken = hostSession?.token
-          await transport.triggerLogin()
-          hostSessionLoaded = false
-          await resolveHost()
-          if (hostSession?.token !== prevToken) emit(hostSession)
-        })()
-        inflightLogin = attempt.finally(() => {
-          inflightLogin = null
-        })
-        return inflightLogin
-      }
-      openIframe(options ?? {})
-    },
+    login: openLogin,
+    openLoginDialog: openLogin,
     logout: async (): Promise<void> => {
       if (hostMode) {
         // Host-owned session: ask the EDA host to log out (node half →
