@@ -57,9 +57,9 @@ const CSS = `
    (mask-1/mask-blur, layer-2 + elevation, r24 dialog, 28x28 r8 close, 13px/500
    labels, r8 inputs on bg-layer-3 with border-l4, capsule sm buttons) ─────── */
 .cga-app { display: flex; flex-direction: column; gap: 12px; width: 100%; box-sizing: border-box; padding: 0 16px 4px; font: var(--dsw-font-s-14, 14px/1.5 system-ui, sans-serif); color: var(--dsw-alias-label-primary, currentColor); }
-.cga-app__body { display: flex; flex-direction: column; gap: 12px; }
-.cga-app__head { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 16px 0 12px; background: var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-layer-1, transparent)); border-bottom: 0.5px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.2));}
-.cga-app__head-title { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary, currentColor); }
+.cga-app__body { display: flex; flex-direction: column; gap: 12px; max-width: 680px; }
+.cga-app__head { position: sticky; top: 0; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 16px 0 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l2, rgba(127,127,127,0.2));}
+.cga-app__head-title { font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary, currentColor); padding-left: 15px;}
 .cga-app__head-close { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: auto; padding: 0; border: none; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, currentColor); cursor: pointer; }
 .cga-app__head-close:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.08)); }
 .cga-panel { border-radius: 8px; background: var(--dsw-alias-bg-layer-1, transparent); overflow: hidden; }
