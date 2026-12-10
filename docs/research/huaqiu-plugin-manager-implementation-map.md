@@ -75,12 +75,16 @@ Tests (`test/`, 94 cases): `semver.test.ts`, `eligibility.test.ts`,
 
 ## 3. Bundle — `packages/hardware-engineering`
 
+**Current status: `@huaqiu/dsh-plugin-market` is not bundled.** Its online
+marketplace backend is not live yet, so mounting the panel would only expose
+Discover/Share calls that cannot succeed. The bundle row, the ledger entry and
+the `package.json` dependency were removed together (the parity test requires
+all three to agree). Re-add all three when the backend is ready.
+
 | concern | file | symbol |
 | --- | --- | --- |
-| row | `cordis.patch.yml` | `- id: huaqiu-plugin-market` (after `dsh-huaqiu-about`) |
-| ledger | `src/index.ts` | `HARDWARE_ENGINEERING_PLUGINS` entry, `HARDWARE_ENGINEERING_PLUGIN_NAMES` |
-| dependency | `package.json` | `"@huaqiu/dsh-plugin-market": "workspace:*"` |
-| parity test | `test/bundle.test.ts` | patch ↔ ledger ↔ dependency assertions (16 cases) |
+| parity test (remaining rows) | `test/bundle.test.ts` | patch ↔ ledger ↔ dependency assertions |
+| exclusion note | `cordis.patch.yml`, `README.md` | "deliberately NOT here" / "Deliberately excluded" |
 
 ## 4. Requirement → implementation → test
 
@@ -121,7 +125,9 @@ Tests (`test/`, 94 cases): `semver.test.ts`, `eligibility.test.ts`,
 ## 6. First-launch activation and the update policy
 
 The profile is the source of truth for what ships, and DSH activates the rows a
-profile selects at boot. So:
+profile selects at boot. The notes below describe the intended behaviour **when
+this plugin is selected**; it is currently not bundled (see §3), so no row
+mounts at first launch in the shipped product. So:
 
 - **Bundled plugins** need no first-launch work from this plugin: the bundle
   patch inserts their rows and DSH starts them. No download, no install, no
@@ -145,7 +151,9 @@ source of truth and it is the profile manifest.
 
 A live walk against the booted profile (`pnpm dsh web`, stub marketplace over
 `https://127.0.0.1:3091`, `NODE_EXTRA_CA_CERTS` trusting its certificate)
-established, beyond the unit suite:
+established, beyond the unit suite. It was recorded while the row was still
+bundled; it documents the plugin's behaviour, not today's product composition
+(see §3):
 
 | Observation | Result |
 |---|---|

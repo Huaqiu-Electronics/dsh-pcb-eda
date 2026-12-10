@@ -733,9 +733,6 @@ importers:
       '@huaqiu/dsh-kicad':
         specifier: workspace:*
         version: link:../dsh-kicad
-      '@huaqiu/dsh-plugin-market':
-        specifier: workspace:*
-        version: link:../dsh-plugin-market
       '@huaqiu/dsh-tool-kicad-schematic-gen':
         specifier: workspace:*
         version: link:../dsh-tool-kicad-schematic-gen

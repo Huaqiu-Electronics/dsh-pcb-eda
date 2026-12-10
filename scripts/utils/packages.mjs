@@ -101,8 +101,9 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *                                   product's shell, and the bundle is what
  *                                   installs them.
  *   - `@huaqiu/dsh-plugin-market`   — the product's own plugin-market panel
- *                                   (Discover / Installed / Share). It is the
- *                                   *client* of the marketplace, not a
+ *                                   (Discover / Installed / Share), currently
+ *                                   not bundled while its online backend is
+ *                                   pending. It is the *client* of the marketplace, not a
  *                                   catalog plugin: listing it would let the
  *                                   update panel replace the very surface that
  *                                   installs plugins, and its Host half needs

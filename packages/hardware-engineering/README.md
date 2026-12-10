@@ -65,6 +65,7 @@ The edges that matter:
 | `@huaqiu/dsh-tool-plugin-update` | Update discovery/install is HQ Edge-owned business logic with no DSH-native equivalent. |
 | `@huaqiu/dsh-hqsch` | Teaches TypeScript against HQ EDA; outside this product's workflow. |
 | `@huaqiu/dsh-pcb-initial-placement` | Standalone skill plugin: HQ Edge bundles it from the release catalog, while this desktop bundle leaves it opt-in. |
+| `@huaqiu/dsh-plugin-market` | Its online marketplace backend is not live yet, so Discover/Share cannot succeed. Re-add the row and dependency when the backend is ready. |
 
 ## Verification
 

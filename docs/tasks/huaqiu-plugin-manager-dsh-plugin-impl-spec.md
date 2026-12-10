@@ -446,9 +446,14 @@ This is a mandatory integration requirement.
 
 The `hardware-engineering` profile is the authority for the set of plugins bundled with the desktop distribution.
 
+> Status (2026-12-10): this selection is deferred — the online marketplace
+> backend is not live yet, so `@huaqiu/hardware-engineering` no longer declares
+> the `huaqiu-plugin-market` row or its dependency. Restore both when the
+> backend is ready.
+
 The profile must select:
 
-- `@huaqiu/dsh-plugin-market`.
+- `@huaqiu/dsh-plugin-market` (deferred, see above).
 - Other required Huaqiu plugins.
 - Their required versions and any relevant platform constraints.
 
