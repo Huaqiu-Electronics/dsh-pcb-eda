@@ -25,7 +25,6 @@ import { type Translate, useT } from './i18n.js'
 import { resolveArtifact, renderArtifactToCanvas, sizeCanvasFor, triggerDownload } from './ecad.js'
 import { placeSupportOf, type HqEdgePlaceLike } from './place.js'
 import { useLocale, useTheme } from './theme.js'
-import { buildLoginUrl, loginIframeBackground } from './login-url.js'
 import type { AuthClientLike, AuthStateLike, PromptSender } from './index.js'
 import { SvgFootprintEditor } from './svg-footprint-editor.jsx'
 import type { FormData } from './config/index.js'
@@ -615,23 +614,17 @@ function LoginCard({ toolName, authState, t, getAuth }: LoginCardProps): ReactEl
   const dark = useTheme()
   const locale = useLocale()
   const authClient = getAuth?.()?.auth
-  // HQ Edge host mode: EDA owns the credential — login must ask EDA to open
-  // its own TriggerLoginDialog (hq-edge POST /api/v1/auth/login), not the
-  // auth.eda.cn iframe (a browser-pushed token is ignored by the STRICT host
-  // resolver). Standalone DSH keeps the inline iframe.
-
-  // FILL mode (`fill=full`): this card IS the surface, so let the embed paint
-  // it edge-to-edge with its own `bg-background`. Without it the embed's
-  // `grid-rows-[20px_1fr_20px]` wrapper leaves two transparent strips above
-  // and below the form, which read as white gaps in dark theme.
-  const src = useMemo(
-    () => buildLoginUrl({ lang: locale, theme: dark ? 'dark' : 'light' }),
-    [locale, dark],
-  )
-  // Force a full remount on a theme/locale flip: Chrome keeps the old embed
-  // loaded when only `src` changes (the embed is a Next.js page that reads
-  // its URL params once on mount), silently ignoring the new `fill`/`theme`.
-  const remountKey = `${locale}|${dark ? 'd' : 'l'}`
+  // HQ Edge host mode: EDA owns the credential — the shared login method asks
+  // EDA to open its own TriggerLoginDialog (hq-edge POST /api/v1/auth/login).
+  // Standalone DSH opens the dsh-auth login dialog. Either way this card no
+  // longer embeds its own auth.eda.cn iframe: one shared login surface.
+  const openLogin = (): void => {
+    const open = authClient?.openLoginDialog ?? authClient?.login
+    if (typeof open !== 'function') return
+    void open
+      .call(authClient, { lang: locale, theme: dark ? 'dark' : 'light' })
+      .catch(() => { /* login cancelled / dialog failed — card keeps showing the button */ })
+  }
 
   const statusLine = (
     <p className="hq-genhit__login-status" style={{ color: authState?.authenticated ? '#1677ff' : '#d4380d' }}>
@@ -643,30 +636,7 @@ function LoginCard({ toolName, authState, t, getAuth }: LoginCardProps): ReactEl
     </p>
   )
 
-  if (authClient?.isHostMode?.()) {
-    return (
-      <div className="hq-genhit">
-        <div className="hq-genhit__header">
-          <span className="hq-genhit__icon">⛁</span>
-          <span className="hq-genhit__title">{t('card.auth.title')}</span>
-        </div>
-        <div className="hq-genhit__login">
-          <p className="hq-genhit__login-desc">{t('card.auth.descHost', { tool: toolName })}</p>
-          {statusLine}
-          <button
-            type="button"
-            className="hq-genhit__login-btn"
-            onClick={() => {
-              void authClient?.login?.({ lang: locale, theme: dark ? 'dark' : 'light' })
-                .catch(() => { /* login cancelled / dialog failed — card keeps showing the button */ })
-            }}
-          >
-            {t('card.auth.loginBtn')}
-          </button>
-        </div>
-      </div>
-    )
-  }
+  const descKey = authClient?.isHostMode?.() ? 'card.auth.descHost' : 'card.auth.desc'
 
   return (
     <div className="hq-genhit">
@@ -675,16 +645,11 @@ function LoginCard({ toolName, authState, t, getAuth }: LoginCardProps): ReactEl
         <span className="hq-genhit__title">{t('card.auth.title')}</span>
       </div>
       <div className="hq-genhit__login">
-        <p className="hq-genhit__login-desc">{t('card.auth.desc', { tool: toolName })}</p>
+        <p className="hq-genhit__login-desc">{t(descKey, { tool: toolName })}</p>
         {statusLine}
-        <iframe
-          key={remountKey}
-          src={src}
-          title={t('card.auth.title')}
-          className="hq-genhit__login-iframe"
-          style={{ background: loginIframeBackground(dark) }}
-          allow="clipboard-write"
-        />
+        <button type="button" className="hq-genhit__login-btn" onClick={openLogin}>
+          {t('card.auth.loginBtn')}
+        </button>
       </div>
     </div>
   )

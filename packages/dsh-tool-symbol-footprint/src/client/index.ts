@@ -38,7 +38,7 @@ const TOOLVIEW_KEYS = [
  * permanently logged out whenever `@huaqiu/dsh-auth` runs in HQ Edge host mode
  * (where there is no browser-side credential cache at all).
  */
-export const inject: string[] = ['slots', 'sessions', 'huaqiuAuth']
+export const inject: string[] = ['slots', 'sessions', 'huaqiuAuth', 'layout']
 
 /** Minimal structural client context (dsh-client-runtime provides these). */
 export interface ClientContext {
@@ -70,6 +70,8 @@ export interface HuaqiuAuthClientService {
     isHostMode?(): boolean
     getUserInfo(): Promise<{ nickname?: string } | null>
     login?(options?: { lang?: string; theme?: string }): Promise<void>
+    /** Shared login surface (same as `login`); preferred at call sites. */
+    openLoginDialog?(options?: { lang?: string; theme?: string }): Promise<void>
     onAuthStateChanged(listener: (info: { nickname?: string } | null) => void): () => void
   }
 }
@@ -87,6 +89,8 @@ export interface AuthClientLike {
     isAuthenticated(): boolean
     isHostMode?(): boolean
     login?(options?: { lang?: string; theme?: string }): Promise<void>
+    /** Shared login surface (same as `login`); preferred at call sites. */
+    openLoginDialog?(options?: { lang?: string; theme?: string }): Promise<void>
     onAuthStateChanged(listener: (info: { nickname?: string } | null) => void): () => void
   }
 }
