@@ -12,7 +12,7 @@ import { apply as navigation } from './tool.mjs'
 import { validSnapshot } from './bom-snapshot.ts'
 import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
 import { Readable } from 'node:stream'
-import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuOrders } from './orders/host.ts'
+import { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuExternally, openHuaqiuOrders } from './orders/host.ts'
 import { attachmentDisposition, isDownloadableUrl } from './orders/download.ts'
 export { name, inject } from './tool.mjs'
 
@@ -221,6 +221,34 @@ export function apply(ctx) {
       }
     },
   }), 'huaqiu order handoff'))
+  // One page in the browser the user is actually looking at. A redirect cannot
+  // start a browser, and a window opened from inside the app stays in the app, so
+  // the button posts here and this side runs the platform's open command with the
+  // handoff URL `host.ts` built and allow-listed.
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:ORDERS_BROWSER_ROUTE, async handler(req,res) {
+      if (req.method !== 'POST') { res.writeHead(405, {allow:'POST'}); res.end(); return }
+      res.setHeader('Content-Type','application/json; charset=utf-8')
+      res.setHeader('Cache-Control','no-store')
+      try {
+        req.setEncoding('utf8')
+        let body = ''
+        for await (const chunk of req) {
+          body += chunk
+          if (body.length > 4096) throw new Error('请求过大。')
+        }
+        const asked = body === '' ? {} : JSON.parse(body)
+        const data = await openHuaqiuExternally(ctx, {
+          category: typeof asked?.category === 'string' ? asked.category : null,
+        })
+        res.end(JSON.stringify({ ok: true, ...data }))
+      } catch(error) {
+        if (res.destroyed) return
+        res.statusCode = typeof error?.status === 'number' ? error.status : 400
+        res.end(JSON.stringify({error:error instanceof Error ? error.message : String(error)}))
+      }
+    },
+  }), 'huaqiu order in the system browser'))
   // One fabrication file per click: the tab navigates here with the opaque
   // handle the order list handed out, and this route answers with the file
   // itself — or, when the vendor's file backend wants the site's own browser

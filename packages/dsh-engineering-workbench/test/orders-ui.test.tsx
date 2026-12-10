@@ -9,6 +9,13 @@ import type {
 const { openOrderPage } = vi.hoisted(() => ({ openOrderPage: vi.fn() }))
 vi.mock('../../dsh-hardware-ui/src/client/order-page', () => ({ openOrderPage }))
 
+const { downloadWithSession } = vi.hoisted(() => ({
+  downloadWithSession: vi.fn(async (_request: {
+    category: string; href: string; name: string; primeUrl: string
+  }) => {}),
+}))
+vi.mock('../src/orders/prime', () => ({ downloadWithSession }))
+
 const pcbOrder: HuaqiuOrder = {
   id: '9000001',
   orderNumber: '9000001',
@@ -89,15 +96,23 @@ function reply(body: unknown, status = 200): Response {
 }
 
 let answer: (query: URLSearchParams) => OrdersResponse
-const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
   return reply(answer(new URL(String(input), 'http://localhost').searchParams))
 })
 
 beforeEach(() => {
   openOrderPage.mockReset()
+  downloadWithSession.mockReset()
   fetchMock.mockClear()
   vi.stubGlobal('fetch', fetchMock)
 })
+
+/** The calls the page made to the "open in the system browser" route. */
+function browserCalls(): { input: RequestInfo | URL; init?: RequestInit }[] {
+  return fetchMock.mock.calls
+    .filter(([input]) => String(input).includes('/orders/browser'))
+    .map(([input, init]) => ({ input, init }))
+}
 
 afterEach(() => {
   cleanup()
@@ -123,7 +138,7 @@ const pcbaOrder: HuaqiuOrder = {
   details: { productName: '传感器板 PCBA', quantity: 5, demandStatus: 99 },
 }
 
-it('lists every provider newest first and opens the vendor list through the handoff route', async () => {
+it('lists every provider newest first and opens the vendor list in the system browser', async () => {
   answer = () => response({
     items: [pcbOrder, printOrder],
     providers: {
@@ -141,14 +156,15 @@ it('lists every provider newest first and opens the vendor list through the hand
 
   const pcbCard = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
   fireEvent.click(within(pcbCard).getByRole('button', { name: '在华秋查看 ↗' }))
-  // The button links to this plugin's handoff route, never to the vendor: the host
-  // adds the session token on the way out, so no token is in the renderer's URL.
-  const opened = openOrderPage.mock.calls[0]?.[0] as string
-  const target = new URL(opened)
-  expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/open')
-  expect(target.searchParams.get('category')).toBe('pcb')
-  expect(target.searchParams.has('token')).toBe(false)
-  expect(opened).not.toContain('hqpcb.com')
+  // The button asks the host to start the OS browser — an in-app tab reads as
+  // "nothing happened" on the desktop. The request carries a category, never a
+  // token or a vendor URL: the host builds the signed-in handoff itself.
+  await waitFor(() => expect(browserCalls()).toHaveLength(1))
+  const { input, init } = browserCalls()[0]!
+  expect(String(input)).toBe('/api/v1/engineering-workbench/orders/browser')
+  expect(init?.method).toBe('POST')
+  expect(JSON.parse(String(init?.body))).toEqual({ category: 'pcb' })
+  expect(openOrderPage).not.toHaveBeenCalled()
 })
 
 it('opens the handoff for the card that was clicked, not the first one', async () => {
@@ -165,8 +181,30 @@ it('opens the handoff for the card that was clicked, not the first one', async (
 
   const printCard = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
   fireEvent.click(within(printCard).getByRole('button', { name: '在华秋查看 ↗' }))
+  await waitFor(() => expect(browserCalls()).toHaveLength(1))
+  const { init } = browserCalls()[0]!
+  expect(JSON.parse(String(init?.body))).toEqual({ category: '3d-print' })
+})
+
+it('falls back to the in-app order tab when no browser can be started', async () => {
+  answer = () => response({
+    items: [pcbOrder],
+    providers: { pcb: provider('pcb', 'ok', { total: 1, pages: 1 }) },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-board.zip')
+  fetchMock.mockImplementation(async (input, init) => String(input).includes('/orders/browser')
+    ? reply({ error: '无法启动系统浏览器，请手动打开华秋网站查看订单。' }, 503)
+    : reply(answer(new URL(String(input), 'http://localhost').searchParams)))
+
+  const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button', { name: '在华秋查看 ↗' }))
+  await waitFor(() => { expect(openOrderPage).toHaveBeenCalledTimes(1) })
+  // The fallback still goes through the handoff route, never straight to the
+  // vendor: the token stays on the host side here too.
   const target = new URL(openOrderPage.mock.calls[0]?.[0] as string)
-  expect(target.searchParams.get('category')).toBe('3d-print')
+  expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/open')
+  expect(target.searchParams.get('category')).toBe('pcb')
 })
 
 it('filters to one category through the host route', async () => {
@@ -295,6 +333,47 @@ it('links a PCB package name to the download route, never to the vendor', async 
   expect(link.getAttribute('href')).not.toContain('hqpcb.com')
   expect(target.searchParams.has('token')).toBe(false)
   expect(link.getAttribute('download')).toBe('demo-board.zip')
+})
+
+it('primes the vendor session before starting a download, instead of navigating', async () => {
+  answer = () => response({
+    items: [pcbOrder],
+    providers: { pcb: provider('pcb', 'ok', { total: 1, pages: 1 }) },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-board.zip')
+  const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  const link = within(card).getByRole('link', { name: 'demo-board.zip' })
+
+  fireEvent.click(link)
+  await waitFor(() => { expect(downloadWithSession).toHaveBeenCalledTimes(1) })
+  const request = downloadWithSession.mock.calls[0]![0]
+  expect(request.category).toBe('pcb')
+  expect(request.name).toBe('demo-board.zip')
+  expect(new URL(request.href, 'http://localhost').pathname)
+    .toBe('/api/v1/engineering-workbench/orders/download')
+  // The page primed first is this plugin's handoff, so the renderer still holds
+  // no vendor address and no token — the host attaches them on the way out.
+  expect(new URL(request.primeUrl, 'http://localhost').pathname)
+    .toBe('/api/v1/engineering-workbench/orders/open')
+  expect(request.primeUrl).not.toContain('hqpcb.com')
+  expect(request.primeUrl).not.toContain('token=')
+})
+
+it('leaves a modified click alone, so it can still open a new tab', async () => {
+  answer = () => response({
+    items: [pcbOrder],
+    providers: { pcb: provider('pcb', 'ok', { total: 1, pages: 1 }) },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-board.zip')
+  const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  const link = within(card).getByRole('link', { name: 'demo-board.zip' })
+  // jsdom tries to follow any anchor it dispatches on; a hash keeps that inside
+  // the document, so this test watches the guard rather than jsdom's navigation.
+  link.setAttribute('href', '#')
+  fireEvent.click(link, { ctrlKey: true })
+  expect(downloadWithSession).not.toHaveBeenCalled()
 })
 
 it('shows a file name without a link when no handle could be minted', async () => {

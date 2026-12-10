@@ -13,16 +13,17 @@
  *    banner with its own reason while the other categories keep their orders.
  *  - A status is never translated beyond what the vendor published: a bare code
  *    is shown as a code, and payment is a separate chip from manufacturing.
- *  - Nothing here mutates an order. The only outgoing action is opening the
- *    vendor's own order list, and it goes through this plugin's own handoff
- *    route: the host redirects to the vendor with the session token, so the
- *    user does not have to sign in twice, and this renderer never holds a token
- *    (or a token-bearing URL) in its own state (§4.2/§4.3).
+ *  - Nothing here mutates an order. The two outgoing actions are opening the
+ *    vendor's own order list in the user's browser, and downloading one of its
+ *    files. Both go through this plugin's own routes: the host adds the session
+ *    token on the way out, so the user does not have to sign in twice, and this
+ *    renderer never holds a token (or a token-bearing URL) in its own state
+ *    (§4.2/§4.3).
  *
  * @module
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
 import {
   artifactDownloadUrl,
@@ -32,6 +33,7 @@ import {
   formatMoney,
   formatOrderTime,
   loadOrders,
+  openInSystemBrowser,
   orderOpenUrl,
   paymentText,
   PROVIDER_STATE_TEXT,
@@ -39,6 +41,7 @@ import {
   statusTone,
   titleArtifact,
 } from './orders/client'
+import { downloadWithSession } from './orders/prime'
 import {
   ORDER_CATEGORIES,
   type HuaqiuOrder,
@@ -99,6 +102,30 @@ const orderStyles = `
 `
 
 /**
+ * Start one file's download with the vendor session already in place.
+ *
+ * A plain click races the vendor's file backend, which only answers a browser
+ * that has visited `hqpcb.com` (see `orders/prime.ts`), so the click is taken
+ * over: the vendor page is loaded first, then the file is started from a
+ * temporary anchor — the panel, and whatever the user was reading, stays put.
+ *
+ * A modified click is left alone: the user asked for a new tab, and that tab has
+ * a session of its own.
+ */
+function startDownload(
+  event: ReactMouseEvent<HTMLAnchorElement>,
+  category: HuaqiuOrderCategory,
+  href: string,
+  name: string,
+): void {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  // A click has nobody to report to: the download itself is the feedback, and a
+  // rejection here would only reach an unhandled-rejection log.
+  void downloadWithSession({ category, href, name, primeUrl: orderOpenUrl(category) }).catch(() => {})
+}
+
+/**
  * The files of one order, each name a download link.
  *
  * A file whose address could not be turned into a handle — the vendor published
@@ -106,7 +133,7 @@ const orderStyles = `
  * the link, with the reason on the title: a link that cannot download is worse
  * than a name that explains itself.
  */
-function OrderFiles({ files }: { files: readonly OrderArtifact[] }) {
+function OrderFiles({ files, category }: { files: readonly OrderArtifact[]; category: HuaqiuOrderCategory }) {
   return <span className="ew-order-file">
     {files.map((file, index) => {
       const href = file.ref === undefined ? undefined : artifactDownloadUrl(file.ref)
@@ -115,10 +142,26 @@ function OrderFiles({ files }: { files: readonly OrderArtifact[] }) {
         {index === 0 ? '' : '、'}
         {href === undefined
           ? <span data-download="none" title="华秋接口未提供该文件的下载地址，可在华秋网站下载">{label}</span>
-          : <a href={href} download={file.name} title={`下载 ${file.name}`}>{label}</a>}
+          : <a href={href} download={file.name} title={`下载 ${file.name}`}
+              onClick={event => { startDownload(event, category, href, file.name) }}>{label}</a>}
       </span>
     })}
   </span>
+}
+
+/**
+ * Open one order list in the browser the user actually uses.
+ *
+ * If the host cannot start it (an older host, a machine with no opener), the
+ * in-app order tab still takes them to the page — and, as a side effect, gives
+ * the app the vendor session the next download needs.
+ */
+async function browse(category: HuaqiuOrderCategory): Promise<void> {
+  try {
+    await openInSystemBrowser(category)
+  } catch {
+    openOrderPage(orderOpenUrl(category))
+  }
 }
 
 /** One order card; the page owns which card is expanded. */
@@ -147,7 +190,8 @@ function OrderCard({ order, expanded, onToggle }: {
         {titleHref === undefined || titled === undefined
           ? order.title
           : <a href={titleHref} download={titled.name}
-              title={`下载 ${titled.name}${titled.kind === undefined ? '' : `（${titled.kind}）`}`}>{order.title}</a>}
+              title={`下载 ${titled.name}${titled.kind === undefined ? '' : `（${titled.kind}）`}`}
+              onClick={event => { startDownload(event, order.category, titleHref, titled.name) }}>{order.title}</a>}
       </strong>
       <small>{categoryLabel(order.category)} · {order.orderNumber ?? order.id}</small>
       {order.description !== undefined && <small>{order.description}</small>}
@@ -160,13 +204,13 @@ function OrderCard({ order, expanded, onToggle }: {
       </div>
       <div className="ew-order-actions">
         <button type="button" aria-expanded={expanded} onClick={onToggle}>{expanded ? '收起详情' : '查看详情'}</button>
-        <button type="button" title="在新标签页打开华秋订单列表（已带入登录状态）"
-          onClick={() => openOrderPage(orderOpenUrl(order.category))}>在华秋查看 ↗</button>
+        <button type="button" title="在系统浏览器中打开华秋订单列表（已带入登录状态）"
+          onClick={() => void browse(order.category)}>在华秋查看 ↗</button>
       </div>
       {expanded && rows.length > 0 && <dl className="ew-order-details">
         {rows.map(entry => <div key={entry.label} style={{ display: 'contents' }}>
           <dt>{entry.label}</dt>
-          <dd>{entry.artifacts === undefined ? entry.value : <OrderFiles files={entry.artifacts}/>}</dd>
+          <dd>{entry.artifacts === undefined ? entry.value : <OrderFiles files={entry.artifacts} category={order.category}/>}</dd>
         </div>)}
       </dl>}
       {expanded && images.length > 0 && <div className="ew-order-shots">

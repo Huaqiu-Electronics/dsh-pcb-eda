@@ -32,6 +32,17 @@ export const ORDERS_ROUTE = '/api/v1/engineering-workbench/orders'
 export const ORDERS_OPEN_ROUTE = '/api/v1/engineering-workbench/orders/open'
 
 /**
+ * The route that hands one vendor page to the OS default browser.
+ *
+ * A redirect cannot start a browser, so this one is a `POST` the panel makes on
+ * click: the host builds the same signed-in handoff URL as
+ * {@link ORDERS_OPEN_ROUTE} and runs the platform's "open" command with it. The
+ * two are kept apart because a browser navigation follows the first and the
+ * host answers this one itself.
+ */
+export const ORDERS_BROWSER_ROUTE = '/api/v1/engineering-workbench/orders/browser'
+
+/**
  * The route that serves one fabrication file.
  *
  * It takes the opaque handle the order list handed out (`?ref=…`), never a URL,

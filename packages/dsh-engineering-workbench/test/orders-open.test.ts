@@ -10,7 +10,7 @@
  */
 
 import { afterEach, expect, it, vi } from 'vitest'
-import { openHuaqiuOrders, ssoHandoffEnabled } from '../src/orders/host'
+import { openHuaqiuExternally, openHuaqiuOrders, ssoHandoffEnabled } from '../src/orders/host'
 import { isAllowedOrderUrl } from '../src/orders/sites'
 import { orderOpenUrl } from '../src/orders/client'
 
@@ -104,4 +104,42 @@ it('links to a root-relative handoff route, and degrades to the plain page', () 
     .toBe('https://panel.example/api/v1/engineering-workbench/orders/open?category=pcb')
   // A base the route cannot resolve against still yields a usable vendor page.
   expect(orderOpenUrl('3d-print', '')).toBe('https://www.hqpcb.com/mycenter/order/3dprint/list')
+})
+
+it('starts the OS browser on the same signed-in handoff, and nothing else', async () => {
+  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+  const started: string[] = []
+  const result = await openHuaqiuExternally(host(), { category: 'pcb' }, async url => {
+    started.push(url)
+    return { launched: true, command: 'open' }
+  })
+
+  expect(result).toEqual({ launched: true, command: 'open' })
+  expect(started).toHaveLength(1)
+  const url = new URL(started[0]!)
+  expect(url.origin).toBe('https://www.hqpcb.com')
+  expect(url.pathname).toBe('/mycenter/order/pcb/list')
+  expect(url.searchParams.get('token')).toBe('secret-token')
+})
+
+it('refuses a category before it starts anything', async () => {
+  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+  const start = vi.fn(async () => ({ launched: true as const, command: 'open' }))
+  for (const category of ['', 'all', 'smt']) {
+    await expect(openHuaqiuExternally(host(), { category }, start)).rejects.toSatisfy(
+      error => statusOf(error) === 400,
+      `category ${category} should be refused`,
+    )
+  }
+  expect(start).not.toHaveBeenCalled()
+})
+
+it('answers 503, with a sentence the panel can show, when no browser can be started', async () => {
+  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+  await expect(openHuaqiuExternally(host(), { category: 'pcb' }, async () => {
+    throw new Error('spawn ENOENT')
+  })).rejects.toSatisfy(
+    error => statusOf(error) === 503 && /系统浏览器/u.test((error as Error).message),
+    'a missing opener should be a 503',
+  )
 })

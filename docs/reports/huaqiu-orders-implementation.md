@@ -14,7 +14,10 @@ PCB, PCBA and 3D-printing orders from the three Huaqiu services, sorted
 newest-first, filterable per category, openable per order, refreshable, with no
 way to pay, cancel or submit anything. Every fabrication file the vendor lists —
 the PCB package, a BOM, a position file, a 3D model — is shown by name, and the
-name is a download link served by the host.
+name is a download link served by the host. `在华秋查看 ↗` opens the vendor's list
+in the user's own browser, and a download primes that browser's vendor session
+first, so a file downloads on the first click rather than after the user has
+opened the site by hand.
 
 It is a page of the existing workbench, not a new surface: the same right-hand
 panel, the same tab, the same `pages.ts` registry, a new rail entry beside
@@ -29,20 +32,24 @@ needs no project open (`navigation.mjs` refuses `path` / `project` /
 | `src/orders/normalize.ts` | 423 | Provider → `HuaqiuOrder`; keeps raw status codes, mints a handle per file. |
 | `src/orders/providers.ts` | 402 | Three adapters: request shape, envelope check, pagination arithmetic. |
 | `src/orders/service.ts` | 254 | Fan-out, per-provider isolation, page cache, merged sort. |
-| `src/orders/host.ts` | 252 | Token resolution, query validation, the file download, one service per host. |
-| `src/orders/sites.ts` | 105 | Vendor page table, the three routes and the 3D file address, shared by both halves. |
+| `src/orders/host.ts` | 307 | Token resolution, query validation, the file download, the browser handoff, one service per host. |
+| `src/orders/sites.ts` | 118 | Vendor page table, the four routes and the 3D file address, shared by both halves. |
 | `src/orders/download.ts` | 250 | Host-only: the handle registry, URL policy, streaming fetch. |
-| `src/orders/client.ts` | 357 | Browser half: one route call, the handoff and download links, the presentation rules. |
-| `src/Orders.tsx` | 318 | The page (filters, cards, details, files, refresh, load more). |
-| `src/manufacturing-host.mjs` | +31 | Registers the orders list, handoff and download routes. |
+| `src/orders/client.ts` | 381 | Browser half: the route calls, the handoff and download links, the presentation rules. |
+| `src/orders/prime.ts` | 141 | Browser-only: the hidden frame that gives the browser its vendor session before a download. |
+| `src/orders/launch.ts` | 62 | Host-only: the platform's "open in the default browser" command, as one `argv` element, no shell. |
+| `src/Orders.tsx` | 360 | The page (filters, cards, details, files, the two click paths, refresh, load more). |
+| `src/manufacturing-host.mjs` | +59 | Registers the orders list, handoff, browser and download routes. |
 | `src/ToolRail.tsx`, `src/client.tsx`, `src/pages.ts`, `src/navigation.mjs`, `src/tool.mjs` | +26 | Rail entry, page registration, view routing, navigation contract. |
 | `src/caption-menu.ts`, `src/caption-copy.ts` | +5/−2 | `订单` / `Orders` entry in the Windows caption, zh + en copy. |
 | `test/orders-normalize.test.ts` | 198 | 9 tests: value coercion, status rules, time zone, privacy drops. |
 | `test/orders-provider.test.ts` | 167 | 9 tests: request shapes, envelope, pagination, failure states. |
 | `test/orders-service.test.ts` | 136 | 6 tests: merge order, partial failure, cache, missing token. |
-| `test/orders-ui.test.tsx` | 335 | 11 tests: filters, cards, details, failures, handoff, download links. |
-| `test/orders-open.test.ts` | 107 | 9 tests: token handoff, kill switch, category refusals, allow-list. |
-| `test/orders-download.test.ts` | 187 | 12 tests: URL policy, handle lifetime, token scope, HTML answers, end-to-end. |
+| `test/orders-ui.test.tsx` | 448 | 15 tests: filters, cards, details, failures, the browser handoff and its fallback, download clicks. |
+| `test/orders-open.test.ts` | 145 | 12 tests: token handoff, browser handoff, kill switch, category refusals, allow-list. |
+| `test/orders-prime.test.ts` | 111 | 7 tests: the frame, its timeout, per-category reuse, download order. |
+| `test/orders-launch.test.ts` | 61 | 3 tests: the platform command table, spawn options, a missing opener. |
+| `test/orders-download.test.ts` | 251 | 15 tests: URL policy, handle lifetime, token scope, HTML answers, end-to-end. |
 | `test/caption-menu.test.ts`, `test/caption-copy.test.ts` | 97 | Caption entry: label in both languages, activation, unload, pack parity. |
 | `scripts/huaqiu-order-discovery.mjs` | 171 | Dev-only Playwright capture (not a runtime dependency). |
 | `scripts/huaqiu-order-discovery/services.mjs` | 688 | Per-service match + allow-list sanitiser + leak guard. |
@@ -77,6 +84,15 @@ from those two fields on the site's own route (`docs/research/huaqiu-order-api.m
 a payload. A `pageNum` that comes back different from the one requested is a
 failure, not page 1 repeated forever (§7.2).
 
+This plugin's own routes, all same-origin to the panel:
+
+| Route | Answer |
+| --- | --- |
+| `GET /api/v1/engineering-workbench/orders` | the normalised page(s); `category`, `page`, `pageSize`, `refresh` |
+| `GET …/orders/open?category=` | `302` to the vendor's list page, with the session token when signed in |
+| `POST …/orders/browser` | starts the OS default browser on that same handoff URL; `{category}` in the body |
+| `GET …/orders/download?ref=` | the file, streamed; or `302` to the vendor's own file address when it refuses this process |
+
 ## 3. Authentication behaviour
 
 Resolution order, per request, in the host half only:
@@ -104,6 +120,31 @@ out and never exists in renderer state; the destination comes from the fixed
 `ORDER_SITE_PAGES` table and is re-checked against `ORDER_SITE_HOSTS`, so no
 payload or query string can steer it elsewhere. Signed out (or with
 `HUAQIU_ORDER_SSO=0`), the same route redirects to the plain list page.
+
+`在华秋查看 ↗` hands that handoff URL to the **user's own browser**, not to an
+in-app tab. A redirect cannot start a browser, so the button posts to
+`POST /api/v1/engineering-workbench/orders/browser` with `{category}` and the host
+builds the same signed-in URL and runs the platform's opener
+(`rundll32 url.dll,FileProtocolHandler` on Windows, `open` on macOS, `xdg-open`
+elsewhere) detached, with the URL as a single `argv` element and no shell
+(`orders/launch.ts`). The in-app order tab stays as the fallback when the host
+answers `503` (no opener, or an older host without the route). The reason is
+what the desktop run showed: a tab opened from inside DSH stays inside DSH, so
+the click reads as "nothing happened" while the browser the user is looking at is
+untouched.
+
+### Priming the session a download needs
+
+An artifact click no longer depends on that other button being pressed first.
+`orders/prime.ts` loads the signed-in handoff page in a **hidden frame**
+(`hqpcb.com` sends neither `X-Frame-Options` nor `frame-ancestors`, which is why
+the order tab can frame it too), waits for `load` plus a short settle for the
+page's own sign-in call, and only then starts the file — from a temporary anchor,
+so the panel is not replaced by a navigation. One frame per category is kept and
+reused for 10 minutes; the click waits at most 4 s, so a page that never arrives
+degrades to the download the user would have got anyway. A modified click
+(Ctrl/Cmd/Shift/middle) is left to the browser: the user asked for a new tab, and
+that tab has a session of its own.
 
 ### Download handoff
 
@@ -200,6 +241,7 @@ Refresh re-fetches page 1 with `refresh=1` and rebuilds the list.
 | Handle lifetime | 30 min, 500 entries, evicted oldest-first; expired/unknown → `410`, missing → `400`. |
 | No personal blocks | PCB `customer`, PCBA invoice/delivery blocks are not part of the contract and never reach the UI. |
 | External navigation | Only `www.hqpcb.com` over https passes `isAllowedOrderUrl`; the handoff route refuses anything else, including `all`. |
+| Starting an external program | One module (`orders/launch.ts`), reached only by a `POST` from the panel; the argument is the allow-listed handoff URL, passed as one `argv` element with `shell: false`, `detached`, `stdio: 'ignore'`. |
 | Errors | Provider messages are sanitised; no header, URL or token text is included. |
 | Route hygiene | `cache-control: no-store`; non-GET → 405; unknown category / bad page → 400; 30 s handler timeout. |
 
@@ -242,7 +284,7 @@ them.
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit` (package) | clean |
-| `npx vitest run` (package) | **121 tests / 18 files, all passing** (60 of them in the six `orders-*` files) |
+| `npx vitest run` (package) | **137 tests / 20 files, all passing** (76 of them in the eight `orders-*` files) |
 | `pnpm build` (package) | `lib/host.mjs` contains the orders route and bundles `zod`; `lib/client.js` contains the Orders page |
 | `node --test scripts/__tests__/huaqiu-order-discovery.test.mjs` | 7/7 passing |
 | `pnpm run check:publish` | all packages OK, both release manifests valid |
@@ -293,6 +335,14 @@ desktop on Windows.
     (`www.hq3dp.cn`) file routes could not be exercised — this account carries no
     PCBA or 3D orders — so they stream when the vendor allows it and hand off
     when it does not; only the PCB refusal is observed.
+11. **Whether a hidden frame can keep the session.** The priming frame is a
+    third-party context (a localhost panel framing `www.hqpcb.com`) and it is the
+    same mechanism the in-app order tab already uses, which is why a download
+    works after that tab has been opened. The desktop's Chromium stores the
+    cookies it receives there; a future build that blocks third-party cookies
+    would make priming a no-op and leave the previous behaviour — the vendor's
+    `Access Forbidden` page. One click on the desktop tells which of the two is
+    happening.
 
 ## 10. Known limitations
 
@@ -300,6 +350,8 @@ desktop on Windows.
   action (pay, upload, confirm) on the vendor's site, not here — by design.
 - Downloads are streamed once: no resume, no range requests, no progress bar. A
   handle older than 30 minutes needs a list refresh before it works again.
+- The first download of each category waits for the priming page (usually under a
+  second, at most 4 s). Later downloads in the same 10 minutes start at once.
 - A PCB package is not streamed. Its backend authorises by the site's own browser
   session, so a click ends at the vendor's file address instead (see §3), and a
   browser that is signed out there — or an order that is 失效/未付款 — shows the

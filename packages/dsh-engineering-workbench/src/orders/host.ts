@@ -23,6 +23,7 @@ import {
 } from './download'
 import { HuaqiuOrdersService } from './service'
 import {
+  ORDERS_BROWSER_ROUTE,
   ORDERS_DOWNLOAD_ROUTE,
   ORDERS_OPEN_ROUTE,
   ORDERS_ROUTE,
@@ -30,9 +31,10 @@ import {
   isAllowedOrderUrl,
   orderSiteUrl,
 } from './sites'
+import { launchInBrowser, type LaunchResult } from './launch'
 
 /** The routes the Orders page reads; re-exported so the host half names them once. */
-export { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
+export { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
 
 /** The host context members this module needs (Cordis service lookup only). */
 export interface OrdersHostContext {
@@ -195,6 +197,45 @@ export async function openHuaqiuOrders(host: OrdersHostContext, query: OrdersOpe
   target.searchParams.set(ORDER_TOKEN_PARAM, token)
   const href = target.toString()
   return isAllowedOrderUrl(href) ? href : page
+}
+
+/** What the browser route reads. */
+export interface OrdersBrowserQuery {
+  readonly category?: string | null
+}
+
+/**
+ * Open one order list in the user's own browser.
+ *
+ * The address is the signed-in handoff {@link openHuaqiuOrders} builds — the
+ * token rides in its query, which is the shape the vendor's own pages consume
+ * (§4.3) — and it is checked against the allow-list once more before anything
+ * starts, so a redirect table edit cannot turn this into "run a browser on
+ * whatever a payload said".
+ *
+ * @param host - host context, used to resolve the token.
+ * @param query - the requested category.
+ * @param launch - the OS opener; a test passes one that records the URL.
+ * @throws an `Error` carrying `status` (400/503/502) when the page is unknown or
+ *   the browser cannot be started.
+ */
+export async function openHuaqiuExternally(
+  host: OrdersHostContext,
+  query: OrdersBrowserQuery,
+  launch: (url: string) => Promise<LaunchResult> = launchInBrowser,
+): Promise<LaunchResult> {
+  const location = await openHuaqiuOrders(host, query)
+  if (!isAllowedOrderUrl(location)) {
+    throw Object.assign(new Error('华秋订单地址不在允许的域名内。'), { status: 502, code: 'invalid-target' })
+  }
+  try {
+    return await launch(location)
+  } catch (error) {
+    throw Object.assign(
+      new Error('无法启动系统浏览器，请手动打开华秋网站查看订单。'),
+      { status: 503, code: 'no-launcher', cause: error },
+    )
+  }
 }
 
 /** What the download route reads. */

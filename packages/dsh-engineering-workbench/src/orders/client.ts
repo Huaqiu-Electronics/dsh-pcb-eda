@@ -18,7 +18,7 @@ import {
   type OrdersResponse,
   type ProviderState,
 } from './contract'
-import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } from './sites'
+import { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } from './sites'
 
 /**
  * The route and the vendor page table live in `sites.ts` because the host half
@@ -27,7 +27,7 @@ import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } 
  * {@link orderOpenUrl}, and the host adds the session token (§4.2).
  */
 export { ORDER_SITE_HOSTS, ORDER_SITE_PAGES, isAllowedOrderUrl, orderSiteUrl } from './sites'
-export { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
+export { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
 
 /**
  * The link the `在华秋查看` button opens.
@@ -50,6 +50,30 @@ export function orderOpenUrl(category: HuaqiuOrderCategory, base?: string): stri
     return url.toString()
   } catch {
     return orderSiteUrl(category)
+  }
+}
+
+/**
+ * Open one order list in the user's own browser.
+ *
+ * The panel used to hand the page to an in-app tab, which is not the browser the
+ * user is looking at — on the desktop build the click reads as "nothing
+ * happened". This call asks the host to start the platform's browser instead; the
+ * page it opens is the same signed-in handoff, built on that side.
+ *
+ * @param category - which order list to open.
+ * @throws an `Error` whose message is user-facing, when the host refuses or the
+ *   browser cannot be started (the caller falls back to the in-app tab).
+ */
+export async function openInSystemBrowser(category: HuaqiuOrderCategory): Promise<void> {
+  const response = await fetch(ORDERS_BROWSER_ROUTE, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ category }),
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined) as { error?: string } | undefined
+    throw new Error(body?.error ?? `无法在系统浏览器中打开华秋订单（HTTP ${response.status}）。`)
   }
 }
 
