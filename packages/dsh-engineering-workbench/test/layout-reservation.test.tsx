@@ -50,6 +50,13 @@ it('keeps working when the host has no layout reservation service', () => {
   expect(labels).toContain('engineering tool rail')
 })
 
+it('registers PCB navigation when an older layout service has no reservation API', () => {
+  const { labels } = mountHost({})
+  expect(labels).toContain('engineering tool rail')
+  expect(labels).toContain('engineering tab: design')
+  expect(labels).toContain('engineering tab: review')
+})
+
 it('draws the rail at the host-published width without mutating the frame', () => {
   const mounted = { getSnapshot: () => 'session-1', subscribe: () => () => {} }
   const app = render(<ToolRail mounted={mounted} activate={() => {}}
