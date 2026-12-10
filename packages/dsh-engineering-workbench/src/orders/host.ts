@@ -202,11 +202,20 @@ export interface OrdersDownloadQuery {
   readonly ref?: string | null
 }
 
-/** A download the route could not serve, with the status it should answer. */
+/** What a download attempt produced. */
 export type DownloadOutcome =
   | { readonly kind: 'file'; readonly file: ArtifactResponse }
-  /** The vendor wants a fresh sign-in: send the tab to the order list instead. */
-  | { readonly kind: 'signin'; readonly category: HuaqiuOrderCategory }
+  /**
+   * The vendor refused to serve the file to this process.
+   *
+   * The PCB file backend authorises by the site's *browser session*: with the API
+   * token, with the token as a query parameter, and with a browser's own headers
+   * it answers `403 Access Forbidden`, and so does a cookie-less browser. The
+   * only credential that opens it is the session the vendor's own 下载 button
+   * rides on. So the route hands the browser that address and lets it try, rather
+   * than pretending the server can fetch it.
+   */
+  | { readonly kind: 'vendor'; readonly url: string }
 
 /**
  * Serve one retained file.
@@ -215,6 +224,11 @@ export type DownloadOutcome =
  * is re-validated at fetch time, so a rewritten query cannot reach another host.
  * The token is added only when the file lives on the provider's own API host —
  * a CDN is a different origin and does not get the session (`download.ts`).
+ *
+ * A vendor that answers with a login page instead of bytes (the PCB file backend
+ * does that to every server-side request) is not an error the user can act on
+ * here: the outcome names the vendor's own address so the route can hand the
+ * browser over and let the site's session try.
  *
  * @param host - host context, used to resolve the token.
  * @param query - the `ref` handle from the link.
@@ -245,7 +259,7 @@ export async function downloadHuaqiuArtifact(
     return { kind: 'file', file }
   } catch (error) {
     if (error instanceof ArtifactFailure && error.status === 0) {
-      return { kind: 'signin', category: retained.category }
+      return { kind: 'vendor', url: retained.url }
     }
     throw error
   }

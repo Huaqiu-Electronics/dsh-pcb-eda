@@ -126,9 +126,20 @@ vendor URL:
 - The token is attached **only** when the file is on the provider's own API host
   (`www.hqpcb.com` for a PCB package). A CDN such as `file1.huaqiu.com` gets no
   session header: the browser would not have sent one there either.
-- An HTML answer (the vendor's login or error page) is not saved as the file: the
-  tab is redirected to the signed-in order list instead, so the user can download
-  from the site. A rejected session (`401`/`403`) takes the same path.
+- A file the vendor will not serve to this process is **handed to the browser**
+  instead of being faked into a download. The PCB file backend is the case that
+  forced this: `GET /files/pcbfile/…` on `www.hqpcb.com` authorises by the site's
+  **browser session**, and was probed on 2026-12-10 — `403 Access Forbidden`
+  (`<h1>Access Forbidden</h1>`, PHP session headers, `Tengine` + Aliyun CDN)
+  for the API token in `authorization`, for the token as `?token=`, for browser
+  `User-Agent` / `Referer` / `Origin`, for `x-user-token`, and for a cookie-less
+  headless Chrome. The vendor's own 下载 button rides on the session cookie that
+  `passport.huaqiu.com` sets after login, which a plugin host never holds. So on
+  a `401`/`403` or an HTML answer the route answers `302` to the vendor's **own
+  file address** (the one the handle already named, re-checked against the
+  download allow-list, `no-store`, no referrer), and the browser's session — if
+  it has one — downloads it exactly as the site does. A login page is never
+  saved as the file.
 - No `Content-Length` is forwarded. `fetch` decompresses, so the vendor's length
   would describe bytes the client never sees.
 
@@ -182,7 +193,7 @@ Refresh re-fetches page 1 with `refresh=1` and rebuilds the list.
 | Token never in the renderer | Route returns normalised orders only; token read and used in the host half. |
 | No persisted token-bearing URL | The handoff `302` is `no-store`; the panel keeps no copy of it, and the vendor consumes and rewrites the token out of its own URL. |
 | No open redirect | Destination from the fixed page table, re-checked against the host allow-list; `category` must be one of the three. |
-| No private file URLs in the renderer | `fileUrl` / `pcbfile_full` / the address built for a 3D model go into the host's `ArtifactRegistry`; the order carries only a random handle. None of them appears in a response, a link, or a log. |
+| No private file URLs in the renderer | `fileUrl` / `pcbfile_full` / the address built for a 3D model go into the host's `ArtifactRegistry`; the order carries only a random handle. None appears in an API response, a link, or a log. One deliberate exception: when the vendor refuses the server-side fetch, the route's `302 Location` is the file's own address — it reaches the browser as a navigation target (never renderer state, never a token). |
 | Downloads cannot be steered | The route accepts a handle only; target host re-checked against `hqpcb.com` / `huaqiu.com` / `hq3dp.cn` at mint time and again after redirects. |
 | Token scope | Sent to the provider's API host only; not to `file1.huaqiu.com` or any CDN. |
 | Download hygiene | `Content-Disposition: attachment`, `no-store`, `nosniff`, 60 s timeout, HTML answers rejected rather than saved. |
@@ -231,7 +242,7 @@ them.
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit` (package) | clean |
-| `npx vitest run` (package) | **120 tests / 18 files, all passing** (59 of them in the six `orders-*` files) |
+| `npx vitest run` (package) | **121 tests / 18 files, all passing** (60 of them in the six `orders-*` files) |
 | `pnpm build` (package) | `lib/host.mjs` contains the orders route and bundles `zod`; `lib/client.js` contains the Orders page |
 | `node --test scripts/__tests__/huaqiu-order-discovery.test.mjs` | 7/7 passing |
 | `pnpm run check:publish` | all packages OK, both release manifests valid |
@@ -276,10 +287,12 @@ desktop on Windows.
    (`productFileId`, `productName`). What no capture exercises is a model the
    vendor has since removed: that answer is reported as the vendor's status code
    rather than translated into "this file is gone".
-10. **Whether a file URL needs the session.** The captured links look public
-    (`/files/pcbfile/<account>/…`), and the token is sent only to the API host. If
-    the vendor starts requiring a cookie for a CDN path, the download will land on
-    the login page and the route will send the user to the order list instead.
+10. **Which files need the site's session.** Answered for the PCB package, and
+    answered *no* for the token: `/files/pcbfile/…` demands the browser session
+    (§3, probed 2026-12-10). The PCBA (`file1.huaqiu.com`) and 3D
+    (`www.hq3dp.cn`) file routes could not be exercised — this account carries no
+    PCBA or 3D orders — so they stream when the vendor allows it and hand off
+    when it does not; only the PCB refusal is observed.
 
 ## 10. Known limitations
 
@@ -287,6 +300,10 @@ desktop on Windows.
   action (pay, upload, confirm) on the vendor's site, not here — by design.
 - Downloads are streamed once: no resume, no range requests, no progress bar. A
   handle older than 30 minutes needs a list refresh before it works again.
+- A PCB package is not streamed. Its backend authorises by the site's own browser
+  session, so a click ends at the vendor's file address instead (see §3), and a
+  browser that is signed out there — or an order that is 失效/未付款 — shows the
+  vendor's own refusal rather than a file.
 - The 3D detail view is item-level but read-only summary; per-item status history
   is not in the payload.
 - `加载更多` is per category; a category that failed must be refreshed once the

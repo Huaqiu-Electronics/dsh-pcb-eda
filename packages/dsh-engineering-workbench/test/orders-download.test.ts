@@ -160,7 +160,7 @@ it('mints a handle while listing orders, then serves the file behind it', async 
   expect((init.headers as Record<string, string>).authorization).toBe('token-1')
 })
 
-it('does not send the token to the PCBA file host, and falls back to the site on a login page', async () => {
+it('does not send the token to the PCBA file host, and hands a login page to the browser', async () => {
   process.env.HUAQIU_ACCESS_TOKEN = 'token-2'
   const host = { get: () => undefined }
   vi.stubGlobal('fetch', vi.fn(async () => json(fixture('pcba/demand.json'))))
@@ -174,10 +174,39 @@ it('does not send the token to the PCBA file host, and falls back to the site on
   }))
   vi.stubGlobal('fetch', download)
   const outcome = await downloadHuaqiuArtifact(host as never, { ref: bom.ref })
-  // The tab is sent to the order list instead of saving a login page as a CSV.
-  expect(outcome).toEqual({ kind: 'signin', category: 'pcba' })
+  // A login page is never saved as a CSV: the browser gets the vendor address
+  // and the site's own session, which is the only credential that opens it.
+  expect(outcome).toEqual({
+    kind: 'vendor',
+    url: 'https://file1.huaqiu.com/web3/demo/sensor-board-bom.csv',
+  })
   const [, init] = download.mock.calls[0]! as unknown as [string, RequestInit]
   expect((init.headers as Record<string, string>).authorization).toBeUndefined()
+})
+
+it('hands the browser the vendor address when the PCB file backend refuses', async () => {
+  // The captured PCB `pcbfile_full` is a PHP route that authorises by the site's
+  // browser session: it answers 403 to the API token, to the token as a query
+  // parameter and to a cookie-less browser alike. Nothing a server-side fetch
+  // can add will open it, so the click ends at the vendor's own address.
+  process.env.HUAQIU_ACCESS_TOKEN = 'token-4'
+  const host = { get: () => undefined }
+  vi.stubGlobal('fetch', vi.fn(async () => json(fixture('pcb/expired.json'))))
+  const answer = await listHuaqiuOrders(host as never, { category: 'pcb' })
+  const ref = answer.items[0]!.artifacts?.[0]?.ref
+  expect(ref).toBeTypeOf('string')
+
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('<h1>Access Forbidden</h1>', {
+    status: 403,
+    headers: { 'content-type': 'text/html; charset=UTF-8' },
+  })))
+  const outcome = await downloadHuaqiuArtifact(host as never, { ref })
+  expect(outcome).toEqual({
+    kind: 'vendor',
+    url: 'https://www.hqpcb.com/files/pcbfile/demo/demo-board.zip',
+  })
+  // The address is on a Huaqiu host, so the route may redirect to it.
+  expect(isDownloadableUrl((outcome as { url: string }).url)).toBe(true)
 })
 
 it('builds a 3D model address from its file id, then serves it with the token', async () => {

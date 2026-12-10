@@ -32,11 +32,13 @@ export const ORDERS_ROUTE = '/api/v1/engineering-workbench/orders'
 export const ORDERS_OPEN_ROUTE = '/api/v1/engineering-workbench/orders/open'
 
 /**
- * The route that streams one fabrication file back as an attachment.
+ * The route that serves one fabrication file.
  *
  * It takes the opaque handle the order list handed out (`?ref=…`), never a URL,
  * so a link cannot be rewritten into a request for something else. The host
- * resolves the handle to the vendor's private URL and streams the bytes (§12).
+ * resolves the handle to the vendor's private URL and streams the bytes (§12) —
+ * or, for a backend that only answers the site's own browser session, answers
+ * `302` to that vendor address and lets the browser try (see `host.ts`).
  */
 export const ORDERS_DOWNLOAD_ROUTE = '/api/v1/engineering-workbench/orders/download'
 

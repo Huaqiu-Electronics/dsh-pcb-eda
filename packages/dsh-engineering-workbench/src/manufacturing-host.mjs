@@ -13,7 +13,7 @@ import { validSnapshot } from './bom-snapshot.ts'
 import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
 import { Readable } from 'node:stream'
 import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuOrders } from './orders/host.ts'
-import { attachmentDisposition } from './orders/download.ts'
+import { attachmentDisposition, isDownloadableUrl } from './orders/download.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -223,8 +223,10 @@ export function apply(ctx) {
   }), 'huaqiu order handoff'))
   // One fabrication file per click: the tab navigates here with the opaque
   // handle the order list handed out, and this route answers with the file
-  // itself. The vendor URL and the token stay on this side (§12), and only
-  // handles this process minted resolve, so the query cannot name a URL.
+  // itself — or, when the vendor's file backend wants the site's own browser
+  // session, with a redirect to that address. The vendor URL and the token stay
+  // on this side (§12), and only handles this process minted resolve, so the
+  // query cannot name a URL.
   ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
     kind:'exact', path:ORDERS_DOWNLOAD_ROUTE, async handler(req,res) {
       if (req.method !== 'GET') { res.writeHead(405, {allow:'GET'}); res.end(); return }
@@ -236,11 +238,19 @@ export function apply(ctx) {
       try {
         const outcome = await downloadHuaqiuArtifact(ctx, { ref: url.searchParams.get('ref') },
           AbortSignal.any([ctrl.signal, AbortSignal.timeout(60000)]))
-        if (outcome.kind === 'signin') {
-          // Signed out at the vendor: the tab goes to the order list, where the
-          // handoff can restore the session, instead of saving a login page.
+        if (outcome.kind === 'vendor') {
+          // The vendor's file backend authorises by the site's own browser
+          // session, not by the API token: it answers 403 `Access Forbidden` to
+          // this process and to a cookie-less browser alike (verified against
+          // /files/pcbfile/… on 2026-12-10). So the tab is handed the vendor's
+          // own address — the one its 下载 button uses — where that session can
+          // do its job. Still allow-listed: a retained URL only ever points at a
+          // Huaqiu host.
+          if (!isDownloadableUrl(outcome.url)) {
+            throw Object.assign(new Error('华秋返回的文件地址不在允许的域名内。'), { status: 502 })
+          }
           res.writeHead(302, {
-            Location: `${ORDERS_OPEN_ROUTE}?category=${encodeURIComponent(outcome.category)}`,
+            Location: outcome.url,
             'Cache-Control': 'no-store',
             'Referrer-Policy': 'no-referrer',
           })
