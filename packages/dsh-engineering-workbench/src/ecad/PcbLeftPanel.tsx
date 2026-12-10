@@ -130,12 +130,23 @@ const TABS: { id: Tab; label: string }[] = [
 
 const ZONE_DEFAULT_OPACITY = 0.6
 
+const BOX_SELECTION_OBJECTS = [
+  ['pcb-footprint', '封装'],
+  ['pcb-track', '走线'],
+  ['pcb-pad', '焊盘'],
+  ['pcb-via', '过孔'],
+] as const
+
+type BoxSelectionKind = typeof BOX_SELECTION_OBJECTS[number][0]
+
 export interface PcbLeftPanelProps {
   viewer: BoardViewerLike | null
   nets: readonly boardProto.I_Net[]
+  boxKinds?: readonly BoxSelectionKind[]
+  onBoxKindsChange?: (kinds: readonly BoxSelectionKind[]) => void
 }
 
-export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
+export function PcbLeftPanel({ viewer, nets, boxKinds, onBoxKindsChange }: PcbLeftPanelProps) {
   const [tab, setTab] = useState<Tab>('layers')
 
   // Layers
@@ -413,6 +424,26 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
             </button>
           </div>
           <div className="pcb-panel-scroll">
+            {boxKinds !== undefined && onBoxKindsChange !== undefined && (
+              <fieldset>
+                <legend>可框选对象</legend>
+                {BOX_SELECTION_OBJECTS.map(([kind, label]) => (
+                  <label key={kind} className="pcb-panel-row">
+                    <input
+                      type="checkbox"
+                      checked={boxKinds.includes(kind)}
+                      onChange={(event) => {
+                        const next = event.currentTarget.checked
+                          ? [...boxKinds, kind]
+                          : boxKinds.filter((selected) => selected !== kind)
+                        onBoxKindsChange(next)
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </fieldset>
+            )}
             {layers.map((row) => (
               <div
                 key={row.name}

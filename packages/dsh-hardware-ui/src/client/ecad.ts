@@ -6,15 +6,18 @@
  * documented main-thread API. No renderer worker is used: the current worker
  * protocol is parser-only/stubbed in the published renderer.
  */
-import { BoardParser, SchematicParser } from '@huaqiu/kicad-sexpr-parser'
+import { BoardParser, SchematicParser, type boardProto } from '@huaqiu/kicad-sexpr-parser'
 import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 import { loadArtifactSource, type ArtifactSource } from './transport.js'
 import { COPY } from './copy.js'
+import { mountPcbLayerSelector } from './pcb-layer-selector.js'
+import { openPcbSelection, type MountedPcbSelection, type PcbSelectionBinding } from './pcb-selection-binding.js'
 
 export type EcadKind = 'schematic' | 'pcb'
 export interface MountedEcad {
   /** Documented renderer disposal: detaches the canvas and frees GPU resources. */
   dispose(): void
+  readonly pcbSelection?: MountedPcbSelection
   readonly sourceRevision: string
   readonly source: ArtifactSource
 }
@@ -38,14 +41,23 @@ export async function mountEcad(
   kind: EcadKind,
   artifactPath: string,
   container: HTMLElement,
-  options: { readonly signal: AbortSignal; readonly revision?: string; readonly session?: string },
+  options: {
+    readonly signal: AbortSignal
+    readonly revision?: string
+    readonly session?: string
+    readonly pcbSelection?: PcbSelectionBinding
+    readonly onSelectionError?: (error: unknown) => void
+    readonly onSelectionCommitted?: () => void
+  },
 ): Promise<MountedEcad> {
   const source = await loadArtifactSource(artifactPath, {
     signal: options.signal,
     ...(options.revision === undefined ? {} : { expectedRevision: options.revision }),
     ...(options.session === undefined ? {} : { session: options.session }),
   })
-  if (options.signal.aborted) throw aborted(options.signal)
+  if (options.signal.aborted) {
+    throw aborted(options.signal)
+  }
   if (source.kind !== undefined && source.kind !== kind) {
     throw new Error(COPY.preview.ecadKindMismatch(kind, source.kind))
   }
@@ -59,13 +71,37 @@ export async function mountEcad(
   container.append(canvas)
 
   let rendered
-  if (kind === 'schematic') {
-    rendered = await renderSchematic(new SchematicParser().parse(source.text), { canvas, container, interactive: true })
-  } else {
-    rendered = await renderPcb(new BoardParser().parse(source.text), { canvas, container, interactive: true })
+  let boardLayers: readonly boardProto.I_Layer[] | undefined
+  let selection: Awaited<ReturnType<typeof openPcbSelection>>
+  try {
+    if (kind === 'schematic') {
+      rendered = await renderSchematic(new SchematicParser().parse(source.text), { canvas, container, interactive: true })
+    } else {
+      const board = new BoardParser().parse(source.text)
+      boardLayers = board.layers ?? []
+      if (options.pcbSelection !== undefined && options.session !== undefined) {
+        selection = await openPcbSelection({
+          binding: options.pcbSelection,
+          sessionId: options.session,
+          resource: source.path,
+          onError: options.onSelectionError,
+          onCommitted: options.onSelectionCommitted,
+        }, options.signal)
+      }
+      if (options.signal.aborted) {
+        throw aborted(options.signal)
+      }
+      const target = { canvas, container, interactive: true, selection: selection?.renderOptions }
+      rendered = await renderPcb(board, target)
+    }
+  } catch (error) {
+    selection?.close()
+    canvas.remove()
+    throw error
   }
 
   if (options.signal.aborted) {
+    selection?.close()
     rendered.dispose()
     canvas.remove()
     throw aborted(options.signal)
@@ -80,14 +116,23 @@ export async function mountEcad(
     await new Promise<void>((resolve) => {
       requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) })
     })
-    if (!options.signal.aborted) viewer.zoom_fit_top_item()
+    if (!options.signal.aborted) {
+      viewer.zoom_fit_top_item()
+    }
   }
 
+  const pcbSelection = selection?.connect(rendered, canvas)
+  const removeLayerSelector = boardLayers && !options.signal.aborted
+    ? mountPcbLayerSelector(container, rendered, boardLayers)
+    : undefined
   return {
     dispose: () => {
+      removeLayerSelector?.()
+      selection?.close()
       rendered.dispose()
       canvas.remove()
     },
+    ...(pcbSelection === undefined ? {} : { pcbSelection }),
     sourceRevision: source.revision,
     source,
   }

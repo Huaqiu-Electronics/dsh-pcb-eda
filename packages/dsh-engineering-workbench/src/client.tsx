@@ -9,6 +9,7 @@ import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
+import { findPcbSelectionBinding } from '../../dsh-hardware-ui/src/client/pcb-selection-binding'
 
 export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
@@ -51,7 +52,7 @@ interface Client {
   layout?:LayoutFace
   slots:{inject:(name:string,cb:()=>()=>void)=>()=>void;register:(spec:Record<string,unknown>,body:unknown)=>()=>void}
   sidebarRightTabs:{register:(def:Record<string,unknown>)=>()=>void}
-  sidebarRight:{mounted:MountedSession;openTab:(kind:string,opts:Record<string,unknown>)=>void}
+  sidebarRight:{mounted:MountedSession;active?:()=>{id:string}|undefined;openTab:(kind:string,opts:Record<string,unknown>)=>void}
   remote?:{workspaceFiles:WorkspaceModels}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
@@ -67,11 +68,16 @@ export function apply(ctx:Client) {
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
     if(result!=='applied')throw new Error('输入框暂时不可用，请稍后重试。')
   }
+  const getPcbSelection = () => findPcbSelectionBinding((name) => ctx.get(name))
+  const isActiveTab = (id: string) => ctx.sidebarRight.active === undefined || ctx.sidebarRight.active()?.id === id
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
     const binding = ctx.sessions.binding(session)
     let selection = selections.get(binding)
-    if (!selection) { selection = {}; selections.set(binding, selection) }
+    if (!selection) {
+      selection = {}
+      selections.set(binding, selection)
+    }
     return selection
   }
   function activateTool(session:string,tool:RailTool) {
@@ -106,8 +112,17 @@ export function apply(ctx:Client) {
     // reads a KiCad project, so neither is wrapped in the project workbench.
     const body = view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-      name:'sidebar.right.pane.tab', key:id,
-      inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{open,draft,view,selectionFor},
+      name: 'sidebar.right.pane.tab',
+      key: id,
+      inject: () => {
+        if (view === 'mechanical') {
+          return { files: ctx.remote?.workspaceFiles }
+        }
+        if (view === 'orders') {
+          return {}
+        }
+        return { open, draft, view, selectionFor, getPcbSelection, isActiveTab }
+      },
     }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer

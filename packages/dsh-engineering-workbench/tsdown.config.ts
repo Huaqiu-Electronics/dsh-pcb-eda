@@ -1,5 +1,7 @@
 import { defineConfig } from 'tsdown'
 
+const rendererBuild = process.env.HQ_ECAD_RENDERER_BUILD
+
 export default defineConfig([{
   entry: { host: './src/manufacturing-host.mjs' }, format: 'esm', platform: 'node',
   outDir: 'lib', clean: false, dts: false, sourcemap: false,
@@ -8,6 +10,7 @@ export default defineConfig([{
 }, {
   entry: { client: './src/client.tsx' },
   outDir: 'lib',
+  ...(rendererBuild ? { alias: { '@huaqiu/ecad-renderer': rendererBuild } } : {}),
   format: 'cjs', platform: 'browser', clean: false, dts: false, sourcemap: false,
   // The structural panel previews the same 3D formats as the document bodies, so
   // it pulls in the STEP reader's emscripten glue: the ModuleLoader can only
