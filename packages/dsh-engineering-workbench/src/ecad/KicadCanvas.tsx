@@ -27,6 +27,7 @@ import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
 import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
+import { openPcbSelection, type MountedPcbSelection, type PcbSelectionRequest } from '../../../dsh-hardware-ui/src/client/pcb-selection-binding'
 import { installNetDblclickGuard } from './net-filter'
 import { installPcbPickingFixes } from './pcb-picking-fix'
 import { prepareSchematic } from './schematic-prepare'
@@ -55,6 +56,9 @@ export interface KicadCanvasProps {
   data: schematicProto.I_KicadSch | boardProto.I_KicadPCB
   /** 层次原理图当前页的 sheet_path（仅 schematic 有效） */
   sheetPath?: string
+  pcbSelection?: PcbSelectionRequest
+  onPcbSelection?: (selection: MountedPcbSelection | undefined) => void
+  active?: boolean
   /** 选中变化；空白点击会收到 null */
   onSelect?: (item: unknown) => void
   /** 双击 sheet 符号进入子图 */
@@ -69,6 +73,9 @@ export function KicadCanvas({
   kind,
   data,
   sheetPath,
+  pcbSelection,
+  onPcbSelection,
+  active,
   onSelect,
   onSheetChange,
   onReady,
@@ -88,10 +95,19 @@ export function KicadCanvas({
   const [epoch, setEpoch] = useState(0)
   /** 本轮的渲染是否真的完成过；没画过就谈不上「画歪了要重来」 */
   const renderedRef = useRef(false)
+  const mountedSelectionRef = useRef<MountedPcbSelection>()
+  const activeRef = useRef(active)
+  activeRef.current = active
+
+  useEffect(() => {
+    if (active) {
+      mountedSelectionRef.current?.activate()
+    }
+  }, [active])
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect }
+  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, onPcbSelection })
+  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, onPcbSelection }
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -138,11 +154,18 @@ export function KicadCanvas({
 
     const cleanup: Array<() => void> = []
     let dispose: (() => void) | null = null
+    let selection: Awaited<ReturnType<typeof openPcbSelection>>
 
     const run = async () => {
       try {
         await waitForLayout(container, signal)
-        if (signal.aborted) return
+        if (kind === 'pcb') {
+          selection = await openPcbSelection(pcbSelection, signal)
+        }
+        if (signal.aborted) {
+          return
+        }
+        const renderOptions = selection?.renderOptions
 
         const result =
           kind === 'schematic'
@@ -153,7 +176,12 @@ export function KicadCanvas({
                 prepareSchematic(data as schematicProto.I_KicadSch, sheetPath),
                 { canvas, interactive: true },
               )
-            : await renderPcb(data as boardProto.I_KicadPCB, { canvas, interactive: true })
+            : await renderPcb(data as boardProto.I_KicadPCB, {
+                canvas,
+                container,
+                interactive: true,
+                ...(renderOptions === undefined ? {} : { selection: renderOptions }),
+              })
 
         // 迟到的结果绝不画上屏，只负责把自己释放掉
         if (signal.aborted) {
@@ -320,10 +348,21 @@ export function KicadCanvas({
         sizeObserver.observe(container)
         cleanup.push(() => sizeObserver.disconnect())
 
+        const mountedSelection = selection?.connect(result, canvas)
+        mountedSelectionRef.current = mountedSelection
+        if (mountedSelection !== undefined) {
+          handlers.current.onPcbSelection?.(mountedSelection)
+          if (activeRef.current) {
+            mountedSelection.activate()
+          }
+        }
         renderedRef.current = true
         handlers.current.onReady?.(live)
       } catch (cause) {
-        if (signal.aborted) return
+        selection?.close()
+        if (signal.aborted) {
+          return
+        }
         console.error('[ecad] canvas render failed:', cause)
         setError(cause instanceof Error ? cause.message : String(cause))
       }
@@ -333,11 +372,17 @@ export function KicadCanvas({
 
     return () => {
       controller.abort()
-      for (const off of cleanup) off()
+      for (const off of cleanup) {
+        off()
+      }
+      if (mountedSelectionRef.current !== undefined) {
+        mountedSelectionRef.current = undefined
+        handlers.current.onPcbSelection?.(undefined)
+      }
       dispose?.()
       handlers.current.onReady?.(null)
     }
-  }, [epoch, kind, data, sheetPath])
+  }, [epoch, kind, data, sheetPath, pcbSelection])
 
   return (
     <div className="ecad-canvas-stage" ref={containerRef}>

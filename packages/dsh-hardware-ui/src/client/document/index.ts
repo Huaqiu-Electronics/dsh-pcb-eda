@@ -36,6 +36,7 @@ import { StepBody, type StepBodyInjected } from './StepBody.js'
 import { MODEL_EXTENSIONS } from './model/index.js'
 import type { CompanionReader } from './model/types.js'
 import type { ProbeSheetFile } from './EcadBody.js'
+import type { PcbSelectionBinding } from '../pcb-selection-binding.js'
 
 /** Implementation identity of the schematic body; also its document slot key. */
 export const SCHEMATIC_BODY_ID = '@huaqiu/dsh-hardware-ui/document/schematic'
@@ -135,6 +136,8 @@ export function documentPreviewDefinitions(): readonly DocumentPreviewDefinition
 
 /** What the host half of the product can contribute to the document surfaces. */
 export interface DocumentPreviewOptions {
+  readonly getPcbSelection?: () => PcbSelectionBinding | undefined
+  readonly isActiveTab?: (id: string) => boolean
   /**
    * Build the child-sheet probe for one session, or return undefined when the
    * workspace remote is unavailable. Absent means "disclose the references
@@ -186,7 +189,11 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
       // once per mount with the enclosing session.
       inject: (sessionId: unknown): EcadBodyInjected => {
         const probe = options.probeSheet?.(String(sessionId))
-        return { kind, ...(probe === undefined ? {} : { probeSheet: probe }) }
+        return {
+          kind,
+          ...(probe === undefined ? {} : { probeSheet: probe }),
+          ...(kind === 'pcb' ? { getPcbSelection: options.getPcbSelection, isActiveTab: options.isActiveTab } : {}),
+        }
       },
     }, EcadBody)), `hardware-ui: document body ${id}`)
   }

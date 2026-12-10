@@ -84,6 +84,7 @@ export interface DocumentBodyOwner {
 export interface DocumentTabInfo {
   readonly tab: {
     readonly id: string
+    readonly visible?: boolean
     /** Aborted when the tab record ends; every asynchronous mount binds to it. */
     readonly signal: AbortSignal
   }
