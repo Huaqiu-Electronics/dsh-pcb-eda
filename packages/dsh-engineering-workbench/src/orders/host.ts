@@ -15,8 +15,15 @@
  */
 
 import { ORDER_CATEGORIES, type HuaqiuOrderCategory, type OrderListOptions, type OrdersResponse } from './contract'
+import {
+  ArtifactFailure,
+  downloadArtifact,
+  tokenForUrl,
+  type ArtifactResponse,
+} from './download'
 import { HuaqiuOrdersService } from './service'
 import {
+  ORDERS_DOWNLOAD_ROUTE,
   ORDERS_OPEN_ROUTE,
   ORDERS_ROUTE,
   ORDER_TOKEN_PARAM,
@@ -25,7 +32,7 @@ import {
 } from './sites'
 
 /** The routes the Orders page reads; re-exported so the host half names them once. */
-export { ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
+export { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
 
 /** The host context members this module needs (Cordis service lookup only). */
 export interface OrdersHostContext {
@@ -188,4 +195,58 @@ export async function openHuaqiuOrders(host: OrdersHostContext, query: OrdersOpe
   target.searchParams.set(ORDER_TOKEN_PARAM, token)
   const href = target.toString()
   return isAllowedOrderUrl(href) ? href : page
+}
+
+/** What the download route reads. */
+export interface OrdersDownloadQuery {
+  readonly ref?: string | null
+}
+
+/** A download the route could not serve, with the status it should answer. */
+export type DownloadOutcome =
+  | { readonly kind: 'file'; readonly file: ArtifactResponse }
+  /** The vendor wants a fresh sign-in: send the tab to the order list instead. */
+  | { readonly kind: 'signin'; readonly category: HuaqiuOrderCategory }
+
+/**
+ * Serve one retained file.
+ *
+ * The handle is the only input the renderer supplies, and the URL it resolves to
+ * is re-validated at fetch time, so a rewritten query cannot reach another host.
+ * The token is added only when the file lives on the provider's own API host —
+ * a CDN is a different origin and does not get the session (`download.ts`).
+ *
+ * @param host - host context, used to resolve the token.
+ * @param query - the `ref` handle from the link.
+ * @param signal - cancellation, so a closed tab aborts the upstream fetch.
+ * @throws an `Error` carrying `status` (400/404/410) when the handle is unusable.
+ */
+export async function downloadHuaqiuArtifact(
+  host: OrdersHostContext,
+  query: OrdersDownloadQuery,
+  signal?: AbortSignal,
+): Promise<DownloadOutcome> {
+  const ref = query.ref?.trim() ?? ''
+  if (ref === '') throw badRequest('参数 ref 必填。')
+  const retained = ordersService(host).artifact(ref)
+  if (retained === undefined) {
+    throw Object.assign(new Error('下载链接已失效，请刷新订单列表后重试。'), { status: 410, code: 'expired' })
+  }
+  const token = tokenForUrl(retained.url, retained.category)
+    ? await accessToken(host)()
+    : undefined
+  try {
+    const file = await downloadArtifact({
+      url: retained.url,
+      name: retained.name,
+      ...(token === undefined ? {} : { token }),
+      ...(signal === undefined ? {} : { signal }),
+    })
+    return { kind: 'file', file }
+  } catch (error) {
+    if (error instanceof ArtifactFailure && error.status === 0) {
+      return { kind: 'signin', category: retained.category }
+    }
+    throw error
+  }
 }

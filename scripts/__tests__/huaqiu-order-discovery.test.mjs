@@ -175,7 +175,8 @@ test('PCBA capture empties free text and keeps the raw status codes', () => {
     'demo-demand-1-1-bom.csv',
     'demo-demand-1-2-design.zip',
   ])
-  assert.ok(data.demandFileVoList.every(file => file.fileUrl.startsWith('https://files.example.com/')))
+  // A known file field keeps the vendor's public host, with a demo path.
+  assert.ok(data.demandFileVoList.every(file => file.fileUrl.startsWith('https://file1.huaqiu.com/web3/demo/')))
   assert.equal(data.demandBomVo.bomSn, 'BOM0000001')
   assert.equal(data.demandBomVo.modelSelectionFile, 'demo-demand-1-selection.zip')
   // An unmodelled sub-field matching the personal pattern is dropped, not kept.

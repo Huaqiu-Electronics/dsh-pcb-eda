@@ -56,6 +56,12 @@ const imageListSchema = z.array(z.string()).nullish()
 export const pcbRecordSchema = z.looseObject({
   id: identifier,
   filename: optionalText,
+  // The uploaded package and its absolute download URL. The URL is private and
+  // is handed to the host only, never to the renderer (see `download.ts`).
+  pcbfile: optionalText,
+  pcbfile_full: optionalText,
+  stenfile: optionalText,
+  stenfile_full: optionalText,
   blayer: maybe,
   blength: maybe,
   bwidth: maybe,
@@ -100,6 +106,8 @@ export type PcbResponse = z.infer<typeof pcbResponseSchema>
 const pcbaFileSchema = z.looseObject({
   fileName: optionalText,
   fileType: maybe,
+  /** Absolute download URL, host-side only. */
+  fileUrl: optionalText,
 })
 
 const pcbaBomSchema = z.looseObject({
@@ -177,6 +185,10 @@ const print3dItemSchema = z.looseObject({
   productImageUrl: optionalText,
   productAmount: maybe,
   productUnitPrice: maybe,
+  // An internal file id, not a URL. The site serves the model from
+  // `/hq3dp/customer/download/file?fileId=…&fileName=…`, so `normalize.ts` builds
+  // that address from this id and the model's name.
+  productFileId: optionalText,
   surfaceList: z.array(z.string()).nullish(),
   product: print3dProductSchema.nullish(),
 })

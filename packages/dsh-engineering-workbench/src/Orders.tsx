@@ -25,6 +25,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
 import {
+  artifactDownloadUrl,
   categoryLabel,
   detailImages,
   detailRows,
@@ -36,11 +37,13 @@ import {
   PROVIDER_STATE_TEXT,
   statusText,
   statusTone,
+  titleArtifact,
 } from './orders/client'
 import {
   ORDER_CATEGORIES,
   type HuaqiuOrder,
   type HuaqiuOrderCategory,
+  type OrderArtifact,
   type OrdersResponse,
   type ProviderState,
 } from './orders/contract'
@@ -72,6 +75,10 @@ const orderStyles = `
 .ew-order-thumb{flex:0 0 68px;width:68px;height:68px;object-fit:contain;border-radius:4px;background:var(--dsw-alias-bg-layer-2,#e8ece2);display:grid;place-items:center;font-size:11px;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-order-body{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:2px}
 .ew-order-title{font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+.ew-order-title a{color:inherit;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.ew-order-title a:hover,.ew-order-file a:hover{color:#1c6b3f}
+.ew-order-file a{color:inherit;text-underline-offset:2px}
+.ew-order-file[data-download=none]{color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-order-body small{font-size:11.5px;line-height:1.4;color:var(--dsw-alias-label-secondary,#5b6f63);overflow-wrap:anywhere}
 .ew-order-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:2px;font-size:11.5px;font-variant-numeric:tabular-nums}
 .ew-order-chip{border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:999px;padding:0 7px;font-size:11px;white-space:nowrap}
@@ -91,6 +98,29 @@ const orderStyles = `
 .ew-orders-notice{margin:0 12px;font-size:12px}
 `
 
+/**
+ * The files of one order, each name a download link.
+ *
+ * A file whose address could not be turned into a handle — the vendor published
+ * none, or published one outside the allowed domains — keeps its name but loses
+ * the link, with the reason on the title: a link that cannot download is worse
+ * than a name that explains itself.
+ */
+function OrderFiles({ files }: { files: readonly OrderArtifact[] }) {
+  return <span className="ew-order-file">
+    {files.map((file, index) => {
+      const href = file.ref === undefined ? undefined : artifactDownloadUrl(file.ref)
+      const label = file.kind === undefined ? file.name : `${file.name}（${file.kind}）`
+      return <span key={`${file.name}:${String(index)}`}>
+        {index === 0 ? '' : '、'}
+        {href === undefined
+          ? <span data-download="none" title="华秋接口未提供该文件的下载地址，可在华秋网站下载">{label}</span>
+          : <a href={href} download={file.name} title={`下载 ${file.name}`}>{label}</a>}
+      </span>
+    })}
+  </span>
+}
+
 /** One order card; the page owns which card is expanded. */
 function OrderCard({ order, expanded, onToggle }: {
   order: HuaqiuOrder
@@ -103,13 +133,22 @@ function OrderCard({ order, expanded, onToggle }: {
   const rows = expanded ? detailRows(order) : []
   const images = expanded ? detailImages(order) : []
   const key = `${order.category}:${order.id}`
+  // The title is the uploaded file name for PCB and 3D orders, so it is the
+  // download link itself; PCBA titles a product. `undefined` renders plain text.
+  const titled = titleArtifact(order)
+  const titleHref = titled?.ref === undefined ? undefined : artifactDownloadUrl(titled.ref)
   return <article className="ew-order" data-category={order.category} data-order={key}>
     {order.previewImage === undefined
       ? <span className="ew-order-thumb" aria-hidden="true">{categoryLabel(order.category)}</span>
       : <img className="ew-order-thumb" src={order.previewImage} alt="" loading="lazy" referrerPolicy="no-referrer"
           onError={event => { event.currentTarget.hidden = true }}/>}
     <div className="ew-order-body">
-      <strong className="ew-order-title" title={order.title}>{order.title}</strong>
+      <strong className="ew-order-title" title={order.title}>
+        {titleHref === undefined || titled === undefined
+          ? order.title
+          : <a href={titleHref} download={titled.name}
+              title={`下载 ${titled.name}${titled.kind === undefined ? '' : `（${titled.kind}）`}`}>{order.title}</a>}
+      </strong>
       <small>{categoryLabel(order.category)} · {order.orderNumber ?? order.id}</small>
       {order.description !== undefined && <small>{order.description}</small>}
       <div className="ew-order-meta">
@@ -126,7 +165,8 @@ function OrderCard({ order, expanded, onToggle }: {
       </div>
       {expanded && rows.length > 0 && <dl className="ew-order-details">
         {rows.map(entry => <div key={entry.label} style={{ display: 'contents' }}>
-          <dt>{entry.label}</dt><dd>{entry.value}</dd>
+          <dt>{entry.label}</dt>
+          <dd>{entry.artifacts === undefined ? entry.value : <OrderFiles files={entry.artifacts}/>}</dd>
         </div>)}
       </dl>}
       {expanded && images.length > 0 && <div className="ew-order-shots">

@@ -42,6 +42,27 @@ export type HuaqiuOrderStatus =
   | 'expired'
   | 'unknown'
 
+/**
+ * One manufacturing file the vendor listed for an order.
+ *
+ * The name is shown as a download link. The link does **not** point at the
+ * vendor: `ref` is an opaque handle minted by the host, and the host resolves it
+ * to the private (sometimes expiring) vendor URL at click time. A signed URL or
+ * a token therefore never enters renderer state (§4.2/§12).
+ *
+ * `ref` is absent when no address could be minted for the file — the payload
+ * carried none, or carried one outside the allowed domains — and the name is
+ * then shown without a link rather than as a link that cannot work.
+ */
+export interface OrderArtifact {
+  /** The file name the vendor published, verbatim. */
+  name: string
+  /** What the vendor calls this kind of file (BOM, 坐标文件, …), when it says. */
+  kind?: string
+  /** Opaque download handle; see {@link OrderArtifact.name}'s note. */
+  ref?: string
+}
+
 /** One order, normalised across the three providers. */
 export interface HuaqiuOrder {
   /** Provider-scoped identity; unique together with `category`. */
@@ -72,6 +93,11 @@ export interface HuaqiuOrder {
   }
   /** Public thumbnail, when the provider serves one. */
   previewImage?: string
+  /**
+   * The fabrication files the vendor listed: the PCB package, a BOM, a position
+   * file, a 3D model. Empty when the payload names none.
+   */
+  artifacts?: OrderArtifact[]
   source: {
     provider: HuaqiuOrderCategory
     originalId: string

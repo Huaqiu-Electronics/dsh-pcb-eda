@@ -15,8 +15,33 @@
  * @module
  */
 
-import type { HuaqiuOrder, HuaqiuOrderStatus } from './contract'
+import type { HuaqiuOrder, HuaqiuOrderStatus, OrderArtifact } from './contract'
 import type { PcbRecord, PcbaRecord, Print3dRecord } from './schema'
+import { print3dFileUrl } from './sites'
+
+/**
+ * Turns a vendor file URL into an opaque download handle.
+ *
+ * The host owns the only implementation (it is the only side allowed to hold a
+ * private, expiring vendor URL); passing `undefined` — as the browser-facing
+ * tests and any caller that does not want download links do — simply produces
+ * artifacts without `ref`, which the page renders as plain names.
+ *
+ * @returns a handle, or `undefined` when the URL must not be handed out.
+ */
+export type RetainArtifact = (url: string, name: string) => string | undefined
+
+/** An artifact with a handle minted for it, when a sink was supplied and allowed it. */
+function artifactOf(
+  retain: RetainArtifact | undefined,
+  name: string | undefined,
+  kind: string | undefined,
+  url: string | undefined,
+): OrderArtifact | undefined {
+  if (name === undefined) return undefined
+  const ref = url === undefined || retain === undefined ? undefined : retain(url, name)
+  return { name, ...(kind === undefined ? {} : { kind }), ...(ref === undefined ? {} : { ref }) }
+}
 
 /** A finite number from a JSON number or a numeric string; anything else is absent. */
 export function numberOf(value: unknown): number | undefined {
@@ -116,7 +141,7 @@ function summarise(parts: readonly (string | undefined)[]): string | undefined {
  * order of preference is final → total → fee so an order whose final amount was
  * adjusted shows the adjustment, never the pre-adjustment total.
  */
-export function normalizePcb(record: PcbRecord): HuaqiuOrder {
+export function normalizePcb(record: PcbRecord, retain?: RetainArtifact): HuaqiuOrder {
   const id = String(record.id).trim()
   const layers = numberOf(record.blayer)
   const length = numberOf(record.blength)
@@ -128,6 +153,12 @@ export function normalizePcb(record: PcbRecord): HuaqiuOrder {
   const payTime = textOf(record.paytime)
   const schedule = Array.isArray(record.schedule) ? record.schedule : []
   const fileName = textOf(record.filename)
+  // The package the customer uploaded, plus the stencil file when the site
+  // published one. Both are download links; the URL itself stays with the host.
+  const artifacts = [
+    artifactOf(retain, fileName, 'PCB 文件', webUrl(record.pcbfile_full)),
+    artifactOf(retain, textOf(record.stenfile), '钢网文件', webUrl(record.stenfile_full)),
+  ].filter((entry): entry is OrderArtifact => entry !== undefined)
   const description = summarise([
     layers === undefined ? undefined : `${String(layers)} 层`,
     length === undefined || width === undefined
@@ -160,6 +191,7 @@ export function normalizePcb(record: PcbRecord): HuaqiuOrder {
       ...(money(record.webpay) === undefined ? {} : { amount: money(record.webpay) as number }),
     },
     ...(webUrl(record.thumb_image) === undefined ? {} : { previewImage: webUrl(record.thumb_image) as string }),
+    ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: 'pcb', originalId: id },
     details: {
       file: fileName ?? null,
@@ -210,21 +242,31 @@ const PCBA_FILE_KINDS: Readonly<Record<string, string>> = Object.freeze({
  * are kept apart in `details` instead of being collapsed into one status, and
  * the card's status is the raw demand code until the mapping is verified.
  */
-export function normalizePcba(record: PcbaRecord): HuaqiuOrder {
+export function normalizePcba(record: PcbaRecord, retain?: RetainArtifact): HuaqiuOrder {
   const id = String(record.demandId).trim()
   const orderNumber = textOf(record.demandSn)
   const quantity = numberOf(record.qty)
   const worth = money(record.payablePrice) ?? money(record.orderPriceTotal)
-  const files = (record.pcbaDataVoList ?? []).flatMap(entry => entry.demandFileVoList ?? [])
-    .map(file => ({ name: textOf(file.fileName), kind: PCBA_FILE_KINDS[String(file.fileType ?? '')] ?? '其他' }))
-    .filter((file): file is { name: string; kind: string } => file.name !== undefined)
+  const uploads = (record.pcbaDataVoList ?? []).flatMap(entry => entry.demandFileVoList ?? [])
+    .map(file => ({
+      name: textOf(file.fileName),
+      kind: PCBA_FILE_KINDS[String(file.fileType ?? '')] ?? '其他',
+      url: webUrl(file.fileUrl),
+    }))
+    .filter((file): file is { name: string; kind: string; url: string | undefined } => file.name !== undefined)
+  // Each uploaded file becomes a download link: the BOM, the PCB package and the
+  // position file the customer sent for this demand. The signed URL stays with
+  // the host; the renderer only receives the handle.
+  const artifacts = uploads
+    .map(file => artifactOf(retain, file.name, file.kind, file.url))
+    .filter((entry): entry is OrderArtifact => entry !== undefined)
   const bom = (record.pcbaDataVoList ?? [])
     .map(entry => entry.demandBomVo)
     .find(entry => entry !== null && entry !== undefined)
   const productName = textOf(record.productName)
   const description = summarise([
     quantity === undefined ? undefined : `${String(quantity)} 件`,
-    files.length === 0 ? undefined : `${String(files.length)} 个文件`,
+    uploads.length === 0 ? undefined : `${String(uploads.length)} 个文件`,
     numberOf(record.demandMaterialsNumber) === undefined
       ? undefined
       : `${String(numberOf(record.demandMaterialsNumber))} 种物料`,
@@ -234,7 +276,7 @@ export function normalizePcba(record: PcbaRecord): HuaqiuOrder {
     id,
     ...(orderNumber === undefined ? {} : { orderNumber }),
     category: 'pcba',
-    title: productName ?? files[0]?.name ?? (orderNumber === undefined ? `PCBA ${id}` : orderNumber),
+    title: productName ?? uploads[0]?.name ?? (orderNumber === undefined ? `PCBA ${id}` : orderNumber),
     ...(description === undefined ? {} : { description }),
     ...(siteTime(record.createTime) === undefined ? {} : { createdAt: siteTime(record.createTime) as string }),
     ...(quantity === undefined ? {} : { quantity }),
@@ -248,6 +290,7 @@ export function normalizePcba(record: PcbaRecord): HuaqiuOrder {
       rawStatus: (record.payStatus ?? '') as string | number,
       ...(money(record.payablePrice) === undefined ? {} : { amount: money(record.payablePrice) as number }),
     },
+    ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: 'pcba', originalId: id },
     details: {
       productName: productName ?? null,
@@ -269,9 +312,8 @@ export function normalizePcba(record: PcbaRecord): HuaqiuOrder {
         .map(entry => entry.smtDetailVo)
         .filter((entry): entry is NonNullable<typeof entry> => entry !== null && entry !== undefined)
         .map(entry => ({ singleOrDouble: numberOf(entry.singleOrDoubleTechnique) ?? null })),
-      // File names only. The captured URLs are private, expiring download links
-      // and this product never hands those to a renderer (§12).
-      files,
+      // The uploaded files live in `artifacts` (name + kind + download handle);
+      // their private URLs never enter this record (§12).
     },
   }
 }
@@ -288,7 +330,7 @@ export function normalizePcba(record: PcbaRecord): HuaqiuOrder {
  * vendor documents is still unverified — the order stays `unknown` and both
  * codes are preserved.
  */
-export function normalizePrint3d(record: Print3dRecord): HuaqiuOrder {
+export function normalizePrint3d(record: Print3dRecord, retain?: RetainArtifact): HuaqiuOrder {
   const id = String(record.orderId).trim()
   const orderNumber = textOf(record.orderNo)
   const items = (record.itemList ?? []).map(item => {
@@ -319,6 +361,18 @@ export function normalizePrint3d(record: Print3dRecord): HuaqiuOrder {
   }, undefined)
   const worth = money(record.payTotalAmount) ?? money(record.showOrderAmount) ?? money(record.originalPayAmount)
   const payTime = textOf(record.payTime)
+  // A model is published as an internal `productFileId` plus a name, not as a
+  // URL, so the download address is built on the vendor's own file route. It is
+  // handed to the registry exactly like an address that did arrive in a payload,
+  // and the renderer only ever sees the handle.
+  const artifacts = (record.itemList ?? [])
+    .map(item => {
+      const name = textOf(item.product?.productName) ?? textOf(item.productName)
+      const fileId = textOf(item.productFileId)
+      const url = name === undefined || fileId === undefined ? undefined : print3dFileUrl(fileId, name)
+      return artifactOf(retain, name, '3D 模型', url)
+    })
+    .filter((entry): entry is OrderArtifact => entry !== undefined)
   const description = summarise([
     first?.material ?? undefined,
     first?.color ?? undefined,
@@ -347,6 +401,7 @@ export function normalizePrint3d(record: Print3dRecord): HuaqiuOrder {
       ...(money(record.payAmount) === undefined ? {} : { amount: money(record.payAmount) as number }),
     },
     ...(first?.image === null || first?.image === undefined ? {} : { previewImage: first.image }),
+    ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: '3d-print', originalId: id },
     details: {
       items,

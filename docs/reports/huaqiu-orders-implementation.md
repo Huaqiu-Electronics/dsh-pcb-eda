@@ -12,7 +12,9 @@ Status mapping: `docs/reports/huaqiu-orders-status-mapping.md`
 A read-only `订单` page in the engineering workbench: one list of the account's
 PCB, PCBA and 3D-printing orders from the three Huaqiu services, sorted
 newest-first, filterable per category, openable per order, refreshable, with no
-way to pay, cancel or submit anything.
+way to pay, cancel or submit anything. Every fabrication file the vendor lists —
+the PCB package, a BOM, a position file, a 3D model — is shown by name, and the
+name is a download link served by the host.
 
 It is a page of the existing workbench, not a new surface: the same right-hand
 panel, the same tab, the same `pages.ts` registry, a new rail entry beside
@@ -22,23 +24,25 @@ needs no project open (`navigation.mjs` refuses `path` / `project` /
 
 | File | Lines | Role |
 | --- | ---: | --- |
-| `src/orders/contract.ts` | 152 | Shared types only — no runtime imports, so both halves can import it. |
-| `src/orders/schema.ts` | 215 | Tolerant Zod v4 schemas for the three payloads; pagination is required. |
-| `src/orders/normalize.ts` | 368 | Provider → `HuaqiuOrder`; drops private URLs, keeps raw status codes. |
-| `src/orders/providers.ts` | 395 | Three adapters: request shape, envelope check, pagination arithmetic. |
-| `src/orders/service.ts` | 238 | Fan-out, per-provider isolation, page cache, merged sort. |
-| `src/orders/host.ts` | 133 | Token resolution, query validation, one service per host. |
-| `src/orders/sites.ts` | 62 | Vendor page table + the two routes, shared by both halves. |
-| `src/orders/client.ts` | 310 | Browser half: one route call, the handoff link, the presentation rules. |
-| `src/Orders.tsx` | 278 | The page (filters, cards, details, refresh, load more). |
-| `src/manufacturing-host.mjs` | +27 | Registers `GET /api/v1/engineering-workbench/orders`. |
+| `src/orders/contract.ts` | 178 | Shared types only — no runtime imports, so both halves can import it. |
+| `src/orders/schema.ts` | 227 | Tolerant Zod v4 schemas for the three payloads; pagination is required. |
+| `src/orders/normalize.ts` | 423 | Provider → `HuaqiuOrder`; keeps raw status codes, mints a handle per file. |
+| `src/orders/providers.ts` | 402 | Three adapters: request shape, envelope check, pagination arithmetic. |
+| `src/orders/service.ts` | 254 | Fan-out, per-provider isolation, page cache, merged sort. |
+| `src/orders/host.ts` | 252 | Token resolution, query validation, the file download, one service per host. |
+| `src/orders/sites.ts` | 105 | Vendor page table, the three routes and the 3D file address, shared by both halves. |
+| `src/orders/download.ts` | 250 | Host-only: the handle registry, URL policy, streaming fetch. |
+| `src/orders/client.ts` | 357 | Browser half: one route call, the handoff and download links, the presentation rules. |
+| `src/Orders.tsx` | 318 | The page (filters, cards, details, files, refresh, load more). |
+| `src/manufacturing-host.mjs` | +31 | Registers the orders list, handoff and download routes. |
 | `src/ToolRail.tsx`, `src/client.tsx`, `src/pages.ts`, `src/navigation.mjs`, `src/tool.mjs` | +26 | Rail entry, page registration, view routing, navigation contract. |
 | `src/caption-menu.ts`, `src/caption-copy.ts` | +5/−2 | `订单` / `Orders` entry in the Windows caption, zh + en copy. |
-| `test/orders-normalize.test.ts` | 172 | 9 tests: value coercion, status rules, time zone, privacy drops. |
+| `test/orders-normalize.test.ts` | 198 | 9 tests: value coercion, status rules, time zone, privacy drops. |
 | `test/orders-provider.test.ts` | 167 | 9 tests: request shapes, envelope, pagination, failure states. |
 | `test/orders-service.test.ts` | 136 | 6 tests: merge order, partial failure, cache, missing token. |
-| `test/orders-ui.test.tsx` | 256 | 8 tests: filters, cards, details, failures, handoff link. |
+| `test/orders-ui.test.tsx` | 335 | 11 tests: filters, cards, details, failures, handoff, download links. |
 | `test/orders-open.test.ts` | 107 | 9 tests: token handoff, kill switch, category refusals, allow-list. |
+| `test/orders-download.test.ts` | 187 | 12 tests: URL policy, handle lifetime, token scope, HTML answers, end-to-end. |
 | `test/caption-menu.test.ts`, `test/caption-copy.test.ts` | 97 | Caption entry: label in both languages, activation, unload, pack parity. |
 | `scripts/huaqiu-order-discovery.mjs` | 171 | Dev-only Playwright capture (not a runtime dependency). |
 | `scripts/huaqiu-order-discovery/services.mjs` | 688 | Per-service match + allow-list sanitiser + leak guard. |
@@ -59,6 +63,15 @@ Headers for all three: `authorization: <token>` (no scheme prefix, matching the
 capture), `accept: application/json`; PCB additionally sends `cache-control:
 no-cache` + `pragma: no-cache`, PCBA sends `content-type:
 application/json;charset=UTF-8`. Timeout 20 s per provider call; a requested page size is clamped to 100.
+
+PCB and PCBA publish a full download URL for each upload; the 3D list publishes
+the model's name and an internal `productFileId` only, so its address is built
+from those two fields on the site's own route (`docs/research/huaqiu-order-api.md`
+→ "Get 3D print file"):
+
+| File | Request |
+| --- | --- |
+| 3D model | `GET https://www.hq3dp.cn/hq3dp/customer/download/file?fileId=<productFileId>&fileName=<productName>`, same `authorization` header |
 
 `retCode` is checked before schema validation, because a vendor error page is not
 a payload. A `pageNum` that comes back different from the one requested is a
@@ -92,20 +105,56 @@ out and never exists in renderer state; the destination comes from the fixed
 payload or query string can steer it elsewhere. Signed out (or with
 `HUAQIU_ORDER_SSO=0`), the same route redirects to the plain list page.
 
+### Download handoff
+
+Every artifact name is a link to
+`GET /api/v1/engineering-workbench/orders/download?ref=<handle>`, never to a
+vendor URL:
+
+- `normalize.ts` keeps each file's name and kind, and asks the service for a
+  **handle** (`ArtifactRegistry`, `download.ts`) instead of keeping the URL. The
+  registry holds `handle → url` for 30 minutes, capped at 500 entries, and the
+  handle is a random UUID, so a page cannot construct one for a file it was never
+  shown.
+- The route resolves the handle, fetches the file and streams it back with
+  `Content-Disposition: attachment`, `Cache-Control: no-store` and
+  `X-Content-Type-Options: nosniff`. Only handles this process minted resolve;
+  `?ref=` cannot name a URL.
+- Before fetching — and again on the final URL after redirects — the target must
+  be `https` on `hqpcb.com`, `huaqiu.com` or `hq3dp.cn` (or a subdomain of one).
+  A payload that pointed at `example.test` would simply produce no link.
+- The token is attached **only** when the file is on the provider's own API host
+  (`www.hqpcb.com` for a PCB package). A CDN such as `file1.huaqiu.com` gets no
+  session header: the browser would not have sent one there either.
+- An HTML answer (the vendor's login or error page) is not saved as the file: the
+  tab is redirected to the signed-in order list instead, so the user can download
+  from the site. A rejected session (`401`/`403`) takes the same path.
+- No `Content-Length` is forwarded. `fetch` decompresses, so the vendor's length
+  would describe bytes the client never sees.
+
+The 3D model is the one file without a URL in its payload. `normalize.ts` builds
+`/hq3dp/customer/download/file?fileId=…&fileName=…` from the item's
+`productFileId` and name (`print3dFileUrl()` in `sites.ts`) and hands that
+address to the registry like any other — so the card title and the `模型文件` row
+are download links too, and the address never reaches the panel.
+
 ## 4. What a card and a detail view show
 
 Cards: thumbnail, category chip, status chip (vendor label verbatim, else
 `状态 <code>`, else `状态未知`), payment chip only when the payload evidences it,
-title, description, order number, order time, quantity, amount.
+title, description, order number, order time, quantity, amount. A PCB order is
+named after its uploaded package and a 3D order after its model, so that title
+*is* the file name and is rendered as the download link; a PCBA order is named
+after its product, so its files are linked in the detail view instead.
 
 Details are provider-specific rows over the normalised `details`, not a raw JSON
 dump: PCB shows layers, size, thickness, material, colour, surface finish, lead
 time, weight, raw status code and site wording, schedule count, pay time, image
 count; PCBA shows the six status dimensions separately, BOM number/quantity,
-file names with their kind (BOM / PCB 设计文件 / 坐标文件, by `fileType`), materials; 3D
-shows per-item material, colour, size, volume, weight, surface treatment,
-quantity, amount. Images render only when `detailImages` returns absolute
-http(s) URLs.
+file names with their kind (BOM / PCB 设计文件 / 坐标文件, by `fileType`) rendered as
+download links, materials; 3D shows per-item material, colour, size, volume,
+weight, surface treatment, quantity, amount, and the model as a download link.
+Images render only when `detailImages` returns absolute http(s) URLs.
 
 `加载更多` advances every provider that still has pages and appends page `n+1`;
 the merge is per provider, so one exhausted category does not block another.
@@ -133,7 +182,11 @@ Refresh re-fetches page 1 with `refresh=1` and rebuilds the list.
 | Token never in the renderer | Route returns normalised orders only; token read and used in the host half. |
 | No persisted token-bearing URL | The handoff `302` is `no-store`; the panel keeps no copy of it, and the vendor consumes and rewrites the token out of its own URL. |
 | No open redirect | Destination from the fixed page table, re-checked against the host allow-list; `category` must be one of the three. |
-| No private file URLs | PCBA `fileUrl`, PCB `pcbfile`/`pcbfile_full` and 3D `productFileId` are dropped or never copied in `normalize.ts`. |
+| No private file URLs in the renderer | `fileUrl` / `pcbfile_full` / the address built for a 3D model go into the host's `ArtifactRegistry`; the order carries only a random handle. None of them appears in a response, a link, or a log. |
+| Downloads cannot be steered | The route accepts a handle only; target host re-checked against `hqpcb.com` / `huaqiu.com` / `hq3dp.cn` at mint time and again after redirects. |
+| Token scope | Sent to the provider's API host only; not to `file1.huaqiu.com` or any CDN. |
+| Download hygiene | `Content-Disposition: attachment`, `no-store`, `nosniff`, 60 s timeout, HTML answers rejected rather than saved. |
+| Handle lifetime | 30 min, 500 entries, evicted oldest-first; expired/unknown → `410`, missing → `400`. |
 | No personal blocks | PCB `customer`, PCBA invoice/delivery blocks are not part of the contract and never reach the UI. |
 | External navigation | Only `www.hqpcb.com` over https passes `isAllowedOrderUrl`; the handoff route refuses anything else, including `all`. |
 | Errors | Provider messages are sanitised; no header, URL or token text is included. |
@@ -150,7 +203,9 @@ screenshots) is git-ignored.
 
 The sanitiser (`scripts/huaqiu-order-discovery/services.mjs`) is allow-list
 based: only named fields survive, ids and serials are replaced with demo values
-of the same shape, every URL becomes an example URL, free text is scrubbed of
+of the same shape, a *known* file field keeps the vendor's public host with a demo
+path (`https://file1.huaqiu.com/web3/demo/…`) while every other URL becomes an
+example URL, free text is scrubbed of
 phone numbers and e-mail addresses, and a final guard refuses to write a fixture
 that still matches `Bearer …`, `"authorization":`, `"cookie":`, `?token=` /
 `?sign=` or a mainland mobile number. Dropped field *names* are recorded in
@@ -176,7 +231,7 @@ them.
 | Check | Result |
 | --- | --- |
 | `npx tsc --noEmit` (package) | clean |
-| `npx vitest run` (package) | **102 tests / 17 files, all passing** (41 of them in the five new `orders-*` files) |
+| `npx vitest run` (package) | **120 tests / 18 files, all passing** (59 of them in the six `orders-*` files) |
 | `pnpm build` (package) | `lib/host.mjs` contains the orders route and bundles `zod`; `lib/client.js` contains the Orders page |
 | `node --test scripts/__tests__/huaqiu-order-discovery.test.mjs` | 7/7 passing |
 | `pnpm run check:publish` | all packages OK, both release manifests valid |
@@ -215,13 +270,23 @@ desktop on Windows.
    reverts to the plain list page without a rebuild.
 8. **`orderStatus` vs `orderStatusShow`** are equal in the only capture; their
    documented relationship is still unproven.
+9. **3D model downloads.** The route and both its parameters are captured
+   (`/hq3dp/customer/download/file?fileId=…&fileName=…`, same `authorization`
+   header), and both values come straight from the list payload
+   (`productFileId`, `productName`). What no capture exercises is a model the
+   vendor has since removed: that answer is reported as the vendor's status code
+   rather than translated into "this file is gone".
+10. **Whether a file URL needs the session.** The captured links look public
+    (`/files/pcbfile/<account>/…`), and the token is sent only to the API host. If
+    the vendor starts requiring a cookie for a CDN path, the download will land on
+    the login page and the route will send the user to the order list instead.
 
 ## 10. Known limitations
 
 - No order detail route on the vendor side is used, so the user finishes an
   action (pay, upload, confirm) on the vendor's site, not here — by design.
-- PCBA attachments are shown by name and kind only; downloading them would mean
-  handing a private URL to the renderer, which §12 forbids.
+- Downloads are streamed once: no resume, no range requests, no progress bar. A
+  handle older than 30 minutes needs a list refresh before it works again.
 - The 3D detail view is item-level but read-only summary; per-item status history
   is not in the payload.
 - `加载更多` is per category; a category that failed must be refreshed once the
@@ -246,3 +311,5 @@ desktop on Windows.
    a real deep link (still allow-listed, still token-free).
 5. Optional: a "只看未支付" filter once payment semantics are verified for all
    three providers.
+6. Optional: surface a "文件已失效" message for a `404` on the 3D file route, once
+   the vendor's answer for a removed model is captured.

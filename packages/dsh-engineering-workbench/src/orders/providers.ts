@@ -17,7 +17,7 @@
  */
 
 import type { HuaqiuOrder, HuaqiuOrderCategory, OrderPage, ProviderState } from './contract'
-import { normalizePcb, normalizePcba, normalizePrint3d } from './normalize'
+import { normalizePcb, normalizePcba, normalizePrint3d, type RetainArtifact } from './normalize'
 import {
   pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema,
   type PageInfo,
@@ -69,6 +69,13 @@ export interface OrderProviderRequest {
   readonly pageSize: number
   /** A Huaqiu access token; only ever placed in the `authorization` header. */
   readonly token: string
+  /**
+   * Mints download handles for the files the payload lists.
+   *
+   * Supplied by the service, which owns the host-side URL registry; omitted in
+   * tests that only care about the normalised values.
+   */
+  readonly retain?: RetainArtifact
   readonly origin?: string
   /** Injectable transport; defaults to global fetch. */
   readonly request?: typeof fetch
@@ -263,7 +270,7 @@ export const pcbProvider: HuaqiuOrderProvider = {
     checkEnvelope(json, 'pcb')
     const payload = validate(pcbResponseSchema, json, 'pcb')
     const facts = readPage(payload.pageInfo, page, 'pcb')
-    const items = (payload.result?.list ?? []).map(normalizePcb)
+    const items = (payload.result?.list ?? []).map(record => normalizePcb(record, request.retain))
     return { items, ...facts }
   },
 }
@@ -328,7 +335,7 @@ export const pcbaProvider: HuaqiuOrderProvider = {
     checkEnvelope(json, 'pcba')
     const payload = validate(pcbaResponseSchema, json, 'pcba')
     const facts = readPage(payload.page, page, 'pcba')
-    const items = (payload.result ?? []).map(normalizePcba)
+    const items = (payload.result ?? []).map(record => normalizePcba(record, request.retain))
     return { items, ...facts }
   },
 }
@@ -384,7 +391,7 @@ export const print3dProvider: HuaqiuOrderProvider = {
     checkEnvelope(json, '3d-print')
     const payload = validate(print3dResponseSchema, json, '3d-print')
     const facts = readPage(payload.page, page, '3d-print')
-    const items = (payload.result ?? []).map(normalizePrint3d)
+    const items = (payload.result ?? []).map(record => normalizePrint3d(record, request.retain))
     return { items, ...facts }
   },
 }

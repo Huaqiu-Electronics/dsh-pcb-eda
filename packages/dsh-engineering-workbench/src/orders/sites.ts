@@ -1,5 +1,5 @@
 /**
- * Where an order lives on the vendor's own site, and the two routes this plugin
+ * Where an order lives on the vendor's own site, and the routes this plugin
  * answers for it.
  *
  * Shared by both halves on purpose: the host half builds the signed-in handoff
@@ -9,6 +9,9 @@
  *
  * The vendor pages are a fixed table rather than data from a response: a
  * redirect target must never be something a payload or a query string can pick.
+ * The same holds for the download address of a 3D model, which this module
+ * *builds* from the file id and name the payload publishes (see
+ * {@link print3dFileUrl}).
  *
  * @module
  */
@@ -27,6 +30,15 @@ export const ORDERS_ROUTE = '/api/v1/engineering-workbench/orders'
  * the token is added by the host and never enters renderer state (§4.2).
  */
 export const ORDERS_OPEN_ROUTE = '/api/v1/engineering-workbench/orders/open'
+
+/**
+ * The route that streams one fabrication file back as an attachment.
+ *
+ * It takes the opaque handle the order list handed out (`?ref=…`), never a URL,
+ * so a link cannot be rewritten into a request for something else. The host
+ * resolves the handle to the vendor's private URL and streams the bytes (§12).
+ */
+export const ORDERS_DOWNLOAD_ROUTE = '/api/v1/engineering-workbench/orders/download'
 
 /** The query parameter the vendor pages accept as a session handoff (§4.3). */
 export const ORDER_TOKEN_PARAM = 'token'
@@ -59,4 +71,35 @@ export function isAllowedOrderUrl(raw: string): boolean {
   } catch {
     return false
   }
+}
+
+/**
+ * The 3D site's own file route.
+ *
+ * A model is addressed by `fileId` + `fileName`, not by a URL: the list payload
+ * publishes only `productFileId` and the model's name, and this is the call the
+ * site itself makes (`docs/research/huaqiu-order-api.md` → "Get 3D print file").
+ *
+ * Absolute, like the page table above: it is a *site* route, which is what this
+ * module owns. The API origins stay in `providers.ts`, in the host half, so the
+ * browser bundle carries no vendor addresses it does not need.
+ */
+export const PRINT3D_FILE_URL = 'https://www.hq3dp.cn/hq3dp/customer/download/file'
+
+/**
+ * The download address of one 3D model.
+ *
+ * Built here, from the two fields the payload carries, because the vendor
+ * publishes no address for a model. The result is handed straight to the host's
+ * artifact registry and never to the renderer, exactly like a vendor URL that
+ * did arrive in a payload (§4.2/§12).
+ *
+ * @param fileId - the item's internal `productFileId`.
+ * @param fileName - the model's name, which the route also returns as a name.
+ */
+export function print3dFileUrl(fileId: string, fileName: string): string {
+  const url = new URL(PRINT3D_FILE_URL)
+  url.searchParams.set('fileId', fileId)
+  url.searchParams.set('fileName', fileName)
+  return url.toString()
 }

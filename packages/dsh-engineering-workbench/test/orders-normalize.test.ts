@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import {
   classifyLabel, normalizePcb, normalizePcba, normalizePrint3d, numberOf, siteTime,
+  type RetainArtifact,
 } from '../src/orders/normalize'
 import { pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema } from '../src/orders/schema'
 
@@ -10,9 +11,19 @@ function fixture(name: string): unknown {
   return JSON.parse(readFileSync(new URL(`./fixtures/huaqiu/${name}`, import.meta.url), 'utf8')) as unknown
 }
 
-function pcbOrders(name: string) {
+/** A sink that records what it was asked to keep, so a handle is visible in a test. */
+function sink(): RetainArtifact & { readonly kept: string[] } {
+  const kept: string[] = []
+  const retain = (url: string) => {
+    kept.push(url)
+    return `ref-${String(kept.length)}`
+  }
+  return Object.assign(retain, { kept })
+}
+
+function pcbOrders(name: string, retain?: RetainArtifact) {
   const payload = pcbResponseSchema.parse(fixture(name))
-  return (payload.result?.list ?? []).map(normalizePcb)
+  return (payload.result?.list ?? []).map(record => normalizePcb(record, retain))
 }
 
 it('normalises a captured expired PCB order without inventing anything', () => {
@@ -58,9 +69,9 @@ it('reads published status text, and stays out of the ones it cannot read', () =
   expect(orders[1]!.quantity).toBe(20)
 })
 
-it('normalises a PCBA demand and drops its private file URLs', () => {
+it('normalises a PCBA demand and turns its private file URLs into handles', () => {
   const payload = pcbaResponseSchema.parse(fixture('pcba/demand.json'))
-  const [order] = (payload.result ?? []).map(normalizePcba)
+  const [order] = (payload.result ?? []).map(record => normalizePcba(record))
   expect(order).toBeDefined()
   expect(order!.id).toBe('9100001')
   expect(order!.orderNumber).toBe('BA12605182339')
@@ -75,19 +86,34 @@ it('normalises a PCBA demand and drops its private file URLs', () => {
     demandStatus: 99, payStatus: 0, quoteStatus: 0, reviewStatus: 0,
     engineeringStatus: 0, sampleStatus: 0,
   })
-  expect(order!.details.files).toEqual([
+  // Without a sink there is still a name and a kind, just no download handle.
+  expect(order!.artifacts).toEqual([
     { name: 'sensor-board-design.zip', kind: 'PCB 设计文件' },
     { name: 'sensor-board-positions.csv', kind: '坐标文件' },
     { name: 'sensor-board-bom.csv', kind: 'BOM' },
   ])
-  expect(JSON.stringify(order)).not.toContain('files.example.com')
+  // Every uploaded file is offered as a download, by handle only.
+  const retain = sink()
+  const [linked] = (payload.result ?? []).map(record => normalizePcba(record, retain))
+  expect(linked!.artifacts).toEqual([
+    { name: 'sensor-board-design.zip', kind: 'PCB 设计文件', ref: 'ref-1' },
+    { name: 'sensor-board-positions.csv', kind: '坐标文件', ref: 'ref-2' },
+    { name: 'sensor-board-bom.csv', kind: 'BOM', ref: 'ref-3' },
+  ])
+  expect(retain.kept).toEqual([
+    'https://file1.huaqiu.com/web3/demo/sensor-board-design.zip',
+    'https://file1.huaqiu.com/web3/demo/sensor-board-positions.csv',
+    'https://file1.huaqiu.com/web3/demo/sensor-board-bom.csv',
+  ])
+  // The handle is the only trace: neither the URL nor the signed query survives.
+  expect(JSON.stringify(linked)).not.toContain('file1.huaqiu.com')
   expect(JSON.stringify(order)).not.toContain('invoiceVo')
   expect(JSON.stringify(order)).not.toContain('deliverVo')
 })
 
 it('normalises a 3D printing order from the nested item/product data', () => {
   const payload = print3dResponseSchema.parse(fixture('print3d/order.json'))
-  const [order] = (payload.result ?? []).map(normalizePrint3d)
+  const [order] = (payload.result ?? []).map(record => normalizePrint3d(record))
   expect(order).toBeDefined()
   expect(order!.id).toBe('9300001')
   expect(order!.orderNumber).toBe('DP1179686114152')
@@ -110,6 +136,17 @@ it('normalises a 3D printing order from the nested item/product data', () => {
       surface: ['打磨-粗磨'], quantity: 1,
     }),
   ])
+  // Without a sink the model still has a name and a kind, just no handle.
+  expect(order!.artifacts).toEqual([{ name: 'demo-model.stl', kind: '3D 模型' }])
+  // The payload publishes an id and a name, not an address, so the file route is
+  // built from both — and handed to the sink, never kept in the order.
+  const retain = sink()
+  const [linked] = (payload.result ?? []).map(record => normalizePrint3d(record, retain))
+  expect(retain.kept).toEqual([
+    'https://www.hq3dp.cn/hq3dp/customer/download/file?fileId=example-file-9300001&fileName=demo-model.stl',
+  ])
+  expect(linked!.artifacts).toEqual([{ name: 'demo-model.stl', kind: '3D 模型', ref: 'ref-1' }])
+  expect(JSON.stringify(linked)).not.toContain('hq3dp.cn')
 })
 
 it('survives a record that carries nothing but its identity', () => {
@@ -130,7 +167,7 @@ it('survives a record that carries nothing but its identity', () => {
   const pcba = normalizePcba({ demandId: '7' })
   expect(pcba.id).toBe('7')
   expect(pcba.title).toBe('PCBA 7')
-  expect(pcba.details.files).toEqual([])
+  expect(pcba.artifacts).toBeUndefined()
 
   const print3d = normalizePrint3d({ orderId: '8' })
   expect(print3d.id).toBe('8')

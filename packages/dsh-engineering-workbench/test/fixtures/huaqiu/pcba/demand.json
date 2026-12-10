@@ -3,7 +3,7 @@
     "source": "captured",
     "endpoint": "POST https://pcba.huaqiu.com/pcba/app/demand/list",
     "capturedAt": "2026-05-18",
-    "sanitization": "The single captured demand. Demand ids, product name and file names replaced; the invoice block and the delivery block were dropped entirely (both carry encoded personal data), and file URLs are example values.",
+    "sanitization": "The single captured demand. Demand ids, product name and file names replaced; the invoice block and the delivery block were dropped entirely (both carry encoded personal data), and file URLs keep the vendor file host name (file1.huaqiu.com) with demo paths, so download-link handling is exercised without a real signed URL.",
     "note": "demandStatus 99 / payStatus 0 / quoteStatus 0 are the raw codes behind the PCBA 'unknown' status decision: no display label exists in this payload."
   },
   "result": [
@@ -26,17 +26,17 @@
           "demandFileVoList": [
             {
               "fileName": "sensor-board-design.zip",
-              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-design.zip",
+              "fileUrl": "https://file1.huaqiu.com/web3/demo/sensor-board-design.zip",
               "fileType": 2
             },
             {
               "fileName": "sensor-board-positions.csv",
-              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-positions.csv",
+              "fileUrl": "https://file1.huaqiu.com/web3/demo/sensor-board-positions.csv",
               "fileType": 3
             },
             {
               "fileName": "sensor-board-bom.csv",
-              "fileUrl": "https://files.example.com/huaqiu/pcba/sensor-board-bom.csv",
+              "fileUrl": "https://file1.huaqiu.com/web3/demo/sensor-board-bom.csv",
               "fileType": 1
             }
           ],

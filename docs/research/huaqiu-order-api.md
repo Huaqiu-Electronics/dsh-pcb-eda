@@ -8,8 +8,6 @@ All the requests and responses are extracted from the urls :
 
 <https://www.hqpcb.com/mycenter/order/3dprint/list?token=1508447d-5d67-513c-81fc-7335e7527b6b-6b18ed9a>
 
-
-
 ## PCB orders
 
 ### request
@@ -1000,3 +998,20 @@ curl --location 'https://www.hq3dp.cn/hq3dp/customer/hqsafe/order/query/queryPag
 }
 
 ```
+
+### Get 3D print file
+
+```bash
+curl --location 'https://www.hq3dp.cn/hq3dp/customer/download/file?fileId=cmLYUfX0NaIGAMOR4fOVR7&fileName=complex_hierarchy.stl' \
+--header 'Authorization: ce76e3ec-8aa6-5794-a180-f2446599a5e6-6b197444'
+```
+
+Will return the file.
+
+Both parameters come straight out of the list payload above:
+`fileId` is `result[].itemList[].productFileId` (`cmLYUfX0NaIGAMOR4fOVR7`) and
+`fileName` is the model's `productName` (`complex_hierarchy.stl`) — the same
+order `DP1179686114152`, item `1315393096397094965`. So a model needs no extra
+lookup to be downloaded, and the route takes the same `Authorization` token as
+the list call.
+

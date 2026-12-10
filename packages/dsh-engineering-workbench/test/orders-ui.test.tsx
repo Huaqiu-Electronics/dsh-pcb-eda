@@ -21,6 +21,7 @@ const pcbOrder: HuaqiuOrder = {
   status: { raw: 2, label: '订单失效', normalized: 'expired' },
   payment: { rawStatus: '0', amount: 61 },
   previewImage: 'https://static.example.com/huaqiu/pcb/9000001-thumb.png',
+  artifacts: [{ name: 'demo-board.zip', kind: 'PCB 文件', ref: 'ref-pcb-1' }],
   source: { provider: 'pcb', originalId: '9000001' },
   details: {
     layers: 2, lengthMm: 10.07, widthMm: 9, thicknessMm: 1.6, quantity: 5,
@@ -41,6 +42,9 @@ const printOrder: HuaqiuOrder = {
   amount: { value: 12.8, currency: 'CNY' },
   status: { raw: 100, label: '', normalized: 'unknown' },
   payment: { rawStatus: 0, amount: 0 },
+  // The payload names the model and publishes its id, so the host can build the
+  // download address; the renderer only carries the handle.
+  artifacts: [{ name: 'demo-model.stl', kind: '3D 模型', ref: 'ref-3d-1' }],
   source: { provider: '3d-print', originalId: '9300001' },
   details: {
     items: [{
@@ -99,6 +103,25 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
+
+const pcbaOrder: HuaqiuOrder = {
+  id: '9100001',
+  orderNumber: 'BA12605182339',
+  category: 'pcba',
+  title: '传感器板 PCBA',
+  createdAt: '2026-05-18T02:20:21.000Z',
+  quantity: 5,
+  amount: { value: 560.5, currency: 'CNY' },
+  status: { raw: 99, label: '', normalized: 'unknown' },
+  payment: { rawStatus: 0, amount: 560.5 },
+  artifacts: [
+    { name: 'sensor-board-design.zip', kind: 'PCB 设计文件', ref: 'ref-pcba-1' },
+    { name: 'sensor-board-positions.csv', kind: '坐标文件', ref: 'ref-pcba-2' },
+    { name: 'sensor-board-bom.csv', kind: 'BOM', ref: 'ref-pcba-3' },
+  ],
+  source: { provider: 'pcba', originalId: '9100001' },
+  details: { productName: '传感器板 PCBA', quantity: 5, demandStatus: 99 },
+}
 
 it('lists every provider newest first and opens the vendor list through the handoff route', async () => {
   answer = () => response({
@@ -253,4 +276,94 @@ it('shows provider-specific detail rows on demand', async () => {
   fireEvent.click(within(printCard).getByRole('button', { name: '查看详情' }))
   expect(within(printCard).getByText('HQ 9660')).toBeDefined()
   expect(within(printCard).getByText('京东 · 京东标快')).toBeDefined()
+})
+
+it('links a PCB package name to the download route, never to the vendor', async () => {
+  answer = () => response({
+    items: [pcbOrder],
+    providers: { pcb: provider('pcb', 'ok', { total: 1, pages: 1 }), pcba: provider('pcba', 'empty'), '3d-print': provider('3d-print', 'empty') },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-board.zip')
+  const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  const link = within(card).getByRole('link', { name: 'demo-board.zip' }) as HTMLAnchorElement
+
+  const target = new URL(link.getAttribute('href')!, 'http://localhost')
+  expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/download')
+  expect(target.searchParams.get('ref')).toBe('ref-pcb-1')
+  // Nothing about the vendor or the session travels in the link.
+  expect(link.getAttribute('href')).not.toContain('hqpcb.com')
+  expect(target.searchParams.has('token')).toBe(false)
+  expect(link.getAttribute('download')).toBe('demo-board.zip')
+})
+
+it('shows a file name without a link when no handle could be minted', async () => {
+  // A URL outside the download allow-list (or an absent one) yields a name only:
+  // a link that cannot download is worse than a name that says why.
+  const unlinked: HuaqiuOrder = {
+    ...pcbaOrder,
+    artifacts: [{ name: 'sensor-board-bom.csv', kind: 'BOM' }],
+  }
+  answer = () => response({
+    items: [unlinked],
+    providers: { pcb: provider('pcb', 'empty'), pcba: provider('pcba', 'ok', { total: 1, pages: 1 }), '3d-print': provider('3d-print', 'empty') },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('传感器板 PCBA')
+  const card = app.container.querySelector('[data-order="pcba:9100001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
+  expect(within(card).queryAllByRole('link')).toHaveLength(0)
+  const plain = card.querySelector('[data-download=none]') as HTMLElement
+  expect(plain.textContent).toBe('sensor-board-bom.csv（BOM）')
+  expect(plain.getAttribute('title')).toContain('华秋')
+})
+
+it('links a 3D model, by its title and by the detail row', async () => {
+  answer = () => response({
+    items: [printOrder],
+    providers: { pcb: provider('pcb', 'empty'), pcba: provider('pcba', 'empty'), '3d-print': provider('3d-print', 'ok', { total: 1, pages: 1 }) },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-model.stl')
+  const card = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
+
+  // The card is named after the model, so the title is the download link itself.
+  const title = within(card).getByRole('link', { name: 'demo-model.stl' }) as HTMLAnchorElement
+  const target = new URL(title.getAttribute('href')!, 'http://localhost')
+  expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/download')
+  expect(target.searchParams.get('ref')).toBe('ref-3d-1')
+  expect(target.searchParams.has('token')).toBe(false)
+  expect(title.getAttribute('download')).toBe('demo-model.stl')
+
+  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
+  const rows = Array.from(card.querySelectorAll('.ew-order-details div'))
+  const model = rows.find(row => row.querySelector('dt')?.textContent === '模型文件')!
+  const link = model.querySelector('a') as HTMLAnchorElement
+  expect(link.textContent).toBe('demo-model.stl（3D 模型）')
+  expect(new URL(link.getAttribute('href')!, 'http://localhost').searchParams.get('ref')).toBe('ref-3d-1')
+  // Neither the vendor host nor the file id reaches the panel.
+  expect(card.innerHTML).not.toContain('hq3dp.cn')
+  expect(card.innerHTML).not.toContain('example-file')
+})
+
+it('links every PCBA upload — BOM, PCB design and position file — by its own handle', async () => {
+  answer = () => response({
+    items: [pcbaOrder],
+    providers: { pcb: provider('pcb', 'empty'), pcba: provider('pcba', 'ok', { total: 1, pages: 1 }), '3d-print': provider('3d-print', 'empty') },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('传感器板 PCBA')
+  const card = app.container.querySelector('[data-order="pcba:9100001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
+
+  const links = within(card).getAllByRole('link').filter(node => node.textContent?.includes('.csv') || node.textContent?.includes('.zip'))
+  expect(links.map(node => node.textContent)).toEqual([
+    'sensor-board-design.zip（PCB 设计文件）',
+    'sensor-board-positions.csv（坐标文件）',
+    'sensor-board-bom.csv（BOM）',
+  ])
+  const refs = links.map(node => new URL(node.getAttribute('href')!, 'http://localhost').searchParams.get('ref'))
+  expect(refs).toEqual(['ref-pcba-1', 'ref-pcba-2', 'ref-pcba-3'])
+  expect(card.innerHTML).not.toContain('hqpcb.com')
+  expect(card.innerHTML).not.toContain('file1.huaqiu.com')
 })

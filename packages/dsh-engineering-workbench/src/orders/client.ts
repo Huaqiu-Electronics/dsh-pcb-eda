@@ -14,10 +14,11 @@ import {
   ORDER_CATEGORY_LABELS,
   type HuaqiuOrder,
   type HuaqiuOrderCategory,
+  type OrderArtifact,
   type OrdersResponse,
   type ProviderState,
 } from './contract'
-import { ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } from './sites'
+import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } from './sites'
 
 /**
  * The route and the vendor page table live in `sites.ts` because the host half
@@ -26,7 +27,7 @@ import { ORDERS_OPEN_ROUTE, ORDERS_ROUTE, orderSiteUrl } from './sites'
  * {@link orderOpenUrl}, and the host adds the session token (§4.2).
  */
 export { ORDER_SITE_HOSTS, ORDER_SITE_PAGES, isAllowedOrderUrl, orderSiteUrl } from './sites'
-export { ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
+export { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
 
 /**
  * The link the `在华秋查看` button opens.
@@ -50,6 +51,40 @@ export function orderOpenUrl(category: HuaqiuOrderCategory, base?: string): stri
   } catch {
     return orderSiteUrl(category)
   }
+}
+
+/**
+ * The link a file name points at: this plugin's download route plus the handle.
+ *
+ * The route is the only thing in the URL — the vendor address and the session
+ * token are resolved by the host when the link is followed, so a copied or
+ * logged link leaks nothing but an opaque, expiring handle (§4.2).
+ *
+ * @param ref - the handle from {@link OrderArtifact.ref}.
+ * @param base - document URL to resolve against; defaults to the current page.
+ * @returns `undefined` when the route cannot be resolved (a null origin), and
+ *   the caller then shows a plain name rather than a link to nowhere.
+ */
+export function artifactDownloadUrl(ref: string, base?: string): string | undefined {
+  if (ref === '') return undefined
+  try {
+    const url = new URL(ORDERS_DOWNLOAD_ROUTE, base ?? window.location.href)
+    url.searchParams.set('ref', ref)
+    return url.toString()
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The artifact a card's title *is*, when the title came from a file name.
+ *
+ * PCB orders are named after the uploaded package and 3D orders after the model,
+ * so the title is the file the user means. A PCBA order is named after its
+ * product, and its files appear in the detail view instead.
+ */
+export function titleArtifact(order: HuaqiuOrder): OrderArtifact | undefined {
+  return (order.artifacts ?? []).find(file => file.name === order.title && file.ref !== undefined)
 }
 
 /** Which categories a request asks for. */
@@ -158,6 +193,14 @@ export function paymentText(order: HuaqiuOrder): string | undefined {
 export interface DetailRow {
   readonly label: string
   readonly value: string
+  /**
+   * Files this row shows, when it shows files.
+   *
+   * A row with artifacts renders each name as a download link; `value` stays as
+   * the plain-text form for anything that only reads strings (and for the
+   * accessible name of a row that has no files to link).
+   */
+  readonly artifacts?: readonly OrderArtifact[]
 }
 
 function recordOf(value: unknown): Record<string, unknown> {
@@ -196,6 +239,12 @@ function row(label: string, value: string | undefined): DetailRow | undefined {
   return value === undefined ? undefined : { label, value }
 }
 
+function fileRow(label: string, artifacts: readonly OrderArtifact[]): DetailRow | undefined {
+  if (artifacts.length === 0) return undefined
+  const value = artifacts.map(file => file.kind === undefined ? file.name : `${file.name}（${file.kind}）`).join('、')
+  return { label, value, artifacts }
+}
+
 /** The provider-specific rows of one order's detail view (§8.2). */
 export function detailRows(order: HuaqiuOrder): DetailRow[] {
   const details = order.details
@@ -225,14 +274,9 @@ export function detailRows(order: HuaqiuOrder): DetailRow[] {
       row('预览图', images === 0 ? undefined : `${String(images)} 张`),
     )
   } else if (order.category === 'pcba') {
-    const files = Array.isArray(details.files)
-      ? details.files.map(entry => {
-        const file = recordOf(entry)
-        const name = textOf(file.name)
-        const kind = textOf(file.kind)
-        return name === undefined ? undefined : kind === undefined ? name : `${name}（${kind}）`
-      }).filter((entry): entry is string => entry !== undefined)
-      : []
+    // The files the demand carries (BOM, PCB design, position file). Each name is
+    // a download link; the row keeps a plain-text value for its accessible name.
+    const files = order.artifacts ?? []
     const bom = recordOf(details.bom)
     const assembly = Array.isArray(details.assembly) ? details.assembly.map(recordOf) : []
     rows.push(
@@ -251,7 +295,7 @@ export function detailRows(order: HuaqiuOrder): DetailRow[] {
       row('贴装面', assembly.length === 0
         ? undefined
         : (numberOf(assembly[0]?.singleOrDouble) ?? 0) > 1 ? '双面' : '单面'),
-      row('文件', files.length === 0 ? undefined : files.join('、')),
+      fileRow('文件', files),
       row('售后', details.afterSales === true ? '有售后记录' : undefined),
     )
   } else {
@@ -276,6 +320,9 @@ export function detailRows(order: HuaqiuOrder): DetailRow[] {
         : `${String(numberOf(first.weightG))} g`),
       row('表面处理', surfaces.length === 0 ? undefined : surfaces.join('、')),
       row('数量', textOf(details.quantity === undefined ? order.quantity : details.quantity) ?? textOf(order.quantity)),
+      // The model is downloaded through the vendor's own file route, built from
+      // the item's id and name (see `print3dFileUrl`); the row is a link too.
+      fileRow('模型文件', order.artifacts ?? []),
       row('物料件数', items.length === 0 ? undefined : `${String(items.length)} 件`),
       row('预计发货', textOf(details.estimatedShippingDate)?.slice(0, 16).replace('T', ' ')),
       row('快递', textOf(details.expressName) === undefined

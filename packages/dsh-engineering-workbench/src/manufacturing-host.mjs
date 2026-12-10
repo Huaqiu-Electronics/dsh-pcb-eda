@@ -11,7 +11,9 @@ import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
 import { validSnapshot } from './bom-snapshot.ts'
 import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
-import { ORDERS_OPEN_ROUTE, ORDERS_ROUTE, listHuaqiuOrders, openHuaqiuOrders } from './orders/host.ts'
+import { Readable } from 'node:stream'
+import { ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuOrders } from './orders/host.ts'
+import { attachmentDisposition } from './orders/download.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -19,6 +21,17 @@ const route = '/api/v1/engineering-workbench/manufacture'
 const isLayer = name => /\.(gbr|ger|g[bt][clmops]|gko|gm\d+|g\d+|drl|xln)$/i.test(name)
 const fields = [...mpnFields,...manufacturerFields,...descriptionFields,'Huaqiu PN','华秋料号']
 const pendingSaves=new Map()
+
+/** One sentence and a way back, for a download that failed inside a browser tab. */
+function downloadErrorPage(message){
+  const text=String(message).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+  return '<!doctype html><meta charset="utf-8"><title>无法下载</title>'+
+    '<body style="font:14px/1.6 system-ui,sans-serif;padding:24px;color:#22302a;background:#fff">'+
+    '<h1 style="font-size:15px;margin:0 0 8px">无法下载这个文件</h1>'+
+    `<p style="margin:0 0 14px;color:#5b6f63">${text}</p>`+
+    '<button type="button" onclick="history.back()" style="padding:4px 10px">返回</button>'+
+    '</body>'
+}
 async function readSavedBom(file){
   let info
   try {info=await lstat(file)} catch(e){if(e.code==='ENOENT')return null;throw e}
@@ -208,4 +221,58 @@ export function apply(ctx) {
       }
     },
   }), 'huaqiu order handoff'))
+  // One fabrication file per click: the tab navigates here with the opaque
+  // handle the order list handed out, and this route answers with the file
+  // itself. The vendor URL and the token stay on this side (§12), and only
+  // handles this process minted resolve, so the query cannot name a URL.
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:ORDERS_DOWNLOAD_ROUTE, async handler(req,res) {
+      if (req.method !== 'GET') { res.writeHead(405, {allow:'GET'}); res.end(); return }
+      res.setHeader('Cache-Control','no-store')
+      res.setHeader('X-Content-Type-Options','nosniff')
+      const ctrl = new AbortController()
+      res.on('close', () => ctrl.abort())
+      const url = new URL(req.url ?? '/', 'http://dsh.internal')
+      try {
+        const outcome = await downloadHuaqiuArtifact(ctx, { ref: url.searchParams.get('ref') },
+          AbortSignal.any([ctrl.signal, AbortSignal.timeout(60000)]))
+        if (outcome.kind === 'signin') {
+          // Signed out at the vendor: the tab goes to the order list, where the
+          // handoff can restore the session, instead of saving a login page.
+          res.writeHead(302, {
+            Location: `${ORDERS_OPEN_ROUTE}?category=${encodeURIComponent(outcome.category)}`,
+            'Cache-Control': 'no-store',
+            'Referrer-Policy': 'no-referrer',
+          })
+          res.end()
+          return
+        }
+        const {file} = outcome
+        res.writeHead(200, {
+          'Content-Type': file.contentType,
+          'Content-Disposition': attachmentDisposition(file.fileName),
+        })
+        const body = Readable.fromWeb(file.body)
+        // A browser that closes the tab must stop the upstream read, not just
+        // leave it draining into a dead socket.
+        res.on('close', () => body.destroy())
+        body.on('error', () => res.destroy())
+        body.pipe(res)
+      } catch(error) {
+        if (res.destroyed) return
+        res.statusCode = typeof error?.status === 'number' ? error.status : 502
+        const message = error instanceof Error ? error.message : String(error)
+        // A click is a navigation, so a browser tab would otherwise show raw
+        // JSON. Answer it with one short sentence and a way back; keep JSON for
+        // anything that asked for it (a test, a script, the panel itself).
+        if (String(req.headers.accept ?? '').includes('text/html')) {
+          res.setHeader('Content-Type','text/html; charset=utf-8')
+          res.end(downloadErrorPage(message))
+          return
+        }
+        res.setHeader('Content-Type','application/json; charset=utf-8')
+        res.end(JSON.stringify({error:message}))
+      }
+    },
+  }), 'huaqiu order files'))
 }

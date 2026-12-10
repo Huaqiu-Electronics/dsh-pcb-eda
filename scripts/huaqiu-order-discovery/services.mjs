@@ -16,8 +16,10 @@
  * 2. **Identifiers are replaced, not trimmed.** Order, demand, item and file ids
  *    become demo numbers of the same shape. A serial keeps its letter prefix and
  *    its length so the fixture still exercises the parser the same way.
- * 3. **Every URL becomes an example URL.** Private file links carry signatures
- *    and account-scoped paths; only the extension is preserved.
+ * 3. **URLs are rewritten, keeping only their shape.** A *known* file field
+ *    (`pcbfile_full`, `fileUrl`) keeps the vendor's public file host and loses
+ *    its account-scoped path and signature, so a committed fixture still
+ *    exercises the download policy; every other URL becomes an example URL.
  * 4. **Free text is scrubbed.** Memos, remarks and status text pass through a
  *    phone/email scrub, and fields that exist only to carry a person's message
  *    (`memo`, `remark`) are emptied outright.
@@ -32,9 +34,17 @@
 
 import { extname } from 'node:path'
 
-/** Where example media and example files point after sanitisation. */
+/** Where example media and generic links point after sanitisation. */
 const DEMO_MEDIA = 'https://static.example.com/huaqiu'
 const DEMO_FILES = 'https://files.example.com/huaqiu'
+/**
+ * Where a *known* download field points after sanitisation.
+ *
+ * The host is public and is what the app's download policy keys on; the path is
+ * per-account and signed, so only the shape is kept. `example.com` here would
+ * silently drop the fixture out of the code path it exists to cover.
+ */
+const DEMO_DOWNLOADS = 'https://file1.huaqiu.com/web3/demo'
 
 /**
  * Key names that never survive, even when they appear somewhere this module did
@@ -400,7 +410,7 @@ function sanitizePcbaData(data, index, ctx, demandIndex) {
       const kind = Number(asObject(file).fileType)
       const name = `${demand}-${String(position + 1)}-${PCBA_FILE_SUFFIX[kind] ?? `file${String(position + 1)}.dat`}`
       if ('fileName' in entry) entry.fileName = name
-      if ('fileUrl' in entry) entry.fileUrl = `${DEMO_FILES}/pcba/${name}`
+      if ('fileUrl' in entry) entry.fileUrl = `${DEMO_DOWNLOADS}/${name}`
       return entry
     })
   }

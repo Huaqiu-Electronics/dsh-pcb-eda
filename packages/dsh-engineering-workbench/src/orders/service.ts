@@ -25,6 +25,7 @@ import {
   type OrdersResponse,
   type ProviderResult,
 } from './contract'
+import { ArtifactRegistry, type RetainedArtifact } from './download'
 import {
   DEFAULT_PAGE_SIZES,
   ORDER_PROVIDERS,
@@ -57,6 +58,8 @@ export interface OrdersServiceOptions {
   readonly origins?: Partial<Record<HuaqiuOrderCategory, string>>
   /** Provider overrides, for tests. */
   readonly providers?: readonly HuaqiuOrderProvider[]
+  /** Download-handle store; defaults to the process-wide policy in `download.ts`. */
+  readonly artifacts?: ArtifactRegistry
 }
 
 /** One provider's answer, before it becomes a `ProviderResult`. */
@@ -107,6 +110,7 @@ export class HuaqiuOrdersService {
   private readonly timeoutMs: number | undefined
   private readonly origins: Partial<Record<HuaqiuOrderCategory, string>>
   private readonly providers: readonly HuaqiuOrderProvider[]
+  private readonly artifacts: ArtifactRegistry
   private readonly cache = new Map<string, { at: number; page: OrderPage<HuaqiuOrder> }>()
 
   constructor(options: OrdersServiceOptions) {
@@ -117,6 +121,7 @@ export class HuaqiuOrdersService {
     this.timeoutMs = options.timeoutMs
     this.origins = options.origins ?? {}
     this.providers = options.providers ?? ORDER_PROVIDERS
+    this.artifacts = options.artifacts ?? new ArtifactRegistry()
   }
 
   /**
@@ -186,6 +191,14 @@ export class HuaqiuOrdersService {
     this.cache.clear()
   }
 
+  /**
+   * The file behind a download handle, or `undefined` when the handle is unknown
+   * or has expired. The renderer only ever holds the handle.
+   */
+  artifact(ref: string): RetainedArtifact | undefined {
+    return this.artifacts.resolve(ref)
+  }
+
   private async readOne(input: {
     readonly category: HuaqiuOrderCategory
     readonly page: number
@@ -219,6 +232,9 @@ export class HuaqiuOrdersService {
         page,
         pageSize,
         token: input.token,
+        // Each provider describes its own files; binding the category here keeps
+        // the URL and the order it belongs to together in one lookup.
+        retain: (url, name) => this.artifacts.retain(url, name, category),
         request: this.request,
         ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }),
         ...(this.origins[category] === undefined ? {} : { origin: this.origins[category] }),
