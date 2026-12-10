@@ -5,7 +5,7 @@
  * The desktop application is the release target, and its boot path is far too
  * slow to iterate on UI work. This launcher uses the *official* DSH web profile
  * instead: the product bundle is `link:`-ed into the profile. Selection mode
- * also links both preview packages directly so DSH uses their local builds.
+ * also builds and links both preview packages for acceptance.
  *
  * What it does:
  *   1. Builds the product packages (their `lib/` is what DSH loads).
@@ -24,7 +24,7 @@
  *   pnpm launch-dsh:standalone            # build the product packages, then boot
  *   pnpm launch-dsh:standalone --no-build # boot the current lib/ as-is
  *   pnpm launch-dsh:standalone --all      # build every workspace package first
- *   pnpm launch-dsh:standalone --ecad-selection # include the local PCB selection plugin
+ *   pnpm launch-dsh:standalone --ecad-selection # rebuild both preview packages for PCB selection acceptance
  *   pnpm launch-dsh:standalone --no-install
  *   pnpm launch-dsh:standalone --keep-install-anchor  # leave the pinned copy alone
  *   pnpm launch-dsh:standalone --no-open # reuse an existing browser tab
@@ -41,7 +41,6 @@ import { fileURLToPath } from 'node:url'
 const PORT = 3080
 const PROFILE = 'web'
 const PRODUCT_BUNDLE = '@huaqiu/hardware-engineering'
-const SELECTION_BUNDLE = '@huaqiu/dsh-tool-ecad-selection'
 /** Bundles every out-of-tree profile starts from, in template order. */
 const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 /** Package directories whose `lib/` this loop rebuilds by default. */
@@ -68,9 +67,6 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const HARNESS_DIR = path.resolve(SCRIPT_DIR, '..', '..', 'deepseek-harness')
 const BUNDLE_DIR = path.join(REPO_ROOT, 'packages', 'hardware-engineering')
-const SELECTION_REPO = path.resolve(REPO_ROOT, '..', 'dsh-tool-catch')
-const SELECTION_DIR = path.join(SELECTION_REPO, 'apps', 'dsh-tool-ecad-selection')
-const RENDERER_DIR = path.resolve(REPO_ROOT, '..', 'ecad-viewer', 'packages', 'ecad-renderer')
 const SELECTION_PREVIEWS = new Map([
   ['@huaqiu/dsh-engineering-workbench', path.join(REPO_ROOT, 'packages', 'dsh-engineering-workbench')],
   ['@huaqiu/dsh-hardware-ui', path.join(REPO_ROOT, 'packages', 'dsh-hardware-ui')],
@@ -187,9 +183,6 @@ function selectProductBundle(dir) {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const drops = []
   const localBundles = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR]])
-  if (withSelection) {
-    localBundles.set(SELECTION_BUNDLE, SELECTION_DIR)
-  }
 
   // An installed DSH package can take precedence over a product bundle's
   // transitive workspace link. Pin both previews as direct profile dependencies.
@@ -309,40 +302,12 @@ function pointInstallAnchorAtWorkspace() {
   console.log(`  (restore with \`pnpm install\` in ${HARNESS_DIR})`)
 }
 
-function prepareSelection() {
-  if (!existsSync(path.join(SELECTION_DIR, 'package.json'))) {
-    throw new Error('Local ECAD selection plugin not found at: ' + SELECTION_DIR)
-  }
-  const rendererEntry = process.env.HQ_ECAD_RENDERER_BUILD
-    ? path.resolve(process.env.HQ_ECAD_RENDERER_BUILD)
-    : path.join(RENDERER_DIR, 'dist', 'index.js')
-  if (buildMode !== 'none') {
-    if (!process.env.HQ_ECAD_RENDERER_BUILD) {
-      run('node', ['./scripts/build.js'], RENDERER_DIR)
-    }
-    run('pnpm', ['--config.verify-deps-before-run=false', 'build'], SELECTION_REPO)
-  }
-  if (!existsSync(rendererEntry)) {
-    throw new Error('Built ECAD renderer not found at: ' + rendererEntry)
-  }
-  for (const entry of ['index.js', 'client.js']) {
-    if (!existsSync(path.join(SELECTION_DIR, 'lib', entry))) {
-      throw new Error('Build the ECAD selection plugin before using --no-build: ' + entry)
-    }
-  }
-  process.env.HQ_ECAD_RENDERER_BUILD = rendererEntry
-  console.log('ECAD selection renderer: ' + rendererEntry)
-}
-
 function main() {
   assertHarness()
   const dir = profileDir()
   console.log(`Using local dsh from: ${HARNESS_DIR}`)
   console.log(`Profile: ${dir}`)
 
-  if (withSelection) {
-    prepareSelection()
-  }
   build()
 
   ensureProfile(dir)
@@ -363,7 +328,7 @@ function main() {
   }
 
   if (withSelection) {
-    const expectedLinks = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR], [SELECTION_BUNDLE, SELECTION_DIR], ...SELECTION_PREVIEWS])
+    const expectedLinks = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR], ...SELECTION_PREVIEWS])
     for (const [name, source] of expectedLinks) {
       const entry = path.join(dir, 'node_modules', name, 'package.json')
       const expected = realpathSync(path.join(source, 'package.json'))

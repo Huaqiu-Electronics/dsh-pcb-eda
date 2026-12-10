@@ -84,8 +84,8 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     id: 'ecad-selection',
     name: '@huaqiu/dsh-tool-ecad-selection',
     inject: ['sessions', 'connection'],
-    provides: [],
-    role: 'capability',
+    provides: ['ecadPreviewSelection'],
+    role: 'provider',
   }),
 
   // Telemetry: routes + tools only, no service of its own.
