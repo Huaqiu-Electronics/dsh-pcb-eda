@@ -175,16 +175,6 @@ Do not duplicate these values in NSIS scripts, locale files, or desktop applicat
 
 Pin versions for each DSH release. Do not resolve an unbounded latest-download URL at installation time.
 
-### Distribution and licensing gate
-
-Before enabling either component by default in a public installer:
-- Confirm that Huaqiu has permission to download and install the selected distribution automatically.
-- Confirm redistribution rights if the installer bundles the payload.
-- Prefer direct downloads from the authorized distribution source when redistribution is not permitted.
-- Do not assume that a publicly accessible download URL grants redistribution rights.
-
-If permission is not established for a component, do not ship a default-enabled installation flow for it.
-
 ## 6. Installation lifecycle
 
 Use the existing provisioning lifecycle where possible:
@@ -227,16 +217,6 @@ Define explicit ownership for toolchain directories.
 
 The runtime must not infer that a toolchain exists merely because a directory exists. Validate the expected executable and compatibility.
 
-### Uninstaller behavior
-
-The DSH uninstaller must not silently remove:
-- Existing user-managed KiCad installations.
-- System-wide KiCad installations.
-- Existing SolidCraft installations not owned by this DSH installation.
-
-For toolchains installed into a DSH-managed directory, define explicit ownership metadata and a documented removal policy before implementing automatic cleanup.
-
-Default policy: uninstalling DSH does not remove external toolchains. Any future managed-toolchain cleanup must be explicit, scoped, and tested independently.
 
 ## 8. Runtime integration and first-launch behavior
 
@@ -382,14 +362,6 @@ Cover:
 - Settings can install or repair a skipped/failed component.
 - Runtime discovery works for manually installed toolchains.
 - Invalid or stale recorded paths are rejected safely.
-
-### Uninstaller tests
-
-Cover:
-- DSH uninstall leaves user-managed KiCad untouched.
-- DSH uninstall leaves system-managed KiCad untouched.
-- DSH uninstall leaves SolidCraft installations untouched by default.
-- Any explicitly owned managed directory is handled only according to the documented removal policy.
 
 ## 12. Delivery plan
 
