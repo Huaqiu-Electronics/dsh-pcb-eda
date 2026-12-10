@@ -34,7 +34,7 @@
     "react": "^18"
   },
   "dependencies": {
-    "@huaqiu/kicad-sexpr-parser": "^0.1.1",
+    "@huaqiu/kicad-sexpr-parser": "^0.1.4",
     "three": "^0.185.1"
   },
   "devDependencies": {

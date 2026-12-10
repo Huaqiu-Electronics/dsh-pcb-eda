@@ -18,7 +18,8 @@
  * (see `scripts/m1-activate.mjs` / the M1 report).
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   BUNDLE_PACKAGE,
@@ -166,26 +167,53 @@ describe('dependency ledger', () => {
     expect(dependencies.sort()).toEqual([...HARDWARE_ENGINEERING_PLUGIN_NAMES].sort())
   })
 
-  it('uses workspace ranges that pack to exact pins in the tarball', () => {
+  it('pins every dependency exactly: workspace:* locally, an exact version from the registry', () => {
+    const workspace = workspacePackages()
     for (const [name, spec] of Object.entries(manifest.dependencies ?? {})) {
-      // pnpm rewrites `workspace:*` to the exact lockstep version on pack, which
-      // is the repo's convention for a reproducible plugin set.
-      expect(spec, `${name}: expected workspace:* (packs to an exact pin)`).toBe('workspace:*')
+      // pnpm rewrites `workspace:*` to the exact lockstep version on pack.
+      // Packages published from other repos have no workspace range to use, so
+      // their dependency must be an exact version with no range operator.
+      if (workspace.has(name)) {
+        expect(spec, `${name}: expected workspace:* (packs to an exact pin)`).toBe('workspace:*')
+      } else {
+        expect(spec, `${name}: registry dependency must be an exact version`).toMatch(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
+      }
     }
   })
 
-  it('every dependency resolves to a real workspace package that can be a bundle row', () => {
+  it('every dependency resolves to a real package that can be a bundle row', () => {
     const packages = workspacePackages()
+    const require = createRequire(import.meta.url)
     for (const name of HARDWARE_ENGINEERING_PLUGIN_NAMES) {
-      const dir = packages.get(name)
-      expect(dir, `${name} is not a workspace package`).toBeDefined()
-      const childManifest = JSON.parse(readFileSync(join(dir!, 'package.json'), 'utf8')) as {
+      // Workspace packages resolve to their source dir; registry packages (e.g.
+      // dsh-tool-ecad-selection) resolve to the installed tarball.
+      const dir = packages.get(name) ?? dirname(require.resolve(`${name}/package.json`))
+      expect(existsSync(join(dir, 'package.json')), `${name} cannot be resolved`).toBe(true)
+      const childManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+        version?: string
         dsh?: { bundle?: { patch?: string } }
         main?: string
       }
       expect(childManifest.dsh?.bundle?.patch, `${name} declares no dsh.bundle.patch`).toBeTypeOf('string')
       expect(childManifest.main, `${name} declares no entry`).toBeTypeOf('string')
+      if (!packages.has(name)) {
+        expect(childManifest.version, `${name}: pinned version must match the installed package`)
+          .toBe(manifest.dependencies?.[name])
+      }
     }
+  })
+
+  it('mirrors the published ecad-selection row exactly', () => {
+    const row = HARDWARE_ENGINEERING_PLUGINS.find((plugin) => plugin.name === '@huaqiu/dsh-tool-ecad-selection')
+    expect(row).toBeDefined()
+    const require = createRequire(import.meta.url)
+    const dir = dirname(require.resolve('@huaqiu/dsh-tool-ecad-selection/package.json'))
+    const childManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+      dsh?: { bundle?: { patch?: string } }
+    }
+    const ownPatch = parsePatch(readFileSync(join(dir, childManifest.dsh?.bundle?.patch ?? 'cordis.patch.yml'), 'utf8'))
+    expect(ownPatch.find((candidate) => candidate.name === row!.name))
+      .toMatchObject({ id: row!.id, inject: [...row!.inject] })
   })
 })
 
