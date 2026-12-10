@@ -21,6 +21,7 @@ import {
   type ViewerNavigationParams,
 } from './model.js'
 import { HardwarePreview } from './preview.js'
+import type { PcbSelectionBinding } from './pcb-selection-binding.js'
 import { ToolchainCard, useToolchain } from './toolchain-view.js'
 import type { ToolchainController } from './toolchain.js'
 import { COPY, issueText } from './copy.js'
@@ -60,6 +61,8 @@ export interface SlotProps {
 
 /** Full component props: slot props plus the controller's verbatim members. */
 export type HardwareProps = SlotProps & HardwareController & {
+  readonly getPcbSelection?: () => PcbSelectionBinding | undefined
+  readonly isActiveTab?: (id: string) => boolean
   /**
    * The shared toolchain controller (§10.5).
    *
@@ -420,6 +423,8 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
             ...(schematicPath === undefined ? {} : { schematicPath }),
             ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
             ...(sessionId === undefined ? {} : { session: sessionId }),
+            getPcbSelection: props.getPcbSelection,
+            selectionActive: info.tab.visible !== false && (props.isActiveTab?.(info.tab.id) ?? true),
             revision: navRevision,
             configured: kicadConfigured,
             ...(orderKind === undefined ? {} : { orderKind }),

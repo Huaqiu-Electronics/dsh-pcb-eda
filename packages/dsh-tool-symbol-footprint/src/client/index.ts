@@ -16,11 +16,46 @@
  * through the session conversation (`sessions.binding(sessionId).session.prompt`),
  * so the node `ask()` stays the single source of truth (single-HIL invariant).
  */
-import { createElement, useEffect, useState, type ComponentType } from 'react'
+import { createElement, Fragment, useEffect, useState, type ComponentType } from 'react'
 import { GenHit } from './hit-card.jsx'
 import { injectStyles, removeStyles, disposeThemeObserver, installGenHitUncollapser } from './theme.js'
 import { installWorkspace } from './workspace.jsx'
 import type { HqEdgePlaceLike } from './place.js'
+import type { PcbFootprintItem, PcbSelectionSnapshot } from '../../../dsh-hardware-ui/src/client/pcb-selection-binding.js'
+
+type SelectionReader = {
+  subscribeCurrent(sessionId: string, listener: (snapshot: PcbSelectionSnapshot | undefined) => void): () => void
+}
+
+function PreviewSelection({ sessionId, reader }: { sessionId?: string; reader?: SelectionReader }) {
+  const [items, setItems] = useState<readonly PcbFootprintItem[]>([])
+  const [expanded, setExpanded] = useState(false)
+  useEffect(() => {
+    setItems([])
+    setExpanded(false)
+    if (sessionId === undefined || reader === undefined) {
+      return
+    }
+    return reader.subscribeCurrent(sessionId, (snapshot) => {
+      const footprints = snapshot?.items.filter((item) => item.kind === 'pcb-footprint') ?? []
+      setItems(footprints)
+    })
+  }, [reader, sessionId])
+
+  if (reader === undefined || items.length === 0) {
+    return null
+  }
+  const references = items.slice(0, 6).map((item) => item.reference || item.id).join('、')
+  const more = items.length > 6 ? ' +' + (items.length - 6) : ''
+  return createElement('div', null,
+    createElement('button', {
+      type: 'button',
+      'aria-expanded': expanded,
+      onClick: () => setExpanded((current) => !current),
+    }, 'PCB 预览选区 · ', references, more),
+    expanded ? createElement('pre', { style: { maxHeight: 180, overflow: 'auto' } }, JSON.stringify(items, null, 2)) : null,
+  )
+}
 
 const TOOLVIEW_KEYS = [
   'generate_symbol_from_image',
@@ -178,8 +213,9 @@ export function apply(ctx: ClientContext): () => void {
       block?: unknown
       sessionId?: string
       inspect?: () => void
-    }> = (props) =>
-      createElement(GenHit, {
+    }> = (props) => {
+      const selection = ctx.get<SelectionReader | undefined>('ecadPreviewSelection')
+      return createElement(Fragment, null, createElement(GenHit, {
         ...props,
         toolName: props.toolName ?? '',
         block: props.block as never,
@@ -188,7 +224,12 @@ export function apply(ctx: ClientContext): () => void {
         authState: useAuthState(),
         getAuth: () => authService,
         getHqEdge,
-      })
+      }), createElement(PreviewSelection, {
+        key: props.sessionId,
+        sessionId: props.sessionId,
+        reader: typeof selection?.subscribeCurrent === 'function' ? selection : undefined,
+      }))
+    }
 
     for (const toolName of TOOLVIEW_KEYS) {
       disposers.push(slots.inject('tool.call.toolview', () => slots.register(

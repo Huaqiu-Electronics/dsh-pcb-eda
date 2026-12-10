@@ -1,6 +1,7 @@
 import { defineConfig } from 'tsdown'
 
 const CLIENT_ID = '@huaqiu/dsh-hardware-ui'
+const rendererBuild = process.env.HQ_ECAD_RENDERER_BUILD
 
 export default defineConfig([
   {
@@ -16,6 +17,7 @@ export default defineConfig([
     outDir: 'lib',
     format: 'cjs',
     platform: 'browser',
+    ...(rendererBuild ? { alias: { '@huaqiu/ecad-renderer': rendererBuild } } : {}),
     dts: false,
     sourcemap: true,
     clean: false,
