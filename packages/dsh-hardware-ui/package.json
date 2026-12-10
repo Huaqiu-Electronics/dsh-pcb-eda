@@ -38,8 +38,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
-    "@huaqiu/ecad-renderer": "^0.2.7",
-    "@huaqiu/kicad-sexpr-parser": "^0.1.4",
+    "@huaqiu/ecad-renderer": "^0.2.8",
+    "@huaqiu/kicad-sexpr-parser": "^0.1.5",
     "@types/react": "~18.3.1",
     "@types/three": "^0.185.4",
     "react": "^18.3.1",

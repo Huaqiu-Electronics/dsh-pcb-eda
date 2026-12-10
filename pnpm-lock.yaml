@@ -35,11 +35,11 @@ importers:
   packages/component-gen-app:
     dependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.7
-        version: 0.2.7
+        specifier: ^0.2.8
+        version: 0.2.8
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
     devDependencies:
       '@types/react':
         specifier: ^18.3.31
@@ -214,11 +214,11 @@ importers:
         version: 4.4.3
     devDependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.7
-        version: 0.2.7
+        specifier: ^0.2.8
+        version: 0.2.8
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -284,11 +284,11 @@ importers:
         specifier: ^4.0.2
         version: 4.0.5
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.7
-        version: 0.2.7
+        specifier: ^0.2.8
+        version: 0.2.8
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -520,8 +520,8 @@ importers:
         specifier: ^0.2.1-rc.2
         version: 0.2.1-rc.2(c302a35d17c3cc40c546c9d43e2dec54)
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
       three:
         specifier: ^0.185.1
         version: 0.185.1
@@ -601,11 +601,11 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-uncollapse
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.7
-        version: 0.2.7
+        specifier: ^0.2.8
+        version: 0.2.8
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.4
-        version: 0.1.4
+        specifier: ^0.1.5
+        version: 0.1.5
       '@types/react':
         specifier: ^18.3.31
         version: 18.3.31
@@ -1281,11 +1281,14 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
-  '@huaqiu/ecad-renderer@0.2.7':
-    resolution: {integrity: sha512-pLcfQwtRqokyeRAVh+3ADkkXbXkfYrpXtxtecHdkV5G6MDYzZh2U6ddY5S2fTlcJIhC95iXiHOz+LIYmUpHeZA==}
+  '@huaqiu/ecad-renderer@0.2.8':
+    resolution: {integrity: sha512-P+F0tDzU8Au1mOJ5Ivx+Ea814UzgqORLJxWBStT+l+So0DmyuH/ON4kxMHO8Jo4ySKaU78v5rk2JE0pfFuyFxQ==}
 
   '@huaqiu/kicad-sexpr-parser@0.1.4':
     resolution: {integrity: sha512-SNtX2s+WJvMUeyoc/VBsbesV7ZKqYvQRKYSYnK0y4l6loXfZHY1qJTJmprgTQmPj7DV1/qpdDg2aXKVhlEGL9Q==}
+
+  '@huaqiu/kicad-sexpr-parser@0.1.5':
+    resolution: {integrity: sha512-DG/ZEF6myL34P+mNyhyUQLS+kPw+hLzPHgjHWJzmu6eTD7I8OhLtuLW9r47FaWSWRF9+ieUn8CxQFNipOe9HWg==}
 
   '@huaqiu/part-search@0.2.6':
     resolution: {integrity: sha512-U0eqm8MsuaWK+4J8qjgwj3jNWt5JoXX2o9r6Drl721mx4iVl+Loc5xfDjKb8L7PeLxwXVFUfLkH+WhZnt6gV9Q==}
@@ -3723,13 +3726,15 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
 
-  '@huaqiu/ecad-renderer@0.2.7':
+  '@huaqiu/ecad-renderer@0.2.8':
     dependencies:
       '@huaqiu/kicad-sexpr-parser': 0.1.4
       immutable: 5.1.9
       jszip: 3.10.2
 
   '@huaqiu/kicad-sexpr-parser@0.1.4': {}
+
+  '@huaqiu/kicad-sexpr-parser@0.1.5': {}
 
   '@huaqiu/part-search@0.2.6': {}
 
