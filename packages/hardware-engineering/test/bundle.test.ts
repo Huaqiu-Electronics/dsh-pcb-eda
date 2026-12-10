@@ -147,7 +147,7 @@ describe('patch ↔ ledger', () => {
   })
 
   it('exposes the service sets the activation test asserts on', () => {
-    expect(HARDWARE_ENGINEERING_PROVIDED_SERVICES).toEqual(['hardwareArtifacts', 'huaqiuArtifacts', 'huaqiuAuth'])
+    expect(HARDWARE_ENGINEERING_PROVIDED_SERVICES).toEqual(['ecadPreviewSelection', 'hardwareArtifacts', 'huaqiuArtifacts', 'huaqiuAuth'])
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuAuth')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuArtifacts')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('webServer')
@@ -197,6 +197,7 @@ describe('dependency ledger', () => {
       expect(childManifest.dsh?.bundle?.patch, `${name} declares no dsh.bundle.patch`).toBeTypeOf('string')
       expect(childManifest.main, `${name} declares no entry`).toBeTypeOf('string')
       if (!packages.has(name)) {
+        expect(childManifest.main !== undefined && existsSync(join(dir, childManifest.main)), name + ' host entry is missing').toBe(true)
         expect(childManifest.version, `${name}: pinned version must match the installed package`)
           .toBe(manifest.dependencies?.[name])
       }
