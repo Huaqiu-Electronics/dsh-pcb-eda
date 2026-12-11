@@ -43,7 +43,7 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
-    "@huaqiu/ecad-renderer": "^0.2.8",
+    "@huaqiu/ecad-renderer": "^0.2.9",
     "@huaqiu/kicad-sexpr-parser": "^0.1.5",
     "@testing-library/react": "^16.3.2",
     "@types/react": "~18.3.1",

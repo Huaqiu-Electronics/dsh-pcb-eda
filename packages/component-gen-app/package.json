@@ -30,7 +30,7 @@
     "react-dom": "^18"
   },
   "dependencies": {
-    "@huaqiu/ecad-renderer": "^0.2.8",
+    "@huaqiu/ecad-renderer": "^0.2.9",
     "@huaqiu/kicad-sexpr-parser": "^0.1.5"
   },
   "devDependencies": {
