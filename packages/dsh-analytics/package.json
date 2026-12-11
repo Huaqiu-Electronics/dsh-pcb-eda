@@ -36,6 +36,7 @@
   "dependencies": {
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-plugin-log": "workspace:*",
+    "@huaqiu/dsh-plugin-utils": "workspace:*",
     "sa-sdk-javascript": "1.16.16"
   },
   "files": [

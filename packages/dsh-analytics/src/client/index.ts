@@ -1,3 +1,4 @@
+import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import sensors from 'sa-sdk-javascript'
 import {
   createAnalytics,
@@ -86,7 +87,8 @@ export function apply(ctx: ClientContext): () => void {
     if (disposed) return
     const targetHost = hostMode ? await waitForTargetHost() : ''
     if (disposed || targetHost === null) return
-    const analytics = createAnalytics(sensors as unknown as SensorsClient, { hostMode, targetHost })
+    const shell = optionalClientHostOf({ get: name => ctx.get?.(name) })?.shell
+    const analytics = createAnalytics(sensors as unknown as SensorsClient, { hostMode, targetHost, shell })
 
     const disposeProvide = ctx.provide?.('huaqiuAnalytics', analytics)
     if (disposeProvide) disposers.push(disposeProvide)

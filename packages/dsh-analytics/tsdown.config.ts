@@ -21,7 +21,7 @@ export default defineConfig([
     clean: false,
     deps: {
       neverBundle: [/^@deepseek-ai\//],
-      alwaysBundle: [/^sa-sdk-javascript$/],
+      alwaysBundle: [/^sa-sdk-javascript$/, /^@huaqiu\/dsh-plugin-utils(?:\/|$)/],
     },
     outputOptions: {
       entryFileNames: 'client.js',

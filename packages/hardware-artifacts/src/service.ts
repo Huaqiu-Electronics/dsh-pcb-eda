@@ -367,6 +367,8 @@ export interface QuoteSmtResult extends SmtQuote {
 }
 
 export interface HardwareArtifactsOptions {
+  /** Called once after a usable order page is created, carrying its original URL. */
+  readonly onOrderCreated?: (event: { order_type: 'pcb' | 'pcba'; order_url: string }) => void
   readonly kicadRoot?: string
   readonly solidcraftRoot?: string
   /** Origin for the place-order endpoints; defaults to the Huaqiu host. */
@@ -1913,6 +1915,14 @@ export class HardwareArtifactService {
       throw errorWithCode('the order endpoint returned an order id that cannot form a page URL', 'order-rejected', 502)
     }
 
+    try {
+      this.config.onOrderCreated?.({
+        order_type: request.kind === 'pcb' ? 'pcb' : 'pcba',
+        order_url: orderUrl,
+      })
+    } catch {
+      // Telemetry must never discard an already created order page.
+    }
     // The page must be shown, but the *client* shows it: a DSH panel opens it in
     // its own Browser tab, so the host opening the OS browser too would leave two
     // copies of the same order. Only a caller with no client asks for `launch`,

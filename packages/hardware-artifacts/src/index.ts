@@ -217,6 +217,10 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
   }
 
   const service = new HardwareArtifactService({
+    onOrderCreated: properties => {
+      hostService<{ track(event: string, properties?: Record<string, unknown>): void }>('huaqiuAnalytics')
+        ?.track('created_order', properties)
+    },
     // The accessor keeps the service on the live profile config reference:
     // a settings write is visible to the next validation without a restart.
     settings: () => ({
