@@ -48,7 +48,7 @@
     "@huaqiu/dsh-artifacts": "workspace:*",
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-tool-uncollapse": "workspace:*",
-    "@huaqiu/ecad-renderer": "^0.2.8",
+    "@huaqiu/ecad-renderer": "^0.2.9",
     "@huaqiu/kicad-sexpr-parser": "^0.1.5",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
