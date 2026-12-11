@@ -27,6 +27,7 @@ import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from
 import { PlaceOrderBody } from './place-order.js'
 import { ToolchainIndicator, ToolchainToastHost } from './toolchain-view.js'
 import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
+import { ToolchainSetupWindow, isSetupWindow } from './toolchain/setup-window.js'
 import { ToolchainController } from './toolchain.js'
 import type {
   ConfigFormLike, HardwareController, HardwareDestination, HardwareInstallationConfig,
@@ -73,6 +74,25 @@ declare global {
      */
     dshDesktop?: {
       registerPlaceOrder?: (handler: () => boolean) => () => void
+      /**
+       * The dedicated setup window's two exits (`docs/tasks/dedicated-window.md` §5).
+       *
+       * Present only in the window the shell opened for toolchain setup; absent in
+       * the workspace, which closes and focuses itself the way it always has.
+       */
+      toolchainSetup?: {
+        close?: () => void | Promise<void>
+        openWorkspace?: () => void | Promise<void>
+      }
+      /**
+       * This shell opens a dedicated window for the installer's handoff.
+       *
+       * The workspace onboarding step then gives that window first refusal: it
+       * waits before answering the same request, so the intended presentation
+       * wins the accept. It stays an answerer regardless — a window that never
+       * appears must not strand the request on disk.
+       */
+      toolchainSetupWindow?: boolean
     }
   }
 }
@@ -315,9 +335,26 @@ export function apply(ctx: ClientContext): void {
   // component, so the wizard step, the Settings section, the notices and the
   // sidebar dot share one poll and one idea of what is configured — and a
   // download keeps running while the user navigates or closes the panel.
+  //
+  // One per *document*, not per application: the dedicated setup window
+  // (`docs/tasks/dedicated-window.md` §5) is a second document with its own
+  // client controller, and both drive the same Host service — the single
+  // provisioning owner, which joins a second install of a component instead of
+  // starting another.
   const toolchain = new ToolchainController()
   const face = { ...controller, toolchain }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
+
+  // Which document this is: the workspace, or the setup window the installer
+  // opened. Decided once, from the URL the shell loaded.
+  const setupDocument = typeof window !== 'undefined' && isSetupWindow(window.location.search)
+  // A shell that opens the dedicated setup window gives it the installer's
+  // handoff first (`docs/tasks/dedicated-window.md` §5). The workspace step keeps
+  // answering as a fallback, because a launch that failed would otherwise leave
+  // the request on disk with nobody to take it; the Host's atomic accept is what
+  // makes exactly one of them the owner.
+  const dedicatedSetupWindow = typeof window !== 'undefined'
+    && (window as { readonly dshDesktop?: { readonly toolchainSetupWindow?: boolean } }).dshDesktop?.toolchainSetupWindow === true
 
   effect(() => ctx.sidebarRightTabs?.register({
     id: ORDER_TAB_ID,
@@ -414,14 +451,37 @@ export function apply(ctx: ClientContext): void {
   // mounts it on a blank first session, and the step owns its own modal chrome.
   // Registering here also makes `openOnboarding('hardware-engineering-toolchain')`
   // work from the launcher when a user wants the wizard back.
-  effect(() => slots.inject('settings.onboarding', () => slots.register({
-    name: 'settings.onboarding',
-    id: TOOLCHAIN_ONBOARDING_STEP,
-    order: 12,
-    label: () => COPY.toolchain.onboardingTitle,
-    locale: HARDWARE_UI_NS,
-    inject: () => ({ toolchain, configForm: () => ctx.configForms?.get<HardwareInstallationConfig>(HARDWARE_CONFIG_ENTRY) }),
-  }, ToolchainOnboarding)), 'hardware-ui: toolchain onboarding step')
+  //
+  // The dedicated setup window is the one document that must not: the workspace
+  // wizard is not what it shows, and mounting both would put a modal inside the
+  // window whose whole job is that modal's replacement.
+  if (!setupDocument) {
+    effect(() => slots.inject('settings.onboarding', () => slots.register({
+      name: 'settings.onboarding',
+      id: TOOLCHAIN_ONBOARDING_STEP,
+      order: 12,
+      label: () => COPY.toolchain.onboardingTitle,
+      locale: HARDWARE_UI_NS,
+      inject: () => ({
+        toolchain,
+        dedicatedSetupWindow,
+        configForm: () => ctx.configForms?.get<HardwareInstallationConfig>(HARDWARE_CONFIG_ENTRY),
+      }),
+    }, ToolchainOnboarding)), 'hardware-ui: toolchain onboarding step')
+  }
+
+  // The installer's dedicated window (`docs/tasks/dedicated-window.md`): the same
+  // controller, model and rows, painted full-page with no workspace around them.
+  // Registered only in the document the shell opened for it, so the workspace is
+  // never covered by an installation surface it did not ask for.
+  if (setupDocument) {
+    effect(() => slots.inject('shell.overlay', () => slots.register({
+      name: 'shell.overlay',
+      id: 'hardware-ui-toolchain-setup-window',
+      locale: HARDWARE_UI_NS,
+      inject: () => ({ controller: toolchain }),
+    }, ToolchainSetupWindow)), 'hardware-ui: toolchain setup window')
+  }
 
   // Notices ride the shell overlay (§11): a download that finished while the
   // user was reading a schematic must still reach them, and no failure here

@@ -173,6 +173,22 @@ export class ToolchainInstaller {
   }
 
   /**
+   * Every job still doing work, whoever started it.
+   *
+   * The Host is the one owner of provisioning, but two renderers can watch it
+   * (`docs/tasks/dedicated-window.md` §5): the workspace and the dedicated setup
+   * window. A window that did not start a run has no id to ask about, so the
+   * status poll includes these unconditionally — progress must not depend on
+   * which window happens to own the download.
+   * @returns snapshots of the running jobs, one per tool.
+   */
+  active(): readonly InstallJobSnapshot[] {
+    return [...this.running.values()]
+      .map(entry => this.jobs.get(entry.id))
+      .filter((job): job is InstallJobSnapshot => job !== undefined)
+  }
+
+  /**
    * Cancel one job.
    * @param id - job to cancel.
    * @returns true when a running job was signalled.

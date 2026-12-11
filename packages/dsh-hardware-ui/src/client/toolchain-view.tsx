@@ -25,6 +25,7 @@ import {
 import {
   buttonStyle, C, cardStyle, disabled, dotStyle, INPUT, MONO, MONO_TEXT, MUTED, pillStyle, R,
 } from './theme.js'
+import type { ToolSetupRow as ToolSetupRowModel } from './toolchain/setup.js'
 
 /** Keeping the controller's snapshot subscribed is one call; every surface uses it. */
 export function useToolchain(controller: ToolchainController): ToolchainSnapshot {
@@ -458,6 +459,101 @@ export function ToolchainCard(props: {
     ? null
     : createElement(ExecutablePicker, { controller, picker: snapshot.picker })
   return picker === null ? card : createElement(Fragment, null, card, picker)
+}
+
+/**
+ * One row of the dedicated setup window (see `toolchain/setup-window.tsx`).
+ *
+ * The same tool identity, pill and bar vocabulary as the cards, reduced to what
+ * a window that *only* installs needs: state, progress, and the one action the
+ * state allows (cancel while it runs, retry once it failed). No path field and no
+ * picker — configuring an existing installation stays in the workspace, which is
+ * the separation `docs/tasks/dedicated-window.md` §2 asks for.
+ * @param props - the row from `setupRows`, plus the controller that acts on it.
+ * @returns the row, or null when the Host has not answered yet.
+ */
+export function ToolSetupRow(props: { readonly row: ToolSetupRowModel; readonly controller: ToolchainController }): ReactNode {
+  const { row, controller } = props
+  const meta = TOOL_META[row.id]
+  const pill = row.state === 'running'
+    ? (row.percent === undefined
+        ? { text: COPY.toolchain.statusExtracting, tone: 'info' as const }
+        : { text: COPY.toolchain.statusDownloading(`${row.percent}%`), tone: 'info' as const })
+    : row.state === 'installed'
+      ? { text: COPY.setup.installed, tone: 'ok' as const }
+      : row.state === 'failed'
+        ? { text: COPY.toolchain.statusFailed, tone: 'accent' as const }
+        : { text: COPY.setup.queued, tone: 'muted' as const }
+
+  // What the row says under its name: the job's own line while it runs, the
+  // Host's reason when it failed, the resolved version once it is there.
+  const line = row.state === 'failed'
+    ? row.error
+    : row.state === 'installed'
+      ? (row.version === undefined ? COPY.setup.installedPlain : COPY.setup.installedVersion(row.version))
+      : row.state === 'running'
+        ? (row.detail ?? COPY.toolchain.downloading)
+        : COPY.setup.queuedLead
+
+  const runningJob = row.state === 'running' ? row.jobId : undefined
+  const action = runningJob !== undefined
+    ? createElement('button', {
+        type: 'button',
+        style: buttonStyle('quiet', { fontSize: 11 }),
+        onClick: () => { void controller.cancel(runningJob) },
+      }, COPY.setup.cancel)
+    : row.state === 'failed'
+      ? createElement('button', {
+          type: 'button',
+          style: buttonStyle('secondary', { fontSize: 11 }),
+          onClick: () => { void controller.install(row.id) },
+        }, COPY.setup.retry)
+      : row.state === 'waiting'
+        // Nothing has started this one — either the Host had nothing to download
+        // for it, or a request named a component it could not resolve. An explicit
+        // install is the only honest offer.
+        ? createElement('button', {
+            type: 'button',
+            style: buttonStyle('secondary', { fontSize: 11 }),
+            onClick: () => { void controller.install(row.id) },
+          }, COPY.setup.install)
+        : null
+
+  const bar = row.state === 'running' && row.percent !== undefined
+    ? createElement(
+        'div',
+        { style: PROGRESS_TRACK, role: 'progressbar', 'aria-valuenow': row.percent, 'aria-valuemin': 0, 'aria-valuemax': 100 },
+        createElement('div', {
+          style: { position: 'absolute', inset: 0, width: `${row.percent}%`, background: meta.bar, transition: 'width 150ms ease' },
+        }),
+      )
+    : null
+
+  return createElement(
+    'div',
+    { style: cardStyle({ gap: 8, padding: 14 }), 'data-hardware-setup-row': row.id, 'data-state': row.state },
+    createElement(
+      'div',
+      { style: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, minWidth: 0 } },
+      createElement(
+        'div',
+        { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
+        createElement(LetterBadge, { letter: meta.letter, color: meta.color, size: 28 }),
+        createElement(
+          'div',
+          { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
+          createElement('span', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, meta.name()),
+          createElement('span', {
+            style: { fontSize: 11, color: row.state === 'failed' ? C.warn : C.text3, lineHeight: 1.5 },
+            title: line ?? '',
+          }, line ?? ''),
+        ),
+      ),
+      createElement('span', { style: pillStyle(pill.tone), 'data-hardware-setup-pill': row.id }, pill.text),
+    ),
+    ...(bar === null ? [] : [bar]),
+    ...(action === null ? [] : [createElement('div', { style: { display: 'flex', justifyContent: 'flex-end' } }, action)]),
+  )
 }
 
 /** §9.2: no in-app build for this platform means the vendor page, never a fake button. */

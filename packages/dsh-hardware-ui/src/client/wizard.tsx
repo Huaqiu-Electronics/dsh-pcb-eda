@@ -34,16 +34,18 @@ import { COPY } from './copy.js'
 import type { ConfigFormLike, HardwareInstallationConfig } from './model.js'
 import { ToolchainCard, TOOLCHAIN_ICONS } from './toolchain-view.js'
 import {
-  jobRunning, pendingSetupRequest, setupComplete,
-  type SetupRequestView, type ToolchainController, type ToolchainId, type ToolchainSnapshot, type ToolchainStatus,
+  jobRunning, setupComplete,
+  type ToolchainController, type ToolchainId, type ToolchainSnapshot, type ToolchainStatus,
 } from './toolchain.js'
+import { useHandoffAnswer, WIZARD_HANDOFF_GRACE_MS } from './toolchain/use-handoff.js'
 import { buttonStyle, C, disabled, MUTED, R } from './theme.js'
 
 /** Step id claimed on `settings.onboarding`; also the launcher's `openOnboarding(id)`. */
 export const TOOLCHAIN_ONBOARDING_STEP = 'hardware-engineering-toolchain'
 
-/** Both cards, in prototype order. */
-const TOOLCHAIN_IDS: readonly ToolchainId[] = ['kicad', 'solidcraft']
+/** Both cards, in prototype order — one definition, shared with the setup window. */
+import { TOOLCHAIN_IDS } from './toolchain/setup.js'
+export { TOOLCHAIN_IDS }
 
 /** What the seat's registrant receives: the shell's own props plus our face. */
 export interface OnboardingProps {
@@ -56,6 +58,16 @@ export interface OnboardingProps {
   readonly toolchain?: ToolchainController
   /** The Host-backed config form, used to persist the skip flag. */
   readonly configForm?: () => ConfigFormLike<HardwareInstallationConfig> | undefined
+  /**
+   * This shell opens the dedicated setup window for installer handoffs.
+   *
+   * True in the desktop shell. The window is what the installer meant to open, so
+   * this step gives it first refusal ({@link WIZARD_HANDOFF_GRACE_MS}) instead of
+   * racing it at cold start. It stays an answerer either way: when the window
+   * never appears — a failed launch, a build without it — this step takes the
+   * request, so a handoff is never stranded on disk.
+   */
+  readonly dedicatedSetupWindow?: boolean
 }
 
 /** How the step resolves for one render. */
@@ -115,6 +127,25 @@ export function onboardingPhase(input: {
   if (input.setup === 'complete' || input.setup === 'deferred') return 'dismissed'
   if (setupComplete(input.status)) return 'configured'
   return 'dismissed'
+}
+
+/**
+ * Has this step handed a pending handoff to the dedicated window for now?
+ *
+ * The decision §5 needs before painting anything: on a shell that opens that
+ * window, a request it can answer must not also open the workspace modal — a
+ * fresh install would otherwise show a dialog that closes itself a beat later,
+ * when the window takes the request. A latched modal is the exception: it is
+ * already on screen for the user, and it only closes if it loses the accept.
+ * @param input - the shell, the step's latch, and the components the request named.
+ * @returns true while the other surface has first refusal.
+ */
+export function handoffDeferred(input: {
+  readonly dedicatedSetupWindow?: boolean
+  readonly latched: boolean
+  readonly requested: readonly ToolchainId[]
+}): boolean {
+  return input.dedicatedSetupWindow === true && !input.latched && input.requested.length > 0
 }
 
 /**
@@ -241,11 +272,8 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
     controller === undefined ? emptySnapshot : controller.getSnapshot,
   )
   const autoCompleted = useRef(false)
-  const requestHandled = useRef(false)
   /** The page stays on screen until the user ends it, whatever the poll says next. */
   const [latched, setLatched] = useState(false)
-  /** Components the installer asked for; kept for the header after the handoff is consumed. */
-  const [requested, setRequested] = useState<readonly ToolchainId[]>([])
   const phase = onboardingPhase({
     hasController: controller !== undefined,
     ...(snapshot.status === undefined ? {} : { status: snapshot.status }),
@@ -262,17 +290,51 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
 
   const complete = props.complete
 
-  // A request whose components the Host already resolves asks for nothing: it is
-  // accepted and answered silently, so it is not delivered on the next launch
-  // either (§3 step 4/6).
-  useEffect(() => {
-    if (phase !== 'satisfied' || controller === undefined) return
-    void (async () => {
-      await persist({ toolchainSetup: 'complete' })
-      await controller.acceptSetupRequest()
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase])
+  /**
+   * The installer's request, answered by whichever window owns it.
+   *
+   * `useHandoffAnswer` does the four things §3 asks for in order — record the
+   * disposition, consume the request, start only what the Host reports missing,
+   * and never start anything when another window won the race. A request whose
+   * components are all resolved is answered silently here too: it is accepted and
+   * installs nothing, so it is not delivered on the next launch either (§3 step 4/6).
+   *
+   * On a shell with the dedicated window this step waits
+   * {@link WIZARD_HANDOFF_GRACE_MS} first, because the window is the presentation
+   * the installer asked for and a cold start mounts this step before it. Losing
+   * afterwards is not an error to report: the window is already showing the same
+   * run, so this modal gets out of its way. Winning means the window never came,
+   * and the run happens here instead — with this modal as its surface.
+   */
+  const handoff = useHandoffAnswer({
+    controller,
+    status: snapshot.status,
+    enabled: controller !== undefined,
+    delayMs: props.dedicatedSetupWindow === true ? WIZARD_HANDOFF_GRACE_MS : 0,
+    persist,
+    onAnswered: (accepted) => {
+      if (accepted) {
+        // We own the run; the modal is its progress surface (the deferred case
+        // may not have opened it yet, so latch it open).
+        setLatched(true)
+        return
+      }
+      setLatched(false)
+      complete?.()
+    },
+  })
+
+  /**
+   * A handoff this step has handed to the dedicated window for now — see
+   * {@link handoffDeferred}. It only paints if this step turns out to be the
+   * owner (`onAnswered(true)` latches it), which is the case exactly when no
+   * window came.
+   */
+  const deferredToWindow = handoffDeferred({
+    ...(props.dedicatedSetupWindow === undefined ? {} : { dedicatedSetupWindow: props.dedicatedSetupWindow }),
+    latched,
+    requested: handoff.requested,
+  })
 
   // §4.7: both tools configured means the step has nothing left to ask, so it
   // completes itself the moment the Host confirms — the user never sees a
@@ -286,34 +348,11 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
   }, [phase])
 
   useEffect(() => {
-    if (phase === 'open') setLatched(true)
-  }, [phase])
+    if (phase !== 'open' || deferredToWindow) return
+    setLatched(true)
+  }, [phase, deferredToWindow])
 
-  /**
-   * The installer's request, answered by the existing page.
-   *
-   * The installer already asked which components the user wants, so this profile
-   * has answered onboarding: it is recorded as complete before anything else, and
-   * the handoff is consumed before the first download starts. Only the components
-   * the Host still reports as missing are started — never a reinstall of one that
-   * was detected. Each card owns its own progress, cancellation and failure, so a
-   * failure in one component leaves the other's run untouched.
-   */
-  useEffect(() => {
-    if (phase !== 'open' || controller === undefined || requestHandled.current) return
-    const request = pendingSetupRequest(controller.getSnapshot().status)
-    if (request === undefined) return
-    requestHandled.current = true
-    setRequested(request.components ?? [])
-    void (async () => {
-      await persist({ toolchainSetup: 'complete' })
-      await controller.acceptSetupRequest()
-      for (const tool of request.remaining ?? []) await controller.install(tool)
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase])
-
-  const visible = phase === 'open' || (latched && phase === 'dismissed')
+  const visible = !deferredToWindow && (phase === 'open' || (latched && phase === 'dismissed'))
   if (!visible || controller === undefined) return null
 
   const skip = async (): Promise<void> => {
@@ -344,9 +383,9 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
   const ready = saveReady(snapshot)
 
   // Opened by the installer: say so, instead of pretending this is first run.
-  const lead = requested.length === 0
+  const lead = handoff.requested.length === 0
     ? COPY.wizard.lead
-    : COPY.wizard.requestLead(requested
+    : COPY.wizard.requestLead(handoff.requested
       .map(id => (id === 'kicad' ? COPY.wizard.kicadTitle : COPY.wizard.solidcraftTitle))
       .join(' · '))
 

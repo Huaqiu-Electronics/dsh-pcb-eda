@@ -35,7 +35,7 @@ import { missingState, selectedArtifact } from '../src/client/components.js'
 import { DESTINATIONS, DESTINATION_LABELS, applicationFor } from '../src/client/model.js'
 import { createHardwareStore } from '../src/client/store.js'
 import { COPY } from '../src/client/copy.js'
-import { onboardingPhase, saveReady } from '../src/client/wizard.js'
+import { handoffDeferred, onboardingPhase, saveReady } from '../src/client/wizard.js'
 import type { ToolchainStatus } from '../src/client/toolchain.js'
 
 interface Registration {
@@ -427,6 +427,29 @@ describe('first-run onboarding gating', () => {
 
   it('renders nowhere without the shared controller', () => {
     expect(onboardingPhase({ ...firstRun, hasController: false })).toBe('no-controller')
+  })
+})
+
+/**
+ * Which surface paints the installer's handoff (`docs/tasks/dedicated-window.md`
+ * §5). The phase says the request is worth opening for; this says whether *this*
+ * window is the one that should do it now.
+ */
+describe('handing a handoff to the dedicated window', () => {
+  it('yields to the window on the shell that opens one', () => {
+    expect(handoffDeferred({ dedicatedSetupWindow: true, latched: false, requested: ['kicad'] })).toBe(true)
+    // Everywhere else this step is the only surface that can answer it.
+    expect(handoffDeferred({ latched: false, requested: ['kicad'] })).toBe(false)
+    expect(handoffDeferred({ dedicatedSetupWindow: false, latched: false, requested: ['kicad'] })).toBe(false)
+  })
+
+  it('keeps the modal it is already showing', () => {
+    // Latched means the user is looking at it; it closes only by losing the accept.
+    expect(handoffDeferred({ dedicatedSetupWindow: true, latched: true, requested: ['kicad'] })).toBe(false)
+  })
+
+  it('does not defer to a window that has nothing to show', () => {
+    expect(handoffDeferred({ dedicatedSetupWindow: true, latched: false, requested: [] })).toBe(false)
   })
 })
 

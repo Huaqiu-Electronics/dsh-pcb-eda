@@ -335,14 +335,22 @@ export class ToolchainManager {
    * @param jobIds - optional jobs whose progress the caller wants included. Both
    *   tools can be downloading at once, so this is a list: asking for one id at a
    *   time is exactly how the second download used to erase the first one's bar.
+   *   Jobs still running are included whether or not they were asked about, so a
+   *   window that did not start the run still draws its bar.
    * @returns both tools plus the manifest and target facts.
    */
   async status(jobIds?: readonly string[]): Promise<ToolchainStatus> {
     const [kicad, solidcraft] = await Promise.all([this.toolStatus('kicad'), this.toolStatus('solidcraft')])
     const manifest = await this.manifestState()
-    const jobs = (jobIds ?? [])
+    const asked = (jobIds ?? [])
       .map(id => this.installer.snapshot(id))
       .filter((job): job is InstallJobSnapshot => job !== undefined)
+    // Live runs are global state, not a per-caller detail: the dedicated setup
+    // window polls this same Host without knowing the ids the workspace started,
+    // so it would otherwise show "waiting" through a download it is meant to
+    // report (`docs/tasks/dedicated-window.md` §7, progress across windows).
+    const live = this.installer.active().filter(job => !asked.some(seen => seen.id === job.id))
+    const jobs = [...asked, ...live]
     const downloadsSupported = this.platform === 'win32' || this.platform === 'darwin' || this.platform === 'linux'
     return {
       kicad,

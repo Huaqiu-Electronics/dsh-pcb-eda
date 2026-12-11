@@ -346,6 +346,36 @@ export const COPY = {
     get save(): string { return translateCopy('wizard.save') },
   },
 
+  /**
+   * The dedicated setup window the installer opens (`docs/tasks/dedicated-window.md`).
+   *
+   * Its job is one sentence long: install what the installer asked for, report
+   * each tool separately, and get out of the way. Nothing here mentions projects,
+   * sessions or the workspace, because this window never asks for one.
+   */
+  setup: {
+    get title(): string { return translateCopy('setup.title') },
+    get badge(): string { return translateCopy('setup.badge') },
+    get lead(): string { return translateCopy('setup.lead') },
+    get installed(): string { return translateCopy('setup.installed') },
+    get installedPlain(): string { return translateCopy('setup.installedPlain') },
+    installedVersion: (version: string): string => translateCopy('setup.installedVersion', { version }),
+    get queued(): string { return translateCopy('setup.queued') },
+    get queuedLead(): string { return translateCopy('setup.queuedLead') },
+    get cancel(): string { return translateCopy('setup.cancel') },
+    get retry(): string { return translateCopy('setup.retry') },
+    get install(): string { return translateCopy('setup.install') },
+    get openDsh(): string { return translateCopy('setup.openDsh') },
+    get close(): string { return translateCopy('setup.close') },
+    get footNote(): string { return translateCopy('setup.footNote') },
+    get doneTitle(): string { return translateCopy('setup.doneTitle') },
+    get partialTitle(): string { return translateCopy('setup.partialTitle') },
+    get failedTitle(): string { return translateCopy('setup.failedTitle') },
+    get doneLead(): string { return translateCopy('setup.doneLead') },
+    get partialLead(): string { return translateCopy('setup.partialLead') },
+    get closeHint(): string { return translateCopy('setup.closeHint') },
+  },
+
   /** Settings section (the two CAD installation roots). */
   settings: {
     get title(): string { return translateCopy('settings.title') },

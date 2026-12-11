@@ -264,9 +264,11 @@ export function jobRunning(job: InstallJob | undefined): boolean {
 /**
  * Merge the jobs a poll returned into the per-tool map.
  *
- * The Host answers only about the ids we asked for, so anything it omits is kept
- * from the previous snapshot — a poll that races the end of a run must not blank
- * the other card's bar. Incoming jobs win for their own tool.
+ * The Host answers about the ids we asked for plus any run still in flight, so
+ * anything it omits is kept from the previous snapshot — a poll that races the
+ * end of a run must not blank the other card's bar, and a job another window
+ * started (`docs/tasks/dedicated-window.md` §5) lands in the same map. Incoming
+ * jobs win for their own tool.
  */
 function collectJobs(
   status: ToolchainStatus,
