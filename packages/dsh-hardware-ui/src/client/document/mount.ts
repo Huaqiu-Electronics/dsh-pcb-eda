@@ -32,7 +32,6 @@
 import { BoardParser, SchematicParser, type boardProto, type schematicProto } from '@huaqiu/kicad-sexpr-parser'
 import { renderFootprint, renderPcb, renderSchematic, renderSymbol } from '@huaqiu/ecad-renderer'
 import { mountPcbLayerSelector } from '../pcb-layer-selector.js'
-import { openPcbSelection, type MountedPcbSelection, type PcbSelectionRequest } from '../pcb-selection-binding.js'
 
 /**
  * Kinds of ECAD document this adapter renders.
@@ -65,7 +64,6 @@ export interface MountedEcadDocument {
    * and the picture cannot disagree about which library was read.
    */
   readonly symbols: readonly string[]
-  readonly pcbSelection?: MountedPcbSelection
 }
 
 /** Why a mount failed, without losing the renderer's own message. */
@@ -271,7 +269,7 @@ export interface EcadDocumentRequest {
   /** Document lifetime: the tab's signal, or a superseded revision's controller. */
   readonly signal: AbortSignal
   readonly timeoutMs?: number
-  readonly pcbSelection?: PcbSelectionRequest
+  readonly filePath?: string
   /** Parsed model, when the caller already parsed it to read the sheet hierarchy. */
   readonly parsed?: schematicProto.I_KicadSch | boardProto.I_KicadPCB
   /**
@@ -298,7 +296,7 @@ interface RenderTarget {
  * `RenderResult` shape; deriving it rather than importing the interface keeps
  * this module's dependency on the renderer's runtime exports alone.
  */
-type PendingRender = Awaited<ReturnType<typeof renderSchematic>>
+type PendingRender = Pick<Awaited<ReturnType<typeof renderSchematic>>, 'canvas' | 'viewer' | 'dispose'>
 
 /**
  * Parse, render and attach one ECAD document.
@@ -331,18 +329,21 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
   // nothing in it fails as `empty` instead of mounting an empty viewer.
   const symbols = kind === 'symbol' ? parseSymbolLibrary(text) : []
   let boardLayers: readonly boardProto.I_Layer[] | undefined
-  let selection: Awaited<ReturnType<typeof openPcbSelection>>
   let start: (target: RenderTarget) => Promise<PendingRender>
   if (kind === 'schematic') {
     const schematic = (request.parsed ?? parseEcadSource('schematic', text)) as schematicProto.I_KicadSch
-    start = target => renderSchematic(schematic, target)
+    start = target => renderSchematic(schematic, {
+      ...target,
+      ...(request.filePath === undefined ? {} : { filePath: request.filePath }),
+    })
   } else if (kind === 'pcb') {
     const board = (request.parsed ?? parseEcadSource('pcb', text)) as boardProto.I_KicadPCB
     boardLayers = board.layers ?? []
-    selection = await openPcbSelection(request.pcbSelection, signal)
-    const options = selection?.renderOptions
     start = target => {
-      const pcbTarget = { ...target, ...(options === undefined ? {} : { selection: options }) }
+      const pcbTarget = {
+        ...target,
+        ...(request.filePath === undefined ? {} : { filePath: request.filePath }),
+      }
       return renderPcb(board, pcbTarget)
     }
   } else if (kind === 'footprint') {
@@ -370,7 +371,6 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
     )
   } catch (error) {
     canvas.remove()
-    selection?.close()
     if (error instanceof DocumentRenderError) {
       throw error
     }
@@ -396,7 +396,6 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
     }
   }
 
-  const pcbSelection = selection?.connect(rendered, canvas)
   const removeLayerSelector = boardLayers && !signal.aborted
     ? mountPcbLayerSelector(container, rendered, boardLayers)
     : undefined
@@ -408,11 +407,9 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
       }
       disposed = true
       removeLayerSelector?.()
-      selection?.close()
       rendered.dispose()
       canvas.remove()
     },
     symbols: symbols.map(symbol => symbol.name),
-    ...(pcbSelection === undefined ? {} : { pcbSelection }),
   }
 }

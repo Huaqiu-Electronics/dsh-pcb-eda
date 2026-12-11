@@ -1,5 +1,4 @@
 import type { boardProto } from '@huaqiu/kicad-sexpr-parser'
-import type { PcbSelectionKind } from './pcb-selection-binding.js'
 import { hasPcbRoutingPreview } from './routing-contract.js'
 
 export function mountPcbLayerSelector(
@@ -77,43 +76,6 @@ export function mountPcbLayerSelector(
     presets.append(button)
   }
   panel.append(presets)
-  const selection = 'selection' in rendered ? rendered.selection : undefined
-  if (
-    typeof selection === 'object' &&
-    selection !== null &&
-    'setBoxSelectionKinds' in selection &&
-    typeof selection.setBoxSelectionKinds === 'function'
-  ) {
-    const setKinds = selection.setBoxSelectionKinds.bind(selection)
-    const kinds = new Set<PcbSelectionKind>(['pcb-footprint'])
-    const group = doc.createElement('fieldset')
-    const legend = doc.createElement('legend')
-    legend.textContent = 'Selectable objects'
-    group.append(legend)
-    for (const [kind, text] of [
-      ['pcb-footprint', 'Footprints'],
-      ['pcb-track', 'Tracks'],
-      ['pcb-pad', 'Pads'],
-      ['pcb-via', 'Vias'],
-    ] as const) {
-      const label = doc.createElement('label')
-      label.style.cssText = 'display:flex;align-items:center;gap:6px;min-height:24px;cursor:pointer'
-      const input = doc.createElement('input')
-      input.type = 'checkbox'
-      input.checked = kinds.has(kind)
-      input.addEventListener('change', () => {
-        if (input.checked) {
-          kinds.add(kind)
-        } else {
-          kinds.delete(kind)
-        }
-        setKinds([...kinds])
-      })
-      label.append(input, text)
-      group.append(label)
-    }
-    panel.append(group)
-  }
 
   for (const [name] of initial) {
     const label = doc.createElement('label')

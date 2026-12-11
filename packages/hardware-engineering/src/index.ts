@@ -3,12 +3,10 @@
  *
  * This package is a **bundle**, not a plugin. It is never mounted as a loader
  * row: DSH reads its `dsh.bundle.patch` (`./cordis.patch.yml`), merges that
- * patch into the profile's layer stack, and mounts the fourteen plugin rows the
+ * patch into the profile's layer stack, and mounts the plugin rows the
  * patch inserts. The plugin packages themselves are ordinary `dependencies` of
  * this package, which is what makes them resolvable from the installation
- * anchor without a profile-local install. All are workspace packages except
- * `@huaqiu/dsh-tool-ecad-selection`, which is pinned to an exact published
- * version.
+ * anchor without a profile-local install.
  *
  * ── Why the manifest below exists ──────────────────────────────────────────
  * A YAML patch is not importable, so nothing can prove it stayed in sync with
@@ -78,14 +76,6 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     inject: ['tools', 'huaqiuAuth', 'huaqiuArtifacts', 'webServer'],
     provides: [],
     role: 'capability',
-  }),
-  // Published from outside this workspace; pinned exactly in package.json.
-  Object.freeze({
-    id: 'ecad-selection',
-    name: '@huaqiu/dsh-tool-ecad-selection',
-    inject: ['sessions', 'connection'],
-    provides: ['ecadPreviewSelection'],
-    role: 'provider',
   }),
 
   // Telemetry: routes + tools only, no service of its own.

@@ -16,6 +16,7 @@ const calls = {
   render: 0,
   schematic: [] as unknown[],
   pcb: [] as unknown[],
+  pcbTargets: [] as unknown[],
   symbol: [] as unknown[],
   footprint: [] as unknown[],
 }
@@ -27,7 +28,12 @@ let renderImpl: () => Promise<{ canvas: HTMLCanvasElement; viewer: unknown; disp
 
 vi.mock('@huaqiu/ecad-renderer', () => ({
   renderSchematic: (model: unknown) => { calls.render += 1; calls.schematic.push(model); return renderImpl() },
-  renderPcb: (model: unknown) => { calls.render += 1; calls.pcb.push(model); return renderImpl() },
+  renderPcb: (model: unknown, target: unknown) => {
+    calls.render += 1
+    calls.pcb.push(model)
+    calls.pcbTargets.push(target)
+    return renderImpl()
+  },
   renderSymbol: (model: unknown) => { calls.render += 1; calls.symbol.push(model); return renderImpl() },
   renderFootprint: (model: unknown) => { calls.render += 1; calls.footprint.push(model); return renderImpl() },
 }))
@@ -53,6 +59,7 @@ beforeEach(() => {
   calls.render = 0
   calls.schematic = []
   calls.pcb = []
+  calls.pcbTargets = []
   calls.symbol = []
   calls.footprint = []
   renderImpl = async () => ({
@@ -84,6 +91,19 @@ describe('mountEcadDocument', () => {
     expect(container.querySelector('canvas')).toBeNull()
     mounted.dispose()
     expect(calls.dispose).toBe(1)
+  })
+
+  it('passes the saved PCB path to the renderer', async () => {
+    const filePath = '/workspace/board.kicad_pcb'
+    const mounted = await mountEcadDocument({
+      kind: 'pcb',
+      text: '(kicad_pcb (version 20240108))',
+      container: sized(),
+      signal: new AbortController().signal,
+      filePath,
+    })
+    expect(calls.pcbTargets).toEqual([expect.objectContaining({ filePath })])
+    mounted.dispose()
   })
 
   it('reports a parser failure as a DocumentRenderError instead of throwing raw', async () => {

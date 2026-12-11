@@ -8,7 +8,6 @@
  */
 import { createElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { isAbortError, mountEcad } from './ecad.js'
-import type { MountedPcbSelection, PcbSelectionBinding } from './pcb-selection-binding.js'
 import { mountGlb } from './glb.js'
 import { loadBom, messageOf, prepareBoardGlb, type BomProjection } from './transport.js'
 import { OrderPanel } from './order.js'
@@ -118,29 +117,17 @@ function Stage(props: {
   )
 }
 
-function EcadStage({ kind, path, revision, session, cwd, getPcbSelection, selectionActive }: {
+function EcadStage({ kind, path, revision, session, cwd }: {
   kind: 'schematic' | 'pcb'
   path: string
   revision?: string
   session?: string
   cwd?: string
-  getPcbSelection?: () => PcbSelectionBinding | undefined
-  selectionActive?: boolean
 }): ReactNode {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
   const [message, setMessage] = useState<string>()
   const [sourceRevision, setSourceRevision] = useState<string>()
-  const [selectionError, setSelectionError] = useState('')
-  const selectionRef = useRef<MountedPcbSelection>()
-  const activeRef = useRef(selectionActive)
-  activeRef.current = selectionActive
-
-  useEffect(() => {
-    if (selectionActive) {
-      selectionRef.current?.activate()
-    }
-  }, [selectionActive])
 
   useEffect(() => {
     const element = container.current
@@ -152,16 +139,12 @@ function EcadStage({ kind, path, revision, session, cwd, getPcbSelection, select
     let mounted: { dispose(): void } | undefined
     setStatus('loading')
     setMessage(undefined)
-    setSelectionError('')
     element.replaceChildren()
     mountEcad(kind, path, element, {
       signal: controller.signal,
       ...(revision === undefined ? {} : { revision }),
       ...(session === undefined ? {} : { session }),
       ...(cwd === undefined ? {} : { cwd }),
-      pcbSelection: kind === 'pcb' ? getPcbSelection?.() : undefined,
-      onSelectionError: (error) => setSelectionError(messageOf(error)),
-      onSelectionCommitted: () => setSelectionError(''),
     })
       .then((result) => {
         if (!live) {
@@ -169,10 +152,6 @@ function EcadStage({ kind, path, revision, session, cwd, getPcbSelection, select
           return
         }
         mounted = result
-        selectionRef.current = result.pcbSelection
-        if (activeRef.current) {
-          selectionRef.current?.activate()
-        }
         setSourceRevision(result.sourceRevision)
         setStatus('ready')
       })
@@ -186,11 +165,10 @@ function EcadStage({ kind, path, revision, session, cwd, getPcbSelection, select
     return () => {
       live = false
       controller.abort()
-      selectionRef.current = undefined
       mounted?.dispose()
       element.replaceChildren()
     }
-  }, [kind, path, revision, session, cwd, getPcbSelection])
+  }, [kind, path, revision, session, cwd])
 
   return createElement(
     Stage,
@@ -207,7 +185,7 @@ function EcadStage({ kind, path, revision, session, cwd, getPcbSelection, select
         : undefined,
       overlay: status === 'ready'
         ? [createElement('span', { key: 'dot', style: dotStyle(kind === 'schematic' ? C.info : C.ok, 6) }),
-            selectionError ? 'PCB 选区未同步。' + selectionError : COPY.preview.ecadOverlay]
+            COPY.preview.ecadOverlay]
         : undefined,
     },
     createElement(
@@ -420,8 +398,6 @@ function BomStage({ schematicPath, session, cwd, configured }: {
 
 export interface HardwarePreviewProps {
   readonly destination: HardwareDestination
-  readonly getPcbSelection?: () => PcbSelectionBinding | undefined
-  readonly selectionActive?: boolean
   readonly artifact?: HardwareArtifactInfo
   /** Selected schematic, used for the BOM/order context. */
   readonly schematicPath?: string
@@ -440,7 +416,6 @@ export interface HardwarePreviewProps {
 /** Destination → preview dispatcher. */
 export function HardwarePreview({
   destination, artifact, schematicPath, workspaceRoot, session, revision, configured = false, orderKind,
-  getPcbSelection, selectionActive,
 }: HardwarePreviewProps): ReactNode {
   if (artifact === undefined) return null
   const key = `${destination}:${artifact.path}:${String(revision)}`
@@ -449,8 +424,6 @@ export function HardwarePreview({
       key,
       kind: destination === 'schematic' ? 'schematic' : 'pcb',
       path: artifact.path,
-      getPcbSelection,
-      selectionActive,
       ...(artifact.revision === undefined ? {} : { revision: artifact.revision }),
       ...(session === undefined ? {} : { session }),
       ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),

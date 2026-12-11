@@ -27,7 +27,7 @@ import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
 
 import { buildHierarchy, type HierarchyNode } from './hierarchy'
 import { DrawerResizeHandle, useDrawerWidth } from './drawerWidth'
-import { canonicalPath } from './paths'
+import { canonicalPath, isAbsolutePath } from './paths'
 import { HierarchyTree } from './HierarchyTree'
 import { KicadCanvas, type EcadCanvasKind } from './KicadCanvas'
 import { applyNetFilter, currentNetFilter } from './net-filter'
@@ -35,12 +35,6 @@ import { PcbLeftPanel, type BoardViewerLike } from './PcbLeftPanel'
 import { PropertiesPanel } from './PropertiesPanel'
 import { ECAD_SCOPE_CLASS, ecadStyles } from './theme'
 import type { ProjectModel } from './adapters/project-model'
-import type {
-  MountedPcbSelection,
-  PcbSelectionBinding,
-  PcbSelectionKind,
-  PcbSelectionRequest,
-} from '../../../dsh-hardware-ui/src/client/pcb-selection-binding'
 
 type DrawerTab = 'hierarchy' | 'layer' | 'props'
 
@@ -52,10 +46,6 @@ export interface EcadWorkspaceProps {
   kind: EcadCanvasKind
   /** 这个 pane 要显示的文件的绝对路径 */
   path: string
-  sessionId?: string
-  getPcbSelection?: () => PcbSelectionBinding | undefined
-  onPcbSelection?: (selection: MountedPcbSelection | undefined) => void
-  active?: boolean
 }
 
 /** 在层次树里找「对应这个文件」的节点；找不到就退回根节点 */
@@ -127,38 +117,7 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
   }
 }
 
-export function EcadWorkspace({
-  model, loading, error, kind, path, sessionId, getPcbSelection, onPcbSelection, active,
-}: EcadWorkspaceProps) {
-  const [selectionError, setSelectionError] = useState('')
-  const [mountedSelection, setMountedSelection] = useState<MountedPcbSelection>()
-  const [boxKinds, setBoxKinds] = useState<readonly PcbSelectionKind[]>(['pcb-footprint'])
-  const selectionRequest = useMemo<PcbSelectionRequest | undefined>(() => {
-    if (kind !== 'pcb' || sessionId === undefined) {
-      return undefined
-    }
-    const binding = getPcbSelection?.()
-    if (binding === undefined) {
-      return undefined
-    }
-    return {
-      binding,
-      sessionId,
-      resource: path,
-      onError: (error) => setSelectionError(error instanceof Error ? error.message : String(error)),
-      onCommitted: () => setSelectionError(''),
-    }
-  }, [kind, sessionId, path, getPcbSelection])
-
-  const onCanvasPcbSelection = useCallback((selection: MountedPcbSelection | undefined) => {
-    setMountedSelection(selection)
-    onPcbSelection?.(selection)
-  }, [onPcbSelection])
-
-  useEffect(() => {
-    mountedSelection?.setBoxSelectionKinds?.(boxKinds)
-  }, [mountedSelection, boxKinds])
-
+export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspaceProps) {
   const hierarchy = useMemo(() => (model === undefined ? [] : buildHierarchy(model)), [model])
 
   const document = model?.schematics.get(path)
@@ -389,6 +348,10 @@ export function EcadWorkspace({
           ? '没有可显示的图元。'
           : '')
 
+  const drawingPath = kind === 'schematic' && page !== undefined
+    ? Array.from(model?.schematics ?? []).find(([, sheet]) => sheet === page.document)?.[0]
+    : path
+
   const tabs: { id: DrawerTab; label: string }[] =
     kind === 'schematic'
       ? [
@@ -403,7 +366,6 @@ export function EcadWorkspace({
   return (
     <div className={ECAD_SCOPE_CLASS}>
       <style>{ecadStyles}</style>
-      {selectionError && <small className="ew-selection-error" role="status">PCB 选区未同步。{selectionError}</small>}
 
       <div className="ecad-root-canvas" ref={hostRef}>
         {canvasData !== undefined && (
@@ -413,14 +375,12 @@ export function EcadWorkspace({
             key={`${kind}:${path}:${page?.sheetPath ?? ''}`}
             kind={kind}
             data={canvasData}
+            {...(drawingPath !== undefined && isAbsolutePath(drawingPath) ? { filePath: drawingPath } : {})}
             {...(kind === 'schematic' && page !== undefined ? { sheetPath: page.sheetPath } : {})}
             {...(kind === 'schematic' ? { onSheetChange } : {})}
             onSelect={onCanvasSelect}
             onMultiSelect={onCanvasMultiSelect}
             onReady={onCanvasReady}
-            pcbSelection={selectionRequest}
-            onPcbSelection={onCanvasPcbSelection}
-            active={active}
           />
         )}
 
@@ -521,12 +481,7 @@ export function EcadWorkspace({
             )}
 
             {tab === 'layer' && (
-              <PcbLeftPanel
-                viewer={viewer}
-                nets={pcb?.nets ?? []}
-                boxKinds={mountedSelection?.setBoxSelectionKinds === undefined ? undefined : boxKinds}
-                onBoxKindsChange={setBoxKinds}
-              />
+              <PcbLeftPanel viewer={viewer} nets={pcb?.nets ?? []} />
             )}
 
             {tab === 'props' && (
