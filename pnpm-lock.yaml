@@ -35,8 +35,8 @@ importers:
   packages/component-gen-app:
     dependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.8
-        version: 0.2.8
+        specifier: ^0.2.9
+        version: 0.2.9
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -214,8 +214,8 @@ importers:
         version: 4.4.3
     devDependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.8
-        version: 0.2.8
+        specifier: ^0.2.9
+        version: 0.2.9
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -284,8 +284,8 @@ importers:
         specifier: ^4.0.2
         version: 4.0.5
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.8
-        version: 0.2.8
+        specifier: ^0.2.9
+        version: 0.2.9
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -601,8 +601,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-uncollapse
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.8
-        version: 0.2.8
+        specifier: ^0.2.9
+        version: 0.2.9
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -734,8 +734,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-kicad
       '@huaqiu/dsh-tool-ecad-selection':
-        specifier: 0.1.0
-        version: 0.1.0(@deepseek-ai/cordis@4.0.5)
+        specifier: 0.2.0
+        version: 0.2.0(@deepseek-ai/cordis@4.0.5)
       '@huaqiu/dsh-tool-kicad-schematic-gen':
         specifier: workspace:*
         version: link:../dsh-tool-kicad-schematic-gen
@@ -1275,17 +1275,14 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@huaqiu/dsh-tool-ecad-selection@0.1.0':
-    resolution: {integrity: sha512-fY8UHc3PQZdKIbH03OtcT9Gfb1BIzEtekIeqqmUj/BvMbgmIKXPaIW+4KSjLBUwuXLpEYwPk15whZ69ID9ALrw==}
+  '@huaqiu/dsh-tool-ecad-selection@0.2.0':
+    resolution: {integrity: sha512-QL5XoaPyV3EB0hcYbJmpCSs1wGteScVgaxJzrGt0/lzl5yF6VfQaVeJdZCL+dB1w7lgIIdGsAs55GUFV5nYizQ==}
     engines: {node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
-  '@huaqiu/ecad-renderer@0.2.8':
-    resolution: {integrity: sha512-P+F0tDzU8Au1mOJ5Ivx+Ea814UzgqORLJxWBStT+l+So0DmyuH/ON4kxMHO8Jo4ySKaU78v5rk2JE0pfFuyFxQ==}
-
-  '@huaqiu/kicad-sexpr-parser@0.1.4':
-    resolution: {integrity: sha512-SNtX2s+WJvMUeyoc/VBsbesV7ZKqYvQRKYSYnK0y4l6loXfZHY1qJTJmprgTQmPj7DV1/qpdDg2aXKVhlEGL9Q==}
+  '@huaqiu/ecad-renderer@0.2.9':
+    resolution: {integrity: sha512-rAJ8uw74snAjOp49fyfaalpLQyskTOEFWv5oy/kdocNTfeI8AmsZZiHeVt74aSyAq7qXyjHy+9gNnUJWZAmVvw==}
 
   '@huaqiu/kicad-sexpr-parser@0.1.5':
     resolution: {integrity: sha512-DG/ZEF6myL34P+mNyhyUQLS+kPw+hLzPHgjHWJzmu6eTD7I8OhLtuLW9r47FaWSWRF9+ieUn8CxQFNipOe9HWg==}
@@ -3722,17 +3719,15 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@huaqiu/dsh-tool-ecad-selection@0.1.0(@deepseek-ai/cordis@4.0.5)':
+  '@huaqiu/dsh-tool-ecad-selection@0.2.0(@deepseek-ai/cordis@4.0.5)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
 
-  '@huaqiu/ecad-renderer@0.2.8':
+  '@huaqiu/ecad-renderer@0.2.9':
     dependencies:
-      '@huaqiu/kicad-sexpr-parser': 0.1.4
+      '@huaqiu/kicad-sexpr-parser': 0.1.5
       immutable: 5.1.9
       jszip: 3.10.2
-
-  '@huaqiu/kicad-sexpr-parser@0.1.4': {}
 
   '@huaqiu/kicad-sexpr-parser@0.1.5': {}
 
