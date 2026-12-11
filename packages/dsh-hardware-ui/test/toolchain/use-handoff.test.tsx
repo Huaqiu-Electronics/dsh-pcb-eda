@@ -1,21 +1,19 @@
 // @vitest-environment jsdom
 /**
- * Answering the installer's handoff, once (`docs/tasks/dedicated-window.md` §5).
+ * Answering the installer's handoff, once (`docs/tasks/more-robust-way.md` §3).
  *
  * The rules a bug would break, and therefore the ones asserted here:
  *   - **One owner.** Two surfaces may see the same file; only the one whose
  *     `accept` returns true may start installs, and the loser starts nothing.
- *   - **Once per request.** A status poll re-renders both surfaces every few
+ *   - **Once per request.** A status poll re-renders the surface every few
  *     seconds; none of that may restart a download the user cancelled.
- *   - **The window first, the wizard second.** A cold start mounts the workspace
- *     step before the dedicated window loads, so the step waits
- *     {@link WIZARD_HANDOFF_GRACE_MS} — and answers anyway if the window never
- *     comes, so a request is never stranded on disk.
+ *   - **Nothing without a controller.** A Host without the capability must not
+ *     consume a request its own surface cannot install.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useHandoffAnswer, WIZARD_HANDOFF_GRACE_MS } from '../../src/client/toolchain/use-handoff.js'
+import { useHandoffAnswer } from '../../src/client/toolchain/use-handoff.js'
 import type { ToolchainController, ToolchainId, ToolchainStatus } from '../../src/client/toolchain.js'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -115,24 +113,6 @@ describe('useHandoffAnswer', () => {
     await flush()
     expect(controller.calls.filter(call => call === 'accept')).toHaveLength(1)
     expect(controller.calls.filter(call => call.startsWith('install'))).toEqual(['install:solidcraft'])
-    await act(async () => { root.unmount() })
-  })
-
-  it('gives a preferred surface the grace period before answering itself', async () => {
-    vi.useFakeTimers()
-    const controller = fakeController(status(pending))
-    const { root, flush } = await render(createElement(Probe, {
-      controller, status: status(pending), delayMs: WIZARD_HANDOFF_GRACE_MS,
-    }))
-    expect(controller.calls).toEqual([])
-    // The dedicated window normally takes the request inside this window of time.
-    await act(async () => { vi.advanceTimersByTime(WIZARD_HANDOFF_GRACE_MS - 1) })
-    await flush()
-    expect(controller.calls).toEqual([])
-    // It never came: the workspace answers, so the request is not stranded.
-    await act(async () => { vi.advanceTimersByTime(1) })
-    await flush()
-    expect(controller.calls).toEqual(['accept', 'install:solidcraft'])
     await act(async () => { root.unmount() })
   })
 

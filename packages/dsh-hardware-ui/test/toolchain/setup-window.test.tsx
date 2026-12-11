@@ -220,6 +220,27 @@ describe('the setup window', () => {
     await act(async () => { root.unmount() })
   })
 
+  it('leaves closing to the window caption instead of drawing a second close button', async () => {
+    // In the Desktop window the caption strip already has the system's close
+    // button, so the dialog must not draw its own next to it...
+    ;(window as unknown as { dshDesktop?: unknown }).dshDesktop = {
+      toolchainSetup: { close: vi.fn(), openWorkspace: vi.fn() },
+    }
+    try {
+      const desktop = await render(fakeController(snapshot()))
+      expect(desktop.container.querySelector('[data-hardware-setup-close]')).toBeNull()
+      await act(async () => { desktop.root.unmount() })
+    } finally {
+      delete (window as unknown as { dshDesktop?: unknown }).dshDesktop
+    }
+
+    // ...but a browser tab has no window chrome at all, so there the dialog is
+    // the only place to offer one.
+    const host = await render(fakeController(snapshot()))
+    expect(host.container.querySelector('[data-hardware-setup-close]')).not.toBeNull()
+    await act(async () => { host.root.unmount() })
+  })
+
   it('hands the two exits to the shell instead of guessing what closing means', async () => {
     const bridge = { close: vi.fn(), openWorkspace: vi.fn() }
     ;(window as unknown as { dshDesktop?: unknown }).dshDesktop = { toolchainSetup: bridge }

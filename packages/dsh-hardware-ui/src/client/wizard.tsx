@@ -37,7 +37,7 @@ import {
   jobRunning, setupComplete,
   type ToolchainController, type ToolchainId, type ToolchainSnapshot, type ToolchainStatus,
 } from './toolchain.js'
-import { useHandoffAnswer, WIZARD_HANDOFF_GRACE_MS } from './toolchain/use-handoff.js'
+import { useHandoffAnswer } from './toolchain/use-handoff.js'
 import { buttonStyle, C, disabled, MUTED, R } from './theme.js'
 
 /** Step id claimed on `settings.onboarding`; also the launcher's `openOnboarding(id)`. */
@@ -58,16 +58,6 @@ export interface OnboardingProps {
   readonly toolchain?: ToolchainController
   /** The Host-backed config form, used to persist the skip flag. */
   readonly configForm?: () => ConfigFormLike<HardwareInstallationConfig> | undefined
-  /**
-   * This shell opens the dedicated setup window for installer handoffs.
-   *
-   * True in the desktop shell. The window is what the installer meant to open, so
-   * this step gives it first refusal ({@link WIZARD_HANDOFF_GRACE_MS}) instead of
-   * racing it at cold start. It stays an answerer either way: when the window
-   * never appears — a failed launch, a build without it — this step takes the
-   * request, so a handoff is never stranded on disk.
-   */
-  readonly dedicatedSetupWindow?: boolean
 }
 
 /** How the step resolves for one render. */
@@ -127,25 +117,6 @@ export function onboardingPhase(input: {
   if (input.setup === 'complete' || input.setup === 'deferred') return 'dismissed'
   if (setupComplete(input.status)) return 'configured'
   return 'dismissed'
-}
-
-/**
- * Has this step handed a pending handoff to the dedicated window for now?
- *
- * The decision §5 needs before painting anything: on a shell that opens that
- * window, a request it can answer must not also open the workspace modal — a
- * fresh install would otherwise show a dialog that closes itself a beat later,
- * when the window takes the request. A latched modal is the exception: it is
- * already on screen for the user, and it only closes if it loses the accept.
- * @param input - the shell, the step's latch, and the components the request named.
- * @returns true while the other surface has first refusal.
- */
-export function handoffDeferred(input: {
-  readonly dedicatedSetupWindow?: boolean
-  readonly latched: boolean
-  readonly requested: readonly ToolchainId[]
-}): boolean {
-  return input.dedicatedSetupWindow === true && !input.latched && input.requested.length > 0
 }
 
 /**
@@ -291,49 +262,30 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
   const complete = props.complete
 
   /**
-   * The installer's request, answered by whichever window owns it.
+   * The installer's request.
    *
-   * `useHandoffAnswer` does the four things §3 asks for in order — record the
-   * disposition, consume the request, start only what the Host reports missing,
-   * and never start anything when another window won the race. A request whose
-   * components are all resolved is answered silently here too: it is accepted and
-   * installs nothing, so it is not delivered on the next launch either (§3 step 4/6).
-   *
-   * On a shell with the dedicated window this step waits
-   * {@link WIZARD_HANDOFF_GRACE_MS} first, because the window is the presentation
-   * the installer asked for and a cold start mounts this step before it. Losing
-   * afterwards is not an error to report: the window is already showing the same
-   * run, so this modal gets out of its way. Winning means the window never came,
-   * and the run happens here instead — with this modal as its surface.
+   * This step is the workspace document's answerer: the setup surface is a
+   * different document in the same window (`docs/tasks/stabilize-the-existing-post-installation-setup.md`
+   * §2), so the two never run at once. `useHandoffAnswer` does the four things §3
+   * asks for in order — record the disposition, consume the request, start only
+   * what the Host reports missing, and never start anything when another surface
+   * won the accept. A request whose components are all resolved is answered
+   * silently here too: it is accepted, installs nothing, and is therefore not
+   * delivered on the next launch either (§3 step 4/6).
    */
   const handoff = useHandoffAnswer({
     controller,
     status: snapshot.status,
-    enabled: controller !== undefined,
-    delayMs: props.dedicatedSetupWindow === true ? WIZARD_HANDOFF_GRACE_MS : 0,
     persist,
     onAnswered: (accepted) => {
-      if (accepted) {
-        // We own the run; the modal is its progress surface (the deferred case
-        // may not have opened it yet, so latch it open).
-        setLatched(true)
-        return
+      if (!accepted) {
+        // Another surface owns the run — it is already showing it.
+        setLatched(false)
+        complete?.()
       }
-      setLatched(false)
-      complete?.()
+      // Winning shows the modal through `onboardingPhase` ('open'), so there is
+      // nothing to latch here.
     },
-  })
-
-  /**
-   * A handoff this step has handed to the dedicated window for now — see
-   * {@link handoffDeferred}. It only paints if this step turns out to be the
-   * owner (`onAnswered(true)` latches it), which is the case exactly when no
-   * window came.
-   */
-  const deferredToWindow = handoffDeferred({
-    ...(props.dedicatedSetupWindow === undefined ? {} : { dedicatedSetupWindow: props.dedicatedSetupWindow }),
-    latched,
-    requested: handoff.requested,
   })
 
   // §4.7: both tools configured means the step has nothing left to ask, so it
@@ -348,11 +300,10 @@ export function ToolchainOnboarding(props: OnboardingProps): ReactNode {
   }, [phase])
 
   useEffect(() => {
-    if (phase !== 'open' || deferredToWindow) return
-    setLatched(true)
-  }, [phase, deferredToWindow])
+    if (phase === 'open') setLatched(true)
+  }, [phase])
 
-  const visible = !deferredToWindow && (phase === 'open' || (latched && phase === 'dismissed'))
+  const visible = phase === 'open' || (latched && phase === 'dismissed')
   if (!visible || controller === undefined) return null
 
   const skip = async (): Promise<void> => {

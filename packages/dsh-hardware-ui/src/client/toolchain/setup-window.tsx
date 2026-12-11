@@ -5,8 +5,11 @@
  * this file is the second presentation. It reuses the controller, the setup model
  * (`./setup.js`) and the tool row (`../toolchain-view.js`) that the workspace
  * wizard and Settings already use, and adds only what a window of its own needs:
- * a full-page surface, no navigation, and two ways out — **Open DSH** or
- * **Close**.
+ * a surface that fills the window, and two ways out — **Open DSH** or **Close**.
+ *
+ * It is a *dialog*, not a page: `./setup-document.js` hides the shell root for the
+ * document it lives in and mounts the surface on `<body>`, so the card is the only
+ * thing the window renders, and the Desktop shell sizes the window like one.
  *
  * Three rules from §5 shape it:
  *   - **Closing is not cancelling.** The window has no close handler that touches
@@ -59,9 +62,36 @@ function bridge(): SetupWindowBridge | undefined {
   return (window as { readonly dshDesktop?: { readonly toolchainSetup?: SetupWindowBridge } }).dshDesktop?.toolchainSetup
 }
 
+/**
+ * The Desktop window's own chrome, measured rather than assumed.
+ *
+ * The window is frameless and draws its caption buttons *over* the page, so the
+ * surface has to start below them. The shell publishes the height on `<html>`
+ * when it is a Windows window; macOS keeps native traffic lights at a fixed
+ * offset and publishes `data-platform` instead; a plain browser has neither and
+ * needs no inset at all.
+ * @returns pixels to reserve at the top of the surface, 0 outside the shell.
+ */
+function captionInset(): number {
+  if (typeof document === 'undefined') return 0
+  const root = document.documentElement
+  const declared = Number.parseFloat(root.style.getPropertyValue('--dsh-windows-titlebar-height'))
+  if (Number.isFinite(declared) && declared > 0) return declared
+  return root.dataset.platform === 'darwin' ? 48 : 0
+}
+
+/** The caption strip is the only place a frameless window can be grabbed. */
+const dragRegion = { WebkitAppRegion: 'drag' } as CSSProperties
+
+/**
+ * The page. In the Desktop window it *is* the window: the shell root is hidden by
+ * `./setup-document.ts`, the surface portals into `<body>`, and the card fills
+ * every pixel. A browser Host keeps the centred card, because there the page
+ * shares the tab with nothing else to hide.
+ */
 const PAGE: CSSProperties = {
-  position: 'fixed', inset: 0, zIndex: 2600, display: 'flex', alignItems: 'center',
-  justifyContent: 'center', padding: 20, background: C.base, pointerEvents: 'auto',
+  position: 'fixed', inset: 0, zIndex: 2600, display: 'flex', minWidth: 0, minHeight: 0,
+  background: C.base, pointerEvents: 'auto',
 }
 
 const HEADER: CSSProperties = {
@@ -131,6 +161,8 @@ export function ToolchainSetupWindow(props: {
 
   const close = (): void => { (bridge()?.close ?? props.onClose)?.() }
   const openWorkspace = (): void => { (bridge()?.openWorkspace ?? props.onOpenWorkspace)?.() }
+  // The desktop shell's window has no title bar; a browser Host keeps its own.
+  const desktopWindow = bridge() !== undefined
 
   const cancelAll = (): void => {
     // Only the runs this page is showing: a job another surface started for a
@@ -167,22 +199,45 @@ export function ToolchainSetupWindow(props: {
         }, COPY.setup.openDsh),
       ]
 
-  return createElement(
+  // In the Desktop window the card is the window: no border, no radius, no
+  // shadow, no padding around it. The header absorbs the caption strip so the
+  // window controls sit in the dialog's title row instead of above a floating
+  // card, and the header itself is the drag handle.
+  const inset = desktopWindow ? captionInset() : 0
+  const page: CSSProperties = desktopWindow
+    ? PAGE
+    : { ...PAGE, alignItems: 'center', justifyContent: 'center', padding: 20 }
+  const card: CSSProperties = {
+    display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0,
+    background: C.panel, overflow: 'hidden',
+    ...(desktopWindow
+      ? { flex: '1 1 auto' }
+      : {
+          width: 640, maxWidth: '100%', maxHeight: '92vh',
+          border: `1px solid ${C.border}`, borderRadius: R.lg, boxShadow: `0 24px 64px ${C.shadow}`,
+        }),
+  }
+  const header: CSSProperties = {
+    ...HEADER,
+    paddingTop: 18 + inset,
+    ...(desktopWindow
+      ? { background: C.panel, borderTopLeftRadius: 0, borderTopRightRadius: 0, ...dragRegion }
+      : {}),
+  }
+  const footer: CSSProperties = desktopWindow
+    ? { ...FOOTER, borderRadius: 0 }
+    : FOOTER
+
+  const surface = createElement(
     'div',
-    { style: PAGE, 'data-hardware-setup-window': true },
+    { style: page, 'data-hardware-setup-window': true },
     createElement(
       'div',
-      {
-        style: {
-          display: 'flex', flexDirection: 'column', width: 640, maxWidth: '100%', maxHeight: '92vh',
-          background: C.panel, border: `1px solid ${C.border}`, borderRadius: R.lg,
-          boxShadow: `0 24px 64px ${C.shadow}`, overflow: 'hidden',
-        },
-      },
-      // Header: the product mark, the window's one job, and a close that only closes.
+      { style: card },
+      // Header: the caption strip, the product mark, and the window's one job.
       createElement(
         'div',
-        { style: HEADER },
+        { style: header },
         createElement('img', {
           src: HUAQIU_LOGO_SRC, alt: '', 'aria-hidden': true, width: 40, height: 40,
           style: { width: 40, height: 40, flex: '0 0 auto', display: 'block' },
@@ -210,19 +265,27 @@ export function ToolchainSetupWindow(props: {
                 .map(id => (id === 'kicad' ? COPY.wizard.kicadTitle : COPY.wizard.solidcraftTitle))
                 .join(' · ')))),
         ),
-        createElement('button', {
-          type: 'button',
-          title: COPY.setup.close,
-          'aria-label': COPY.setup.close,
-          onClick: close,
-          style: { ...buttonStyle('quiet', { padding: 6 }), flex: '0 0 auto' },
-        }, createElement(Glyph, { path: TOOLCHAIN_ICONS.close })),
+        // The Desktop window draws the system's close button in this same strip,
+        // so a second one next to it is a duplicate of the button the user
+        // already has. Only the browser Host — a tab with no window chrome of
+        // its own — needs the dialog to offer one.
+        ...(desktopWindow
+          ? []
+          : [createElement('button', {
+              key: 'close',
+              type: 'button',
+              title: COPY.setup.close,
+              'aria-label': COPY.setup.close,
+              'data-hardware-setup-close': true,
+              onClick: close,
+              style: { ...buttonStyle('quiet', { padding: 6 }), flex: '0 0 auto' },
+            }, createElement(Glyph, { path: TOOLCHAIN_ICONS.close }))]),
       ),
 
       // Body: one row per requested tool, in the order the installer listed them.
       createElement(
         'div',
-        { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: 18, overflowY: 'auto' } },
+        { style: { display: 'flex', flexDirection: 'column', gap: 10, padding: 18, overflowY: 'auto', flex: '1 1 auto', minHeight: 0 } },
         ...(rows.length === 0
           ? [createElement('p', { key: 'waiting', style: { ...MUTED, margin: 0 } }, COPY.toolchain.checking)]
           : rows.map(row => createElement(ToolSetupRow, { key: row.id, row, controller }))),
@@ -231,7 +294,7 @@ export function ToolchainSetupWindow(props: {
       // Footer: the run's actions, and the promise that closing is harmless.
       createElement(
         'div',
-        { style: FOOTER },
+        { style: footer },
         createElement(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 8, ...MUTED, minWidth: 0, flex: 1 } },
@@ -242,4 +305,8 @@ export function ToolchainSetupWindow(props: {
       ),
     ),
   )
+
+  // The setup document hides the shell root, so `./setup-document.ts` mounts this
+  // surface on `<body>`; here it is only the page it draws.
+  return surface
 }

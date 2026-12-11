@@ -27,7 +27,8 @@ import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from
 import { PlaceOrderBody } from './place-order.js'
 import { ToolchainIndicator, ToolchainToastHost } from './toolchain-view.js'
 import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
-import { ToolchainSetupWindow, isSetupWindow } from './toolchain/setup-window.js'
+import { isSetupWindow } from './toolchain/setup-window.js'
+import { applySetupDocument, SetupSurface } from './toolchain/setup-document.js'
 import { ToolchainController } from './toolchain.js'
 import type {
   ConfigFormLike, HardwareController, HardwareDestination, HardwareInstallationConfig,
@@ -75,24 +76,15 @@ declare global {
     dshDesktop?: {
       registerPlaceOrder?: (handler: () => boolean) => () => void
       /**
-       * The dedicated setup window's two exits (`docs/tasks/dedicated-window.md` §5).
+       * The setup surface's two exits.
        *
-       * Present only in the window the shell opened for toolchain setup; absent in
-       * the workspace, which closes and focuses itself the way it always has.
+       * Present only in the document the shell loaded for toolchain setup; absent
+       * in the workspace, which closes and focuses itself the way it always has.
        */
       toolchainSetup?: {
         close?: () => void | Promise<void>
         openWorkspace?: () => void | Promise<void>
       }
-      /**
-       * This shell opens a dedicated window for the installer's handoff.
-       *
-       * The workspace onboarding step then gives that window first refusal: it
-       * waits before answering the same request, so the intended presentation
-       * wins the accept. It stays an answerer regardless — a window that never
-       * appears must not strand the request on disk.
-       */
-      toolchainSetupWindow?: boolean
     }
   }
 }
@@ -117,6 +109,7 @@ interface ClientContext {
   /** DSH's locale service; optional so a Host without it still gets the panel. */
   readonly locale?: CopyLocale
   /** Cordis service lookup; the host-context helper reads the shell fact from it. */
+  readonly get?: (name: string) => unknown
   readonly sidebarRight?: {
     openTab(kind: string, options?: {
       params?: Readonly<Record<string, unknown>>
@@ -344,16 +337,10 @@ export function apply(ctx: ClientContext): void {
   const face = { ...controller, toolchain }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
 
-  // Which document this is: the workspace, or the setup window the installer
-  // opened. Decided once, from the URL the shell loaded.
+  // Which document this is: the workspace, or the Hardware Environment surface
+  // the installer's launch asked for. Decided once, from the URL the shell loaded
+  // into its one window (`apps/desktop/src/toolchain-setup-route.ts`).
   const setupDocument = typeof window !== 'undefined' && isSetupWindow(window.location.search)
-  // A shell that opens the dedicated setup window gives it the installer's
-  // handoff first (`docs/tasks/dedicated-window.md` §5). The workspace step keeps
-  // answering as a fallback, because a launch that failed would otherwise leave
-  // the request on disk with nobody to take it; the Host's atomic accept is what
-  // makes exactly one of them the owner.
-  const dedicatedSetupWindow = typeof window !== 'undefined'
-    && (window as { readonly dshDesktop?: { readonly toolchainSetupWindow?: boolean } }).dshDesktop?.toolchainSetupWindow === true
 
   effect(() => ctx.sidebarRightTabs?.register({
     id: ORDER_TAB_ID,
@@ -451,9 +438,9 @@ export function apply(ctx: ClientContext): void {
   // Registering here also makes `openOnboarding('hardware-engineering-toolchain')`
   // work from the launcher when a user wants the wizard back.
   //
-  // The dedicated setup window is the one document that must not: the workspace
-  // wizard is not what it shows, and mounting both would put a modal inside the
-  // window whose whole job is that modal's replacement.
+  // The setup surface is the one document that must not: the workspace wizard is
+  // not what it shows, and mounting both would put a modal inside the document
+  // whose whole job is that modal's replacement.
   if (!setupDocument) {
     effect(() => slots.inject('settings.onboarding', () => slots.register({
       name: 'settings.onboarding',
@@ -463,23 +450,27 @@ export function apply(ctx: ClientContext): void {
       locale: HARDWARE_UI_NS,
       inject: () => ({
         toolchain,
-        dedicatedSetupWindow,
         configForm: () => ctx.configForms?.get<HardwareInstallationConfig>(HARDWARE_CONFIG_ENTRY),
       }),
     }, ToolchainOnboarding)), 'hardware-ui: toolchain onboarding step')
   }
 
-  // The installer's dedicated window (`docs/tasks/dedicated-window.md`): the same
-  // controller, model and rows, painted full-page with no workspace around them.
-  // Registered only in the document the shell opened for it, so the workspace is
-  // never covered by an installation surface it did not ask for.
+  // The installer's setup surface: the same controller, model and rows, painted
+  // full-page with no workspace around them. Registered only in the document the
+  // shell loaded for it, so the workspace is never covered by an installation
+  // surface it did not ask for.
+  //
+  // The registration alone would still leave the shell rendering behind the
+  // surface; `setup-document.ts` hides it, and the surface portals into `<body>`
+  // so that rule leaves exactly one thing on screen: the dialog.
   if (setupDocument) {
+    effect(() => applySetupDocument(), 'hardware-ui: setup document')
     effect(() => slots.inject('shell.overlay', () => slots.register({
       name: 'shell.overlay',
       id: 'hardware-ui-toolchain-setup-window',
       locale: HARDWARE_UI_NS,
       inject: () => ({ controller: toolchain }),
-    }, ToolchainSetupWindow)), 'hardware-ui: toolchain setup window')
+    }, SetupSurface)), 'hardware-ui: toolchain setup window')
   }
 
   // Notices ride the shell overlay (§11): a download that finished while the

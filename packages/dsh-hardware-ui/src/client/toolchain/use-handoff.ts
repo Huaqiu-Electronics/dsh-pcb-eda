@@ -2,22 +2,15 @@
  * Answering the installer's handoff, once, from whichever window owns it.
  *
  * `docs/tasks/more-robust-way.md` §3 gives the request its meaning: it is a
- * request, not installation state. `docs/tasks/dedicated-window.md` §5 then adds
- * the constraint this hook exists for — **one provisioning owner**. The installer
- * may open the setup window while the workspace window is already running, and
- * both can see the same pending file. The Host deletes the file atomically, so
- * exactly one `accept` wins; the loser must start nothing, or two renderers would
- * drive two download sequences for one selection.
+ * request, not installation state. The answer is therefore: persist the
+ * disposition, ask the Host to consume the request, and only then start the tools
+ * the Host says are still missing.
  *
- * So the answer is: persist the disposition, ask the Host to consume the request,
- * and only then start the tools the Host says are still missing. A lost race
- * reports `accepted === false` and leaves the request to the winner.
- *
- * The race still needs a *preference*. On the desktop shell the dedicated window
- * is the presentation the installer meant to open, while the workspace step is
- * the safety net for the case where that window never appears (a failed launch,
- * a build without it) — see {@link WIZARD_HANDOFF_GRACE_MS}. Both remain
- * answerers; only their timing differs.
+ * The accept is atomic on the Host (`rmSync` of the file, exactly one winner), and
+ * that is what keeps **one provisioning owner**. It stopped being a coordination
+ * problem between two renderers when the shell became one window, but it is still
+ * why two surfaces can share this hook safely: a surface that did not win starts
+ * nothing.
  *
  * @module @huaqiu/dsh-hardware-ui/client/toolchain/use-handoff
  */
@@ -39,21 +32,6 @@ export interface HandoffAnswer {
 }
 
 /**
- * How long the workspace step waits before answering a handoff itself.
- *
- * The installer's intent is the dedicated window, and a cold start mounts the
- * workspace step *before* that window finishes loading — so without this the
- * modal would always win the race and the dedicated window would only ever
- * observe a run it did not start. Waiting a beat lets the intended presentation
- * take the request; when it never arrives (a failed launch, a shell without the
- * window), the step answers and the request is not stranded.
- *
- * Nothing is lost by the delay: the request is still on disk, the accept is
- * atomic, and the loser installs nothing.
- */
-export const WIZARD_HANDOFF_GRACE_MS = 1_200
-
-/**
  * Consume the installer's handoff and start what is missing.
  *
  * Runs again for a *new* request (a second installer run while this window stays
@@ -73,15 +51,8 @@ export function useHandoffAnswer(params: {
   readonly persist?: (patch: Partial<HardwareInstallationConfig>) => Promise<void>
   /** Called once per request with the accept outcome. */
   readonly onAnswered?: (accepted: boolean) => void
-  /** False on a surface that must not answer (e.g. the dedicated window is closed). */
-  readonly enabled?: boolean
-  /**
-   * Wait this long before answering, so a preferred surface can take the request
-   * first ({@link WIZARD_HANDOFF_GRACE_MS}). The dedicated window passes nothing.
-   */
-  readonly delayMs?: number
 }): HandoffAnswer {
-  const { controller, status, enabled = true, delayMs = 0 } = params
+  const { controller, status } = params
   const request = pendingSetupRequest(status)
   // A new file has a new time; the same file re-read from a poll does not.
   const signature = request === undefined
@@ -105,11 +76,11 @@ export function useHandoffAnswer(params: {
   }, [signature])
 
   useEffect(() => {
-    if (!enabled || controller === undefined || request === undefined || signature === '') return
+    if (controller === undefined || request === undefined || signature === '') return
     if (handled.current === signature) return
     const answer = async (): Promise<void> => {
-      // A second timer for the same request must not accept twice: the first one
-      // that fires owns the answer, and the file is gone after it.
+      // A second evaluation for the same request must not accept twice: the first
+      // one that ran owns the answer, and the file is gone after it.
       if (handled.current === signature) return
       handled.current = signature
       const remaining = request.remaining ?? []
@@ -121,14 +92,9 @@ export function useHandoffAnswer(params: {
       if (!accepted) return
       for (const tool of remaining) await controller.install(tool)
     }
-    if (delayMs <= 0) {
-      void answer()
-      return
-    }
-    const timer = setTimeout(() => { void answer() }, delayMs)
-    return () => { clearTimeout(timer) }
+    void answer()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, enabled, controller, delayMs])
+  }, [signature, controller])
 
   return {
     requested: request?.components === undefined || request.components.length === 0 ? remembered : request.components,

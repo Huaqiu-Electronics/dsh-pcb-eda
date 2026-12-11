@@ -10,12 +10,13 @@
  * @module @huaqiu/hardware-artifacts/toolchain/install
  */
 import { createHash } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
-import { mkdir, rename, rm, stat } from 'node:fs/promises'
+import { createReadStream, createWriteStream, existsSync } from 'node:fs'
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ManifestEntry } from './manifest.js'
+import { PromotionError, promoteInstallation, type PromotionDiagnostics } from './promote.js'
 import { label, type ToolchainId } from './resolve.js'
 import { commonDirectory, extractZip, readZipDirectory, ZipError } from './zip.js'
 
@@ -43,6 +44,13 @@ export type InstallErrorCode =
   | 'duplicate-entry'
   | 'layout'
   | 'validation'
+  // The directory replacement step (`toolchain/promote.ts`): a destination held
+  // open by another process, a concurrent install that won the race, or a lock
+  // another process never released. All three are retryable by the user.
+  | 'promotion-in-use'
+  | 'promotion-conflict'
+  | 'promotion-locked'
+  | 'promotion-failed'
   | 'disk'
   | 'cancelled'
   | 'internal'
@@ -63,6 +71,12 @@ export interface InstallJobSnapshot {
   readonly message: string
   readonly errorCode?: InstallErrorCode
   readonly error?: string
+  /**
+   * Structured detail for a failure the user may be able to clear themselves
+   * (a directory held open, a concurrent install). Present for promotion
+   * failures only.
+   */
+  readonly errorDetails?: PromotionDiagnostics
   /** Installation root the job registered, on success only. */
   readonly installPath?: string
   readonly startedAt: number
@@ -80,6 +94,8 @@ export interface InstallOutcome {
   readonly reused: boolean
   readonly errorCode?: InstallErrorCode
   readonly error?: string
+  /** Structured promotion detail, when the failure came from that step. */
+  readonly errorDetails?: PromotionDiagnostics
 }
 
 /** What the manager supplies to one run. */
@@ -116,10 +132,14 @@ export function expectedLayout(tool: ToolchainId, platform: NodeJS.Platform = pr
   return [`solidcraft${exe}`]
 }
 
+/** Marks a staging tree as fully extracted and layout-checked. */
+const RESUME_MARKER = '.dsh-extract-complete'
+
 /** The stable vocabulary, as a runtime list so a thrown code can be recognised. */
 const INSTALL_ERROR_CODES: readonly InstallErrorCode[] = [
   'http', 'network', 'checksum-mismatch', 'invalid-zip', 'unsafe-entry', 'archive-too-large',
   'unsupported-compression', 'unsupported-zip64', 'duplicate-entry', 'layout', 'validation',
+  'promotion-in-use', 'promotion-conflict', 'promotion-locked', 'promotion-failed',
   'disk', 'cancelled', 'internal',
 ]
 
@@ -272,10 +292,15 @@ export class ToolchainInstaller {
     const tempRoot = join(this.root, '.tmp')
     const stagingRoot = join(this.root, '.staging')
     const trashRoot = join(this.root, '.trash')
-    const archivePath = join(tempRoot, `${tool}-${entry.version}-${id}.zip`)
-    const stagingPath = join(stagingRoot, `${tool}-${entry.version}-${id}`)
+    // Named per tool@version rather than per job: a promotion that failed because
+    // a previous copy was still running keeps its extracted tree and its verified
+    // archive, so the retry the error asks for resumes instead of downloading
+    // 800 MB again (§8.4, §8.5).
+    const archivePath = join(tempRoot, `${tool}-${entry.version}.zip`)
+    const stagingPath = join(stagingRoot, `${tool}-${entry.version}`)
+    const resumeMarkerPath = join(stagingPath, RESUME_MARKER)
     const finalPath = join(this.root, tool, entry.version)
-    let promoted = false
+    let keepStaging = false
     try {
       await mkdir(tempRoot, { recursive: true })
       await mkdir(stagingRoot, { recursive: true })
@@ -289,86 +314,100 @@ export class ToolchainInstaller {
         return { ok: true, installPath: finalPath, version: entry.version, reused: true }
       }
 
-      this.stage(id, tool, entry.version, 'download', `Downloading ${label(tool)} ${entry.version}`, {}, hooks)
-      const digest = await this.download(id, tool, entry, archivePath, controller, hooks)
+      const resumable = await this.resumeStaging(stagingPath, resumeMarkerPath, entry, tool)
+      if (resumable) {
+        // The previous run verified this archive and extracted it completely;
+        // only the directory replacement failed.
+        this.stage(id, tool, entry.version, 'extract', `Resuming the ${label(tool)} ${entry.version} installation`, { received: 1, total: 1 }, hooks)
+      } else {
+        this.stage(id, tool, entry.version, 'download', `Downloading ${label(tool)} ${entry.version}`, {}, hooks)
+        const cached = await this.verifiedArchive(archivePath, entry.sha256)
+        const digest = cached ?? await this.download(id, tool, entry, archivePath, controller, hooks)
 
-      this.stage(id, tool, entry.version, 'verify', 'Verifying the download', {}, hooks)
-      if (digest !== entry.sha256.toLowerCase()) {
-        throw Object.assign(new Error('the download does not match the published SHA-256'), { code: 'checksum-mismatch' })
-      }
-      // The manifest's size is not declared, so the archive's own size is the
-      // only "complete download" signal available (§7.5).
-      const archiveBytes = (await stat(archivePath)).size
-      if (archiveBytes === 0) throw Object.assign(new Error('the downloaded archive is empty'), { code: 'invalid-zip' })
-
-      this.stage(id, tool, entry.version, 'extract', 'Extracting', { received: 0 }, hooks)
-      const directory = await readZipDirectory(archivePath)
-      await rm(stagingPath, { recursive: true, force: true })
-      await mkdir(stagingPath, { recursive: true })
-      const prefix = commonDirectory(directory)
-      await extractZip(archivePath, stagingPath, {
-        ...(prefix === undefined ? {} : { stripPrefix: prefix }),
-        directory,
-        signal: controller.signal,
-        ...(hooks.onProgress === undefined ? {} : {
-          onProgress: (progress) => {
-            this.stage(
-              id, tool, entry.version, 'extract',
-              `Extracting ${String(progress.entries)}/${String(progress.totalEntries)} files`,
-              { received: progress.written, total: directory.totalUncompressed },
-              hooks,
-            )
-          },
-        }),
-      })
-
-      this.stage(id, tool, entry.version, 'layout', 'Checking the installation layout', {}, hooks)
-      for (const relative of expectedLayout(tool)) {
-        if (!existsSync(join(stagingPath, relative))) {
-          throw Object.assign(new Error(`the archive is missing ${relative}`), { code: 'layout' })
+        this.stage(id, tool, entry.version, 'verify', 'Verifying the download', {}, hooks)
+        if (digest !== entry.sha256.toLowerCase()) {
+          throw Object.assign(new Error('the download does not match the published SHA-256'), { code: 'checksum-mismatch' })
         }
+        // The manifest's size is not declared, so the archive's own size is the
+        // only "complete download" signal available (§7.5).
+        const archiveBytes = (await stat(archivePath)).size
+        if (archiveBytes === 0) throw Object.assign(new Error('the downloaded archive is empty'), { code: 'invalid-zip' })
+
+        this.stage(id, tool, entry.version, 'extract', 'Extracting', { received: 0 }, hooks)
+        const directory = await readZipDirectory(archivePath)
+        await rm(stagingPath, { recursive: true, force: true })
+        await mkdir(stagingPath, { recursive: true })
+        const prefix = commonDirectory(directory)
+        await extractZip(archivePath, stagingPath, {
+          ...(prefix === undefined ? {} : { stripPrefix: prefix }),
+          directory,
+          signal: controller.signal,
+          ...(hooks.onProgress === undefined ? {} : {
+            onProgress: (progress) => {
+              this.stage(
+                id, tool, entry.version, 'extract',
+                `Extracting ${String(progress.entries)}/${String(progress.totalEntries)} files`,
+                { received: progress.written, total: directory.totalUncompressed },
+                hooks,
+              )
+            },
+          }),
+        })
+
+        this.stage(id, tool, entry.version, 'layout', 'Checking the installation layout', {}, hooks)
+        for (const relative of expectedLayout(tool)) {
+          if (!existsSync(join(stagingPath, relative))) {
+            throw Object.assign(new Error(`the archive is missing ${relative}`), { code: 'layout' })
+          }
+        }
+        // Only a fully extracted, layout-checked tree may be resumed, and only
+        // for the archive whose digest produced it.
+        await writeFile(resumeMarkerPath, JSON.stringify({ version: entry.version, sha256: entry.sha256.toLowerCase() }), 'utf8')
       }
 
       this.stage(id, tool, entry.version, 'promote', 'Installing', {}, hooks)
-      if (existsSync(finalPath)) {
-        // A previously promoted copy exists but did not validate above: move it
-        // aside instead of overwriting it in place (§8.4).
-        await mkdir(trashRoot, { recursive: true })
-        await rename(finalPath, join(trashRoot, `${tool}-${entry.version}-${id}`))
-      }
-      await rename(stagingPath, finalPath)
-      promoted = true
-
-      const validation = await hooks.validate(finalPath)
-      if (!validation.ok) {
-        throw Object.assign(new Error(validation.error ?? 'the installed executables did not validate'), { code: 'validation' })
-      }
+      const promoted = await promoteInstallation({
+        root: this.root,
+        tool,
+        version: entry.version,
+        displayName: label(tool),
+        stagingPath,
+        finalPath,
+        trashRoot,
+        jobId: id,
+        validate: hooks.validate,
+        signal: controller.signal,
+      })
 
       await rm(archivePath, { force: true }).catch(() => {})
-      this.jobs.set(id, { ...(this.jobs.get(id) as InstallJobSnapshot), phase: 'done', message: `${label(tool)} ${entry.version} installed`, installPath: finalPath, received: 1, total: 1 })
+      // A promotion that found a valid copy (`reused`) leaves the staging tree
+      // behind, since it never renamed it.
+      await rm(stagingPath, { recursive: true, force: true }).catch(() => {})
+      this.jobs.set(id, { ...(this.jobs.get(id) as InstallJobSnapshot), phase: 'done', message: `${label(tool)} ${entry.version} installed`, installPath: promoted.installPath, received: 1, total: 1 })
       hooks.onProgress?.(this.jobs.get(id) as InstallJobSnapshot)
-      return { ok: true, installPath: finalPath, version: entry.version, reused: false }
+      return { ok: true, installPath: promoted.installPath, version: entry.version, reused: promoted.reused }
     } catch (error) {
       const cancelled = controller.signal.aborted || (error as { code?: unknown } | null)?.code === 'cancelled'
       const failure = classify(error)
-      // An unvalidated promotion is not an installation: take it back out.
-      if (promoted) {
-        await mkdir(trashRoot, { recursive: true }).catch(() => {})
-        await rename(finalPath, join(trashRoot, `${tool}-${entry.version}-${id}-rejected`)).catch(() => {})
-      }
-      await rm(stagingPath, { recursive: true, force: true }).catch(() => {})
-      await rm(archivePath, { force: true, maxRetries: 2 }).catch(() => {})
+      const details = error instanceof PromotionError ? error.diagnostics : undefined
+      // A promotion blocked by a busy destination is not a bad archive: keep both
+      // the extracted tree and the verified download for the retry (§8.4).
+      keepStaging = error instanceof PromotionError && error.keepStaging
+      if (!keepStaging) await rm(stagingPath, { recursive: true, force: true }).catch(() => {})
+      if (!keepStaging) await rm(archivePath, { force: true, maxRetries: 2 }).catch(() => {})
       const phase: InstallPhase = cancelled ? 'cancelled' : 'failed'
       const message = cancelled ? 'Installation cancelled' : `${label(tool)} could not be installed: ${failure.message}`
       this.jobs.set(id, {
         id, tool, version: entry.version, phase, received: 0, message,
         errorCode: cancelled ? 'cancelled' : failure.code, error: message,
+        ...(details === undefined ? {} : { errorDetails: details }),
         startedAt: this.jobs.get(id)?.startedAt ?? this.now(), finishedAt: this.now(),
       })
       hooks.onProgress?.(this.jobs.get(id) as InstallJobSnapshot)
       return {
         ok: false, version: entry.version, reused: false,
         errorCode: cancelled ? 'cancelled' : failure.code, error: message,
+        ...(details === undefined ? {} : { errorDetails: details }),
       }
     } finally {
       this.running.delete(tool)
@@ -376,6 +415,51 @@ export class ToolchainInstaller {
       if (snapshot !== undefined && (snapshot.phase === 'done' || snapshot.phase === 'failed' || snapshot.phase === 'cancelled')) {
         this.jobs.set(id, { ...snapshot, finishedAt: snapshot.finishedAt ?? this.now() })
       }
+    }
+  }
+
+  /**
+   * May this job skip the download and the extraction?
+   *
+   * Only when a previous run left a *complete* tree for exactly this archive:
+   * the marker records the digest the extraction was verified against, and the
+   * layout is re-checked so a half-deleted directory is never promoted.
+   * @returns true when the existing staging tree can be promoted as it stands.
+   */
+  private async resumeStaging(
+    stagingPath: string,
+    markerPath: string,
+    entry: ManifestEntry,
+    tool: ToolchainId,
+  ): Promise<boolean> {
+    try {
+      const marker: unknown = JSON.parse(await readFile(markerPath, 'utf8'))
+      if (typeof marker !== 'object' || marker === null) return false
+      const recorded = marker as { readonly version?: unknown; readonly sha256?: unknown }
+      if (recorded.version !== entry.version || recorded.sha256 !== entry.sha256.toLowerCase()) return false
+    } catch {
+      return false
+    }
+    return expectedLayout(tool).every(relative => existsSync(join(stagingPath, relative)))
+  }
+
+  /**
+   * The digest of an archive an earlier run already downloaded and verified.
+   *
+   * A retry after a blocked promotion must not re-download a vendor archive just
+   * to reach the same checksum stage.
+   * @returns the SHA-256 when the cached archive matches the manifest, else
+   *   `undefined` so the caller downloads again.
+   */
+  private async verifiedArchive(archivePath: string, expected: string): Promise<string | undefined> {
+    if (!existsSync(archivePath)) return undefined
+    try {
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(archivePath)) hash.update(chunk as Buffer)
+      const digest = hash.digest('hex')
+      return digest === expected.toLowerCase() ? digest : undefined
+    } catch {
+      return undefined
     }
   }
 
