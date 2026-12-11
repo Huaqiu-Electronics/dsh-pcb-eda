@@ -87,13 +87,9 @@
       name: '@huaqiu/dsh-tool-symbol-footprint'
       inject: ['tools', 'huaqiuAuth', 'huaqiuArtifacts', 'webServer']
 
-    # Externally published plugin (exact version in package.json): shares the
-    # current PCB selection across previews and docks it above the composer.
-    # Id and inject mirror the plugin's own cordis.patch.yml.
     - id: ecad-selection
       name: '@huaqiu/dsh-tool-ecad-selection'
-      inject: ['sessions', 'connection']
-
+      inject: ['webServer', 'tools']
     # Telemetry for the product surfaces (tool/skill usage events). Included
     # here rather than left opt-in so an out-of-the-box desktop install reports
     # the same usage picture HQ Edge gets from its own bundle.
