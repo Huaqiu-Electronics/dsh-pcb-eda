@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-plugin-market",
-  "version": "0.8.5",
+  "version": "0.8.6",
   "type": "module",
   "description": "Huaqiu Plugin Market for DSH: discover approved plugins, install their signed ZIPs locally, and share an installed plugin as a distributable artifact.",
   "keywords": [
