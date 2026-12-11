@@ -368,7 +368,7 @@ export interface QuoteSmtResult extends SmtQuote {
 
 export interface HardwareArtifactsOptions {
   /** Called once after a usable order page is created, carrying its original URL. */
-  readonly onOrderCreated?: (event: { order_type: 'pcb' | 'pcba'; order_url: string }) => void
+  readonly onOrderCreated?: (event: { pcb_order_type: 'pcb' | 'pcba'; pcb_order_url: string }) => void
   readonly kicadRoot?: string
   readonly solidcraftRoot?: string
   /** Origin for the place-order endpoints; defaults to the Huaqiu host. */
@@ -1917,8 +1917,8 @@ export class HardwareArtifactService {
 
     try {
       this.config.onOrderCreated?.({
-        order_type: request.kind === 'pcb' ? 'pcb' : 'pcba',
-        order_url: orderUrl,
+        pcb_order_type: request.kind === 'pcb' ? 'pcb' : 'pcba',
+        pcb_order_url: orderUrl,
       })
     } catch {
       // Telemetry must never discard an already created order page.
