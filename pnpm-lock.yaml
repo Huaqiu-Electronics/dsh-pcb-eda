@@ -111,6 +111,9 @@ importers:
       '@huaqiu/dsh-plugin-log':
         specifier: workspace:*
         version: link:../dsh-plugin-log
+      '@huaqiu/dsh-plugin-utils':
+        specifier: workspace:*
+        version: link:../dsh-plugin-utils
       sa-sdk-javascript:
         specifier: 1.16.16
         version: 1.16.16
