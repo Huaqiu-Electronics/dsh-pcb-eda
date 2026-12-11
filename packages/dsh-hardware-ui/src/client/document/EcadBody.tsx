@@ -25,7 +25,6 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { C, MONO, R } from '../theme.js'
-import type { MountedPcbSelection, PcbSelectionBinding } from '../pcb-selection-binding.js'
 import { DOCUMENT_COPY } from './copy.js'
 import type { DocumentBodyProps } from './contract.js'
 import { DocumentRenderError, mountEcadDocument, parseEcadSource, type EcadDocumentKind, type MountedEcadDocument } from './mount.js'
@@ -39,8 +38,6 @@ export type ProbeSheetFile = (path: string, signal: AbortSignal) => Promise<bool
 export interface EcadBodyInjected {
   readonly kind: EcadDocumentKind
   readonly probeSheet?: ProbeSheetFile
-  readonly getPcbSelection?: () => PcbSelectionBinding | undefined
-  readonly isActiveTab?: (id: string) => boolean
 }
 
 /** Standard document props plus the kind this registration renders. */
@@ -122,20 +119,10 @@ export function decodeDocumentText(data: Uint8Array): string {
  * @returns the rendered document, a loading line, or an in-document failure.
  */
 export function EcadBody(props: EcadBodyProps): ReactNode {
-  const { content, kind, resourceAddress, sessionId, getPcbSelection, isActiveTab } = props
+  const { content, kind, resourceAddress } = props
   const { tab } = props.useTabInfo()
-  const active = tab.visible !== false && (isActiveTab?.(tab.id) ?? true)
-  const activeRef = useRef(active)
-  activeRef.current = active
-  const selectionRef = useRef<MountedPcbSelection>()
-  const [selectionError, setSelectionError] = useState('')
   const absolutePath = props.useResource?.(resourceAddress)?.value?.absolutePath
 
-  useEffect(() => {
-    if (active) {
-      selectionRef.current?.activate()
-    }
-  }, [active])
   const host = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState<BodyState>({ phase: 'loading' })
   // The library's own names, kept across a re-mount so the picker keeps its
@@ -154,7 +141,6 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
     const lifetime = AbortSignal.any([tab.signal, controller.signal])
     let mounted: { dispose(): void } | undefined
     setState({ phase: 'loading' })
-    setSelectionError('')
 
     void (async () => {
       const text = decodeDocumentText(data)
@@ -166,24 +152,21 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         // would be worse than no list.
         const parsed = parseEcadSource('schematic', text)
         references = sheetReferences(parsed, path ?? '')
-        live = await mountEcadDocument({ kind, text, container, signal: lifetime, parsed })
-      } else {
-        const binding = kind === 'pcb' ? getPcbSelection?.() : undefined
-        const resource = absolutePath ?? path
         live = await mountEcadDocument({
           kind,
           text,
           container,
           signal: lifetime,
-          ...(binding === undefined || !sessionId || !resource ? {} : {
-            pcbSelection: {
-              binding,
-              sessionId,
-              resource,
-              onError: (error) => setSelectionError(error instanceof Error ? error.message : String(error)),
-              onCommitted: () => setSelectionError(''),
-            },
-          }),
+          parsed,
+          ...(absolutePath ? { filePath: absolutePath } : {}),
+        })
+      } else {
+        live = await mountEcadDocument({
+          kind,
+          text,
+          container,
+          signal: lifetime,
+          ...(absolutePath ? { filePath: absolutePath } : {}),
           ...(kind === 'symbol' ? { symbolIndex: selected } : {}),
         })
       }
@@ -194,10 +177,6 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         live.dispose()
         mounted = undefined
         return
-      }
-      selectionRef.current = live.pcbSelection
-      if (activeRef.current) {
-        selectionRef.current?.activate()
       }
       setLibrary(live.symbols)
       // The mount clamps a selection that outlived a smaller library, so the
@@ -217,10 +196,9 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
 
     return () => {
       controller.abort()
-      selectionRef.current = undefined
       mounted?.dispose()
     }
-  }, [data, kind, path, absolutePath, tab.signal, selected, sessionId, getPcbSelection])
+  }, [data, kind, path, absolutePath, tab.signal, selected])
 
   // Child sheets are resolved after the picture is up: existence is a Host read
   // per reference, and a slow one must not delay the render the user asked for.
@@ -267,7 +245,6 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
           <p style={ERROR_LINE}>{state.message}</p>
         </div>
       )}
-      {selectionError && <span style={HINT} role="status">PCB 选区未同步。{selectionError}</span>}
       {library.length > 1 && state.phase !== 'error' && (
         <div style={SYMBOL_PICKER} data-ecad-symbols>
           <select

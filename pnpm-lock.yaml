@@ -733,9 +733,6 @@ importers:
       '@huaqiu/dsh-kicad':
         specifier: workspace:*
         version: link:../dsh-kicad
-      '@huaqiu/dsh-tool-ecad-selection':
-        specifier: 0.1.0
-        version: 0.1.0(@deepseek-ai/cordis@4.0.5)
       '@huaqiu/dsh-tool-kicad-schematic-gen':
         specifier: workspace:*
         version: link:../dsh-tool-kicad-schematic-gen
@@ -1274,12 +1271,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
-
-  '@huaqiu/dsh-tool-ecad-selection@0.1.0':
-    resolution: {integrity: sha512-fY8UHc3PQZdKIbH03OtcT9Gfb1BIzEtekIeqqmUj/BvMbgmIKXPaIW+4KSjLBUwuXLpEYwPk15whZ69ID9ALrw==}
-    engines: {node: ^22.19.0 || >=24.0.0}
-    peerDependencies:
-      '@deepseek-ai/cordis': ^4.0.5
 
   '@huaqiu/ecad-renderer@0.2.8':
     resolution: {integrity: sha512-P+F0tDzU8Au1mOJ5Ivx+Ea814UzgqORLJxWBStT+l+So0DmyuH/ON4kxMHO8Jo4ySKaU78v5rk2JE0pfFuyFxQ==}
@@ -3721,10 +3712,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
-
-  '@huaqiu/dsh-tool-ecad-selection@0.1.0(@deepseek-ai/cordis@4.0.5)':
-    dependencies:
-      '@deepseek-ai/cordis': 4.0.5
 
   '@huaqiu/ecad-renderer@0.2.8':
     dependencies:

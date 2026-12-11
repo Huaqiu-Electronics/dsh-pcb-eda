@@ -2,16 +2,13 @@
 
 The Huaqiu Hardware Engineering **product bundle** for DeepSeek Harness.
 
-It is not a plugin. It is the package a DSH profile selects so that the fourteen
+It is not a plugin. It is the package a DSH profile selects so that the
 Huaqiu plugins ship with the installation and activate on first launch, offline,
 without HQ Edge. The green and engineering workbench plugins and the Xiaoqiu
 desktop companion are bundled here too; `@huaqiu/dsh-ui-theme-huaqiu` stays an
 independent catalog plugin and is no longer mounted by this bundle.
 
-All bundled plugins are workspace packages except
-`@huaqiu/dsh-tool-ecad-selection`, which is published from its own repository
-and pinned here to exactly `0.1.0`. When bumping it, update the dependency, the
-`ecad-selection` row (if its `inject` changed) and the ledger together.
+Install `@huaqiu/dsh-tool-ecad-selection` as a separate profile bundle when PCB selection is needed.
 
 ```jsonc
 // $DSH_HOME/profiles/<profile>/package.json

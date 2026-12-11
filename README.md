@@ -282,7 +282,7 @@ pnpm launch-dsh:standalone             # build the 3 product packages, reset the
 pnpm launch-dsh:standalone --no-build  # boot the current lib/ (host untouched, docs/tests)
 pnpm launch-dsh:standalone --all       # rebuild every workspace package
 pnpm launch-dsh:standalone --no-install  # skip the profile install (links already correct)
-pnpm launch-dsh:standalone --ecad-selection --no-open  # rebuild both previews and reuse the existing browser tab
+DSH_ECAD_SELECTION_DIR=/path/to/dsh-tool-catch/apps/dsh-tool-ecad-selection pnpm launch-dsh:standalone --ecad-selection --no-open
 ```
 
 It requires the Harness repo as a **sibling** (`<code>/deepseek-harness`, normally

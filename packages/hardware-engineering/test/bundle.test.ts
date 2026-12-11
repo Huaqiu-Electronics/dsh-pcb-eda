@@ -147,7 +147,7 @@ describe('patch ↔ ledger', () => {
   })
 
   it('exposes the service sets the activation test asserts on', () => {
-    expect(HARDWARE_ENGINEERING_PROVIDED_SERVICES).toEqual(['ecadPreviewSelection', 'hardwareArtifacts', 'huaqiuArtifacts', 'huaqiuAuth'])
+    expect(HARDWARE_ENGINEERING_PROVIDED_SERVICES).toEqual(['hardwareArtifacts', 'huaqiuArtifacts', 'huaqiuAuth'])
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuAuth')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuArtifacts')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('webServer')
@@ -185,8 +185,7 @@ describe('dependency ledger', () => {
     const packages = workspacePackages()
     const require = createRequire(import.meta.url)
     for (const name of HARDWARE_ENGINEERING_PLUGIN_NAMES) {
-      // Workspace packages resolve to their source dir; registry packages (e.g.
-      // dsh-tool-ecad-selection) resolve to the installed tarball.
+      // Registry packages resolve to the installed tarball.
       const dir = packages.get(name) ?? dirname(require.resolve(`${name}/package.json`))
       expect(existsSync(join(dir, 'package.json')), `${name} cannot be resolved`).toBe(true)
       const childManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
@@ -204,17 +203,8 @@ describe('dependency ledger', () => {
     }
   })
 
-  it('mirrors the published ecad-selection row exactly', () => {
-    const row = HARDWARE_ENGINEERING_PLUGINS.find((plugin) => plugin.name === '@huaqiu/dsh-tool-ecad-selection')
-    expect(row).toBeDefined()
-    const require = createRequire(import.meta.url)
-    const dir = dirname(require.resolve('@huaqiu/dsh-tool-ecad-selection/package.json'))
-    const childManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
-      dsh?: { bundle?: { patch?: string } }
-    }
-    const ownPatch = parsePatch(readFileSync(join(dir, childManifest.dsh?.bundle?.patch ?? 'cordis.patch.yml'), 'utf8'))
-    expect(ownPatch.find((candidate) => candidate.name === row!.name))
-      .toMatchObject({ id: row!.id, inject: [...row!.inject] })
+  it('leaves ECAD selection activation to the profile', () => {
+    expect(HARDWARE_ENGINEERING_PLUGIN_NAMES).not.toContain('@huaqiu/dsh-tool-ecad-selection')
   })
 })
 

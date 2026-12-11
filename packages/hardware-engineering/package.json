@@ -39,7 +39,6 @@
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
-    "@huaqiu/dsh-tool-ecad-selection": "0.1.0",
     "@huaqiu/dsh-tool-kicad-schematic-gen": "workspace:*",
     "@huaqiu/dsh-tool-part-search": "workspace:*",
     "@huaqiu/dsh-tool-symbol-footprint": "workspace:*",

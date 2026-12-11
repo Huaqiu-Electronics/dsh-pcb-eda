@@ -37,7 +37,6 @@ import { createHardwareStore } from './store.js'
 import { COPY, HARDWARE_UI_NS, installCopyLocale, type CopyLocale } from './copy.js'
 import { loadInstallations, loadProjects, openArtifact } from './transport.js'
 import { installDocumentPreviews } from './document/index.js'
-import { findPcbSelectionBinding } from './pcb-selection-binding.js'
 import { OpenInApplicationAction, type ApplicationActionInjected } from './document/OpenInApplicationAction.js'
 import { DOCUMENT_ACTION_SLOT } from './document/contract.js'
 import { setOrderPageOpener } from './order-page.js'
@@ -118,9 +117,7 @@ interface ClientContext {
   /** DSH's locale service; optional so a Host without it still gets the panel. */
   readonly locale?: CopyLocale
   /** Cordis service lookup; the host-context helper reads the shell fact from it. */
-  readonly get?: (name: string) => unknown
   readonly sidebarRight?: {
-    active?(): { readonly id: string } | undefined
     openTab(kind: string, options?: {
       params?: Readonly<Record<string, unknown>>
       revealIfOpened?: boolean
@@ -344,9 +341,7 @@ export function apply(ctx: ClientContext): void {
   // provisioning owner, which joins a second install of a component instead of
   // starting another.
   const toolchain = new ToolchainController()
-  const getPcbSelection = () => findPcbSelectionBinding((name) => ctx.get?.(name))
-  const isActiveTab = (id: string) => ctx.sidebarRight?.active?.()?.id === id || ctx.sidebarRight?.active === undefined
-  const face = { ...controller, toolchain, getPcbSelection, isActiveTab }
+  const face = { ...controller, toolchain }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
 
   // Which document this is: the workspace, or the setup window the installer
@@ -586,8 +581,6 @@ export function apply(ctx: ClientContext): void {
   // panel down with it on a Host without a client remote).
   const workspace: WorkspaceHolder = {}
   const documentOptions = {
-    getPcbSelection,
-    isActiveTab,
     probeSheet: sheetProbeFactory(workspace),
     readCompanion: companionReaderFactory(workspace),
   }

@@ -27,7 +27,6 @@ import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
 import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
-import { openPcbSelection, type MountedPcbSelection, type PcbSelectionRequest } from '../../../dsh-hardware-ui/src/client/pcb-selection-binding'
 import { installNetDblclickGuard } from './net-filter'
 import { installPcbPickingFixes } from './pcb-picking-fix'
 import { prepareSchematic } from './schematic-prepare'
@@ -48,17 +47,16 @@ interface EcadViewer extends EventTarget {
   draw?: () => void
   document?: { uuid?: string }
   load?: (document: unknown, sheetPath?: string) => Promise<void>
+  sheet_path?: string
 }
 
 export interface KicadCanvasProps {
   kind: EcadCanvasKind
   /** 已解析好的 proto；同一份文档请保持引用稳定，引用变了就会整块重画 */
   data: schematicProto.I_KicadSch | boardProto.I_KicadPCB
+  filePath?: string
   /** 层次原理图当前页的 sheet_path（仅 schematic 有效） */
   sheetPath?: string
-  pcbSelection?: PcbSelectionRequest
-  onPcbSelection?: (selection: MountedPcbSelection | undefined) => void
-  active?: boolean
   /** 选中变化；空白点击会收到 null */
   onSelect?: (item: unknown) => void
   /** 双击 sheet 符号进入子图 */
@@ -72,10 +70,8 @@ export interface KicadCanvasProps {
 export function KicadCanvas({
   kind,
   data,
+  filePath,
   sheetPath,
-  pcbSelection,
-  onPcbSelection,
-  active,
   onSelect,
   onSheetChange,
   onReady,
@@ -89,25 +85,16 @@ export function KicadCanvas({
    *
    * dsh 的两个 pane 是一个 display:none 一个显示，切走再切回来时 canvas 元素
    * 从 0×0 变回正常尺寸。渲染器自己会在尺寸变化时重绘，但它的相机不会重新
-   * fit，重绘出来是一片空白。所以这里对「从隐藏变为显示」做一次整体重装，
-   * 等价于用户手动关掉预览再打开——那条路径是确定好的。
+   * fit。普通预览延续原来的重装行为，而支持保留视图的 PCB Viewer 在原位刷新。
    */
   const [epoch, setEpoch] = useState(0)
   /** 本轮的渲染是否真的完成过；没画过就谈不上「画歪了要重来」 */
   const renderedRef = useRef(false)
-  const mountedSelectionRef = useRef<MountedPcbSelection>()
-  const activeRef = useRef(active)
-  activeRef.current = active
-
-  useEffect(() => {
-    if (active) {
-      mountedSelectionRef.current?.activate()
-    }
-  }, [active])
+  const retainedViewerRef = useRef(false)
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, onPcbSelection })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, onPcbSelection }
+  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect })
+  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect }
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -122,7 +109,9 @@ export function KicadCanvas({
       if (now === visible) return
       visible = now
       // 只有「画完之后又被藏起来、再显示」才需要重装；首次显示由 run() 自己等
-      if (now && renderedRef.current) setEpoch((n) => n + 1)
+      if (now && renderedRef.current && !retainedViewerRef.current) {
+        setEpoch((n) => n + 1)
+      }
     })
     observer.observe(container)
     return () => observer.disconnect()
@@ -139,6 +128,7 @@ export function KicadCanvas({
     const pointer: { x: number; y: number } = { x: 0, y: 0 }
     setError(null)
     renderedRef.current = false
+    retainedViewerRef.current = false
     /** 用户自己平移/缩放过之后，就不再自动 fit，免得把视图抢回去 */
     let userMoved = false
 
@@ -154,18 +144,13 @@ export function KicadCanvas({
 
     const cleanup: Array<() => void> = []
     let dispose: (() => void) | null = null
-    let selection: Awaited<ReturnType<typeof openPcbSelection>>
 
     const run = async () => {
       try {
         await waitForLayout(container, signal)
-        if (kind === 'pcb') {
-          selection = await openPcbSelection(pcbSelection, signal)
-        }
         if (signal.aborted) {
           return
         }
-        const renderOptions = selection?.renderOptions
 
         const result =
           kind === 'schematic'
@@ -174,13 +159,18 @@ export function KicadCanvas({
                 // 位号要按当前实例取；标了 hide 的属性渲染器只认 effects.hide，不认
                 // 属性节点上的 hide，所以得先同步过去。
                 prepareSchematic(data as schematicProto.I_KicadSch, sheetPath),
-                { canvas, interactive: true },
+                {
+                  canvas,
+                  interactive: true,
+                  ...(filePath === undefined ? {} : { filePath }),
+                  ...(sheetPath === undefined ? {} : { sheetPath }),
+                },
               )
             : await renderPcb(data as boardProto.I_KicadPCB, {
                 canvas,
                 container,
                 interactive: true,
-                ...(renderOptions === undefined ? {} : { selection: renderOptions }),
+                ...(filePath === undefined ? {} : { filePath }),
               })
 
         // 迟到的结果绝不画上屏，只负责把自己释放掉
@@ -198,14 +188,14 @@ export function KicadCanvas({
         const needsDrawingSheet = live.show_drawing_sheet === false
         if (needsDrawingSheet) live.show_drawing_sheet = true
 
-        // 层次原理图页码：renderSchematic 只按根页加载，这里拿渲染器已建好的
+        // 层次原理图页码：兼容仍然按根页加载的旧渲染器，拿已建好的
         // document 再 load 一次把当前 sheet_path 带进去（符号的层次位号、
         // painter 的 instance 解析都依赖它）。路径没变时 load 是空操作，
         // 所以按「这次 load 会不会重绘」决定要不要补一次 paint/draw。
         let repaintedByLoad = false
         if (kind === 'schematic' && live.document && live.load) {
           const defaultPath = live.document.uuid ? `/${live.document.uuid}` : undefined
-          repaintedByLoad = sheetPath !== undefined && sheetPath !== defaultPath
+          repaintedByLoad = sheetPath !== undefined && sheetPath !== (live.sheet_path ?? defaultPath)
           await live.load(live.document, sheetPath)
         }
         if (signal.aborted) return
@@ -339,7 +329,11 @@ export function KicadCanvas({
         const sizeObserver = new ResizeObserver(() => {
           const width = container.clientWidth
           const height = container.clientHeight
-          if (width <= 0 || height <= 0) return
+          if (width <= 0 || height <= 0) {
+            lastWidth = width
+            lastHeight = height
+            return
+          }
           if (width === lastWidth && height === lastHeight) return
           lastWidth = width
           lastHeight = height
@@ -348,18 +342,10 @@ export function KicadCanvas({
         sizeObserver.observe(container)
         cleanup.push(() => sizeObserver.disconnect())
 
-        const mountedSelection = selection?.connect(result, canvas)
-        mountedSelectionRef.current = mountedSelection
-        if (mountedSelection !== undefined) {
-          handlers.current.onPcbSelection?.(mountedSelection)
-          if (activeRef.current) {
-            mountedSelection.activate()
-          }
-        }
+        retainedViewerRef.current = 'selection' in result && result.selection !== undefined
         renderedRef.current = true
         handlers.current.onReady?.(live)
       } catch (cause) {
-        selection?.close()
         if (signal.aborted) {
           return
         }
@@ -375,14 +361,10 @@ export function KicadCanvas({
       for (const off of cleanup) {
         off()
       }
-      if (mountedSelectionRef.current !== undefined) {
-        mountedSelectionRef.current = undefined
-        handlers.current.onPcbSelection?.(undefined)
-      }
       dispose?.()
       handlers.current.onReady?.(null)
     }
-  }, [epoch, kind, data, sheetPath, pcbSelection])
+  }, [epoch, kind, data, filePath, sheetPath])
 
   return (
     <div className="ecad-canvas-stage" ref={containerRef}>
