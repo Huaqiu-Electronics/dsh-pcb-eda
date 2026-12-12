@@ -25,7 +25,7 @@
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from './components.js'
 import { PlaceOrderBody } from './place-order.js'
-import { ToolchainIndicator, ToolchainToastHost } from './toolchain-view.js'
+import { ToolchainToastHost } from './toolchain-view.js'
 import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
 import { isSetupWindow } from './toolchain/setup-window.js'
 import { applySetupDocument, SetupSurface } from './toolchain/setup-document.js'
@@ -482,17 +482,6 @@ export function apply(ctx: ClientContext): void {
     locale: HARDWARE_UI_NS,
     inject: () => ({ controller: toolchain }),
   }, ToolchainToastHost)), 'hardware-ui: toolchain notices')
-
-  // The quiet sidebar dot (§10.4): visible only while a tool is still missing,
-  // and never a second badge on the settings toggle (that seat is single and
-  // owned by the desktop-update indicator).
-  effect(() => slots.inject('sidebar.footer.action', () => slots.register({
-    name: 'sidebar.footer.action',
-    id: 'hardware-ui-toolchain-indicator',
-    order: 10,
-    locale: HARDWARE_UI_NS,
-    inject: () => ({ controller: toolchain }),
-  }, ToolchainIndicator)), 'hardware-ui: toolchain indicator')
 
   // An order page belongs in the panel beside its board, not in the OS browser.
   // `browser` is DSH's own tab kind; when this Host has no sidebar or no such
