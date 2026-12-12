@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
-import { basename, defaultCircuitProject, filesOf, matches, partsOf, type Part } from './files'
-import { loadProjects, messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
-import type { DiscoveryInfo,HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
+import { basename, filesOf, matches, partsOf, type Part } from './files'
+import { messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
+import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
+import { loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
+import type { ProjectContextView } from './context/contract'
+import { basenameOf } from './context/paths'
 import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useProjectModel } from './ecad/useProjectModel'
 import { validRequest } from './navigation.mjs'
@@ -41,57 +44,107 @@ export function Workbench(props:Props) {
 interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav}
 export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceProps) {
   useLocale()
-  const [data,setData]=useState<DiscoveryInfo>()
+  const [context,setContext]=useState<ProjectContextView>()
   const [reload,setReload]=useState(0)
   const [error,setError]=useState('')
-  const [projectPath,setProjectPath]=useState(selection.project??'')
+  const [busy,setBusy]=useState(false)
   const [request,setRequest]=useState<Nav>()
   const lastNav=useRef('')
+  /**
+   * Initial load, session restoration and Refresh are the same call.
+   *
+   * The panel asks; the Host answers from the session log and the workspace
+   * default. Nothing here decides which project is current, so a restart, a
+   * session switch and a workspace switch cannot disagree (§4).
+   */
   useEffect(()=>{
     let live=true
     setError('')
-    loadProjects(cwd,undefined,session).then(result=>{
-      if(!live)return
-      if(view==='design' && !result.selected){
-        const preferred=defaultCircuitProject(result.projects??[],result.cwd||cwd)
-        if(preferred){
-          if(!selection.project)selection.project=preferred.path
-          setData({...result,selected:preferred})
-          return
-        }
-      }
-      setData(result)
-    }).catch(e=>{if(live){setData(undefined);setError(messageOf(e))}})
+    loadProjectContext(session,cwd).then(next=>{if(live)setContext(next)})
+      .catch(e=>{if(live){setContext(undefined);setError(messageOf(e))}})
     return ()=>{live=false}
-  },[cwd,session,reload,view,selection])
-  const projects=data?.projects??[]
-  const active=projects.find(p=>p.path===projectPath) ?? data?.selected ?? (projects.length===1?projects[0]:undefined)
+  },[cwd,session,reload])
+  const projects=context?.projects??[]
+  // Only a ready context names a project. `missing`/`moved` keep the remembered
+  // path and are never replaced by another project, not even a same-named one.
+  const active=context?.status==='ready'?(context.project ?? projects.find(p=>p.path===context.projectPath)):undefined
+  const remembered=context?.rememberedPath??''
+  const lost=context?.status==='missing'||context?.status==='moved'
+  const warnings=projectContextWarnings(context)
+  /**
+   * Change the project through the Host, then reset what belonged to the old one.
+   *
+   * The order matters: the new context arrives before this panel drops the old
+   * board, sheet and reference, and a failed write leaves the previous project
+   * in place (§4.1, §4.2).
+   */
+  const change=useCallback(async(ask:()=>Promise<ProjectContextView>)=>{
+    setBusy(true);setError('')
+    try{
+      const next=await ask()
+      Object.assign(selection,{project:next.projectPath,board:undefined,sheet:undefined,reference:undefined,kind:undefined})
+      // A pending rail tool (3D, schematic) survives the pick that satisfied it;
+      // anything else targeted the previous project and must not be replayed.
+      if(active || !request?.designTool)setRequest(undefined)
+      setContext(next)
+    }catch(e){setError(messageOf(e))}
+    finally{setBusy(false)}
+  },[selection,active,request])
+  // A restored or switched binding still owns the transient cache: a board path
+  // from the previous project must not travel with the new one (§4.2).
   useEffect(()=>{
-    if(!data || !nav || nav.view!==view || !validRequest(nav) || !nav.requestId || lastNav.current===nav.requestId)return
+    if(!active || selection.project===active.path)return
+    Object.assign(selection,{project:active.path,board:undefined,sheet:undefined,reference:undefined,kind:undefined})
+  },[active?.path,selection])
+  useEffect(()=>{
+    if(!active || !nav || nav.view!==view || !validRequest(nav) || !nav.requestId || lastNav.current===nav.requestId)return
+    // A request naming another project cannot switch it: only the selector does
+    // that (§7). Until a project is ready the request stays pending, so a user
+    // selection right after it still lands.
+    if(nav.project && !matches(active.path,nav.project)){lastNav.current=nav.requestId;setError(t('workbench.thatRequestBelongsToAnotherProject'));return}
     lastNav.current=nav.requestId
-    let candidates=data.projects??[]
-    if(nav.project) candidates=candidates.filter(p=>matches(p.path,nav.project!))
-    if(nav.path) candidates=candidates.filter(p=>{
-      const files=filesOf(p)
-      return [...files.boards,...files.sheets].some(f=>matches(f.path,nav.path!))
-    })
-    if(nav.path || nav.project){
+    if(nav.path){
+      const {boards,sheets}=filesOf(active)
+      const candidates=[...boards,...sheets].filter(f=>matches(f.path,nav.path!))
       if(candidates.length!==1){
         setError(t(candidates.length?'common.multipleProjectsMatchSpecifyThe':'common.theSpecifiedFileOrProject'));return
       }
-      setProjectPath(candidates[0]!.path)
     }
     setError('');setRequest(nav)
-  },[data,nav,view])
-  return <section className="ew" aria-label={t(pages[view].title)} data-view={view}><style>{styles}</style><header className="ew-head">
-    {projects.length>1 ? <select aria-label={t('workbench.currentProject')} value={active?.path??''} onChange={e=>{if(active || !request?.designTool)setRequest(undefined);setError('');setProjectPath(e.target.value);Object.assign(selection,{project:e.target.value,board:undefined,sheet:undefined,reference:undefined,kind:undefined})}}>
+  },[active,nav,view])
+  const status=context?.status
+  const notice=active===undefined?bodyText(status,!!context,error,remembered):undefined
+  return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}><style>{styles}</style><header className="ew-head">
+    {lost ? <span data-state={status} title={remembered}>{basenameOf(remembered)||t('workbench.currentProject')}</span>
+      : projects.length>1 ? <select aria-label={t('workbench.currentProject')} value={active?.path??''} onChange={e=>{void change(()=>selectProject(session,e.target.value,cwd))}}>
       <option value="" disabled>{t('workbench.selectAProject')}</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name} · {p.path}</option>)}</select> :
       <span title={active?.path}>{active?.name??basename(cwd)}</span>}
+    {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
     <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button></header>
     {error && <p role="alert">{error}</p>}
-    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={data?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :
-      <p role="status">{!data&&!error?t('workbench.lookingForKicadProjects'):projects.length?t('workbench.selectAProjectToView'):t('workbench.noKicadProjectIsAvailable')}</p>}
+    {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
+    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :
+      notice!==undefined && <p role="status">{notice}</p>}
   </section>
+}
+
+/**
+ * What the panel says when no project is active.
+ *
+ * Each status names its own cause; only `unavailable` blames the environment,
+ * and only `missing`/`moved` mention the path that was kept. `undefined` means
+ * the failure is already on screen as an alert.
+ */
+function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,error:string,remembered:string){
+  if(!loaded) return error === '' ? t('workbench.lookingForKicadProjects') : undefined
+  switch(status){
+    case 'missing': return t('workbench.theProjectIsNoLongerInThisWorkspace')
+    case 'moved': return t('workbench.theProjectHasMovedOrBeenRenamed')
+    case 'ambiguous': return t('workbench.selectAProjectToView')
+    case 'unavailable': return t('workbench.theProjectListCouldNotBeRead')
+    case 'none': return t('workbench.noKicadProjectIsAvailable')
+    default: return remembered === '' ? t('workbench.selectAProjectToView') : t('workbench.theProjectIsNoLongerInThisWorkspace')
+  }
 }
 
 function Project({project,cwd,session,view,selection,request,open,draft}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {

@@ -78,6 +78,16 @@ export function apply(ctx:Client) {
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
     if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
   }
+  /**
+   * Runtime cache of what each Session is currently *viewing* — board, sheet,
+   * reference, design mode — so switching tabs and pages does not reset it.
+   *
+   * It is deliberately not the source of truth for the project (§8.1): the
+   * project binding lives in the Session log and the workspace preference, and
+   * the Host resolves it on every mount. This map is keyed by the Session
+   * binding object, which a restart replaces, so a restored Session starts
+   * empty and the Host's binding is what fills it — never a stale path.
+   */
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
     const binding = ctx.sessions.binding(session)
@@ -85,6 +95,13 @@ export function apply(ctx:Client) {
     if (!selection) { selection = {}; selections.set(binding, selection) }
     return selection
   }
+  /**
+   * Open a page for a rail tool.
+   *
+   * The cached project and file ride along as a *hint* for which tab content to
+   * show; the page re-resolves the project with the Host before it renders
+   * anything, and refuses a hint that names another project (§7).
+   */
   function activateTool(session:string,tool:RailTool) {
     const selected=selectionFor(session)
     const view=tool==='review'||tool==='manufacture'||tool==='mechanical'||tool==='orders'?tool:'design'

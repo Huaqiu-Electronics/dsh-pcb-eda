@@ -15,6 +15,10 @@ import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
 import { Readable } from 'node:stream'
 import { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuExternally, openHuaqiuOrders } from './orders/host.ts'
 import { attachmentDisposition, isDownloadableUrl } from './orders/download.ts'
+import {
+  PROJECT_CONTEXT_LOCATE_ROUTE, PROJECT_CONTEXT_ROUTE, PROJECT_CONTEXT_SELECT_ROUTE,
+  closeContext as closeProjectContext, locateProjectContext, readProjectContext, selectProjectContext,
+} from './context/host.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -314,4 +318,83 @@ export function apply(ctx) {
       }
     },
   }), 'huaqiu order files'))
+  // Which KiCad project this Session is on. The panel asks; the Host answers
+  // from the Session's own binding, the workspace's last-active default, and
+  // the existing discovery — in that order. Nothing here is cached in the
+  // renderer, and a project that no longer resolves is reported, never replaced.
+  registerProjectContext(ctx)
+}
+
+/**
+ * The project-context surface: read, explicit selection, and Locate.
+ *
+ * Three exact routes rather than one prefix: each answers a different verb, and
+ * an exact path cannot be shadowed by a vendor or a static handler.
+ */
+function registerProjectContext(ctx) {
+  const json = (res, status, body) => {
+    if (res.destroyed) return
+    res.statusCode = status
+    res.setHeader('Content-Type','application/json; charset=utf-8')
+    res.setHeader('Cache-Control','no-store')
+    res.end(JSON.stringify(body))
+  }
+  const failure = (res, error) => json(res, typeof error?.status === 'number' ? error.status : 500,
+    {error:error instanceof Error ? error.message : String(error), code:error?.code})
+  const readBody = async req => {
+    req.setEncoding('utf8')
+    let body = ''
+    for await (const chunk of req) {
+      body += chunk
+      if (body.length > 8192) throw Object.assign(new Error(t('mfg.requestTooLarge')), { status: 413 })
+    }
+    return body === '' ? {} : JSON.parse(body)
+  }
+  // Loopback only, like the hardware routes: these paths write a Session's
+  // project binding, so a page on another origin must not be able to post one.
+  const trusted = req => {
+    const host = String(req.headers.host ?? '')
+    if (!/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return false
+    const origin = req.headers.origin
+    return origin === undefined || /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(String(origin))
+  }
+  ctx.effect(() => () => { void closeProjectContext(ctx) }, 'engineering project context')
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:PROJECT_CONTEXT_ROUTE, async handler(req,res) {
+      if (!trusted(req)) { res.writeHead(403); res.end(); return }
+      if (req.method !== 'GET') { res.writeHead(405, {allow:'GET'}); res.end(); return }
+      try {
+        const url = new URL(req.url ?? '/', 'http://dsh.internal')
+        res.setHeader('Cache-Control','no-store')
+        json(res, 200, await readProjectContext(ctx, {
+          sessionId:url.searchParams.get('session'),
+          cwdHint:url.searchParams.get('cwd'),
+        }))
+      } catch(error) { failure(res, error) }
+    },
+  }), 'engineering project context'))
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:PROJECT_CONTEXT_SELECT_ROUTE, async handler(req,res) {
+      if (!trusted(req)) { res.writeHead(403); res.end(); return }
+      if (req.method !== 'POST') { res.writeHead(405, {allow:'POST'}); res.end(); return }
+      try {
+        const asked = await readBody(req)
+        json(res, 200, await selectProjectContext(ctx, {
+          sessionId:asked?.session, projectPath:asked?.projectPath, cwdHint:asked?.cwd,
+        }))
+      } catch(error) { failure(res, error) }
+    },
+  }), 'engineering project selection'))
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:PROJECT_CONTEXT_LOCATE_ROUTE, async handler(req,res) {
+      if (!trusted(req)) { res.writeHead(403); res.end(); return }
+      if (req.method !== 'POST') { res.writeHead(405, {allow:'POST'}); res.end(); return }
+      try {
+        const asked = await readBody(req)
+        json(res, 200, await locateProjectContext(ctx, {
+          sessionId:asked?.session, cwdHint:asked?.cwd,
+        }))
+      } catch(error) { failure(res, error) }
+    },
+  }), 'engineering project locate'))
 }
