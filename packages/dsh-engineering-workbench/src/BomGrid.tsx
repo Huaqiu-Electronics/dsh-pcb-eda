@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { ProcurementStatus, rowState, statusLabel, type BomRowState } from './bom-contract'
+import { ProcurementStatus, rowState, searchedMatch, statusLabel, type BomRowState } from './bom-contract'
 import { intlLocale, t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { AddPartForm, EditPartDialog, SearchPartDialog } from './BomDialogs'
@@ -26,7 +26,8 @@ interface Props {
   matches: MatchTable
   reference: string
   quantity: number
-  busy: boolean
+  /** Key of the row a price sweep is matching right now, if any. */
+  matching?: string
   editable: boolean
   summary: ReturnType<typeof basket>
   select: (ref: string) => void
@@ -47,7 +48,7 @@ function Details({ fields }: { fields: readonly (readonly [string, ReactNode])[]
   </dl>
 }
 
-export function BomGrid({ rows, matches, reference, quantity, busy, editable, summary, select, choose, nominate, edit, add }: Props) {
+export function BomGrid({ rows, matches, reference, quantity, matching, editable, summary, select, choose, nominate, edit, add }: Props) {
   useLocale()
   const number = new Intl.NumberFormat(intlLocale())
   const money = new Intl.NumberFormat(intlLocale(), {
@@ -115,14 +116,15 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
               const price = summary.priceFor(chosen) ?? preview?.price
               const state: BomRowState = rowState({
                 dnp: row.dnp, error: match?.error, selected: !!chosen, needsConfirmation: match?.needsConfirmation,
-                quoted: !!(chosen && summary.priceFor(chosen)), hasCandidate: !!candidate, searched: !!match, busy,
+                quoted: !!(chosen && summary.priceFor(chosen)), hasCandidate: !!candidate, searched: searchedMatch(match),
+                busy: matching === key,
               })
               const status = statusLabel(state)
               const selected = !row.manual && boardReferences(row).some(ref => ref.toUpperCase() === reference.toUpperCase())
               const model = modelOf(row)
               const mpn = originalMpn(row)
 
-              return <tr key={key} data-selected={selected} data-bom-row>
+              return <tr key={key} data-selected={selected} data-matching={matching === key || undefined} data-bom-row>
                 <td>
                   <div className="ew-bom-cell-head">
                     {row.manual ? <strong className="ew-bom-clip" title={refs}>{refs}</strong> :

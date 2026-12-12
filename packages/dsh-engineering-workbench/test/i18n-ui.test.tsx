@@ -14,7 +14,7 @@ const matches = { R1: { candidates: [], selected: {
   offers: [{ stock: 10, priceBreaks: [{ breakMin: 1, prices: { rmb: 1 } }] }],
 } } }
 const props = {
-  rows: [row], matches, reference: '', quantity: 5, busy: false, editable: false,
+  rows: [row], matches, reference: '', quantity: 5, editable: false,
   summary: basket([row], matches, 5), select: () => {}, choose: () => {}, nominate: () => {}, edit: () => {},
 }
 

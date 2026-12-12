@@ -10,6 +10,13 @@ export const bomStyles = `
 .ew-manufacture[data-manufacturing-tab=BOM] .ew-prices div {padding:1px 12px}
 .ew-manufacture[data-manufacturing-tab=BOM] .ew-prices div+div {border-inline-start:1px solid var(--bom-line)}
 .ew-bom-grid {min-width:0;min-height:155px;flex:1;display:flex;flex-direction:column;border-top:1px solid var(--bom-line)}
+.ew-query-progress {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;font-size:12px;color:var(--bom-label)}
+.ew-query-progress progress {flex:none;width:72px;height:6px;appearance:none;border:0;border-radius:3px;overflow:hidden;
+  background:color-mix(in srgb,var(--bom-green) 16%,transparent)}
+.ew-query-progress progress::-webkit-progress-bar {background:color-mix(in srgb,var(--bom-green) 16%,transparent)}
+.ew-query-progress progress::-webkit-progress-value {background:var(--bom-green);border-radius:3px;transition:inline-size .2s ease}
+.ew-query-progress progress::-moz-progress-bar {background:var(--bom-green);border-radius:3px}
+.ew-query-progress-row {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ew-bom-bar {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;padding:0 10px}
 .ew-bom-filters,.ew-bom-search {display:flex;align-items:center;gap:6px;min-width:0}
 .ew-bom-filters {flex-wrap:wrap;gap:2px}
@@ -51,6 +58,8 @@ export const bomStyles = `
 .ew-bom-table tr[data-bom-row] td:nth-child(n+3) {background:color-mix(in srgb,var(--bom-green) 4%,transparent)}
 .ew .ew-bom-table tr[data-bom-row]:hover {background:color-mix(in srgb,currentColor 5%,transparent)}
 .ew .ew-bom-table tr[data-selected=true] {background:color-mix(in srgb,#769f87 26%,var(--bom-surface));box-shadow:inset 3px 0 #c58c60}
+.ew .ew-bom-table tr[data-matching] {background:color-mix(in srgb,var(--bom-green) 10%,var(--bom-surface))}
+.ew .ew-bom-table tr[data-matching] td:first-child {box-shadow:inset 3px 0 var(--bom-green)}
 .ew-bom-details {display:grid;gap:2px;margin:0;min-width:0}
 .ew-bom-details > div {display:flex;align-items:baseline;gap:4px;min-width:0}
 .ew-bom-details dt {flex:none;white-space:nowrap;color:var(--bom-label)}

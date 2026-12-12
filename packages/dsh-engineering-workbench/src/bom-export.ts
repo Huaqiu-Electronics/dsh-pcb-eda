@@ -1,5 +1,5 @@
 import { demandFor, descriptionOf, modelOf, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
-import { BOM_HEADERS, csvStatus, rowState } from './bom-contract'
+import { BOM_HEADERS, csvStatus, rowState, searchedMatch } from './bom-contract'
 import { t } from './i18n'
 import { basket, identity, type MatchTable } from './procurement'
 
@@ -25,7 +25,7 @@ export function bomCsv(rows:readonly BomLine[],matches:MatchTable,quantity:numbe
     const first=!!id && !counted.has(id)
     if(id)counted.add(id)
     const state=rowState({dnp:row.dnp,error:match?.error,selected:!!part,quoted:!!price,
-      hasCandidate:!!match?.candidates.length,searched:!!match,busy:false})
+      hasCandidate:!!match?.candidates.length,searched:searchedMatch(match),busy:false})
     const status=csvStatus(state)
     const searchNotes=[match?.error,row.dnp?t('bom.notAssembled'):''].filter(Boolean).join(' · ')
     table.push([referencesLabel(row),modelOf(row),row.footprint,originalMpn(row),row.quantity,quantity,demandFor(row,quantity),status,

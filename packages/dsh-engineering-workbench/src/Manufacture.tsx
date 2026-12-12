@@ -4,7 +4,7 @@ import { useLocale } from './use-locale'
 import { BomGrid } from './BomGrid'
 import { FabricationFiles } from './FabricationFiles'
 import { bomCsv, downloadBom } from './bom-export'
-import { boardReferences, originalMpn, rowKey, type BomLine } from './bom-rows'
+import { boardReferences, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
 import { basket, bestOffer, manufacturingRequest, type Candidate, type MatchTable } from './procurement'
 import type { BomPayload } from './bom/payload'
 import { toView, type BomViewRow } from './bom/view'
@@ -36,6 +36,15 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const [saving,setSaving] = useState(false)
   const [quotes,setQuotes] = useState({pcb:UNQUOTED,smt:UNQUOTED})
   const [queried,setQueried] = useState(false)
+  /**
+   * The row the sweep is on, and how many rows it will visit.
+   *
+   * The search runs one row at a time because each answer bumps the revision the
+   * next request is checked against. That makes the sweep observable: the panel can
+   * name the row in flight and count its place in the queue instead of showing one
+   * opaque "matching" state over every unquoted row at once.
+   */
+  const [progress,setProgress] = useState<{done:number;total:number;key:string;refs:string}>()
 
   const view = useMemo(() => payload===undefined ? undefined : toView(payload.document,payload.groups), [payload])
   const rows = view?.lines ?? []
@@ -141,20 +150,26 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   async function queryPrices() {
     if (view===undefined || payload===undefined) return
     const signal = new AbortController().signal
+    const targets:{id:string;key:string;refs:string}[] = []
+    for (const entry of view.rows) {
+      const item = entry.item
+      if (entry.row.dnp || item===undefined) continue
+      if (item.purchase!==null && item.needsConfirmation!==true) continue
+      targets.push({id:item.procurementItemId,key:entry.key,refs:referencesLabel(entry.row)})
+    }
     setBusy(true); setQueried(true); setMessage('')
     try {
       let current = payload
-      for (const entry of view.rows) {
-        if (entry.row.dnp || entry.item===undefined) continue
-        if (entry.item.purchase!==null && entry.item.needsConfirmation!==true) continue
+      for (const [done,target] of targets.entries()) {
+        setProgress({done,total:targets.length,key:target.key,refs:target.refs})
         const answer = await searchBomItem(
           {session,cwd,baseRevision:current.document.revision},
-          entry.item.procurementItemId,
+          target.id,
           signal,
         )
         if (answer.payload!==undefined) { current = answer.payload; adopt(answer.payload) }
       }
-    } catch (error) { fail(error) } finally { setBusy(false) }
+    } catch (error) { fail(error) } finally { setBusy(false); setProgress(undefined) }
   }
 
   function add(row:BomLine) {
@@ -203,8 +218,15 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         void apply([{kind:'setAssemblyQty',value:n}])
         setQueried(false); setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
       }
-    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
-      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button></header>
+    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || !rows.length && !board}>{t('mfg.queryHuaqiuPrices')}</button>
+      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button>
+      {progress && <span className="ew-query-progress" role="status">
+        {/* Decorative: the sentence beside it says the same thing, once. */}
+        <progress max={progress.total} value={progress.done} aria-hidden="true"/>
+        <span className="ew-query-progress-row" title={progress.refs}>
+          {t('mfg.matchingProgress',{refs:progress.refs,current:progress.done+1,total:progress.total})}
+        </span>
+      </span>}</header>
     <dl className="ew-prices" aria-label={t('mfg.quotesForThisBatch')}>
       <div><dt>{t('mfg.bomPurchase')}</dt><dd>{total}</dd>{summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}</div>
       <div><dt>{t('mfg.barePcb')}</dt><dd>{quotes.pcb}</dd></div><div><dt>{t('mfg.smtAssembly')}</dt><dd>{quotes.smt}</dd></div>
@@ -217,7 +239,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>
         {view!==undefined && view.pendingConfirmation>0 && <span role="status">{view.pendingConfirmation} {t('mfg.bomPendingConfirm')}</span>}
       </div>
-      <BomGrid rows={rows} matches={matches} quantity={quantity} reference={reference} busy={busy} summary={summary}
+      <BomGrid rows={rows} matches={matches} quantity={quantity} reference={reference} matching={progress?.key} summary={summary}
         select={select} editable={editable} add={editable ? add : undefined}
         choose={(key,part)=>choose(view?.rows.find(entry=>entry.key===key),part)}
         nominate={(key,part,results)=>nominate(view?.rows.find(entry=>entry.key===key),part,results)}

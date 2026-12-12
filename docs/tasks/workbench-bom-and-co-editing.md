@@ -615,6 +615,7 @@ Required:
 - Reflect agent changes in the same grid without reopening the panel.
 - Keep manual components editable.
 - Show order-preparation validation errors against the affected designators (board positions only; procurement never blocks).
+- While a price query runs, name the BOM row being matched and count it (`3/12`), and mark that one row `Matching` — the queue behind it is unsearched, not `NoMatch`.
 
 Do not introduce a separate agent activity center, elaborate approval workflow, or new BOM screen.
 

@@ -93,6 +93,19 @@ export function csvStatus(state: BomRowState): ProcurementStatus {
 }
 
 /**
+ * Whether a row has actually been searched.
+ *
+ * `matches` carries an entry for every row that has a procurement item, so
+ * `match !== undefined` means "purchasable", not "searched". An answer exists only
+ * when the search returned candidates or failed. Treating the mere presence of an
+ * entry as a search made every unsearched row claim `NoMatch` and left `Matching`
+ * unreachable for the row actually in flight.
+ */
+export function searchedMatch(match: { readonly candidates: readonly unknown[]; readonly error?: string } | undefined): boolean {
+  return match !== undefined && (match.candidates.length > 0 || match.error !== undefined)
+}
+
+/**
  * The one place that decides a row's procurement state.
  *
  * `needsConfirmation` outranks `selected`: a part recorded but not confirmed is a
@@ -112,11 +125,14 @@ export function rowState(input: {
 }): BomRowState {
   if (input.dnp) return 'NotAssembled'
   if (input.error) return 'SearchFailed'
+  // The row in flight outranks a state it is about to replace: a sweep only visits
+  // rows without a confirmed purchase, so nothing settled is ever overwritten here.
+  if (input.busy) return 'Matching'
   if (input.selected) {
     if (input.needsConfirmation === true) return ProcurementStatus.PendingConfirmation
     return input.quoted ? ProcurementStatus.Quoted : ProcurementStatus.Matched
   }
   if (input.hasCandidate) return ProcurementStatus.PendingConfirmation
   if (input.searched) return ProcurementStatus.NoMatch
-  return input.busy ? 'Matching' : ProcurementStatus.Unquoted
+  return ProcurementStatus.Unquoted
 }

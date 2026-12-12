@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react'
+import { act,cleanup,fireEvent,render,screen,waitFor,within } from '@testing-library/react'
 import { afterEach,expect,it,vi } from 'vitest'
 import { Manufacture } from '../src/Manufacture'
 import { FabricationFiles } from '../src/FabricationFiles'
@@ -41,7 +41,7 @@ const payloadOf=(input:BomDocument):BomPayload=>{
  * what a revision check or a grouping rebuild does, which is exactly what these
  * tests exist to catch.
  */
-function fakeHost(initial:BomDocument){
+function fakeHost(initial:BomDocument, gate?:{search?:()=>Promise<void>}){
   let document=initial
   let minted=0
   const candidates:CandidateRecord[]=[{
@@ -77,6 +77,7 @@ function fakeHost(initial:BomDocument){
         return reply()
       }
       case 'search': {
+        if(gate?.search!==undefined) await gate.search()
         document=applyOperations(document,[{kind:'setCandidates',procurementItemId:body.procurementItemId as string,candidates}],context)
         const answer=payloadOf(document);document=answer.document
         return Response.json({candidates,payload:answer})
@@ -179,6 +180,39 @@ it('applies a manual part and an assembly quantity as operations, and shows no c
   await screen.findByText('BOM-1')
   const row=screen.getByText('BOM-1').closest('tr')!
   expect(within(row).getAllByRole('cell')[3]?.textContent).toBe('每套2套数7总量14')
+})
+
+it('names the row a price sweep is matching and counts its place in the queue',async()=>{
+  const gates:(()=>void)[]=[]
+  fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]),{
+    search:()=>new Promise<void>(resolve=>{gates.push(resolve)}),
+  })
+  render(<Manufacture {...props} tab="BOM"/>)
+  await screen.findByText('10k')
+  fireEvent.click(screen.getByRole('button',{name:'查询华秋价格'}))
+
+  // The row in flight is named and counted, and only that row claims to be
+  // matching: the queue behind it has not been searched yet.
+  await screen.findByText('正在匹配 R1（第 1/2 项）')
+  const first=screen.getByText('R1').closest('tr')!
+  const second=screen.getByText('U2').closest('tr')!
+  expect(first.getAttribute('data-matching')).toBe('true')
+  expect(second.getAttribute('data-matching')).toBeNull()
+  expect(within(first).getByText('匹配中')).toBeTruthy()
+  expect(within(second).getByText('未报价')).toBeTruthy()
+  expect(document.querySelector('progress')).toHaveProperty('value',0)
+
+  await act(async()=>{gates.shift()?.()})
+  await screen.findByText('正在匹配 U2（第 2/2 项）')
+  expect(screen.getByText('U2').closest('tr')?.getAttribute('data-matching')).toBe('true')
+  expect(screen.getByText('R1').closest('tr')?.getAttribute('data-matching')).toBeNull()
+
+  // The sweep ends by itself: no leftover row claims to be matching, and the
+  // progress strip is gone rather than sitting at its last value.
+  await act(async()=>{gates.shift()?.()})
+  await waitFor(()=>expect(screen.queryByText(/正在匹配/)).toBeNull())
+  expect(document.querySelector('[data-matching]')).toBeNull()
+  expect(screen.getByText('R1').closest('tr')?.getAttribute('data-matching')).toBeNull()
 })
 
 it('hands the order over to the order tab, which owns placing it',async()=>{
