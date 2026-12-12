@@ -7,7 +7,7 @@
  * the destination looked like at that moment, and the assertions are about the
  * recovery behaviour rather than the raw error.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -165,7 +165,9 @@ describe('promoteInstallation', () => {
     const fs = faultyFs((attempt, source) => {
       if (source !== staging) return undefined
       if (attempt === 1) {
-        void mkdir(final, { recursive: true })
+        // Synchronous on purpose: the directory has to exist before promotion
+        // reacts to the failure, or the test races its own fixture.
+        mkdirSync(final, { recursive: true })
         return 'EPERM'
       }
       return 'EPERM'

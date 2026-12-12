@@ -19,6 +19,7 @@ import {
   candidateRoots, probeInstallation, validateCandidates,
   type DiscoveryInternals, type ToolDiscovery,
 } from './discovery.js'
+import type { NativeToolRegistry } from '@huaqiu/dsh-plugin-utils'
 import { ToolchainInstaller, type InstallJobSnapshot, type InstallOutcome } from './install.js'
 import { fetchManifest, MANIFEST_URL, type ManifestEntry, type ManifestFailure, type ToolchainManifest } from './manifest.js'
 import {
@@ -155,6 +156,16 @@ export interface ToolchainManagerOptions {
   /** Watch the handoff directory for a request delivered to an already-running DSH. */
   readonly watchSetupRequest?: boolean
   readonly now?: () => number
+  /**
+   * Native tools the Desktop package stages beside `app.asar`.
+   *
+   * Used for exactly one thing here: the packaged `7za.exe` that unpacks the
+   * vendor archives (the built-in reader is the fallback). Absent on DSH Server
+   * and DSH Web, where nothing is packaged and nothing should be guessed.
+   */
+  readonly nativeTools?: () => NativeToolRegistry | undefined
+  /** Report a degraded installation path; defaults to `console.warn`. */
+  readonly warn?: (message: string) => void
 }
 
 /** Version probes cost a process; cache them briefly per executable. */
@@ -224,6 +235,8 @@ export class ToolchainManager {
       root: this.managedRoot,
       ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       now: this.now,
+      ...(options.warn === undefined ? {} : { warn: options.warn }),
+      ...(options.nativeTools === undefined ? {} : { resolveExtractor: () => this.extractorPath() }),
     })
     this.setupRequests = new SetupRequestSource({
       path: options.setupRequestPath ?? setupRequestPath(this.env, this.home),
@@ -246,6 +259,27 @@ export class ToolchainManager {
   /** The per-user root this capability installs into, for diagnostics. */
   get toolchainRoot(): string {
     return this.managedRoot
+  }
+
+  /**
+   * Path of the packaged `7za.exe`, when this deployment has one.
+   *
+   * Resolved per extraction rather than at mount: the Desktop Host publishes the
+   * registry before this row, but a test host never does, and a missing tool must
+   * stay a normal state instead of a startup failure.
+   * @returns the executable path, or `undefined` for the built-in reader.
+   */
+  private async extractorPath(): Promise<string | undefined> {
+    let registry: NativeToolRegistry | undefined
+    try {
+      registry = this.options.nativeTools?.()
+    } catch {
+      return undefined
+    }
+    if (registry === undefined) return undefined
+    const descriptor = await registry.resolve('7za')
+    const path = descriptor?.executablePath
+    return typeof path === 'string' && path !== '' ? path : undefined
   }
 
   /** Probe one executable, memoised briefly; an install invalidates it. */

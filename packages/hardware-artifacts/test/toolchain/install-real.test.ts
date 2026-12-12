@@ -16,6 +16,12 @@
  *
  * The archives are fixtures, never committed. Every scratch root is tracked and
  * removed, whatever the outcome: a failed case here leaves gigabytes behind.
+ *
+ * A second pass runs the same archives through the packaged `7za.exe` when
+ * `HUAQIU_7ZA_EXE` names one. That is the extraction path a Windows Desktop
+ * actually takes (`7-Zip` first, this reader as the fallback), and it is the only
+ * way to see the difference: the KiCad archive is ZIP64 with ~99k entries, 83548
+ * of them LZMA-in-ZIP, which is exactly where a foreign extractor earns its keep.
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
@@ -71,6 +77,9 @@ function localFetch(target: Target, size: number): typeof fetch {
   )) as unknown as typeof fetch
 }
 
+/** The packaged extractor to prefer, when the environment points at one. */
+const sevenZip = process.env.HUAQIU_7ZA_EXE ?? ''
+
 const cases = targets()
 const scratchRoots: string[] = []
 
@@ -81,14 +90,24 @@ async function scratchRoot(): Promise<string> {
 }
 
 /** One install through every stage, with the manager's own validation. */
-async function install(target: Target, root: string, fetchImpl: typeof fetch): Promise<{
+async function install(
+  target: Target,
+  root: string,
+  fetchImpl: typeof fetch,
+  extractor?: string,
+): Promise<{
   readonly installer: ToolchainInstaller
   readonly phases: InstallPhase[]
   readonly outcome: Awaited<ReturnType<ToolchainInstaller['start']>['done']>
 }> {
   const identity = await stat(target.path)
   const sha256 = await digest(target.path)
-  const installer = new ToolchainInstaller({ root, idleTimeoutMs: 60_000, fetchImpl })
+  const installer = new ToolchainInstaller({
+    root,
+    idleTimeoutMs: 60_000,
+    fetchImpl,
+    ...(extractor === undefined ? {} : { resolveExtractor: async () => extractor }),
+  })
   const entry = {
     version: target.version,
     platform: 'win',
@@ -160,6 +179,23 @@ describe.skipIf(cases.length === 0)('real archive install', () => {
     }
     for (const target of cases) {
       expect(existsSync(join(root, target.tool, target.version))).toBe(true)
+    }
+  }, 1_800_000)
+
+  it.skipIf(sevenZip === '' || !existsSync(sevenZip))('installs every archive through the packaged 7za', async () => {
+    for (const target of cases) {
+      const root = await scratchRoot()
+      const size = (await stat(target.path)).size
+      const started = Date.now()
+      const { outcome, phases } = await install(target, root, localFetch(target, size), sevenZip)
+      const elapsed = Date.now() - started
+      expect({ code: outcome.errorCode, message: outcome.error }).toEqual({ code: undefined, message: undefined })
+      expect(outcome.ok).toBe(true)
+      const executable = target.tool === 'kicad' ? join('bin', 'kicad-cli.exe') : 'solidcraft.exe'
+      expect(existsSync(join(outcome.installPath as string, executable))).toBe(true)
+      expect(phases).toContain('extract')
+      // Recorded so a slow extractor is visible, not merely passing.
+      console.log(`${target.tool} ${target.version}: ${(elapsed / 1000).toFixed(1)} s end to end via 7za`)
     }
   }, 1_800_000)
 

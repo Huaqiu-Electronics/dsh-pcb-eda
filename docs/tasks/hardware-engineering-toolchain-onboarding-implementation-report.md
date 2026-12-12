@@ -16,7 +16,8 @@ Host (`@huaqiu/hardware-artifacts`):
 |---|---|
 | `src/toolchain/resolve.ts` | **The only** path parser/validator (§10.5 forbids a second one) |
 | `src/toolchain/manifest.ts` | `agent-toolchains.json` fetch + schema/entry validation |
-| `src/toolchain/zip.ts` | Streaming ZIP reader (EOCD scan, ZIP64, stored/deflate/LZMA, safety, limits) |
+| `src/toolchain/sevenzip.ts` | Primary extractor on Windows: drives the packaged `7za.exe`, strips the wrapper with one rename (§4.10) |
+| `src/toolchain/zip.ts` | Streaming ZIP reader (EOCD scan, ZIP64, stored/deflate/LZMA, safety, limits) — the fallback |
 | `src/toolchain/lzma.ts` | LZMA1 decoder for method 14 (8 of 10 of the real KiCad entries) |
 | `src/toolchain/install.ts` | Download → verify → extract → layout → promote → validate, as a polled job |
 | `src/toolchain/discovery.ts` | Bounded candidate roots, probing, deterministic ranking |
@@ -103,9 +104,9 @@ under `C:\hardware-toolchains`.
 
 | Package | Command | Result |
 |---|---|---|
-| `hardware-artifacts` | `pnpm --filter @huaqiu/hardware-artifacts exec vitest run` | **148 passed** (8 files; baseline before this pass was 110) |
+| `hardware-artifacts` | `pnpm --filter @huaqiu/hardware-artifacts exec vitest run` | **152 passed**, 4 skipped (12 files; the skips are the opt-in real-archive and speed tests) |
 | `hardware-artifacts` | `… exec tsc --noEmit -p tsconfig.json` | clean |
-| `dsh-hardware-ui` | `pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run` | **133 passed** (13 files) |
+| `dsh-hardware-ui` | `pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run` | **298 passed** (25 files) |
 | `dsh-hardware-ui` | `… exec tsc --noEmit -p tsconfig.json` | clean |
 
 New coverage: `test/toolchain/decode.test.ts` (LZMA fixtures byte-for-byte, ZIP central
@@ -122,12 +123,13 @@ regression of §4.5.3).
 
 | Archive | Result |
 |---|---|
-| `kicad-huaqiu-10.0.7-2-x86_64.zip` (836.9 MB, 99 460 entries, ZIP64, 83 548 LZMA) | **passed** — checksum → extract (all entries) → layout → promote → resolve, 353 s |
-| `solidcraft-0.49.1-windows-x64-portable.zip` (214 MB, 7 deflate entries) | **passed** — same pipeline, 3.5 s |
+| `kicad-huaqiu-10.0.7-2-x86_64.zip` (836.9 MB, 99 460 entries, ZIP64, 83 548 LZMA) | **passed** — checksum → extract (all entries) → layout → promote → resolve; 252.4 s through the packaged `7za.exe`, 442.4 s through the built-in reader (§4.10) |
+| `solidcraft-0.49.1-windows-x64-portable.zip` (214 MB, 7 deflate entries) | **passed** — same pipeline, 6.2 s |
 
 Checksum in this test is computed from the archive itself, so a mismatch would fail rather than
 pass silently. Entry-level decoding of the KiCad archive was independently verified byte-for-byte
-against the on-disk extraction (601 sampled entries, 0 mismatches) during the LZMA work.
+against the on-disk extraction (601 sampled entries, 0 mismatches) during the LZMA work. Both
+extractors produce the same 90 969 files from that archive.
 
 ### 4.3 Web profile, end to end
 
@@ -365,6 +367,106 @@ DOM tests grew to 9 (four for the wizard badge: configured, check-valid-before-s
 version while the Host is mid-flight, nothing usable; one for the picker scrim's alpha). Client suite:
 **156 passed**; `tsc` clean; `lib/` rebuilt.
 
+### 4.10 Extraction runs on the packaged 7-Zip, with the built-in reader as the fallback
+
+**Why a second extractor.** `zip.ts` is a hand-written streaming reader: it walks the ZIP64 central
+directory itself and decodes method 0 (store), 8 (deflate) and 14 (LZMA) in-process. That was the
+only option for a Server/Web Host, which cannot start a PE at all. A Desktop install, on the other
+hand, already ships `7za.exe` next to `gltfpack.exe` in `resources/native-tools/win32-x64/`, and that
+is the extractor everyone else uses on these vendor archives — the ones we did not create, and
+therefore the ones our reader is least entitled to be confident about. So on Windows the packaged
+7-Zip is now the primary path and the reader is the fallback.
+
+**Shape.** `toolchain/sevenzip.ts` is a sibling of `zip.ts`, with the same result contract
+(`{files, directories, bytes}`) so the installer does not care which one ran:
+
+- `extractZipWith7za` declines before spawning if the executable is missing or empty
+  (`code: 'unavailable'`), so "no tool" costs one `stat`, not a failed child process.
+- It extracts into `<target>.raw-<pid>-<timestamp>` with `x <archive> -o<scratch> -y -bsp1 -bso0`,
+  parses `NN%` out of `-bsp1` stdout and reports it monotonically (never backwards, so a re-printed
+  percentage cannot make the bar jump), and accepts both exit 0 and 1 — 7-Zip exits 1 on warnings
+  while still producing the full tree.
+- Vendor archives wrap everything in one directory, so the wrapper is stripped by a **single
+  `rename`** of `<scratch>/<prefix>` onto the staging path, not by moving 90 k files one at a time.
+  The declared tally then comes from the archive's own central directory, which keeps the progress
+  numbers honest even though 7-Zip only tells us about bytes.
+- A stalled child (no output for the stall window) is killed and reported as `'timed-out'`; an
+  aborted signal is `'cancelled'`; a scratch tree without the expected wrapper is `'layout'`.
+
+**Fallback, and what it is allowed to swallow.** `ToolchainInstaller` gained
+`resolveExtractor?: () => Promise<string | undefined>`; `ToolchainManager` answers it by asking
+`NativeToolRegistry` for `'7za'`. Anything other than a cancellation — unavailable executable,
+non-zero exit, stall, wrong layout — beeps once into the Host log and drops to `extractZip` after
+removing the half-written staging directory:
+
+```
+hardware-artifacts: 7za could not unpack KiCad 10.0.7 (7za exited 2: …); using the built-in ZIP reader
+```
+
+A cancellation is never downgraded to "try the slow one instead"; it propagates. On a Server/Web Host
+`resolveExtractor` is undefined and the reader runs directly, with no warning, because that is not a
+degradation.
+
+**Measured, on one machine, on the real KiCad archive** (877 603 208 bytes, 99 460 entries, 90 969
+files, 2.97 GiB expanded, ~83.5 k LZMA entries). `test/toolchain/extract-speed.test.ts` runs both
+extractors over the same archive back to back:
+
+| What ran | Time | Files |
+|---|---|---|
+| `extractZipWith7za` — extraction stage only | **251.1 s** | 90 969 |
+| `extractZip` — extraction stage only, same archive, same run | **356.1 s** | 90 969 |
+| `7za.exe x` typed at a shell, straight to disk (reference floor) | 232 s | — |
+| full install (checksum → extract → validate → promote), 7za | **252.4 s** (KiCad), **6.2 s** (SolidCraft) |
+| full install, built-in reader (control) | 442.4 s (KiCad) |
+
+**1.4×, not the 3.6× this report first claimed.** An earlier draft compared a 252 s run against a
+916 s run taken on a cold disk, on an archive that had just been written; re-measured on a warm cache
+with identical inputs the gap is 1.4×. Worth stating plainly why it is not larger: the bulk of this
+archive's bytes sit in a few thousand deflate streams inside one file, and both paths are bound by
+single-threaded inflate plus writing 2.97 GiB to the same disk. 7-Zip wins on start-up cost,
+per-entry overhead and on knowing the archive format cold — not on raw throughput. The obvious next
+lever is `-mmt=on` (not passed yet: extraction of a non-solid ZIP gains little, and it costs a
+re-measurement to prove either way).
+
+Reliability is the part that does not show up in a stopwatch: on the archives that matter, 7-Zip is
+the reference implementation rather than our transcription of the spec.
+
+**Evidence.** `sevenzip.test.ts` (5): wrapper strip via one rename with the declared tally
+`{files: 2, directories: 1, bytes: 5120}`, monotonic `[0, 100]` progress, no `.raw-*` residue; failed
+exit rejects and leaves no staging tree; stall vs cancel codes; missing executable `'unavailable'`;
+unexpected wrapper `'layout'`. `extractor-preference.test.ts` (3): the fast path is used and gets the
+prefix; a `7za exited 2: Data Error` fallback warns and still installs through the reader; `undefined`
+from `resolveExtractor` goes straight to the reader with no warning. `install-real.test.ts` and
+`extract-speed.test.ts` are opt-in (`HUAQIU_TOOLCHAIN_ZIP`, `HUAQIU_7ZA_EXE`) because they take
+minutes and need the vendor archives.
+
+**The tool itself is pinned and reproducible.** `apps/desktop/scripts/native-tools.mjs` pins
+`7z2606-extra.7z` by URL and SHA-256 (`396c180f…f5e104`), verifies it on first download, caches it
+outside the repo, unpacks it with `7z-wasm` (the shipped extractor cannot unpack itself before it
+exists), and stages only `x64/7za.exe` — 1 328 640 bytes — into `extraResources`, because a PE cannot
+be started from inside `app.asar`. 7za is required (staging fails loudly with the cache path if
+acquisition fails); gltfpack stays optional.
+
+**What the packaged Windows build proves, and what it does not.** A `--dir --unsigned` rebuild
+(`win-unpacked`, packaging run `2026-12-11T22-47-25.399Z-AVuKR8`, `success: true`, 507 s including the
+packaged-runtime smoke) carries:
+
+```
+resources/native-tools/win32-x64/  7za.exe  1 328 640 B   ("7-Zip (a) 26.06 (x64)")
+                                   Xiaoqiu.exe, gltfpack.exe, manifest.json { xiaoqiu, 7za, gltfpack }
+```
+
+That shipped binary, run with the exact flags `sevenzip.ts` passes (`x … -y -bsp1 -bso0`), extracts
+the real `solidcraft-0.49.1` archive in 3 s — one wrapper directory, both executables present, 621 MB
+on disk. So the parts that only a packaged build can settle are settled: the file ships where the
+registry looks, the shipped PE runs, and the flags produce the layout the installer expects.
+
+It does **not** prove the in-app install *through* the new path, because `resources/app.asar` in this
+build carries `@huaqiu/hardware-artifacts` from the published npm 0.8 release, which predates
+`sevenzip.ts`; the packaged app therefore still extracts with the reader. That last hop needs a
+release that contains this change (or a patched `app.asar`, as §4.5 did for the UI), plus one real
+install driven from the wizard.
+
 ---
 
 ## 5. Acceptance matrix (§16)
@@ -419,11 +521,12 @@ visual pass · **⏸️** belongs to M9 (desktop packaging, user-run).
 ### Installation
 | Criterion | State |
 |---|---|
-| KiCad extracted with its complete layout | ✅ full 99 460-entry tree promoted (4.2) |
+| KiCad extracted with its complete layout | ✅ full 99 460-entry tree promoted (4.2), 90 969 files |
 | KiCad CLI resolves | ✅ route + install validation |
 | SolidCraft both executables / paths resolve | ✅ CLI + app resolved |
-| Extraction cannot escape the target | ✅ segment validation, absolute/device/traversal tests |
+| Extraction cannot escape the target | ✅ segment validation, absolute/device/traversal tests (both extractors) |
 | Promoted only after validation | ✅ staging → validate → promote |
+| Extraction uses the packaged 7-Zip on Windows | ✅ `nativeTools.resolve('7za')` → `extractZipWith7za`, fallback to the reader (§4.10) |
 | Previous valid installations preserved | ✅ per-version managed directories |
 | Configuration auto-populated after install | ✅ manager persists the promoted root on success |
 
@@ -448,6 +551,7 @@ visual pass · **⏸️** belongs to M9 (desktop packaging, user-run).
 | Criterion | State |
 |---|---|
 | Windows x64 installer contains the plugin code | ⏸️ |
+| Helper binaries ship beside the app, not inside `app.asar` | ✅ `resources/native-tools/win32-x64/{Xiaoqiu,gltfpack,7za}.exe` + `manifest.json` in the unpacked build (§4.10) |
 | No dev-only local links / no Python / no Docker / no HQ Edge | ⏸️ (nothing introduced in this pass) |
 | Downloads and extraction work in the packaged app | ⏸️ (identical code path, but still needs the packaged run) |
 | Existing settings and navigation intact | ⏸️ |
@@ -466,8 +570,10 @@ visual pass · **⏸️** belongs to M9 (desktop packaging, user-run).
   `~/.dsh/profiles/web/cordis.patch.yml`, dropping `kicadRoot`/`solidcraftRoot`. The file was
   restored from `.smoke/cordis.patch.configured.yml`; check that file's `config:` block if the
   cards ever come up "Not configured" on a machine that was configured.
-- **KiCad extraction is slow** (~6 min for 83 k+ LZMA entries on this machine). Progress is
-  reported throughout; the work never runs on the UI thread.
+- **KiCad extraction is slow** (~4.2 min of the install through the packaged `7za.exe`, ~5.9–7.4 min
+  through the built-in reader, for 90 969 files out of 99 460 entries on this machine). Progress is
+  reported throughout; the work never runs on the UI thread. §4.10 has the measured numbers and the
+  reason the gap is only 1.4×.
 - **`sidebar.footer.action` renders a dot, not a link.** The plugin has no seat that can open
   Settings, so the dot is intentionally inert (tooltip says what is missing) rather than a
   button that promises navigation it cannot perform.
@@ -496,12 +602,15 @@ $env:PATH = "C:\code\deepseek-harness\node_modules\.bin;" + $env:PATH
 cd C:\code\dsh-pcb-eda
 
 # unit + integration
-pnpm --filter @huaqiu/hardware-artifacts exec vitest run     # 148 passed
-pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run        # 142 passed
+pnpm --filter @huaqiu/hardware-artifacts exec vitest run     # 152 passed, 4 skipped
+pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run        # 298 passed
 
-# real archives (opt-in, minutes)
+# real archives (opt-in, minutes) — HUAQIU_7ZA_EXE switches the install test to the fast path
 $env:HUAQIU_TOOLCHAIN_ZIP = "kicad=C:\hardware-toolchains\kicad-huaqiu-10.0.7-2-x86_64.zip,solidcraft=C:\hardware-toolchains\solidcraft-0.49.1-windows-x64-portable.zip"
+$env:HUAQIU_7ZA_EXE = "C:\code\deepseek-harness\.desktop-build\targets\win-x64\native-tools\win32-x64\7za.exe"
 pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/install-real.test.ts
+# both extractors over the same archive, back to back
+pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/extract-speed.test.ts
 
 # web profile (dev loop)
 node scripts/launch-dsh-standalone.mjs --no-install   # http://127.0.0.1:3080

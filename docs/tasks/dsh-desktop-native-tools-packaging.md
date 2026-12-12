@@ -11,6 +11,7 @@ Initial tools:
 | Tool | Source | Required |
 |---|---|---|
 | Xiaoqiu | `packages/dsh-xiaoqiu/src/DesktopPet.cs` | Yes, for Windows desktop distribution |
+| 7za | ip7z/7zip `26.06` (`7z2606-extra.7z`, sha256 `396c180f…f5e104`) | Yes, for Windows desktop distribution — the toolchain installer's primary ZIP extractor |
 | gltfpack | meshoptimizer v1.3 | No, optional |
 
 This implementation is Windows-only. Do not introduce cross-platform binary packaging or a generalized native package management system.
@@ -28,6 +29,7 @@ Huaqiu Electronic Design Agent Platform/
     └── native-tools/
         └── win32-x64/
             ├── Xiaoqiu.exe
+            ├── 7za.exe
             ├── gltfpack.exe
             └── manifest.json
 ```
@@ -50,12 +52,13 @@ Suggested responsibilities:
 
 1. Prepare the native-tools staging directory.
 2. Build Xiaoqiu.exe.
-3. Download or reuse the cached gltfpack archive.
-4. Verify the archive SHA-256.
-5. Extract gltfpack.exe.
-6. Generate the native-tools manifest.
-7. Validate staged files.
-8. Invoke the existing Electron packaging workflow.
+3. Download or reuse the cached 7za archive, verify its SHA-256, and extract `x64/7za.exe`.
+4. Download or reuse the cached gltfpack archive.
+5. Verify the archive SHA-256.
+6. Extract gltfpack.exe.
+7. Generate the native-tools manifest.
+8. Validate staged files.
+9. Invoke the existing Electron packaging workflow.
 
 Use the existing repository's build conventions and scripts where possible. Inspect the current packaging implementation before introducing new scripts or changing build commands.
 
@@ -86,7 +89,39 @@ Requirements:
 
 Do not make the desktop repository a second source of truth for Xiaoqiu.
 
-### 3.2 gltfpack
+### 3.2 7za
+
+Use the following pinned upstream release:
+
+- Project: https://github.com/ip7z/7zip
+- Version: `26.06`
+- Download URL:
+
+  https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z
+
+- Expected SHA-256:
+
+  ```text
+  396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104
+  ```
+
+Requirements:
+
+- Pin the download URL and SHA-256 in the build implementation.
+- Verify SHA-256 before extraction, including when reusing a cached archive.
+- The archive is a `.7z`, so it cannot be unpacked by the extractor it contains. Unpack it at build
+  time (the implementation uses `7z-wasm`, a dev dependency) and extract only `x64/7za.exe` — the
+  `x86` build and the DLLs are not shipped.
+- Validate that `7za.exe` exists and is non-empty, and that the manifest entry matches it.
+
+**Required dependency behavior:**
+
+7za is required for Windows desktop distribution: it is the toolchain installer's primary ZIP
+extractor (`@huaqiu/hardware-artifacts/toolchain/sevenzip.ts`), with the built-in reader as the
+fallback. A failed acquisition must fail packaging loudly, naming the cache path, rather than produce
+a build that silently extracts 840 MB archives in JavaScript.
+
+### 3.3 gltfpack
 
 Use the following pinned upstream release:
 
@@ -148,10 +183,14 @@ Suggested cache structure:
 ```text
 <build-cache>/
 └── native-tools/
-    └── gltfpack/
-        └── v1.3/
+    ├── gltfpack/
+    │   └── v1.3/
+    │       └── win32-x64/
+    │           └── gltfpack-windows.zip
+    └── 7za/
+        └── v26.06/
             └── win32-x64/
-                └── gltfpack-windows.zip
+                └── 7z2606-extra.7z
 ```
 
 The cache root should follow existing DSH Desktop build-cache conventions if available.
@@ -177,6 +216,13 @@ Suggested structure:
       "available": true,
       "executable": "Xiaoqiu.exe",
       "version": "<package-version>"
+    },
+    "7za": {
+      "available": true,
+      "executable": "7za.exe",
+      "version": "26.06",
+      "source": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z",
+      "sha256": "396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104"
     },
     "gltfpack": {
       "available": true,

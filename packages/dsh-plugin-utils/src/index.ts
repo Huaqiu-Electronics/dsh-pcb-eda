@@ -103,7 +103,7 @@ export const SHELL_FACT = 'hostShell'
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the Desktop package may install. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za'
 
 /** One installed program, as the Desktop Host describes it. */
 export interface NativeToolDescriptor {

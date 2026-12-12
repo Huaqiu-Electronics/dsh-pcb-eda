@@ -18,7 +18,8 @@ import { pipeline } from 'node:stream/promises'
 import type { ManifestEntry } from './manifest.js'
 import { PromotionError, promoteInstallation, type PromotionDiagnostics } from './promote.js'
 import { label, type ToolchainId } from './resolve.js'
-import { commonDirectory, extractZip, readZipDirectory, ZipError } from './zip.js'
+import { commonDirectory, extractZip, readZipDirectory, ZipError, type ZipDirectory } from './zip.js'
+import { SevenZipError, extractZipWith7za } from './sevenzip.js'
 
 /** Stage a job is in; the first five are transient, the last three terminal. */
 export type InstallPhase =
@@ -119,6 +120,20 @@ export interface InstallerOptions {
   readonly idleTimeoutMs?: number
   readonly now?: () => number
   readonly idPrefix?: string
+  /**
+   * Resolve the packaged 7-Zip console extractor.
+   *
+   * Windows is the supported platform and the Desktop package ships `7za.exe`
+   * beside `app.asar`; when this returns a path the archive is unpacked by it and
+   * the built-in ZIP reader stays the fallback (see `./sevenzip.ts`). A deployment
+   * without the tool answers `undefined`, which is the normal state for DSH Server
+   * and DSH Web rather than an error.
+   */
+  readonly resolveExtractor?: () => Promise<string | undefined>
+  /** Report a degraded path (the fast extractor declined); defaults to `console.warn`. */
+  readonly warn?: (message: string) => void
+  /** Fast-path implementation; injected by tests, defaults to `extractZipWith7za`. */
+  readonly extractWith7za?: typeof extractZipWith7za
 }
 
 /** The primary file an installation must contain, per distribution (§8.2/§8.3). */
@@ -335,23 +350,14 @@ export class ToolchainInstaller {
 
         this.stage(id, tool, entry.version, 'extract', 'Extracting', { received: 0 }, hooks)
         const directory = await readZipDirectory(archivePath)
-        await rm(stagingPath, { recursive: true, force: true })
-        await mkdir(stagingPath, { recursive: true })
         const prefix = commonDirectory(directory)
-        await extractZip(archivePath, stagingPath, {
-          ...(prefix === undefined ? {} : { stripPrefix: prefix }),
+        await this.unpack(id, tool, entry.version, {
+          archivePath,
+          stagingPath,
           directory,
+          ...(prefix === undefined ? {} : { prefix }),
           signal: controller.signal,
-          ...(hooks.onProgress === undefined ? {} : {
-            onProgress: (progress) => {
-              this.stage(
-                id, tool, entry.version, 'extract',
-                `Extracting ${String(progress.entries)}/${String(progress.totalEntries)} files`,
-                { received: progress.written, total: directory.totalUncompressed },
-                hooks,
-              )
-            },
-          }),
+          hooks,
         })
 
         this.stage(id, tool, entry.version, 'layout', 'Checking the installation layout', {}, hooks)
@@ -416,6 +422,93 @@ export class ToolchainInstaller {
         this.jobs.set(id, { ...snapshot, finishedAt: snapshot.finishedAt ?? this.now() })
       }
     }
+  }
+
+  /**
+   * Unpack one verified archive into the staging directory.
+   *
+   * Two extractors, one contract: the packaged `7za.exe` when this deployment has
+   * one (Windows Desktop), the built-in reader otherwise or whenever the fast path
+   * declines. A decline is never fatal — `zip.ts` reads the same archive — but it
+   * is reported, because the slow path is the one a user notices.
+   * @param id - job id, for progress.
+   * @param tool - toolchain being installed.
+   * @param version - version being installed.
+   * @param options - archive, staging directory, table of contents and cancel signal.
+   */
+  private async unpack(
+    id: string,
+    tool: ToolchainId,
+    version: string,
+    options: {
+      readonly archivePath: string
+      readonly stagingPath: string
+      readonly directory: ZipDirectory
+      readonly prefix?: string
+      readonly signal: AbortSignal
+      readonly hooks: InstallHooks
+    },
+  ): Promise<void> {
+    const { archivePath, stagingPath, directory, prefix, signal, hooks } = options
+    const total = directory.totalUncompressed
+    const report = (message: string, received: number): void => {
+      this.stage(id, tool, version, 'extract', message, { received, total }, hooks)
+    }
+    const executable = await this.extractor()
+    if (executable !== undefined) {
+      const extractWith7za = this.options.extractWith7za ?? extractZipWith7za
+      try {
+        await extractWith7za({
+          executable,
+          archivePath,
+          targetDir: stagingPath,
+          directory,
+          ...(prefix === undefined ? {} : { stripPrefix: prefix }),
+          signal,
+          onProgress: (percent) => { report(`Extracting ${String(percent)}%`, Math.round((percent / 100) * total)) },
+        })
+        return
+      } catch (error) {
+        // A cancel is the caller's decision, not a reason to start a long second try.
+        if (error instanceof SevenZipError && error.code === 'cancelled') throw error
+        this.warn(`hardware-artifacts: 7za could not unpack ${label(tool)} ${version} `
+          + `(${error instanceof Error ? error.message : String(error)}); using the built-in ZIP reader`)
+        await rm(stagingPath, { recursive: true, force: true })
+      }
+    }
+    await mkdir(stagingPath, { recursive: true })
+    await extractZip(archivePath, stagingPath, {
+      ...(prefix === undefined ? {} : { stripPrefix: prefix }),
+      directory,
+      signal,
+      ...(hooks.onProgress === undefined ? {} : {
+        onProgress: (progress) => {
+          report(
+            `Extracting ${String(progress.entries)}/${String(progress.totalEntries)} files`,
+            progress.written,
+          )
+        },
+      }),
+    })
+  }
+
+  /** The packaged extractor, when this deployment has one. */
+  private async extractor(): Promise<string | undefined> {
+    if (this.options.resolveExtractor === undefined) return undefined
+    try {
+      const path = await this.options.resolveExtractor()
+      return typeof path === 'string' && path !== '' ? path : undefined
+    } catch (error) {
+      this.warn('hardware-artifacts: 7za discovery failed '
+        + `(${error instanceof Error ? error.message : String(error)}); using the built-in ZIP reader`)
+      return undefined
+    }
+  }
+
+  /** Report a degraded path; never a failure. */
+  private warn(message: string): void {
+    const sink = this.options.warn ?? ((text: string) => { console.warn(text) })
+    sink(message)
   }
 
   /**

@@ -301,6 +301,9 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     }),
     persist: persistToolchain,
     pickFolder,
+    // The packaged `7za.exe` is the fast path for unpacking vendor archives; the
+    // built-in reader stays the fallback, so an absent service is not an error.
+    nativeTools: () => optionalNativeTools(ctx),
   })
   ctx.effect(() => {
     ctx.provide('hardwareToolchains', toolchains)
