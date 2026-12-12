@@ -156,21 +156,31 @@ describe('placing an order is one request', () => {
     return { handler: createHardwareHandler(service, { resolveWorkspace: () => workspaceA }), placeOrder }
   }
 
-  it('uploads without requiring a confirmation flag from the client', async () => {
+  it('uploads a PCB order without requiring a confirmation flag from the client', async () => {
     const { handler, placeOrder } = ordered()
-    for (const kind of ['pcb', 'smt']) {
-      const reply = await call(handler, `/api/v1/hardware/order/${kind}`, {
-        method: 'POST',
-        // No `confirm`: the click is the request now.
-        body: { path: join(workspaceA, 'board.kicad_pcb'), quantity: 20 },
-      })
-      expect(reply.status).toBe(200)
-      expect(reply.body.orderUrl).toBe(stubOrder.orderUrl)
-      expect(reply.body.error).toBeUndefined()
-    }
-    expect(placeOrder).toHaveBeenCalledTimes(2)
+    const reply = await call(handler, '/api/v1/hardware/order/pcb', {
+      method: 'POST',
+      // No `confirm`: the click is the request now.
+      body: { path: join(workspaceA, 'board.kicad_pcb'), quantity: 20 },
+    })
+    expect(reply.status).toBe(200)
+    expect(reply.body.orderUrl).toBe(stubOrder.orderUrl)
+    expect(reply.body.error).toBeUndefined()
+    expect(placeOrder).toHaveBeenCalledTimes(1)
     // Nothing confirmation-shaped reaches the service either.
     for (const args of placeOrder.mock.calls) expect(args[0]).not.toHaveProperty('confirm')
+  })
+
+  it('has no assembly order route: PCBA goes through the workbench BOM', async () => {
+    const { handler, placeOrder } = ordered()
+    // The old `/order/smt` is gone rather than hidden: this package must not be able
+    // to export a schematic BOM behind the reviewed document's back.
+    const reply = await call(handler, '/api/v1/hardware/order/smt', {
+      method: 'POST',
+      body: { path: join(workspaceA, 'board.kicad_pcb'), schematic: join(workspaceA, 'a.kicad_sch') },
+    })
+    expect(reply.status).toBe(404)
+    expect(placeOrder).not.toHaveBeenCalled()
   })
 
   it('still refuses a request that names no board', async () => {

@@ -37,8 +37,13 @@ interface Node {
   readonly subCalls?: unknown
 }
 
-/** Tools whose result carries an order page. */
-const ORDER_TOOLS = new Set(['hardware_place_pcb_order', 'hardware_place_smt_order'])
+/**
+ * Tools whose result carries an order page.
+ *
+ * `bom_submit_order` is the assembly one: PCBA is ordered from the workbench's
+ * stored BOM, so an agent-placed assembly order arrives under that name.
+ */
+const ORDER_TOOLS = new Set(['hardware_place_pcb_order', 'bom_submit_order'])
 
 const EMPTY: readonly unknown[] = []
 const MAX_DEPTH = 100

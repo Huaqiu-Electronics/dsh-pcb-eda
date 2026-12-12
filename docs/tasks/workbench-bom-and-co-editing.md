@@ -586,9 +586,19 @@ Refactor the current `hardware-artifacts` order flow rather than building a seco
 - Replace the independent `exportBom()` call used for PCBA procurement with the prepared Workbench BOM.
 - Continue using the existing position-export mechanism where appropriate.
 - Keep the existing vendor CSV field order and formatting unless a confirmed vendor contract change is required.
-- Route `hardware_place_smt_order` and the Workbench order UI through the same order service.
+- Route every PCBA order — the Workbench order UI, the hardware-engineering order panel, and the agent — through the same prepared-snapshot submission.
 
 Do not change the separate KiCad-native quote/order path unless it is actually used by the Workbench PCBA flow being replaced.
+
+**Converged entry points (implemented).** Both plugins are built into this desktop fork and have no other consumers, so a duplicate assembly path is dead weight with a live risk: an order could upload a BOM re-exported from the schematic instead of the parts that were reviewed. There is therefore exactly one PCBA path:
+
+| Layer | The only PCBA entry | Removed |
+| --- | --- | --- |
+| Route | `POST /api/v1/engineering-workbench/bom` with `prepare-order`, then `submit-order` | `POST /api/v1/hardware/order/smt` |
+| Agent tool | `bom_prepare_order`, `bom_submit_order` | `hardware_place_smt_order` |
+| UI | Workbench *quote and order* button, and the hardware-engineering order panel's assembly card — both call prepare, then submit | the panel's previous direct `placeOrder('smt', …)` |
+
+`service.placeOrder({ kind: 'smt' })` now requires the prepared `assembly` and answers `400 invalid-request` without it, so "export a BOM at upload time" cannot come back through a new caller. Bare PCB ordering (`hardware_place_pcb_order`, `POST /order/pcb`) is unchanged: a bare board has no BOM to reconcile. `hardware_fabricate` and `POST /fabrication` still export a BOM, because that is a download preview and never an upload.
 
 ## 11. UI changes
 

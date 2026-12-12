@@ -8,7 +8,6 @@
  *   hardware_quote_smt         real-time SMT assembly price (no order)
  *   hardware_fabricate         gerber + drill (+ assembly inputs), validated
  *   hardware_place_pcb_order   upload the package and enter the hqpcb order flow
- *   hardware_place_smt_order   the same for assembly (board zip + BOM + positions)
  *
  * These are the file-based path to fabrication. They take a path — absolute
  * anywhere on this machine, or relative to the session workspace — and run
@@ -30,12 +29,20 @@
  * action, this one runs the file-based path, and two plugins registering one
  * name would collide in the tool registry if a profile ever mounted both.
  *
- * The two order tools call the same `service.placeOrder` the panel's
- * `/hardware/order/*` routes call, so this one package owns both the route and
- * the agent tool for the same action instead of splitting the order backend
- * across two plugins. Creating a purchase is a human decision, so the tools
- * carry the route's own guard — a required `confirm: true` — and the service
- * refuses a package that failed validation before anything is uploaded.
+ * There is exactly one PCBA order path and it does not live here. Assembly is
+ * ordered from the engineering workbench's stored BOM document
+ * (`bom_prepare_order` + `bom_submit_order`), because the parts to buy are a
+ * reviewed, revisioned decision rather than something re-exported from a
+ * schematic at upload time. `service.placeOrder({ kind: 'smt' })` therefore
+ * requires a prepared `assembly` and refuses without one. This package keeps the
+ * bare PCB order tool, which uploads gerbers and has no BOM to disagree with.
+ *
+ * The PCB order tool calls the same `service.placeOrder` the panel's
+ * `/hardware/order/*` route calls, so this one package owns both the route and
+ * the agent tool for the same action. Creating a purchase is a human decision,
+ * so the tool carries the route's own guard — a required `confirm: true` — and
+ * the service refuses a package that failed validation before anything is
+ * uploaded.
  *
  * Every tool answers with one `{ ok, ... }` JSON value. A prepared package that
  * fails validation is still a successful call with `ok: false` and the issues:
@@ -436,7 +443,8 @@ export function createHardwareTools(env: HardwareToolEnv) {
         '`price.smt` with the endpoint\'s net/tax split, plus the effective `form`. The price is ' +
         'labour + fixtures for the quantity given: it does NOT include component cost, because no ' +
         'part list is supplied — say so instead of implying a complete turnkey quote. Quote, not ' +
-        'order: hardware_place_smt_order places it.',
+        'order: assembly is ordered from the engineering workbench BOM (bom_prepare_order, then ' +
+        'bom_submit_order), not from this package.',
       parameters: {
         path: {
           type: 'string' as const,
@@ -545,7 +553,8 @@ export function createHardwareTools(env: HardwareToolEnv) {
         '(error code "unauthorized") or when the package fails validation (error code ' +
         '"package-invalid"); relay either instead of retrying. The order origin is this plugin\'s ' +
         'configured setting (default eda.cn) — there is no region parameter. The PCB order uploads ' +
-        'the gerber/drill archive only; use hardware_place_smt_order when assembly inputs matter. ' +
+        'the gerber/drill archive only. Assembly (PCBA) is ordered from the engineering workbench ' +
+        'BOM instead: bom_prepare_order then bom_submit_order. ' +
         'Returns { orderUrl, status, message, facts, archive, validation }. The DSH client opens ' +
         'orderUrl in its own Browser tab as soon as this result arrives; do not paste the URL or ' +
         'ask the user to click it. `status` is "ready" — the page is prepared, and nothing is ' +
@@ -588,65 +597,6 @@ export function createHardwareTools(env: HardwareToolEnv) {
         }
       },
     }),
-    defineTool({
-      name: 'hardware_place_smt_order',
-      description:
-        'Place an SMT assembly order: fabricate the package plus the assembly inputs (board zip, ' +
-        'component positions and BOM from the root schematic), upload them to the configured ' +
-        'Huaqiu order endpoint, and return the order page URL. Same flow, service and guards as ' +
-        'hardware_place_pcb_order, but `schematic` is required — without it there is nothing to assemble ' +
-        'from. Requires the user\'s explicit request to order assembly for this board, so ' +
-        '`confirm` must be true. Refused before any upload when the user is not signed in to ' +
-        'Huaqiu (error code "unauthorized") or when the package fails validation (error code ' +
-        '"package-invalid"). The order origin is this plugin\'s configured setting (default ' +
-        'eda.cn) — there is no region parameter.',
-      parameters: {
-        path: {
-          type: 'string' as const,
-          required: true as const,
-          description: 'Board (.kicad_pcb) path, absolute or relative to the workspace.',
-        },
-        schematic: {
-          type: 'string' as const,
-          required: true as const,
-          description:
-            'Root schematic (.kicad_sch) path for the BOM. Required: the assembly endpoint needs ' +
-            'the grouped BOM alongside the positions.',
-        },
-        confirm: {
-          type: 'boolean' as const,
-          required: true as const,
-          description:
-            'Must be true. The user\'s explicit request to order assembly for this board is the ' +
-            'confirmation; passing false (or omitting it) refuses the call without uploading ' +
-            'anything.',
-        },
-        quantity: {
-          type: 'number' as const,
-          description: 'Assembled quantity for the order form. Omit to let the endpoint use its default.',
-        },
-      },
-      output: { schema: { type: 'json' }, render: renderJson },
-      async execute(args: unknown, exec: ToolExecLike): Promise<Json> {
-        const a = (args ?? {}) as Record<string, unknown>
-        try {
-          if (a.confirm !== true) return confirmationRequired('assembly')
-          const cwd = await workspaceOf(env, exec)
-          const sessionId = sessionIdOf(exec)
-          const placed = await service.placeOrder({
-            kind: 'smt',
-            boardPath: resolveUnder(cwd, a.path),
-            schematicPath: resolveUnder(cwd, a.schematic),
-            ...(typeof a.quantity === 'number' ? { quantity: a.quantity } : {}),
-            ...(sessionId === undefined ? {} : { sessionId }),
-            ...(exec.signal === undefined ? {} : { signal: exec.signal }),
-          })
-          return placedOrderJson(placed)
-        } catch (error) {
-          return failure(error)
-        }
-      },
-    }),
   ]
 }
 
@@ -659,7 +609,6 @@ export function hardwareToolNames(): string[] {
     'hardware_quote_smt',
     'hardware_fabricate',
     'hardware_place_pcb_order',
-    'hardware_place_smt_order',
   ]
 }
 

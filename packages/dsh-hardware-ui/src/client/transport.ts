@@ -1,5 +1,5 @@
 /** Same-origin calls to the `@huaqiu/hardware-artifacts` Host routes. */
-import { describeHostError } from './copy.js'
+import { COPY, describeHostError } from './copy.js'
 import type {
   DiscoveryInfo, HardwareProjectInfo, InstallationsInfo, NativeApplication,
 } from './model.js'
@@ -8,6 +8,8 @@ import type {
 } from './toolchain.js'
 
 const PREFIX = '/api/v1/hardware'
+/** The engineering workbench's BOM route: the one PCBA order entry point. */
+const BOM_PREFIX = '/api/v1/engineering-workbench/bom'
 
 interface Envelope<T> {
   readonly ok?: boolean
@@ -261,6 +263,8 @@ export interface PlacedOrder {
   readonly endpoint: string
   readonly archive: PackageInfo
   readonly assembly?: FabricationProjection['assembly']
+  /** Set when the order was placed from a prepared Workbench BOM snapshot. */
+  readonly snapshotId?: string
 }
 
 /**
@@ -287,6 +291,79 @@ export async function placeOrder(
     body: JSON.stringify(requestBody),
     ...(signal === undefined ? {} : { signal }),
   })
+}
+
+/**
+ * One PCBA order, from the stored BOM document.
+ *
+ * There used to be a second endpoint for this (`/api/v1/hardware/order/smt`) that
+ * re-exported the schematic's BOM at upload time, which meant the parts a person
+ * had reviewed in the Workbench were not necessarily the parts that were bought.
+ * Now the panel does what the agent tools do: prepare a snapshot of the document,
+ * then submit that snapshot. Preparation is where the checks live — missing or
+ * unconfirmed purchases come back as `blockers` and nothing is uploaded.
+ */
+export async function placeSmtOrder(
+  requestBody: {
+    readonly board: string
+    readonly cwd?: string
+    readonly session?: string
+    readonly quantity?: number
+  },
+  signal?: AbortSignal,
+): Promise<PlacedOrder> {
+  const { quantity, ...fields } = requestBody
+  const snapshot = await bomCall<{ snapshot: { snapshotId: string } }>('prepare-order', {
+    ...fields,
+    // The board quantity is what the quote is priced on, so it belongs to the
+    // snapshot — the thing the person reviews — not to the submit that follows.
+    ...(quantity === undefined ? {} : { assemblyQty: quantity }),
+    ...(signal === undefined ? {} : { signal }),
+  })
+  return await bomCall<PlacedOrder>('submit-order', {
+    ...(requestBody.cwd === undefined ? {} : { cwd: requestBody.cwd }),
+    ...(requestBody.session === undefined ? {} : { session: requestBody.session }),
+    snapshotId: snapshot.snapshot.snapshotId,
+    ...(signal === undefined ? {} : { signal }),
+  })
+}
+
+/**
+ * The Workbench BOM route.
+ *
+ * It answers with the same `{ ok, ... }` envelope the rest of this client reads,
+ * except on a refusal, where a blocked preparation carries the parts that stopped
+ * it. Those become one readable sentence here so no render site has to know the
+ * blocker codes.
+ */
+async function bomCall<T>(
+  operation: string,
+  body: Record<string, unknown> & { readonly signal?: AbortSignal },
+): Promise<T> {
+  const { signal, ...fields } = body
+  const response = await fetch(BOM_PREFIX, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ operation, ...fields }),
+    ...(signal === undefined ? {} : { signal }),
+  })
+  const payload = await response.json().catch(() => undefined) as
+    { readonly blockers?: readonly OrderBlocker[]; readonly error?: string; readonly code?: string } | undefined
+  if (!response.ok) {
+    const blockers = payload?.blockers
+    const message = blockers !== undefined && blockers.length > 0
+      ? COPY.order.blockedBy(blockers.map(blocker => COPY.order.blocker(blocker.code, blocker.designators)))
+      : describeHostError(payload?.code, payload?.error ?? `HTTP ${response.status}`)
+    throw Object.assign(new Error(message), { code: payload?.code, blockers })
+  }
+  return payload as T
+}
+
+/** One thing that stopped an assembly order, as the BOM store reports it. */
+interface OrderBlocker {
+  readonly code: string
+  readonly message: string
+  readonly designators: readonly string[]
 }
 
 /** Hand an already-created order page back to the OS default browser. */

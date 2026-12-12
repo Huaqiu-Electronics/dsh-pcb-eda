@@ -306,8 +306,15 @@ export function createHardwareHandler(
         if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/order/pcb`) {
           // No confirmation flag: the user's click on the order card is the
           // request, and the panel shows the package before it appears. The
-          // agent's own tools keep their `confirm` argument; that is a model
+          // agent's own tool keeps its `confirm` argument; that is a model
           // guard, not a second upload dialog.
+          //
+          // PCBA used to have a sibling route here. It does not any more: assembly
+          // is ordered from the workbench's stored BOM, where the parts, the
+          // quantities and the vendor file are one reviewed snapshot
+          // (`/api/v1/engineering-workbench/bom`, `prepare-order` + `submit-order`).
+          // Keeping a second upload path in this package meant a schematic could be
+          // re-exported behind the reviewed BOM's back.
           const body = await readJson(req) as Record<string, unknown>
           const artifactPath = asString(body.path)
           if (artifactPath === undefined) {
@@ -319,32 +326,6 @@ export function createHardwareHandler(
           try {
             const placed = await service.placeOrder({
               kind: 'pcb',
-              boardPath: artifactPath,
-              ...(schematic === undefined ? {} : { schematicPath: schematic }),
-              ...(sessionId === undefined ? {} : { sessionId }),
-              ...(typeof body.quantity === 'number' ? { quantity: body.quantity } : {}),
-              ...(body.launch === true ? { launch: true } : {}),
-            })
-            sendJson(res, 200, { ok: true, ...placed })
-          } catch (error) {
-            const { status, body: failureBody } = failure(error)
-            sendJson(res, status, failureBody)
-          }
-          return
-        }
-        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/order/smt`) {
-          // Same one-click contract as PCB: no confirmation-required gate.
-          const body = await readJson(req) as Record<string, unknown>
-          const artifactPath = asString(body.path)
-          if (artifactPath === undefined) {
-            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'path is required' } })
-            return
-          }
-          const schematic = asString(body.schematic)
-          const sessionId = sessionOf(url, body)
-          try {
-            const placed = await service.placeOrder({
-              kind: 'smt',
               boardPath: artifactPath,
               ...(schematic === undefined ? {} : { schematicPath: schematic }),
               ...(sessionId === undefined ? {} : { sessionId }),

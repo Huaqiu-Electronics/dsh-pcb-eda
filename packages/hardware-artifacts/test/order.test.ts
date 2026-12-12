@@ -283,6 +283,17 @@ function serviceWithFakeCli(options: {
   return { service, calls }
 }
 
+/**
+ * The assembly package the engineering workbench prepares from its BOM document.
+ *
+ * Two rows, matching what the fake exporter would have produced, because the
+ * vendor form's line count has to keep coming out the same.
+ */
+const PREPARED = {
+  bomCsv: '\uFEFF序号,型号,规格参数,封装,品牌,位号,单机用量\n1,RC0603-10K,10k,0603,,R1,1\n2,RC0603-1K,1k,0603,,R2,1\n',
+  bomRows: [],
+}
+
 function project(): { board: string; schematic: string } {
   write('demo.kicad_pro', '{}')
   const schematic = write('demo.kicad_sch', '(kicad_sch (version 20231120))\n')
@@ -340,12 +351,14 @@ describe('order submission', () => {
     const { board, schematic } = project()
     const capture: Captured[] = []
     const { service } = serviceWithFakeCli({ capture })
-    // Both kinds need the hqpcb token: it is the Huaqiu login token, and the
-    // order page would otherwise open signed out.
-    for (const kind of ['pcb', 'smt'] as const) {
-      await expect(service.placeOrder({ kind, boardPath: board, schematicPath: schematic }))
-        .rejects.toMatchObject({ code: 'unauthorized' })
-    }
+    // The hqpcb token is the Huaqiu login token, and the order page would otherwise
+    // open signed out. Both paths check it: PCB has nothing else to fail on, while
+    // assembly arrives with the prepared BOM the workbench reviewed.
+    await expect(service.placeOrder({ kind: 'pcb', boardPath: board, schematicPath: schematic }))
+      .rejects.toMatchObject({ code: 'unauthorized' })
+    await expect(service.placeOrder({
+      kind: 'smt', boardPath: board, schematicPath: schematic, assembly: PREPARED,
+    })).rejects.toMatchObject({ code: 'unauthorized' })
     expect(capture).toHaveLength(0)
   })
 
@@ -364,6 +377,17 @@ describe('order submission', () => {
     expect(await service.orderConfig()).toMatchObject({ hasToken: false })
   })
 
+  it('refuses assembly without a prepared BOM, and uploads nothing', async () => {
+    const { board, schematic } = project()
+    const capture: Captured[] = []
+    const { service } = serviceWithFakeCli({ capture, token: 'tok' })
+    // The one PCBA path is the workbench document. Accepting a schematic here would
+    // mean exporting a second BOM at upload time — the parts nobody reviewed.
+    await expect(service.placeOrder({ kind: 'smt', boardPath: board, schematicPath: schematic }))
+      .rejects.toMatchObject({ code: 'invalid-request' })
+    expect(capture).toHaveLength(0)
+  })
+
   it('posts the three assembly files, the merged form and the token', async () => {
     const { board, schematic } = project()
     const capture: Captured[] = []
@@ -374,7 +398,9 @@ describe('order submission', () => {
       token: 'tok',
       respond: () => ({ result: { url: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1309829474627354699' } }),
     })
-    const placed = await service.placeOrder({ kind: 'smt', boardPath: board, schematicPath: schematic, quantity: 10 })
+    const placed = await service.placeOrder({
+      kind: 'smt', boardPath: board, schematicPath: schematic, quantity: 10, assembly: PREPARED,
+    })
     expect(placed.responseUrl).toBe('https://www.hqpcb.com/mycenter/orders/smt/quote?id=1309829474627354699')
     // The assembly page the webview ends on: id, source=bom, token — the same
     // query the site shows, composed from the id the endpoint returned.

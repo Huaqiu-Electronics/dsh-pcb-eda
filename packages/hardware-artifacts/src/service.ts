@@ -331,11 +331,11 @@ export interface PlaceOrderRequest {
   readonly quantity?: number
   readonly signal?: AbortSignal
   /**
-   * The prepared Workbench BOM.
+   * The prepared Workbench BOM. **Required for `kind: 'smt'`.**
    *
-   * When present the assembly BOM is not re-exported: this is the exact payload the
-   * human or agent reviewed, and the PCBA order must not be able to disagree with
-   * the BOM the Workbench shows.
+   * The assembly BOM is never re-exported here: this is the exact payload the human
+   * or agent reviewed, and a PCBA order must not be able to disagree with the BOM
+   * the Workbench shows. `placeOrder` refuses an SMT request without it.
    */
   readonly assembly?: PreparedAssembly
   /**
@@ -1848,6 +1848,16 @@ export class HardwareArtifactService {
    * way the reference does.
    */
   async placeOrder(request: PlaceOrderRequest): Promise<PlaceOrderResult> {
+    // One assembly path, and its bytes come from the caller. A schematic here would
+    // mean exporting a second BOM at upload time — the parts nobody reviewed — which
+    // is exactly what the workbench document exists to replace.
+    if (request.kind === 'smt' && request.assembly === undefined) {
+      throw errorWithCode(
+        'PCBA orders are placed from the prepared engineering-workbench BOM; no assembly package was supplied',
+        'invalid-request',
+        400,
+      )
+    }
     const settings = this.orderSettings()
     const bundle = await this.fabricate({
       boardPath: request.boardPath,

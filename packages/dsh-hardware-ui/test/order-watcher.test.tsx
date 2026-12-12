@@ -35,10 +35,10 @@ function result(name: string, payload: unknown, extra: Record<string, unknown> =
 }
 
 describe('orderUrlsIn', () => {
-  it('finds both order tools, including nested results', () => {
+  it('finds both order tools — the PCB tool and the workbench BOM submit — including nested results', () => {
     const nodes = [
       { kind: 'assistant', children: [result('hardware_place_pcb_order', { ok: true, orderUrl: PCB_URL })] },
-      result('hardware_place_smt_order', { ok: true, orderUrl: SMT_URL }),
+      result('bom_submit_order', { ok: true, orderUrl: SMT_URL }),
     ]
     expect(orderUrlsIn(nodes)).toEqual([PCB_URL, SMT_URL])
   })
@@ -76,7 +76,7 @@ describe('OrderWatcher', () => {
     // The order that already existed when the panel mounted stays where it was.
     expect(opened).toEqual([])
 
-    nodes = [...nodes, result('hardware_place_smt_order', { orderUrl: SMT_URL })]
+    nodes = [...nodes, result('bom_submit_order', { orderUrl: SMT_URL })]
     await act(async () => {
       root.render(createElement(OrderWatcher, { useChat }))
     })

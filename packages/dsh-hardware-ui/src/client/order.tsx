@@ -11,7 +11,7 @@ import { createElement, useEffect, useMemo, useRef, useState, type CSSProperties
 import { isAbortError } from './ecad.js'
 import { COPY } from './copy.js'
 import {
-  loadOrderConfig, messageOf, placeOrder, prepareFabrication,
+  loadOrderConfig, messageOf, placeOrder, placeSmtOrder, prepareFabrication,
   type FabricationProjection, type OrderConfigInfo, type PlacedOrder,
 } from './transport.js'
 import { openOrderPage } from './order-page.js'
@@ -159,13 +159,23 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     setPlacing(kind)
     setMessage(undefined)
     try {
-      const result = await placeOrder(kind, {
-        path: boardPath,
-        ...(schematicPath === undefined ? {} : { schematic: schematicPath }),
-        ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
-        ...(session === undefined ? {} : { session }),
-        quantity,
-      }, undefined)
+      // Two different orders, two different sources: a PCB order is a gerber
+      // upload, while PCBA is the workbench's stored BOM snapshot. Nothing here
+      // re-exports a schematic for assembly.
+      const result = kind === 'pcb'
+        ? await placeOrder('pcb', {
+          path: boardPath,
+          ...(schematicPath === undefined ? {} : { schematic: schematicPath }),
+          ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
+          ...(session === undefined ? {} : { session }),
+          quantity,
+        }, undefined)
+        : await placeSmtOrder({
+          board: boardPath,
+          ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
+          ...(session === undefined ? {} : { session }),
+          quantity,
+        }, undefined)
       setPlaced(result)
       // The order exists from here on; show it where the user is working.
       openOrderPage(result.orderUrl)
@@ -246,7 +256,6 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
   }
 
   const zipSize = prepared === undefined ? undefined : formatBytes(prepared.archive.zipBytes)
-  const assembly = prepared?.assembly
   const tokenReady = config?.hasToken ?? false
 
   const header = createElement(
@@ -317,23 +326,23 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
       : { blocked: configured ? COPY.order.waitingForPackage : COPY.order.configureToPackage }),
   })
 
+  // The PCBA card shows where its parts come from, not a second export's counts:
+  // the BOM is prepared and checked on the click, and any blocker comes back in
+  // `message` with the designators it applies to.
   const smtCard = workflowCard({
     tag: 'PCBA',
     tagColor: C.info,
     title: COPY.order.smtTitle,
-    subtitle: assembly === undefined
-      ? COPY.order.smtSubtitle
-      : COPY.order.smtSummary(assembly.positions, assembly.bomLines, formatBytes(assembly.bomBytes + assembly.positionsBytes)),
+    subtitle: COPY.order.smtSubtitle,
     details: [
-      { label: COPY.order.placements, value: assembly === undefined ? '—' : String(assembly.positions) },
-      { label: COPY.order.bomLines, value: assembly === undefined ? '—' : String(assembly.bomLines) },
+      { label: COPY.order.bomSource, value: COPY.order.bomSourceValue },
       { label: COPY.order.credential, value: tokenReady ? COPY.order.signedIn : COPY.order.signedOut },
     ],
     action: COPY.order.smtAction,
     onAction: () => { void submit('smt') },
     busy: placing === 'smt',
     locked: placing !== undefined && placing !== 'smt',
-    ...(assembly === undefined
+    ...(schematicPath === undefined
       ? { blocked: COPY.order.selectRootSchematic }
       : tokenReady
         ? {}

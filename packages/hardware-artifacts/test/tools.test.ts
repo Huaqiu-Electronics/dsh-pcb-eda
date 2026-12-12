@@ -133,7 +133,6 @@ describe('tool registry', () => {
       'hardware_quote_smt',
       'hardware_fabricate',
       'hardware_place_pcb_order',
-      'hardware_place_smt_order',
     ])
     expect(createHardwareTools({ service: serviceWithFakeCli(), workspaceOf: () => root }).map(tool => tool.name))
       .toEqual(hardwareToolNames())
@@ -403,42 +402,5 @@ describe('hardware_place_pcb_order', () => {
     } finally {
       rmSync(outside, { recursive: true, force: true })
     }
-  })
-})
-
-describe('hardware_place_smt_order', () => {
-  it('uploads the board, positions and BOM to the assembly endpoint', async () => {
-    const { board, schematic } = project()
-    const posted: string[] = []
-    const result = await run(serviceWithFakeCli({ token: 'tok', posted }), 'hardware_place_smt_order', {
-      path: board,
-      schematic,
-      confirm: true,
-      launch: false,
-    })
-    expect(result.ok).toBe(true)
-    expect(result.kind).toBe('smt')
-    expect(result.assembly).toMatchObject({ positions: 2, bomLines: 2 })
-    expect(posted).toEqual(['https://www.eda.cn/openapi/pcba/saveDfmTmpOrder'])
-  })
-
-  it('requires the root schematic at all', async () => {
-    const { board } = project()
-    await expect(toolOf(serviceWithFakeCli({ token: 'tok' }), 'hardware_place_smt_order')
-      .execute({ path: board, confirm: true }, EXEC))
-      .rejects.toThrow(/missing required property "schematic"/u)
-  })
-
-  it('refuses without an explicit confirmation', async () => {
-    const { board, schematic } = project()
-    const posted: string[] = []
-    const result = await run(serviceWithFakeCli({ token: 'tok', posted }), 'hardware_place_smt_order', {
-      path: board,
-      schematic,
-      confirm: false,
-    })
-    expect(result.ok).toBe(false)
-    expect(result.error).toMatchObject({ code: 'confirmation-required' })
-    expect(posted).toEqual([])
   })
 })

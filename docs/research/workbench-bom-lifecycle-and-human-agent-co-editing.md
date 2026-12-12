@@ -1,6 +1,7 @@
 # Workbench BOM Lifecycle, Human–Agent Co-Editing, and Unified PCBA Procurement
 
 **Status:** research and specification only. Nothing in this document is implemented.
+**Entry points since changed:** this document describes `hardware_place_smt_order`, `POST /api/v1/hardware/order/smt`, and `service.placeOrder({kind:'smt'})` exporting its own BOM as the assembly order path. That duplicate path was removed — `hardware_place_smt_order` and the `/order/smt` route no longer exist, and `placeOrder({kind:'smt'})` rejects a request without a prepared `assembly`. The only PCBA entry is now the Workbench BOM (`prepare-order` → `submit-order`, tools `bom_prepare_order` / `bom_submit_order`), used by both the Workbench panel and the hardware-engineering order card. See §10.3 of `docs/tasks/workbench-bom-and-co-editing.md`.
 **Partially superseded:** the component-identity decision in §4.4/§5.3 (`symbolUuid + sheetPath`) is withdrawn. The canonical BOM must be EDA-neutral; see `docs/research/eda-bom-id-and-semantic-reconciliation.md`. Everything else here — lifecycle, persistence, concurrency, co-editing, ordering — remains current, with §7.2's storage key adjusted there (§10.2).
 **Repositories investigated:** `/Users/admin/code/dsh-pcb-eda` (primary), `/Users/admin/code/hq-edge` (reference).
 **Audience:** an engineer or coding LLM that must implement the target architecture without repeating this investigation.

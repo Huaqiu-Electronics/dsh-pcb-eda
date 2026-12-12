@@ -15,6 +15,7 @@ const orderApi = vi.hoisted(() => ({
   loadOrderConfig: vi.fn(),
   prepareFabrication: vi.fn(),
   placeOrder: vi.fn(),
+  placeSmtOrder: vi.fn(),
   openOrderPage: vi.fn(),
 }))
 
@@ -22,6 +23,7 @@ vi.mock('../src/client/transport.js', () => ({
   loadOrderConfig: orderApi.loadOrderConfig,
   prepareFabrication: orderApi.prepareFabrication,
   placeOrder: orderApi.placeOrder,
+  placeSmtOrder: orderApi.placeSmtOrder,
   messageOf: (error: unknown): string => (error instanceof Error ? error.message : String(error)),
 }))
 
@@ -118,8 +120,8 @@ describe('one-click upload', () => {
     expect(panel.querySelector('[data-hardware-order-url]')?.textContent).toBe(PLACED.orderUrl)
   })
 
-  it('uploads PCBA with the assembly package and the chosen quantity', async () => {
-    orderApi.placeOrder.mockResolvedValue({ ...PLACED, kind: 'smt' })
+  it('orders PCBA from the stored BOM document, never from a fresh schematic export', async () => {
+    orderApi.placeSmtOrder.mockResolvedValue({ ...PLACED, kind: 'smt' })
     const panel = await mount(props())
     await act(async () => {
       panel.querySelector<HTMLSelectElement>('[data-hardware-order-quantity]')!.value = '100'
@@ -129,8 +131,13 @@ describe('one-click upload', () => {
       panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcba]')!.click()
       await Promise.resolve()
     })
-    expect(orderApi.placeOrder.mock.calls[0]?.[0]).toBe('smt')
-    expect(orderApi.placeOrder.mock.calls[0]?.[1]).toMatchObject({ quantity: 100 })
+    // The workbench BOM route, with the board and the session it resolves from; the
+    // old `/order/smt` call is gone, so no schematic travels with it.
+    expect(orderApi.placeOrder).not.toHaveBeenCalled()
+    expect(orderApi.placeSmtOrder).toHaveBeenCalledExactlyOnceWith({
+      board: 'C:/w/a.kicad_pcb', cwd: 'C:/w', session: 's1', quantity: 100,
+    }, undefined)
+    expect(panel.querySelector('[data-hardware-order-result=smt]')).not.toBeNull()
   })
 
   it('does not create a second order when the card is pressed twice', async () => {
@@ -146,10 +153,9 @@ describe('one-click upload', () => {
   })
 
   it('places the kind the Place Order view already chose, once, as soon as it can', async () => {
-    orderApi.placeOrder.mockResolvedValue({ ...PLACED, kind: 'smt' })
+    orderApi.placeSmtOrder.mockResolvedValue({ ...PLACED, kind: 'smt' })
     const panel = await mount(props({ focus: 'smt' }))
-    expect(orderApi.placeOrder).toHaveBeenCalledTimes(1)
-    expect(orderApi.placeOrder.mock.calls[0]?.[0]).toBe('smt')
+    expect(orderApi.placeSmtOrder).toHaveBeenCalledTimes(1)
     // The chosen card shows the order instead of asking again.
     expect(panel.querySelector('[data-hardware-order-result=smt]')).not.toBeNull()
   })
