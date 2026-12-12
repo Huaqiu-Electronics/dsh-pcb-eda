@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { TOOL, MODES, validRequest } from './navigation.mjs'
+import { t } from './i18n.ts'
 
 export const name = '@huaqiu/dsh-engineering-workbench'
 export const inject = ['tools']
@@ -17,7 +18,7 @@ export function apply(ctx) {
     }},
     output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args) {
-      if (!validRequest(args)) throw new Error('请选择有效视图和 KiCad 工程文件。')
+      if (!validRequest(args)) throw new Error(t('tool.selectAValidViewAnd'))
       return { ...args, requestId: randomUUID(), issuedAt: Date.now() }
     },
   }), 'workbench navigation tool')

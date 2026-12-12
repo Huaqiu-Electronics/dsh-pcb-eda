@@ -1,4 +1,5 @@
 import { pcbOrderForm, readBoardFacts, parseSexpr } from '../../hardware-artifacts/src/order.ts'
+import { t } from './i18n.ts'
 
 const pcbFees = 'testfee plate clc gch bgafee impendancefee pin copperfee colorfee sprayfee extraurgentfee viasfee bankongfee utilizationfee discountfee boardfee difficultyfee coverfee blindfee pressingfee cjfee pthfee viainpadfee reportfee populerfee paperfee userstampfee acceptancefee crossfee invoicefee insurancefee zkfee cutfee luocao luocheng'.split(' ')
 const priceUrls = {
@@ -9,7 +10,7 @@ const child = (node, key) => node.find(entry => Array.isArray(entry) && entry[0]
 
 export function quoteForm(kind, source, quantity) {
   const facts = readBoardFacts(source)
-  if (!(facts.widthMm > 0 && facts.heightMm > 0)) throw new Error('请先在 Edge.Cuts 层绘制板框。')
+  if (!(facts.widthMm > 0 && facts.heightMm > 0)) throw new Error(t('mfg.drawTheBoardOutlineOn'))
   const board = pcbOrderForm(facts, { quantity })
   if (kind === 'pcb') return { ...board, service: 'pcb', region_id: '211', country: '211', express: '顺丰快递', address: '广东省深圳市' }
 
@@ -29,7 +30,7 @@ export function quoteForm(kind, source, quantity) {
       ?? fp.find(n => Array.isArray(n) && n[0] === 'fp_text' && n[1] === 'value')?.[2]
     materials.add(JSON.stringify([fp[1], value]))
   }
-  if (!materials.size) throw new Error('板上没有可计价的贴装器件。')
+  if (!materials.size) throw new Error(t('mfg.thereAreNoMountedParts'))
   return {
     add_plat_form: 5, application_sphere: '1', is_pcb_soft_board: '0', custom_pcb_ban: '1',
     number: String(quantity), single_or_double_technique: sides.size > 1 ? '2' : '1',
@@ -63,7 +64,7 @@ export function quoteTotal(kind, body) {
     const net = amount(values.smt_goods_fee_no_tax), tax = amount(values.smt_goods_fee_tax)
     total = net !== undefined && tax !== undefined ? net + tax : amount(values.total)
   }
-  if (!(total > 0)) throw new Error(body?.msg || body?.message || '华秋暂未返回有效金额。')
+  if (!(total > 0)) throw new Error(body?.msg || body?.message || t('mfg.huaqiuDidNotReturnA'))
   return Math.round(total * 100) / 100
 }
 
@@ -74,6 +75,6 @@ export async function quoteBoard(kind, text, quantity, signal) {
     method:'POST', signal, headers:{'content-type':pcb?'application/x-www-form-urlencoded':'application/json'},
     body:pcb ? new URLSearchParams(form) : JSON.stringify(form),
   })
-  if (!res.ok) throw new Error('华秋计价服务 HTTP ' + res.status)
+  if (!res.ok) throw new Error(t('mfg.huaqiuPricingServiceHttp')+res.status)
   return { total: quoteTotal(kind, await res.json()), currency:'CNY' }
 }

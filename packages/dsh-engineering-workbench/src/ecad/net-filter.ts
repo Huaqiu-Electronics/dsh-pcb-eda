@@ -23,6 +23,8 @@
  * 状态需要收拾。
  */
 
+import { t } from '../i18n'
+
 interface BBoxLike {
   x: number
   y: number
@@ -72,7 +74,7 @@ function notifyNetFilter(host: object, net: number | null): void {
     try {
       listener(net)
     } catch (cause) {
-      console.warn('[ecad] 网络过滤回调出错：', cause)
+      console.warn(t('ecad.netFilterCallbackFailed'), cause)
     }
   }
 }

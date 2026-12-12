@@ -32,6 +32,8 @@
  * 改之后 `{VIA:444, PAD:633, LINE_SEGMENTS:1884, FOOTPRINT:112, ZONE:14}`。
  */
 
+import { t } from '../i18n'
+
 import { footprintExtent, type Extent } from './footprint-extent'
 
 interface BboxLike extends Extent {
@@ -138,7 +140,7 @@ export async function installPcbPickingFixes(viewer: unknown): Promise<boolean> 
   try {
     await live.load?.(document)
   } catch (cause) {
-    console.warn('[ecad] 重建 PCB 拾取表失败：', cause)
+    console.warn(t('ecad.failedToRebuildThePcb'), cause)
   }
   return true
 }

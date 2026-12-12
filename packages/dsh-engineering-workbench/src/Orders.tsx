@@ -25,6 +25,8 @@
 
 import { useEffect, useMemo, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
+import { t, translateMessage } from './i18n'
+import { useLocale } from './use-locale'
 import {
   artifactDownloadUrl,
   categoryLabel,
@@ -33,10 +35,10 @@ import {
   formatMoney,
   formatOrderTime,
   loadOrders,
+  providerStateText,
   openInSystemBrowser,
   orderOpenUrl,
   paymentText,
-  PROVIDER_STATE_TEXT,
   statusText,
   statusTone,
   titleArtifact,
@@ -67,7 +69,7 @@ interface Slice {
 }
 
 const FILTERS: readonly { value: Filter; label: string }[] = Object.freeze([
-  { value: 'all', label: '全部' },
+  { value: 'all', label: t('orders.all') },
   ...ORDER_CATEGORIES.map(category => ({ value: category as Filter, label: categoryLabel(category) })),
 ])
 
@@ -137,12 +139,12 @@ function OrderFiles({ files, category }: { files: readonly OrderArtifact[]; cate
   return <span className="ew-order-file">
     {files.map((file, index) => {
       const href = file.ref === undefined ? undefined : artifactDownloadUrl(file.ref)
-      const label = file.kind === undefined ? file.name : `${file.name}（${file.kind}）`
+      const label = file.kind === undefined ? file.name : `${file.name}${t('orders.text', { kind: translateMessage(file.kind) })}`
       return <span key={`${file.name}:${String(index)}`}>
         {index === 0 ? '' : '、'}
         {href === undefined
-          ? <span data-download="none" title="华秋接口未提供该文件的下载地址，可在华秋网站下载">{label}</span>
-          : <a href={href} download={file.name} title={`下载 ${file.name}`}
+          ? <span data-download="none" title={t('orders.huaqiuDidNotProvideA')}>{label}</span>
+          : <a href={href} download={file.name} title={t('orders.download', { name: file.name })}
               onClick={event => { startDownload(event, category, href, file.name) }}>{label}</a>}
       </span>
     })}
@@ -190,7 +192,7 @@ function OrderCard({ order, expanded, onToggle }: {
         {titleHref === undefined || titled === undefined
           ? order.title
           : <a href={titleHref} download={titled.name}
-              title={`下载 ${titled.name}${titled.kind === undefined ? '' : `（${titled.kind}）`}`}
+              title={t('orders.download', { name: titled.name + (titled.kind === undefined ? '' : t('orders.text', { kind: translateMessage(titled.kind) })) })}
               onClick={event => { startDownload(event, order.category, titleHref, titled.name) }}>{order.title}</a>}
       </strong>
       <small>{categoryLabel(order.category)} · {order.orderNumber ?? order.id}</small>
@@ -199,13 +201,13 @@ function OrderCard({ order, expanded, onToggle }: {
         {created !== undefined && <span>{created}</span>}
         {order.quantity !== undefined && <span>×{order.quantity}</span>}
         {amount !== undefined && <span>{amount}</span>}
-        <span className="ew-order-chip" data-tone={statusTone(order)} title="华秋原始状态">{statusText(order)}</span>
+        <span className="ew-order-chip" data-tone={statusTone(order)} title={t('orders.huaqiuOriginalStatus')}>{statusText(order)}</span>
         {payment !== undefined && <span className="ew-order-chip">{payment}</span>}
       </div>
       <div className="ew-order-actions">
-        <button type="button" aria-expanded={expanded} onClick={onToggle}>{expanded ? '收起详情' : '查看详情'}</button>
-        <button type="button" title="在系统浏览器中打开华秋订单列表（已带入登录状态）"
-          onClick={() => void browse(order.category)}>在华秋查看 ↗</button>
+        <button type="button" aria-expanded={expanded} onClick={onToggle}>{expanded ? t('orders.hideDetails') : t('orders.viewDetails')}</button>
+        <button type="button" title={t('orders.openTheHuaqiuOrderList')}
+          onClick={() => void browse(order.category)}>{t('orders.viewOnHuaqiu')} ↗</button>
       </div>
       {expanded && rows.length > 0 && <dl className="ew-order-details">
         {rows.map(entry => <div key={entry.label} style={{ display: 'contents' }}>
@@ -256,6 +258,7 @@ function slicesOf(response: OrdersResponse, previous: Partial<Record<HuaqiuOrder
  * mixes providers never silently stops at the shortest list.
  */
 export function Orders() {
+  useLocale()
   const [filter, setFilter] = useState<Filter>('all')
   const [slices, setSlices] = useState<Partial<Record<HuaqiuOrderCategory, Slice>>>({})
   const [busy, setBusy] = useState(false)
@@ -277,7 +280,7 @@ export function Orders() {
         setExpanded(undefined)
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason))
+        if (!controller.signal.aborted) setError(translateMessage(reason instanceof Error ? reason.message : String(reason)))
       })
       .finally(() => { if (!controller.signal.aborted) setBusy(false) })
     return () => { controller.abort() }
@@ -311,7 +314,7 @@ export function Orders() {
         setRefreshedAt(response.refreshedAt)
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(translateMessage(reason instanceof Error ? reason.message : String(reason)))
     } finally {
       setMoreBusy(false)
     }
@@ -323,23 +326,23 @@ export function Orders() {
   const isEmpty = !busy && answered && !failedEvery && items.length === 0
     && Object.values(slices).every(slice => slice?.state === 'empty')
 
-  return <section className="ew" aria-label="华秋订单" data-view="orders">
+  return <section className="ew" aria-label={t('orders.huaqiuOrders')} data-view="orders">
     <style>{styles}{orderStyles}</style>
     <header className="ew-head">
-      <span>华秋订单</span>
+      <span>{t('orders.huaqiuOrders')}</span>
       <button type="button" onClick={() => setEpoch(value => value + 1)} disabled={busy || moreBusy}>
-        {busy ? '刷新中…' : '刷新'}
+        {busy ? t('orders.refreshing') : t('orders.refresh')}
       </button>
     </header>
-    <nav className="ew-tools" aria-label="订单分类">
+    <nav className="ew-tools" aria-label={t('orders.orderCategories')}>
       {FILTERS.map(entry => <button key={entry.value} type="button" aria-pressed={filter === entry.value}
         onClick={() => setFilter(entry.value)}>{entry.label}</button>)}
-      {refreshedAt !== undefined && <span className="ew-orders-time">上次刷新 {formatOrderTime(refreshedAt)}</span>}
+      {refreshedAt !== undefined && <span className="ew-orders-time">{t('orders.lastRefreshed')} {formatOrderTime(refreshedAt)}</span>}
     </nav>
     {error !== '' && <p role="alert">{error}</p>}
     {failures.map(slice => <p key={slice.category} role="status" className="ew-orders-failure">
-      {categoryLabel(slice.category)}：{PROVIDER_STATE_TEXT[slice.state]}
-      {slice.message === undefined ? '' : ` — ${slice.message}`}
+      {categoryLabel(slice.category)}：{providerStateText(slice.state)}
+      {slice.message === undefined ? '' : ` — ${translateMessage(slice.message)}`}
     </p>)}
     <div className="ew-orders">
       {items.map(order => {
@@ -348,15 +351,15 @@ export function Orders() {
           onToggle={() => setExpanded(current => current === key ? undefined : key)}/>
       })}
     </div>
-    {busy && items.length === 0 && <p role="status" className="ew-orders-notice">正在读取华秋订单…</p>}
+    {busy && items.length === 0 && <p role="status" className="ew-orders-notice">{t('orders.readingHuaqiuOrders')}</p>}
     {isEmpty && <p role="status" className="ew-orders-notice">
-      {filter === 'all' ? '华秋账号下没有订单。' : `没有${categoryLabel(filter)}订单。`}
+      {filter === 'all' ? t('orders.thereAreNoOrdersUnder') : t('orders.noOrders', { category: categoryLabel(filter) })}
     </p>}
     {!busy && items.length > 0 && hasMore && <div className="ew-orders-foot">
       <button type="button" onClick={() => void more()} disabled={moreBusy}>
-        {moreBusy ? '正在加载…' : '加载更多'}
+        {moreBusy ? t('orders.loading') : t('orders.loadMore')}
       </button>
-      <span role="status" className="ew-orders-time">{`已显示 ${String(items.length)} 条`}</span>
+      <span role="status" className="ew-orders-time">{t('orders.showingEntries', { count: String(items.length) })}</span>
     </div>}
   </section>
 }

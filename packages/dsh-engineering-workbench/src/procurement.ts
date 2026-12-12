@@ -1,5 +1,6 @@
 import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
 import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
+import { acceptLanguage, t, translateMessage } from './i18n'
 import type { SavedBom } from './bom-snapshot'
 
 export interface Offer {
@@ -17,14 +18,14 @@ export type MatchTable = Record<string, Matching>
 export function searchTerm(r:BomRecord) {
   const pkg = r.footprint.split(':').pop() || ''
   const size = pkg.match(/(?:^|_)(\d{4})(?:_|$)/)?.[1]
-  const passive = /^R\d/i.test(r.references[0] || '') ? '电阻' : /^C\d/i.test(r.references[0] || '') ? '电容' : ''
+  const passive = /^R\d/i.test(r.references[0] || '') ? t('bom.resistor') : /^C\d/i.test(r.references[0] || '') ? t('bom.capacitor') : ''
   const fallback = passive ? [r.value,size || pkg,passive].filter(Boolean).join(' ') : r.value
-  return (originalMpn(r) || r.fields['Huaqiu PN'] || r.fields['华秋料号'] || fallback).slice(0,200)
+  return (originalMpn(r) || r.fields['Huaqiu PN'] || r.fields['HQPN'] || r.fields['华秋料号'] || fallback).slice(0,200)
 }
 export function matchRow(r:BomRecord,candidates:Candidate[]):Matching {
   const mpn = (originalMpn(r) || r.value).trim().toUpperCase()
   const maker = manufacturerOf(r).trim().toUpperCase()
-  const pn = (r.fields['Huaqiu PN'] || r.fields['华秋料号'])?.trim().toUpperCase()
+  const pn = (r.fields['Huaqiu PN'] || r.fields['HQPN'] || r.fields['华秋料号'])?.trim().toUpperCase()
   const exact = candidates.filter(p => (!maker || maker === p.manufacturer?.trim().toUpperCase())
     && (pn ? pn === p.huaqiuPn?.toUpperCase() : p.mpn.toUpperCase() === mpn))
   return { candidates, selected:exact.length === 1 ? exact[0] : undefined }
@@ -62,20 +63,20 @@ export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:num
 
 class MissingManufacturingRoute extends Error {
   constructor() {
-    super('制造服务尚未加载，请从系统托盘退出华秋 DSH 后重新打开。')
+    super(t('bom.theManufacturingServiceIsNot'))
   }
 }
 
 export async function manufacturingRequest<T>(operation:string, args:Record<string,unknown>, signal:AbortSignal):Promise<T> {
   const res = await fetch('/api/v1/engineering-workbench/manufacture', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({operation,...args}), signal,
+    method:'POST', headers:{'Content-Type':'application/json','Accept-Language':acceptLanguage()}, body:JSON.stringify({operation,...args}), signal,
   })
   if (!res.headers.get('content-type')?.includes('application/json')) {
     if (res.status === 404) throw new MissingManufacturingRoute()
-    throw new Error('制造服务响应异常（HTTP '+res.status+'）。')
+    throw new Error(t('bom.manufacturingServiceReturnedAnUnexpected', { status: res.status }))
   }
   const body = await res.json()
-  if (!res.ok || body.error) throw new Error(body.error || '制造服务暂时不可用。')
+  if (!res.ok || body.error) throw new Error(body.error ? translateMessage(body.error) : t('common.manufacturingServiceIsTemporarilyUnavailable'))
   return body as T
 }
 

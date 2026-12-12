@@ -5,6 +5,7 @@ import { expect,it } from 'vitest'
 import { snapshotLines, restoreMatches, type SavedBom } from '../src/bom-snapshot'
 import { saveBom } from '../src/manufacturing-host.mjs'
 import { bomCsv } from '../src/bom-export'
+import { BOM_HEADERS, ProcurementStatus } from '../src/bom-contract'
 import { parseCsv } from '../src/bom-csv'
 const row={references:['R1'],value:'=10K',quantity:1,footprint:'0603',dnp:false,fields:{}}
 const item={mpn:'PART-1',manufacturer:'Maker',manufacturerId:'1',offers:[{vendor:'V',stock:100,priceBreaks:[{breakMin:1,prices:{rmb:0.2}}]}]}
@@ -28,14 +29,24 @@ it('round trips a manual selection, detects simultaneous saves and skips changed
     expect(restoreMatches([row,extra],updated).matches['manual:BOM-1']?.selected).toEqual(item)
   }finally{await rm(dir,{recursive:true,force:true})}
 })
-it('exports the full batch once per purchased part and escapes spreadsheet formulas',()=>{
+it('exports canonical headers and enum statuses, once per purchased part, and escapes spreadsheet formulas',()=>{
   const csv=bomCsv([row,{...row,manual:true,references:['BOM-1'],quantity:2}],{R1:match,'manual:BOM-1':match},5,'date')
   const [head,first,second]=parseCsv(csv.replace(/^\uFEFF/,''))
+  expect(head).toEqual([...BOM_HEADERS])
   expect(first![1]).toBe("'=10K")
   expect(second![0]).toBe('BOM-1')
-  expect(second![head!.indexOf('生产套数')]).toBe('5')
-  expect(second![head!.indexOf('需求数量')]).toBe('10')
-  const cost=head!.indexOf('合购金额（元，仅首行）')
+  expect(second![head!.indexOf('AssemblyQty')]).toBe('5')
+  expect(second![head!.indexOf('RequiredQty')]).toBe('10')
+  expect(first![head!.indexOf('ProcurementStatus')]).toBe(ProcurementStatus.Quoted)
+  expect(second![head!.indexOf('ProcurementStatus')]).toBe(ProcurementStatus.Quoted)
+  const cost=head!.indexOf('ConsolidatedAmountCNY')
   expect(first![cost]).toBe('3')
   expect(second![cost]).toBe('')
+})
+it('folds UI-only row states into the procurement enum without exporting Chinese labels',()=>{
+  const dnp={...row,references:['TP1'],dnp:true}
+  const [head,first]=parseCsv(bomCsv([dnp],{},5,'date').replace(/^\uFEFF/,''))
+  expect(first![head!.indexOf('ProcurementStatus')]).toBe(ProcurementStatus.Unquoted)
+  expect(first![head!.indexOf('SearchNotes')]).toBe('不装配')
+  expect(head!.join(',')).not.toMatch(/[\u4e00-\u9fff]/u)
 })

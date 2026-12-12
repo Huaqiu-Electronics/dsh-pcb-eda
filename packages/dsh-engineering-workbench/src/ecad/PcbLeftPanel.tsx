@@ -18,6 +18,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '../i18n'
+import { useLocale } from '../use-locale'
 
 import type { boardProto } from '@huaqiu/kicad-sexpr-parser'
 
@@ -123,9 +125,9 @@ const PRESETS: { name: string; label: string; match: (layerName: string) => bool
 ]
 
 const TABS: { id: Tab; label: string }[] = [
-  { id: 'layers', label: '层' },
-  { id: 'objects', label: '对象' },
-  { id: 'nets', label: '网络' },
+  { id: 'layers', label: t('ecad.layer') },
+  { id: 'objects', label: t('ecad.objects') },
+  { id: 'nets', label: t('ecad.nets') },
 ]
 
 const ZONE_DEFAULT_OPACITY = 0.6
@@ -136,6 +138,7 @@ export interface PcbLeftPanelProps {
 }
 
 export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
+  useLocale()
   const [tab, setTab] = useState<Tab>('layers')
 
   // Layers
@@ -409,7 +412,7 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
         <div className="pcb-panel-content">
           <div className="pcb-panel-toolbar">
             <button type="button" className="pcb-panel-link" onClick={toggleAllLayers}>
-              全部显示 / 隐藏
+              {t('ecad.showHideAll')}
             </button>
           </div>
           <div className="pcb-panel-scroll">
@@ -426,8 +429,8 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
                 <button
                   type="button"
                   className="pcb-panel-eye"
-                  title={row.visible ? '隐藏该层' : '显示该层'}
-                  aria-label={row.visible ? '隐藏该层' : '显示该层'}
+                  title={t(row.visible ? 'common.hideThisLayer' : 'common.showThisLayer')}
+                  aria-label={t(row.visible ? 'common.hideThisLayer' : 'common.showThisLayer')}
                   onClick={(event) => {
                     event.stopPropagation()
                     toggleLayerVisibility(row.name)
@@ -458,10 +461,10 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
         <div className="pcb-panel-scroll">
           {(
             [
-              ['tracks', '走线'],
-              ['vias', '过孔'],
-              ['pads', '焊盘'],
-              ['zones', '铺铜'],
+              ['tracks', t('ecad.track')],
+              ['vias', t('ecad.via')],
+              ['pads', t('ecad.pad')],
+              ['zones', t('ecad.zone')],
             ] as const
           ).map(([key, label]) => (
             <label key={key} className="pcb-panel-slider">
@@ -487,15 +490,15 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
                 viewer?.set_highlighted_track(event.target.checked)
               }}
             />
-            <span>高亮走线</span>
+            <span>{t('ecad.highlightTracks')}</span>
           </label>
 
           {(
             [
-              ['reference', '位号'],
-              ['value', '值'],
-              ['footprintText', '封装文字'],
-              ['hiddenText', '隐藏文字'],
+              ['reference', t('bom.ref')],
+              ['value', t('ecad.value')],
+              ['footprintText', t('ecad.footprintText')],
+              ['hiddenText', t('ecad.hiddenText')],
             ] as const
           ).map(([key, label]) => (
             <div
@@ -508,8 +511,8 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
               <button
                 type="button"
                 className="pcb-panel-eye"
-                title={textVisible[key] ? '隐藏' : '显示'}
-                aria-label={textVisible[key] ? '隐藏' : '显示'}
+                title={t(textVisible[key] ? 'common.hide' : 'common.show')}
+                aria-label={t(textVisible[key] ? 'common.hide' : 'common.show')}
                 onClick={(event) => {
                   event.stopPropagation()
                   toggleText(key)
@@ -527,14 +530,14 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
           <input
             className="pcb-panel-filter"
             type="search"
-            placeholder="筛选网络"
+            placeholder={t('ecad.filterNets')}
             value={netFilter}
             onChange={(event) => setNetFilter(event.target.value)}
           />
           {activeNet !== null && (
             <div className="pcb-panel-netactive">
               <span className="pcb-panel-netactive-label">
-                高亮中：{nets.find((net) => net.number === activeNet)?.name ?? `#${activeNet}`}
+                {t('ecad.highlighted')}{nets.find((net) => net.number === activeNet)?.name ?? `#${activeNet}`}
               </span>
               <button
                 type="button"
@@ -544,7 +547,7 @@ export function PcbLeftPanel({ viewer, nets }: PcbLeftPanelProps) {
                   clearNet()
                 }}
               >
-                取消高亮
+                {t('ecad.clearHighlight')}
               </button>
             </div>
           )}

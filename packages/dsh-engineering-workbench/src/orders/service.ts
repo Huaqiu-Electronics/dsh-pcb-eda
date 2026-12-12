@@ -16,6 +16,7 @@
  * @module
  */
 
+import { t } from '../i18n'
 import {
   ORDER_CATEGORIES,
   type HuaqiuOrder,
@@ -211,12 +212,12 @@ export class HuaqiuOrdersService {
     const { category, page, pageSize, refresh, signal, now } = input
     const provider = this.providers.find(candidate => candidate.category === category)
     if (provider === undefined) {
-      return { kind: 'failure' as const, category, failure: new ProviderFailure('unavailable', '该订单类型尚未启用。'), page, pageSize }
+      return { kind: 'failure' as const, category, failure: new ProviderFailure('unavailable', t('orders.thisOrderTypeIsNot')), page, pageSize }
     }
     if (input.token === undefined) {
       // Not a failure of the vendor: the user simply is not signed in. Saying so
       // is what lets the page offer the login route instead of "no orders" (§4.4).
-      return { kind: 'failure' as const, category, failure: new ProviderFailure('unauthenticated', '华秋账号未连接或登录已过期。'), page, pageSize }
+      return { kind: 'failure' as const, category, failure: new ProviderFailure('unauthenticated', t('orders.theHuaqiuAccountIsNot')), page, pageSize }
     }
 
     const key = `${category}:${String(page)}:${String(pageSize)}`
@@ -247,7 +248,7 @@ export class HuaqiuOrdersService {
       if (signal?.aborted === true) throw error
       const failure = error instanceof ProviderFailure
         ? error
-        : new ProviderFailure('unavailable', '华秋订单服务暂时不可用。')
+        : new ProviderFailure('unavailable', t('orders.theHuaqiuOrderServiceIs'))
       return { kind: 'failure', category, failure, page, pageSize }
     }
   }

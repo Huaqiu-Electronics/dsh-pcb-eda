@@ -22,6 +22,8 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { t } from '../i18n'
+import { useLocale } from '../use-locale'
 
 interface PropertiesPanelProps {
   selectedItem: unknown
@@ -44,6 +46,7 @@ export function PropertiesPanel({
   viewer,
   onSelectRelated,
 }: PropertiesPanelProps) {
+  useLocale()
   if (!selectedItem) {
     return (
       <div style={panelStyle}>
@@ -83,11 +86,11 @@ export function PropertiesPanel({
         <button
           type="button"
           onClick={() => onSelectRelated(parentFootprint)}
-          title="这个图元属于该封装，点击查看封装属性"
+          title={t('ecad.thisItemBelongsToThe')}
           style={parentLinkStyle}
         >
-          <span style={parentLinkLabelStyle}>所属封装</span>
-          <span style={parentLinkValueStyle}>{parentFootprint.reference || '(未标注)'}</span>
+          <span style={parentLinkLabelStyle}>{t('ecad.parentFootprint')}</span>
+          <span style={parentLinkValueStyle}>{parentFootprint.reference || t('ecad.unlabeled')}</span>
           <span aria-hidden>›</span>
         </button>
       )}

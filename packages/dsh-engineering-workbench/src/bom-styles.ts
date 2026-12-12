@@ -64,8 +64,8 @@ export const bomStyles = `
 .ew-bom-empty,.ew .ew-bom-table td small {color:var(--bom-label);font-size:inherit}
 .ew-bom-status {display:inline-block;font-weight:600;margin-bottom:3px}
 .ew-bom-status::before {content:'';display:inline-block;vertical-align:1px;margin-right:5px;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.5}
-.ew-bom-status[data-state=已匹配]::before {background:#4da478;opacity:1}
-.ew-bom-status:is([data-state=待确认],[data-state=未报价],[data-state=查询失败])::before {background:#c48c48;opacity:1}
+.ew-bom-status[data-state=Matched]::before, .ew-bom-status[data-state=Quoted]::before {background:#4da478;opacity:1}
+.ew-bom-status:is([data-state=PendingConfirmation],[data-state=Unquoted],[data-state=SearchFailed])::before {background:#c48c48;opacity:1}
 .ew-bom-dialog {
   width:min(520px,calc(100vw - 24px));max-height:calc(100vh - 32px);overflow:auto;
   border:1px solid var(--bom-line);border-radius:8px;background:var(--bom-surface);

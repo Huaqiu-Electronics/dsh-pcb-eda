@@ -1,14 +1,16 @@
 import { useState, useSyncExternalStore } from 'react'
+import { railLabel, t } from './i18n'
+import { useLocale } from './use-locale'
 import type { MountedSession } from './caption-menu'
 
 const tools = {
-  schematic: {label:'原理图', path:'M2 7h6m8 0h6M8 4h8v6H8zM5 7v10h6m0-3v6m4-6v6m0-3h5V7'},
-  pcb: {label:'PCB', path:'M3 3h18v18H3z M6 6h3v3H6z M15 15h3v3h-3z M9 8h3l4 4v3 M6 17h3l3-3'},
-  '3d': {label:'3D', path:'M12 2 22 7.5v9L12 22 2 16.5v-9z M2 7.5 12 13l10-5.5 M12 13v9 M7 5l10 5.5'},
-  mechanical: {label:'结构件', path:'M2 11 12 6l10 5-10 5z M2 11v5l10 5 10-5v-5 M12 16v5 M7 8.5V5l5-2.5L17 5v3.5 M7 5l5 2.5L17 5 M12 7.5V11'},
-  review: {label:'评审', path:'M13 21H4V3h11l4 4v4 M14 3v5h5 M7 11h6 M7 15h3 M13 16l3 3 6-7'},
-  manufacture: {label:'制造', path:'M2 21V10l7-4v6l6-4v5h7v8z M17 12l1-9h3l1 10 M5 17h2m3 0h2m3 0h3'},
-  orders: {label:'订单', path:'M4 4h11l5 5v11H4z M15 4v5h5 M8 13h8 M8 17h5 M8 9h3'},
+  schematic: {label:'workbench.schematic', path:'M2 7h6m8 0h6M8 4h8v6H8zM5 7v10h6m0-3v6m4-6v6m0-3h5V7'},
+  pcb: {label:'common.pcb', path:'M3 3h18v18H3z M6 6h3v3H6z M15 15h3v3h-3z M9 8h3l4 4v3 M6 17h3l3-3'},
+  '3d': {label:'common.threeD', path:'M12 2 22 7.5v9L12 22 2 16.5v-9z M2 7.5 12 13l10-5.5 M12 13v9 M7 5l10 5.5'},
+  mechanical: {label:'mech.mechanicalPart', path:'M2 11 12 6l10 5-10 5z M2 11v5l10 5 10-5v-5 M12 16v5 M7 8.5V5l5-2.5L17 5v3.5 M7 5l5 2.5L17 5 M12 7.5V11'},
+  review: {label:'common.review', path:'M13 21H4V3h11l4 4v4 M14 3v5h5 M7 11h6 M7 15h3 M13 16l3 3 6-7'},
+  manufacture: {label:'common.manufacture', path:'M2 21V10l7-4v6l6-4v5h7v8z M17 12l1-9h3l1 10 M5 17h2m3 0h2m3 0h3'},
+  orders: {label:'common.orders', path:'M4 4h11l5 5v11H4z M15 4v5h5 M8 13h8 M8 17h5 M8 9h3'},
 } as const
 export type RailTool = keyof typeof tools
 export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'>
@@ -42,19 +44,22 @@ export function ToolRail({mounted,activate,reservation}:{
   activate:(session:string,tool:RailTool)=>void
   reservation?:RailReservation
 }) {
+  useLocale()
   const session=useSyncExternalStore(fn=>mounted.subscribe(fn),()=>mounted.getSnapshot())
   const width=useSyncExternalStore(reservation?.subscribe??noSubscribe,reservation?.getSnapshot??defaultWidth)
   const [expanded,setExpanded]=useState(true)
   if(session===undefined)return null
   function button(tool:RailTool) {
     const {label,path}=tools[tool]
-    return <button type="button" key={tool} title={tool==='3d'?'板级 3D':label} onClick={()=>activate(session!,tool)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{label}</button>
+    const full=tool==='3d'?t('rail.board3d'):t(label)
+    return <button type="button" key={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}</button>
   }
-  return <nav className="ew-rail" style={{width}} aria-label="工程工具栏"><style>{railStyles}</style>
-    <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>
-      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>设计</button>
-    <div className="ew-tree" role="group" aria-label="设计工具" hidden={!expanded}>{designTools.map(button)}</div>
+  return <nav className="ew-rail" style={{width}} aria-label={t('rail.engineeringToolbar')}><style>{railStyles}</style>
+    <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}
+      aria-label={t('rail.design')} title={t('rail.design')}>
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}</button>
+    <div className="ew-tree" role="group" aria-label={t('rail.designTools')} hidden={!expanded}>{designTools.map(button)}</div>
     {button('review')}{button('manufacture')}{button('orders')}
   </nav>
 }

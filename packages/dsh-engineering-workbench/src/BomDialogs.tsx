@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { t, translateMessage } from './i18n'
 import {
   descriptionFields, descriptionOf, manufacturerFields, manufacturerOf, modelOf, mpnFields,
   originalMpn, referencesLabel, type BomLine,
@@ -24,7 +25,7 @@ function Dialog({ title, close, children }: { title: string; close: () => void; 
   }}>
     <div className="ew-bom-dialog-title">
       <h3 id={id}>{title}</h3>
-      <button type="button" aria-label="关闭" onClick={close}>×</button>
+      <button type="button" aria-label={t('bom.close')} onClick={close}>×</button>
     </div>
     {children}
   </dialog>
@@ -47,6 +48,7 @@ function readMaterial(form: FormData, row?: BomLine) {
   }
   if (row && (originalMpn({fields}) !== originalMpn(row) || (!originalMpn(row) && value !== row.value))) {
     delete fields['Huaqiu PN']
+    delete fields['HQPN']
     delete fields['华秋料号']
   }
   return { value, footprint: valueOf(form, 'footprint'), fields }
@@ -54,11 +56,11 @@ function readMaterial(form: FormData, row?: BomLine) {
 
 function MaterialFields({ row }: { row?: BomLine }) {
   return <>
-    <label>型号 <input name="value" defaultValue={row?.value} maxLength={200} autoFocus data-bom-autofocus /></label>
-    <label>原厂型号 <input name="mpn" defaultValue={row && originalMpn(row)} maxLength={200} /></label>
-    <label>制造商 <input name="manufacturer" defaultValue={row && manufacturerOf(row)} maxLength={200} /></label>
-    <label>封装 <input name="footprint" defaultValue={row?.footprint} maxLength={512} /></label>
-    <label className="ew-bom-description">描述 <textarea name="description" defaultValue={row && descriptionOf(row)} rows={2} maxLength={2000} /></label>
+    <label>{t('bom.model')} <input name="value" defaultValue={row?.value} maxLength={200} autoFocus data-bom-autofocus /></label>
+    <label>{t('bom.mpn')} <input name="mpn" defaultValue={row && originalMpn(row)} maxLength={200} /></label>
+    <label>{t('bom.manufacturer')} <input name="manufacturer" defaultValue={row && manufacturerOf(row)} maxLength={200} /></label>
+    <label>{t('bom.footprint')} <input name="footprint" defaultValue={row?.footprint} maxLength={512} /></label>
+    <label className="ew-bom-description">{t('bom.description')} <textarea name="description" defaultValue={row && descriptionOf(row)} rows={2} maxLength={2000} /></label>
   </>
 }
 
@@ -82,7 +84,7 @@ export function AddPartForm({ rows, add, cancel }: {
     const material = readMaterial(form)
     const quantity = Number(form.get('quantity'))
     if (!modelOf(material) || !Number.isInteger(quantity) || quantity < 1 || quantity > 100000) {
-      setError('请填写型号或原厂型号，并输入有效的每套用量。')
+      setError(t('bom.enterAModelOrMpn2'))
       return
     }
 
@@ -94,20 +96,20 @@ export function AddPartForm({ rows, add, cancel }: {
       reference = 'BOM-' + index
     }
     if (!validRef(reference) || used.has(reference)) {
-      setError('请输入未使用的单个位号，例如 R12 或 BOM-1。')
+      setError(t('bom.enterOneUnusedReferenceFor'))
       return
     }
     add({ ...material, manual: true, references: [reference], quantity, dnp: false })
   }
 
-  return <form className="ew-bom-add" onSubmit={submit} aria-label="新增器件">
+  return <form className="ew-bom-add" onSubmit={submit} aria-label={t('bom.addPart')}>
     <MaterialFields />
-    <label>每套用量 <input name="quantity" type="number" min={1} max={100000} defaultValue={1} required /></label>
-    <label>位号 <input name="reference" maxLength={40} placeholder="留空自动编号" /></label>
+    <label>{t('bom.qtyPerAssembly')} <input name="quantity" type="number" min={1} max={100000} defaultValue={1} required /></label>
+    <label>{t('bom.ref')} <input name="reference" maxLength={40} placeholder={t('bom.leaveBlankToNumberAutomatically')} /></label>
     {error && <span role="alert">{error}</span>}
     <div className="ew-bom-add-actions">
-      <button type="button" onClick={cancel}>取消</button>
-      <button type="submit" disabled={!add}>加入 BOM</button>
+      <button type="button" onClick={cancel}>{t('bom.cancel')}</button>
+      <button type="submit" disabled={!add}>{t('bom.addToBom')}</button>
     </div>
   </form>
 }
@@ -128,7 +130,7 @@ export function EditPartDialog({ kind, rows, row, close, apply }: {
     if (!editingRefs) {
       const next = { ...row, ...readMaterial(form, row) }
       if (!modelOf(next)) {
-        setError('请填写型号或原厂型号。')
+        setError(t('bom.enterAModelOrMpn'))
         return
       }
       apply(next)
@@ -139,21 +141,21 @@ export function EditPartDialog({ kind, rows, row, close, apply }: {
     const used = usedReferences(rows.filter(line => line !== row))
     if (!refs.length || (row.manual && refs.length !== 1) || new Set(refs).size !== refs.length ||
       refs.some(ref => !validRef(ref) || used.has(ref))) {
-      setError(row.manual ? '请输入未使用的单个位号。' : '请输入有效且互不重复的位号，用逗号分隔。')
+      setError(t(row.manual ? 'common.enterOneUnusedReference' : 'common.enterValidUniqueReferencesSeparated'))
       return
     }
     apply({ ...row, references: refs, quantity: row.manual ? row.quantity : refs.length })
   }
 
-  return <Dialog title={editingRefs ? '编辑位号' : '编辑需求物料'} close={close}>
+  return <Dialog title={editingRefs ? t('bom.editReferences') : t('bom.editRequiredMaterial')} close={close}>
     <form className="ew-bom-edit" onSubmit={submit}>
-      {editingRefs ? <label>位号
+      {editingRefs ? <label>{t('bom.ref')}
         <input name="reference" defaultValue={referencesLabel(row)} required data-bom-autofocus />
       </label> : <MaterialFields row={row} />}
       {error && <span role="alert">{error}</span>}
       <div className="ew-bom-add-actions">
-        <button type="button" onClick={close}>取消</button>
-        <button type="submit">应用</button>
+        <button type="button" onClick={close}>{t('bom.cancel')}</button>
+        <button type="submit">{t('bom.apply')}</button>
       </div>
     </form>
   </Dialog>
@@ -185,25 +187,25 @@ export function SearchPartDialog({ row, candidates, close, pick }: {
       const reply = await manufacturingRequest<{ candidates: Candidate[] }>('parts', { query: term }, controller.signal)
       if (!controller.signal.aborted) {
         setResults(reply.candidates)
-        setMessage(reply.candidates.length ? '' : '没有找到匹配物料。')
+        setMessage(reply.candidates.length ? '' : t('bom.noMatchingPartWasFound'))
       }
     } catch (error) {
       if (!controller.signal.aborted) {
         setResults([])
-        setMessage(error instanceof Error ? error.message : String(error))
+        setMessage(error instanceof Error ? translateMessage(error.message) : String(error))
       }
     } finally {
       if (!controller.signal.aborted) setBusy(false)
     }
   }
 
-  return <Dialog title={'搜索匹配物料 · ' + referencesLabel(row)} close={close}>
+  return <Dialog title={t('bom.searchMatchingPart2') + referencesLabel(row)} close={close}>
     <form className="ew-bom-part-search" onSubmit={search}>
-      <input type="search" aria-label="搜索型号或华秋料号" placeholder="输入型号或华秋料号"
+      <input type="search" aria-label={t('bom.searchByModelOrHuaqiu')} placeholder={t('bom.enterAModelOrHuaqiu')}
         maxLength={200} value={query} onChange={event => setQuery(event.target.value)} data-bom-autofocus />
-      <button type="submit" disabled={!query.trim() || busy}>搜索</button>
+      <button type="submit" disabled={!query.trim() || busy}>{t('bom.search')}</button>
     </form>
-    {busy ? <p role="status">正在搜索…</p> : message && <p role="status">{message}</p>}
+    {busy ? <p role="status">{t('bom.searching')}</p> : message && <p role="status">{message}</p>}
     {!!results.length && <ul className="ew-bom-search-results">
       {results.map((part, index) => <li key={identity(part) + ':' + index}>
         <div className="ew-bom-result-text">
@@ -213,7 +215,7 @@ export function SearchPartDialog({ row, candidates, close, pick }: {
           </small>
           {part.description && <small title={part.description}>{part.description}</small>}
         </div>
-        <button type="button" disabled={busy} aria-label={'设为候选 ' + part.mpn} onClick={() => pick(part, results)}>设为候选</button>
+        <button type="button" disabled={busy} aria-label={t('bom.setAsCandidate') + part.mpn} onClick={() => pick(part, results)}>{t('bom.setAsCandidate').trim()}</button>
       </li>)}
     </ul>}
   </Dialog>

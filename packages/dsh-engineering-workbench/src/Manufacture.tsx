@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import { intlLocale, t, translateMessage } from './i18n'
+import { useLocale } from './use-locale'
 import { BomGrid } from './BomGrid'
 import { FabricationFiles } from './FabricationFiles'
 import { restoreMatches, restoreRows, snapshotLines, type SavedBom } from './bom-snapshot'
@@ -12,9 +14,11 @@ interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
   select:(v:string)=>void; order:()=>void; ask:()=>void
 }
-const money = (n:number, digits=2) => '¥'+n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:digits})
+const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
 export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,order,ask}:Props) {
+  useLocale()
+  const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
   const [lines,setLines] = useState<readonly BomLine[]>()
   const rows = useMemo(() => lines ?? [], [lines])
   const [loading,setLoading]=useState(!!path)
@@ -24,23 +28,23 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const [matches,setMatches] = useState<MatchTable>({})
   const [busy,setBusy] = useState(false)
   const [builtIn,setBuiltIn] = useState(false)
-  const [quotes,setQuotes] = useState({pcb:'待查询',smt:'待查询'})
+  const [quotes,setQuotes] = useState({pcb:UNQUOTED,smt:UNQUOTED})
   const [queriedAt,setQueriedAt]=useState('')
   const [saved,setSaved]=useState<Pick<SavedBom,'version'|'savedAt'>>()
   const [saving,setSaving]=useState(false)
   const [dirty,setDirty]=useState(false)
   const [saveError,setSaveError]=useState('')
   useEffect(()=>{
-    if (!path) {setMessage('请选择原理图以生成 BOM。');return}
+    if (!path) {setMessage(t('mfg.selectASchematicToGenerate'));return}
     const ctrl = new AbortController()
     setLoading(true)
-    setMessage('正在从原理图生成 BOM…')
+    setMessage(t('mfg.generatingTheBomFromThe'))
     readManufacturingBom(path,cwd,session,ctrl.signal).then(bom=>{
       if (ctrl.signal.aborted)return
       const loaded=bom.saved ? restoreRows(bom.rows,bom.saved) : bom.rows
       setLines(loaded)
       setBuiltIn(bom.builtIn)
-      let message=bom.warning || (bom.rows.length?'':'该原理图没有物料记录。')
+      let message=bom.warning || (bom.rows.length?'':t('mfg.thisSchematicHasNoMaterial'))
       if(bom.saved){
         const previous=bom.saved
         const restored=restoreMatches(loaded,previous)
@@ -48,7 +52,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         setQuantity(previous.quantity);setQueriedAt(previous.queriedAt)
         if(previous.boardKey===boardKey)setQuotes(previous.quotes)
         if(restored.changed){
-          message=[message,'原理图物料已变更，仅恢复了未变更行的采购结果。'].filter(Boolean).join(' ')
+          message=[message,t('mfg.schematicMaterialsChangedOnlyProcurement')].filter(Boolean).join(' ')
           setDirty(true)
         }
       }
@@ -60,11 +64,11 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   useEffect(()=>{
     if (!quoteRows) return
     const ctrl = new AbortController()
-    setQuotes({pcb:board?'查询中…':'请选择板文件',smt:board?'查询中…':'请选择板文件'})
+    setQuotes({pcb:board?QUERYING:NO_BOARD,smt:board?QUERYING:NO_BOARD})
     if (board) for (const kind of ['pcb','smt'] as const) {
       manufacturingRequest<{total:number}>(kind,{path:board,quantity},ctrl.signal).then(q=>{
         if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:money(q.total)}))
-      }).catch(e=>{ if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:'未报价 · '+e.message})) })
+      }).catch(e=>{ if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:t('mfg.unquoted')+translateMessage(e instanceof Error ? e.message : String(e))})) })
     }
     return ()=>ctrl.abort()
   },[quoteRows,quantity,board])
@@ -111,8 +115,8 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
 
   const summary=useMemo(()=>basket(rows,matches,quantity),[rows,matches,quantity])
   const part = rows.find(r=>!r.manual && boardReferences(r).some(ref=>ref.toUpperCase()===reference.toUpperCase()))
-  const total=summary.covered ? money(summary.total)+(summary.covered<summary.lines?'（部分）':'') : queriedAt?'暂无已报价项':'待查询'
-  const querying=busy || quotes.pcb==='查询中…' || quotes.smt==='查询中…'
+  const total=summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : queriedAt?t('mfg.noQuotedItemsYet'):UNQUOTED
+  const querying=busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
   const editable=!!lines && !loading && !querying && !saving && !builtIn
 
   function quote() {
@@ -162,34 +166,34 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       const result=await manufacturingRequest<Pick<SavedBom,'version'|'savedAt'>>('save-bom',{path,version:saved?.version??null,
         snapshot:{schema:1,boardKey,quantity,queriedAt,quotes,lines:snapshotLines(rows,matches)}},new AbortController().signal)
       setSaved(result);setDirty(false)
-    }catch(e){setSaveError('保存失败。'+(e instanceof Error?e.message:String(e)))}
+    }catch(e){setSaveError(t('mfg.savingFailed')+(e instanceof Error?translateMessage(e.message):String(e)))}
     finally{setSaving(false)}
   }
   return <section className="ew-manufacture" data-manufacturing-tab={tab}>
-    <header className="ew-pricing"><label>生产套数 <input type="number" min="1" max="100000" value={quantity} onChange={e=>{
+    <header className="ew-pricing"><label>{t('mfg.assemblies')} <input type="number" min="1" max="100000" value={quantity} onChange={e=>{
       const n=e.target.valueAsNumber
       if(Number.isSafeInteger(n) && n>=1 && n<=100000 && n!==quantity){
         setQuantity(n);setDirty(true)
-        if(!quoteRows)setQuotes({pcb:'待查询',smt:'待查询'})
+        if(!quoteRows)setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
       }
-    }} disabled={saving || loading}/> 套</label><button onClick={quote} disabled={loading || querying || saving || builtIn || !rows.length && !board}>{busy?'正在匹配器件…':'查询华秋价格'}</button>
-      <button disabled={!board} onClick={order}>报价与下单 ↗</button></header>
-    {builtIn && <p role="status">已用内置接口读取原理图 BOM。请从系统托盘退出华秋 DSH 后重新打开，以启用制造报价。</p>}
-    <dl className="ew-prices" aria-label="本批次报价">
-      <div><dt>BOM 采购</dt><dd>{total}</dd>{queriedAt && summary.lines>0 && <small>{summary.covered}/{summary.lines} 行有价</small>}</div>
-      <div><dt>PCB 裸板</dt><dd>{quotes.pcb}</dd></div><div><dt>SMT 贴装</dt><dd>{quotes.smt}</dd></div>
+    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={quote} disabled={loading || querying || saving || builtIn || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
+      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button></header>
+    {builtIn && <p role="status">{t('mfg.theSchematicBomWasRead')}</p>}
+    <dl className="ew-prices" aria-label={t('mfg.quotesForThisBatch')}>
+      <div><dt>{t('mfg.bomPurchase')}</dt><dd>{total}</dd>{queriedAt && summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}</div>
+      <div><dt>{t('mfg.barePcb')}</dt><dd>{quotes.pcb}</dd></div><div><dt>{t('mfg.smtAssembly')}</dt><dd>{quotes.smt}</dd></div>
     </dl>
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
-      {message && (message!=='该原理图没有物料记录。' || !rows.length) && <p role="status">{message}</p>}
+      {message && (message!==t('mfg.thisSchematicHasNoMaterial') || !rows.length) && <p role="status">{message}</p>}
       <div className="ew-files">
-        <button onClick={save} disabled={!rows.length || querying || saving || builtIn}>{saving?'保存中…':'保存 BOM'}</button>
-        <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,queriedAt))}>导出 CSV</button>
-        <span role="status">{saveError || (dirty?'有未保存的更改':saved?'已保存 · '+new Date(saved.savedAt).toLocaleString('zh-CN'):'')}</span>
+        <button onClick={save} disabled={!rows.length || querying || saving || builtIn}>{saving?t('mfg.saving'):t('mfg.saveBom')}</button>
+        <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,queriedAt))}>{t('mfg.exportCsv')}</button>
+        <span role="status">{saveError || (dirty?t('mfg.unsavedChanges'):saved?t('mfg.saved')+new Date(saved.savedAt).toLocaleString(intlLocale()):'')}</span>
       </div>
       <BomGrid rows={rows} matches={matches} quantity={quantity} reference={reference} busy={busy} summary={summary}
         select={select} editable={editable} add={editable ? add : undefined} choose={choose} edit={edit} nominate={nominate}/>
-      {part && <footer><label>位号 <select aria-label="物料位号" value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
-        <span>{location || '当前 PCB 未匹配到位置'}</span><button onClick={ask}>询问助手</button></footer>}
+      {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
+        <span>{location || t('mfg.noPositionMatchedOnThe')}</span><button onClick={ask}>{t('mfg.askAssistant')}</button></footer>}
     </>}
   </section>
 }

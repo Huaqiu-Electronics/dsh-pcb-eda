@@ -25,7 +25,7 @@ export const EN: Record<CaptionKey, string> = {
   manufacture: 'Manufacture',
   orders: 'Orders',
   circuitDesign: 'Circuit Design',
-  mechanicalDesign: 'Mechanical Design',
+  mechanicalDesign: 'Mech',
   openPage: 'Open {title}',
   needSession: 'Open a session first',
 }

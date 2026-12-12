@@ -1,19 +1,25 @@
 import { useState, type ReactNode } from 'react'
+import { ProcurementStatus, rowState, statusLabel, type BomRowState } from './bom-contract'
+import { intlLocale, t, translateMessage } from './i18n'
+import { useLocale } from './use-locale'
 import { AddPartForm, EditPartDialog, SearchPartDialog } from './BomDialogs'
 import { basket, bestOffer, type Candidate, type MatchTable } from './procurement'
 import { boardReferences, demandFor, descriptionOf, manufacturerOf, modelOf, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
 
 const groups = [
-  ['selected', '已选型'],
-  ['pending', '待匹配'],
-  ['dnp', '不装配'],
+  ['selected', 'common.selected'],
+  ['pending', 'common.unmatched'],
+  ['dnp', 'bom.notAssembled'],
 ] as const
-const filters = [['all', '全部器件'], ...groups] as const
-const columns = ['位号', '需求物料', '匹配物料', '用量', '库存 / 单价', '选型结果']
-const number = new Intl.NumberFormat('zh-CN')
-const money = new Intl.NumberFormat('zh-CN', {
-  style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 6,
-})
+const filters = [['all', 'common.allParts'], ...groups] as const
+const columns = [
+  'bom.ref',
+  'common.requiredMaterial',
+  'common.matchedPart',
+  'common.qty',
+  'common.stockUnitPrice',
+  'common.selectionResult',
+] as const
 
 interface Props {
   rows: readonly BomLine[]
@@ -42,6 +48,11 @@ function Details({ fields }: { fields: readonly (readonly [string, ReactNode])[]
 }
 
 export function BomGrid({ rows, matches, reference, quantity, busy, editable, summary, select, choose, nominate, edit, add }: Props) {
+  useLocale()
+  const number = new Intl.NumberFormat(intlLocale())
+  const money = new Intl.NumberFormat(intlLocale(), {
+    style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 6,
+  })
   const [filter, setFilter] = useState<(typeof filters)[number][0]>('all')
   const [query, setQuery] = useState('')
   const [adding, setAdding] = useState(false)
@@ -66,14 +77,14 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
 
   return <div className="ew-bom-grid">
     <div className="ew-bom-bar">
-      <div className="ew-bom-filters" role="group" aria-label="BOM 器件分类">
+      <div className="ew-bom-filters" role="group" aria-label={t('bom.bomPartGroups')}>
         {filters.map(([id, label]) => <button type="button" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-          {label} <span>{counts[id]}</span>
+          {t(label)} <span>{counts[id]}</span>
         </button>)}
       </div>
       <div className="ew-bom-search">
-        <input type="search" value={query} aria-label="筛选 BOM" placeholder="位号、型号、封装、描述、料号" onChange={e => setQuery(e.target.value)} />
-        <button type="button" disabled={!add} aria-expanded={adding} onClick={() => setAdding(open => !open)}>新增器件</button>
+        <input type="search" value={query} aria-label={t('bom.filterBom')} placeholder={t('bom.refModelFootprintDescriptionPart')} onChange={e => setQuery(e.target.value)} />
+        <button type="button" disabled={!add} aria-expanded={adding} onClick={() => setAdding(open => !open)}>{t('bom.addPart')}</button>
       </div>
     </div>
     {adding && <AddPartForm rows={rows} add={add && (row => {
@@ -82,16 +93,16 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
       setFilter('all')
       setQuery('')
     })} cancel={() => setAdding(false)} />}
-    <div className="ew-bom-scroll" tabIndex={0} aria-label="物料清单，可横向滚动">
-      <table className="ew-bom-table" aria-label="BOM 明细">
+    <div className="ew-bom-scroll" tabIndex={0} aria-label={t('bom.billOfMaterialsHorizontallyScrollable')}>
+      <table className="ew-bom-table" aria-label={t('bom.bomDetails')}>
         <colgroup><col className="ew-bom-refs" /><col className="ew-bom-material" /><col className="ew-bom-match" />
           <col className="ew-bom-usage" /><col className="ew-bom-offer" /><col className="ew-bom-result" /></colgroup>
-        <thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+        <thead><tr>{columns.map(column => <th key={column} scope="col">{t(column)}</th>)}</tr></thead>
         {groups.map(([group, label]) => {
           const section = visible.filter(entry => entry.group === group)
           if (!section.length) return null
           return <tbody key={group}>
-            {filter === 'all' && <tr className="ew-bom-section"><th scope="rowgroup" colSpan={columns.length}>{label}</th></tr>}
+            {filter === 'all' && <tr className="ew-bom-section"><th scope="rowgroup" colSpan={columns.length}>{t(label)}</th></tr>}
             {section.map(({ row, match }) => {
               const key = rowKey(row)
               const refs = referencesLabel(row)
@@ -102,8 +113,11 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
                 ?? options.find(option => option.price) ?? options[0]
               const candidate = chosen ?? preview?.part
               const price = summary.priceFor(chosen) ?? preview?.price
-              const status = row.dnp ? '不装配' : match?.error ? '查询失败' : chosen ? (price ? '已匹配' : '未报价')
-                : candidate ? '待确认' : match ? '无匹配' : busy ? '匹配中' : '待查询'
+              const state: BomRowState = rowState({
+                dnp: row.dnp, error: match?.error, selected: !!chosen, quoted: !!(chosen && summary.priceFor(chosen)),
+                hasCandidate: !!candidate, searched: !!match, busy,
+              })
+              const status = statusLabel(state)
               const selected = !row.manual && boardReferences(row).some(ref => ref.toUpperCase() === reference.toUpperCase())
               const model = modelOf(row)
               const mpn = originalMpn(row)
@@ -114,47 +128,47 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
                     {row.manual ? <strong className="ew-bom-clip" title={refs}>{refs}</strong> :
                       <button type="button" className="ew-bom-ref ew-bom-clip" title={refs}
                         onClick={() => select(boardReferences(row)[0] ?? '')}>{refs}</button>}
-                    <button type="button" className="ew-bom-inline" disabled={!editable} title="编辑位号"
-                      aria-label={'编辑位号 ' + refs} onClick={() => setDialog({row,kind:'references'})}>✎</button>
+                    <button type="button" className="ew-bom-inline" disabled={!editable} title={t('bom.editReferences')}
+                      aria-label={t('bom.editReferences2') + refs} onClick={() => setDialog({row,kind:'references'})}>✎</button>
                   </div>
-                  {row.manual && <small>手动新增</small>}
+                  {row.manual && <small>{t('bom.addedManually')}</small>}
                 </td>
                 <td>
                   <div className="ew-bom-cell-head">
-                    <Details fields={[[ '型号', model ]]} />
-                    <button type="button" className="ew-bom-inline" disabled={!editable} title="编辑需求物料"
-                      aria-label={'编辑需求物料 ' + refs} onClick={() => setDialog({row,kind:'material'})}>✎</button>
+                    <Details fields={[[ t('bom.model'), model ]]} />
+                    <button type="button" className="ew-bom-inline" disabled={!editable} title={t('bom.editRequiredMaterial')}
+                      aria-label={t('bom.editRequiredMaterial2') + refs} onClick={() => setDialog({row,kind:'material'})}>✎</button>
                   </div>
                   <Details fields={[
-                    ...(mpn && mpn !== model ? [['原厂型号', mpn]] as const : []),
-                    ['制造商', manufacturerOf(row)], ['封装', row.footprint], ['描述', descriptionOf(row)],
+                    ...(mpn && mpn !== model ? [[t('bom.mpn'), mpn]] as const : []),
+                    [t('bom.manufacturer'), manufacturerOf(row)], [t('bom.footprint'), row.footprint], [t('bom.description'), descriptionOf(row)],
                   ]} />
                 </td>
                 <td>
                   <div className="ew-bom-cell-head">
-                    {candidate ? <Details fields={[[ '型号', candidate.mpn ]]} /> : <span className="ew-bom-empty">—</span>}
+                    {candidate ? <Details fields={[[ t('bom.model'), candidate.mpn ]]} /> : <span className="ew-bom-empty">—</span>}
                     {!row.dnp && <button type="button" className="ew-bom-inline" disabled={!editable}
-                      aria-label={'搜索匹配物料 ' + refs} onClick={() => setDialog({row,kind:'search'})}>搜索</button>}
+                      aria-label={t('bom.searchMatchingPart') + refs} onClick={() => setDialog({row,kind:'search'})}>{t('bom.search')}</button>}
                   </div>
                   {candidate && <Details fields={[
-                    ['华秋料号', candidate.huaqiuPn], ['制造商', candidate.manufacturer], ['封装', candidate.package],
-                    ['描述', candidate.description],
+                    [t('bom.huaqiuPn'), candidate.huaqiuPn], [t('bom.manufacturer'), candidate.manufacturer], [t('bom.footprint'), candidate.package],
+                    [t('bom.description'), candidate.description],
                   ]} />}
                 </td>
                 <td><Details fields={[
-                  ['每套', number.format(row.quantity)], ['套数', number.format(quantity)], ['总量', <strong>{number.format(demand)}</strong>],
+                  [t('bom.perAssembly'), number.format(row.quantity)], [t('bom.assemblies'), number.format(quantity)], [t('bom.total'), <strong>{number.format(demand)}</strong>],
                 ]} /></td>
                 <td>{price ? <Details fields={[
-                  ['库存', price.offer.stock === undefined ? undefined : number.format(price.offer.stock)],
-                  ['起订量', number.format(price.offer.moq || 1)], ['单价', money.format(price.unit)],
+                  [t('bom.stock'), price.offer.stock === undefined ? undefined : number.format(price.offer.stock)],
+                  [t('bom.moq'), number.format(price.offer.moq || 1)], [t('bom.unitPrice'), money.format(price.unit)],
                 ]} /> : <span className="ew-bom-empty">—</span>}</td>
                 <td>
-                  <span className="ew-bom-status" title={match?.error || (chosen && !price ? '库存不足或缺少人民币阶梯价' : undefined)}
-                    data-state={status}>{status}</span>
-                  {status === '待确认' && candidate && <button type="button" className="ew-bom-inline ew-bom-confirm"
-                    aria-label={'确认采购型号 ' + refs} disabled={!editable} onClick={() => choose(key,candidate)}>确认</button>}
+                  <span className="ew-bom-status" title={match?.error ? translateMessage(match.error) : (chosen && !price ? t('bom.insufficientStockOrNoCny') : undefined)}
+                    data-state={state}>{status}</span>
+                  {state === ProcurementStatus.PendingConfirmation && candidate && <button type="button" className="ew-bom-inline ew-bom-confirm"
+                    aria-label={t('bom.confirmPurchasePart') + refs} disabled={!editable} onClick={() => choose(key,candidate)}>{t('bom.confirm')}</button>}
                   {chosen && price && <Details fields={[
-                    ['合购数量', number.format(price.count)], ['合购金额', money.format(price.cost)],
+                    [t('bom.consolidatedQty'), number.format(price.count)], [t('bom.consolidatedAmount'), money.format(price.cost)],
                   ]} />}
                 </td>
               </tr>
@@ -162,7 +176,7 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
           </tbody>
         })}
       </table>
-      {rows.length > 0 && !visible.length && <p role="status">没有符合当前筛选条件的器件。</p>}
+      {rows.length > 0 && !visible.length && <p role="status">{t('bom.noPartsMatchTheCurrent')}</p>}
     </div>
     {dialog?.kind === 'search' && <SearchPartDialog row={dialog.row} candidates={matches[rowKey(dialog.row)]?.candidates ?? []}
       close={close} pick={(part,results) => {nominate(rowKey(dialog.row),part,results); close()}} />}

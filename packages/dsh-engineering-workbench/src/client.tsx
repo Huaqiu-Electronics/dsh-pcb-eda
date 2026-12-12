@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
-import { pages, views } from './pages'
+import { pages, views, type View } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
 import { Orders } from './Orders'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
@@ -9,6 +9,18 @@ import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
+import { t } from './i18n'
+import { useLocale } from './use-locale'
+
+/**
+ * Live chip title. The tab registry captures `title(address)` into the layout
+ * record when a tab first opens, so a zh_CN capture would keep showing 制造
+ * after the host switched to English. A title seat re-renders from `<html lang>`.
+ */
+export function EngineeringTabTitle({ view }: { view: View }) {
+  useLocale()
+  return <>{t(pages[view].title)}</>
+}
 
 export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
@@ -34,10 +46,10 @@ function ConversationNavigation({sessionId,useChat,useSession,open}:HeaderProps)
     }
   },[chat,nodes,sessionId,open])
   if (!suggestion) return error ? <span role="status">{error}</span> : null
-  return <button type="button" title={error || '打开建议的工程页面'} onClick={() => {
+  return <button type="button" title={error || t('client.openTheSuggestedEngineeringPage')} onClick={() => {
     try { open(sessionId, pages[suggestion.view].kind, {...suggestion}); setSuggestion(undefined); setError('') }
     catch (e) { setError(String(e)) }
-  }}>在右侧查看</button>
+  }}>{t('client.viewOnTheRight')}</button>
 }
 
 interface LayoutFace {
@@ -59,12 +71,12 @@ interface Client {
 }
 export function apply(ctx:Client) {
   const open:Face['open']=(session,kind,params)=>{
-    if(ctx.sidebarRight.mounted.getSnapshot()!==session)throw new Error('请先打开该会话。')
+    if(ctx.sidebarRight.mounted.getSnapshot()!==session)throw new Error(t('client.openThatSessionFirst'))
     ctx.sidebarRight.openTab(kind,{params,revealIfOpened:true})
   }
   const draft:Face['draft']=(session,text)=>{
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
-    if(result!=='applied')throw new Error('输入框暂时不可用，请稍后重试。')
+    if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
   }
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
@@ -102,9 +114,14 @@ export function apply(ctx:Client) {
   for (const [index, view] of views.entries()) {
     const {id, kind, title} = pages[view]
     ctx.effect(() => ctx.sidebarRightTabs.register({
-      id, kind, keepMounted: true, title: () => title,
-      guide: [{id:'open', order:15+index, title:() => title, icon:() => <span aria-hidden="true">▤</span>}],
+      id, kind, keepMounted: true, title: () => t(pages[view].title),
+      guide: [{id:'open', order:15+index, title:() => t(pages[view].title), icon:() => <span aria-hidden="true">▤</span>}],
     }), 'engineering tab: ' + view)
+    // The chip title is captured at open time by the registry. Register a live
+    // title seat so a language switch relabels tabs that were already open.
+    ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+      name:'sidebar.right.pane.tab.title', key:id, inject:() => ({view}),
+    }, EngineeringTabTitle)), 'engineering tab title: ' + view)
     // The structural panel and the order list are pages of their own: neither
     // reads a KiCad project, so neither is wrapped in the project workbench.
     const body = view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench

@@ -21,6 +21,7 @@
  * @module
  */
 
+import { t } from '../i18n'
 import { randomUUID } from 'node:crypto'
 import type { HuaqiuOrderCategory } from './contract'
 import { ORDER_ORIGINS } from './providers'
@@ -223,24 +224,24 @@ export async function downloadArtifact(options: DownloadOptions): Promise<Artifa
     response = await request(options.url, { headers, redirect: 'follow', signal })
   } catch (error) {
     if (options.signal?.aborted === true) throw error
-    throw new ArtifactFailure(504, '下载超时或无法连接华秋文件服务。')
+    throw new ArtifactFailure(504, t('orders.downloadTimedOutOrThe'))
   }
 
   const finalUrl = response.url === '' ? options.url : response.url
-  if (!isDownloadableUrl(finalUrl)) throw new ArtifactFailure(502, '华秋返回的文件地址不在允许的域名内。')
+  if (!isDownloadableUrl(finalUrl)) throw new ArtifactFailure(502, t('mfg.theHuaqiuFileAddressIs'))
 
   if (response.status === 401 || response.status === 403) {
-    throw new ArtifactFailure(0, '华秋要求重新登录后才能下载。')
+    throw new ArtifactFailure(0, t('orders.huaqiuRequiresSignInAgain'))
   }
-  if (!response.ok) throw new ArtifactFailure(502, `华秋文件服务返回 ${String(response.status)}。`)
+  if (!response.ok) throw new ArtifactFailure(502, t('orders.huaqiuFileServiceReturnedHttp', { status: String(response.status) }))
 
   const contentType = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? ''
   // An HTML body is the site's login or error page, never the file that was asked
   // for — serving it as `xxx.zip` would hand the user a broken download.
   if (contentType === 'text/html' || contentType === 'application/xhtml+xml') {
-    throw new ArtifactFailure(0, '华秋返回了网页而不是文件，可能需要重新登录。')
+    throw new ArtifactFailure(0, t('orders.huaqiuReturnedAWebPage'))
   }
-  if (response.body === null) throw new ArtifactFailure(502, '华秋没有返回文件内容。')
+  if (response.body === null) throw new ArtifactFailure(502, t('orders.huaqiuReturnedNoFileContent'))
 
   return {
     body: response.body,

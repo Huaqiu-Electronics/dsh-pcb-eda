@@ -72,7 +72,7 @@ it('labels the entries from html[lang] and follows a language flip', async () =>
   expect(root.querySelectorAll('button')[5]!.title).toBe('Open Orders')
   root.querySelectorAll<HTMLButtonElement>('button')[2]!.click()
   expect(Array.from(root.querySelectorAll('[role=menu] button')).map(b=>b.textContent))
-    .toEqual(['Circuit Design','Mechanical Design'])
+    .toEqual(['Circuit Design','Mech'])
   document.documentElement.lang = 'zh-CN'
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(labels()).toEqual(['应用','编辑','设计','评审','制造','订单'])

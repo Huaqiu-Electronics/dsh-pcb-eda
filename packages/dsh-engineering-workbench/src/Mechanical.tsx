@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { t, translateMessage } from './i18n'
+import { useLocale } from './use-locale'
 // This panel and the product's 3D document bodies draw the same files, so they
 // mount them the same way: the document renderer owns the parsers, the unit
 // conversion, the light rig and the disposal order. The panel keeps only what
@@ -30,25 +32,25 @@ import { styles } from './styles'
  */
 function previewFailure(error: unknown, step = false): string {
   if (!(error instanceof DocumentRenderError)) {
-    return String((error as { message?: unknown } | undefined)?.message ?? error)
+    return translateMessage(String((error as { message?: unknown } | undefined)?.message ?? error))
   }
   switch (error.reason) {
-    case 'toolarge': return '模型超过 32 MiB 预览上限。'
+    case 'toolarge': return t('mech.theModelExceedsThe32')
     // The sentence names both halves now, because the panel accepts both: a
     // suffix in this list that still fails to parse is a broken file, not a
     // format this panel does not know.
     case 'parse': return step
-      ? '这个文件无法解析为 STEP 实体模型。'
-      : '这个文件无法解析为 3D 模型。'
-    case 'empty': return '文件里没有可预览的几何体。'
+      ? t('mech.thisFileCannotBeParsed2')
+      : t('mech.thisFileCannotBeParsed')
+    case 'empty': return t('mech.theFileContainsNoGeometry')
     // A failed STEP mount is almost always the reader, and saying "3D 预览不可用"
     // would send the user looking at the wrong thing.
     case 'render': return step
-      ? '无法加载 STEP 解析器（wasm），暂时无法预览该模型。'
-      : '当前环境无法创建 3D 预览。'
-    case 'timeout': return '预览超时，请重试。'
-    case 'missing-companion': return `缺少文件 ${error.message}。`
-    default: return error.message
+      ? t('mech.theStepReaderWasmCould')
+      : t('mech.thisEnvironmentCannotCreateA')
+    case 'timeout': return t('mech.previewTimedOutTryAgain')
+    case 'missing-companion': return t('mech.missingFile', { file: error.message })
+    default: return translateMessage(error.message)
   }
 }
 
@@ -113,17 +115,20 @@ export function solidcraftGate(
   capability: SolidcraftCapability | undefined,
 ): {ok:true} | {ok:false;reason:string} {
   if (model.file !== undefined) {
-    return {ok:false,reason:'本机文件夹中的模型没有工作区路径，SolidCraft 无法从工作区打开它。'}
+    return {ok:false,reason:t('mech.aModelInALocal')}
   }
   if (capability === undefined) return {ok:true}
   if (!capability.launchable) {
-    return {ok:false,reason:'工具链里还没有可启动的 SolidCraft，请先在硬件工具链设置里选择它的程序。'}
+    return {ok:false,reason:t('mech.noLaunchableSolidcraftIsConfigured')}
   }
   const extension = extensionOf(model.path)
   if (capability.formats.some(format => format.replace(/^\./u,'').toLowerCase() === extension)) return {ok:true}
   return {
     ok:false,
-    reason:`SolidCraft 不直接打开 ${extension === '' ? '该文件' : `.${extension} 文件`}，可先导出为 ${capability.formats.join(' / ')}。`,
+    reason:t('mech.solidcraftCannotOpenDirectlyExport', {
+      file: extension === '' ? t('mech.thatFile') : `.${extension} ` + t('mech.file'),
+      formats: capability.formats.join(' / '),
+    }),
   }
 }
 
@@ -140,7 +145,7 @@ export async function scan(files:WorkspaceModels,session:string,folder:string|un
       const result=await files.list(session,path,signal)
       if(!result.ok){
         if(path!==(folder??'.')){incomplete=true;return}
-        throw new Error(result.error.code==='workspace-file/not-found'?'找不到该文件夹，请切换目录。':result.error.message || '无法读取文件夹。')
+        throw new Error(result.error.code==='workspace-file/not-found'?t('mech.thatFolderWasNotFound'):result.error.message ? translateMessage(result.error.message) : t('common.theFolderCouldNotBe'))
       }
       incomplete ||= result.value.truncated
       for(const entry of result.value.entries){
@@ -167,12 +172,12 @@ export async function scan(files:WorkspaceModels,session:string,folder:string|un
     a.split('/').length-b.split('/').length || a.localeCompare(b,undefined,{numeric:true}))
   const resolved=folder??folders[0]
   return {folder:resolved,folders,models:sortModels(groups.get(resolved??'')??[]),
-    notice:incomplete?'部分目录未能完整列出，可直接切换到对应子目录。':undefined}
+    notice:incomplete?t('mech.someFoldersCouldNotBe'):undefined}
 }
 
 function ModelPreview({model,files,session}:{model:Model;files?:WorkspaceModels;session:string}){
   const host=useRef<HTMLDivElement>(null)
-  const [status,setStatus]=useState('正在读取模型…')
+  const [status,setStatus]=useState(t('mech.readingTheModel'))
   useEffect(()=>{
     const controller=new AbortController()
     const {signal}=controller
@@ -184,15 +189,15 @@ function ModelPreview({model,files,session}:{model:Model;files?:WorkspaceModels;
       // restated here so a change to one cannot leave the other behind.
       const step=stepLike(model.path||model.name)
       const limit=step?MAX_STEP_BYTES:MAX_DOCUMENT_BYTES
-      if((model.size??0)>limit)throw new Error('模型超过 32 MiB。')
+      if((model.size??0)>limit)throw new Error(t('mech.theModelExceeds32Mib'))
       let buffer:ArrayBuffer
       if(model.file) buffer=await model.file.arrayBuffer()
       else{
-        if(!files)throw new Error('当前会话无法读取模型。')
+        if(!files)throw new Error(t('mech.theModelCannotBeRead'))
         const result=await files.readBytes(session,model.path,{},signal)
-        if(!result.ok)throw new Error(result.error.message||'无法读取文件。')
+        if(!result.ok)throw new Error(result.error.message ? translateMessage(result.error.message) : t('common.theFileCouldNotBe'))
         const {data,eof}=result.value
-        if(!eof || data.byteLength>limit)throw new Error('模型超过预览上限或文件不完整。')
+        if(!eof || data.byteLength>limit)throw new Error(t('mech.theModelExceedsThePreview'))
         buffer=data.slice().buffer
       }
       signal.throwIfAborted()
@@ -218,8 +223,8 @@ function ModelPreview({model,files,session}:{model:Model;files?:WorkspaceModels;
       preview=mounted
       setStatus('')
     }
-    setStatus(stepLike(model.path||model.name)?'正在解析 STEP 实体…':'正在读取模型…')
-    load().catch(e=>{if(!signal.aborted)setStatus('无法预览模型。'+previewFailure(e,stepLike(model.path||model.name)))})
+    setStatus(t(stepLike(model.path||model.name)?'common.parsingStepSolids':'mech.readingTheModel'))
+    load().catch(e=>{if(!signal.aborted)setStatus(t('mech.theModelCannotBePreviewed')+previewFailure(e,stepLike(model.path||model.name)))})
     return ()=>{controller.abort();preview?.dispose()}
   },[model,files,session])
   return <div className="ew-stage"><div className="ew-surface" ref={host}/>
@@ -227,6 +232,7 @@ function ModelPreview({model,files,session}:{model:Model;files?:WorkspaceModels;
 }
 
 export function Mechanical({files,sessionId}:{files?:WorkspaceModels;sessionId:string}){
+  useLocale()
   return <ModelBrowser key={sessionId} files={files} session={sessionId}/>
 }
 function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
@@ -261,7 +267,7 @@ function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
   useEffect(()=>{
     if(source.local)return
     const controller=new AbortController()
-    const list=files?scan(files,session,source.folder,controller.signal):Promise.reject(new Error('工作区目录不可用，请使用「浏览文件夹」。'))
+    const list=files?scan(files,session,source.folder,controller.signal):Promise.reject(new Error(t('mech.theWorkspaceFolderIsUnavailable')))
     list.then(catalog=>{if(!controller.signal.aborted){
       if(!source.folder)setFolders(catalog.folders??[])
       setLoaded({source,catalog})
@@ -277,19 +283,19 @@ function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
     if(!model || model.file)return
     setMessage('')
     openArtifact({application:'solidcraft',artifactPath:model.path,kind:'mechanical-3d',session})
-      .then(()=>setMessage('已在 SolidCraft 中打开。'))
+      .then(()=>setMessage(t('mech.openedInSolidcraft')))
       .catch(e=>setMessage(messageOf(e)))
   }
-  return <section className="ew" aria-label="结构设计" data-view="mechanical"><style>{styles}</style>
+  return <section className="ew" aria-label={t('mech.mechanicalDesign')} data-view="mechanical"><style>{styles}</style>
     <form className="ew-files ew-model-folder" onSubmit={e=>{e.preventDefault();if(input.trim())setSource({folder:input.trim()})}}>
-      {folders.length>1 && <label>已定位目录 <select value={!source.local && folders.includes(currentFolder)?currentFolder:''} onChange={e=>{
+      {folders.length>1 && <label>{t('mech.detectedFolder')} <select value={!source.local && folders.includes(currentFolder)?currentFolder:''} onChange={e=>{
         setDraft(undefined);setSelected('');setSource({folder:e.target.value})
-      }}><option value="" disabled>选择目录</option>{folders.map(dir=><option key={dir} value={dir}>{dir}</option>)}</select></label>}
-      <label>文件夹 <input value={input} title={input} onChange={e=>setDraft(e.target.value)} placeholder="工作区模型目录"/></label>
-      <button type="submit" disabled={!input.trim()}>打开目录</button>
-      <button type="button" onClick={()=>{setSource({});setSelected('');setDraft(undefined)}}>自动定位</button>
-      <button type="button" onClick={()=>picker.current?.click()}>浏览文件夹</button>
-      <input type="file" hidden multiple ref={el=>{picker.current=el;el?.setAttribute('webkitdirectory','')}} aria-label="选择本机文件夹" onChange={e=>{
+      }}><option value="" disabled>{t('mech.selectAFolder')}</option>{folders.map(dir=><option key={dir} value={dir}>{dir}</option>)}</select></label>}
+      <label>{t('mech.folder')} <input value={input} title={input} onChange={e=>setDraft(e.target.value)} placeholder={t('mech.workspaceModelFolder')}/></label>
+      <button type="submit" disabled={!input.trim()}>{t('mech.openFolder')}</button>
+      <button type="button" onClick={()=>{setSource({});setSelected('');setDraft(undefined)}}>{t('mech.autoDetect')}</button>
+      <button type="button" onClick={()=>picker.current?.click()}>{t('mech.browseFolder')}</button>
+      <input type="file" hidden multiple ref={el=>{picker.current=el;el?.setAttribute('webkitdirectory','')}} aria-label={t('mech.selectALocalFolder')} onChange={e=>{
         const entries=Array.from(e.target.files??[])
         e.target.value=''
         if(!entries.length)return
@@ -301,16 +307,16 @@ function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
     {/* The hand-off sits with the file it acts on, and it keeps working on a
         model whose preview failed — a `.step` this panel cannot tessellate is
         still a file SolidCraft opens. */}
-    <div className="ew-files"><label>结构件 <select value={model?.name??''} disabled={!model} onChange={e=>setSelected(e.target.value)}>
-      {!model && <option value="">选择模型</option>}{catalog?.models.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}</select></label>
+    <div className="ew-files"><label>{t('mech.mechanicalPart')} <select value={model?.name??''} disabled={!model} onChange={e=>setSelected(e.target.value)}>
+      {!model && <option value="">{t('mech.selectAModel')}</option>}{catalog?.models.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}</select></label>
       {model && gate && <button type="button" disabled={!gate.ok}
-        title={gate.ok?'用工具链中配置的 SolidCraft 打开当前模型':gate.reason} onClick={openInSolidcraft}>在 SolidCraft 中打开 ↗</button>}
-      {model && <span>拖动旋转，滚轮缩放</span>}</div>
+        title={gate.ok?t('mech.openTheCurrentModelWith'):gate.reason} onClick={openInSolidcraft}>{t('mech.openInSolidcraft')} ↗</button>}
+      {model && <span>{t('mech.dragToRotateScrollTo')}</span>}</div>
     {catalog?.notice && <p role="status">{catalog.notice}</p>}
     {message && <p role="status">{message}</p>}
-    <section className="ew-pane ew-model" aria-label="结构件预览">
+    <section className="ew-pane ew-model" aria-label={t('mech.mechanicalModelPreview')}>
       {model ? <ModelPreview model={model} files={files} session={session}/> :
-        <div className="ew-stage"><div className="ew-message" role="status">{!catalog?'正在查找结构件…':catalog.notice?'请选择其他模型目录。':source.folder?'此文件夹及其子目录中没有可预览的 3D 模型。':'当前工作区中没有找到可预览的 3D 模型。'}</div></div>}
+        <div className="ew-stage"><div className="ew-message" role="status">{!catalog?t('mech.lookingForMechanicalModels'):catalog.notice?t('mech.selectAnotherModelFolder'):source.folder?t('mech.noPreviewable3dModelWas2'):t('mech.noPreviewable3dModelWas')}</div></div>}
     </section>
   </section>
 }

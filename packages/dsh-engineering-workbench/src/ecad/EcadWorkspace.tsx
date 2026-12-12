@@ -22,6 +22,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '../i18n'
+import { useLocale } from '../use-locale'
 
 import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
 
@@ -97,20 +99,20 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
     case 'Pad': {
       const fp = item?.parent?.typeId === 'Footprint' ? item.parent.reference : undefined
       const pin = item?.number === undefined ? '' : String(item.number)
-      return { kind: '焊盘', name: [fp, pin].filter(Boolean).join('-') || '未标注' }
+      return { kind: t('ecad.pad'), name: [fp, pin].filter(Boolean).join('-') || t('ecad.unlabeled2') }
     }
     case 'LineSegment':
-      return { kind: '走线', name: item?.layer ?? '' }
+      return { kind: t('ecad.track'), name: item?.layer ?? '' }
     case 'Via':
-      return { kind: '过孔', name: (item?.layers ?? []).join('/') || '' }
+      return { kind: t('ecad.via'), name: (item?.layers ?? []).join('/') || '' }
     case 'Zone':
-      return { kind: '铺铜', name: (item?.layers ?? []).join('/') || '' }
+      return { kind: t('ecad.zone'), name: (item?.layers ?? []).join('/') || '' }
     case 'Footprint':
-      return { kind: '封装', name: item?.reference ?? '未标注' }
+      return { kind: t('bom.footprint'), name: item?.reference ?? t('ecad.unlabeled2') }
     default: {
       const at = item?.at?.position
       return {
-        kind: typeId || '图元',
+        kind: typeId || t('ecad.item'),
         name: at === undefined ? '' : `${at.x.toFixed(2)}, ${at.y.toFixed(2)}`,
       }
     }
@@ -118,6 +120,7 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
 }
 
 export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspaceProps) {
+  useLocale()
   const hierarchy = useMemo(() => (model === undefined ? [] : buildHierarchy(model)), [model])
 
   const document = model?.schematics.get(path)
@@ -182,7 +185,7 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
           return
         }
       }
-      console.warn('[ecad] 双击进入的子图找不到对应文件：', sheetfile)
+      console.warn(t('ecad.theSubSheetCouldNot'), sheetfile)
     },
     [model],
   )
@@ -341,11 +344,11 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
   const status =
     error ??
     (loading
-      ? '正在读取工程…'
+      ? t('ecad.readingTheProject')
       : failure !== undefined
         ? failure.message
         : canvasData === undefined
-          ? '没有可显示的图元。'
+          ? t('ecad.thereAreNoDrawableItems')
           : '')
 
   const drawingPath = kind === 'schematic' && page !== undefined
@@ -355,12 +358,12 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
   const tabs: { id: DrawerTab; label: string }[] =
     kind === 'schematic'
       ? [
-          { id: 'hierarchy', label: '层次' },
-          { id: 'props', label: '属性' },
+          { id: 'hierarchy', label: t('ecad.hierarchy') },
+          { id: 'props', label: t('ecad.properties') },
         ]
       : [
-          { id: 'layer', label: '层' },
-          { id: 'props', label: '属性' },
+          { id: 'layer', label: t('ecad.layer') },
+          { id: 'props', label: t('ecad.properties') },
         ]
 
   return (
@@ -388,11 +391,11 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
           <div
             className="ecad-candidates"
             role="listbox"
-            aria-label="重叠图元"
+            aria-label={t('ecad.overlappingItems2')}
             style={{ left: candidates.x, top: candidates.y }}
           >
             <div className="ecad-candidates-head">
-              这里有 {candidates.items.length} 个重叠图元
+              {t('ecad.thereAre')} {candidates.items.length} {t('ecad.overlappingItems')}
             </div>
             {candidates.items.map((candidate, index) => {
               const info = candidateInfo(candidate)
@@ -427,27 +430,27 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
             type="button"
             className="home-button ecad-drawer-toggle"
             onClick={() => setDrawerOpen(true)}
-            title="展开面板"
+            title={t('ecad.expandPanel')}
           >
             <span aria-hidden className="home-button-chevron">›</span>
-            <span className="home-button-label">{kind === 'schematic' ? '层次' : '层'}</span>
+            <span className="home-button-label">{kind === 'schematic' ? t('ecad.hierarchy') : t('ecad.layer')}</span>
           </button>
         )}
       </div>
 
       {drawerOpen && (
-        <aside className="ecad-drawer" aria-label="ECAD 面板" style={{ width: drawer.width }}>
+        <aside className="ecad-drawer" aria-label={t('ecad.ecadPanel')} style={{ width: drawer.width }}>
           <DrawerResizeHandle drawer={drawer} />
           <header className="ecad-drawer-head">
             <button
               type="button"
               className="ecad-drawer-collapse"
               onClick={() => setDrawerOpen(false)}
-              title="收起面板"
+              title={t('ecad.collapsePanel')}
             >
               <span aria-hidden>‹</span>
             </button>
-            <span className="ecad-drawer-title">{kind === 'schematic' ? '原理图' : 'PCB'}</span>
+            <span className="ecad-drawer-title">{kind === 'schematic' ? t('workbench.schematic') : 'PCB'}</span>
           </header>
 
           <div className="pcb-panel-tabs" role="tablist">
@@ -475,7 +478,7 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
                 {hierarchy.length > 0 ? (
                   <HierarchyTree nodes={hierarchy} activePath={page?.sheetPath} onSelect={onSelectNode} />
                 ) : (
-                  <div className="tree-empty">这个工程没有可用的层次信息。</div>
+                  <div className="tree-empty">{t('ecad.thisProjectHasNoHierarchy')}</div>
                 )}
               </>
             )}

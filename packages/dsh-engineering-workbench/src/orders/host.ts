@@ -14,6 +14,7 @@
  * @module
  */
 
+import { t } from '../i18n'
 import { ORDER_CATEGORIES, type HuaqiuOrderCategory, type OrderListOptions, type OrdersResponse } from './contract'
 import {
   ArtifactFailure,
@@ -97,7 +98,7 @@ function categoryOf(value: string | null | undefined): HuaqiuOrderCategory | und
   if (value === null || value === undefined || value === '' || value === 'all') return undefined
   const found = ORDER_CATEGORIES.find(candidate => candidate === value)
   if (found === undefined) {
-    throw badRequest(`未知的订单类型：${value}（可用：${ORDER_CATEGORIES.join(' / ')} / all）。`)
+    throw badRequest(t('orders.unknownOrderTypeAvailableAll', { value, categories: ORDER_CATEGORIES.join(' / ') }))
   }
   return found
 }
@@ -105,7 +106,7 @@ function categoryOf(value: string | null | undefined): HuaqiuOrderCategory | und
 function pageOf(value: string | null | undefined, field: string): number | undefined {
   if (value === null || value === undefined || value === '') return undefined
   const parsed = Number(value)
-  if (!Number.isInteger(parsed) || parsed < 1) throw badRequest(`参数 ${field} 必须是正整数。`)
+  if (!Number.isInteger(parsed) || parsed < 1) throw badRequest(t('orders.parameterMustBeAPositive', { field }))
   return parsed
 }
 
@@ -182,10 +183,10 @@ export interface OrdersOpenQuery {
 export async function openHuaqiuOrders(host: OrdersHostContext, query: OrdersOpenQuery): Promise<string> {
   const requested = query.category?.trim() ?? ''
   if (requested === '' || requested === 'all') {
-    throw badRequest('参数 category 必填，且不能是 all：pcb / pcba / 3d-print。')
+    throw badRequest(t('orders.parameterCategoryIsRequiredAnd'))
   }
   const category = categoryOf(requested)
-  if (category === undefined) throw badRequest('参数 category 必填：pcb / pcba / 3d-print。')
+  if (category === undefined) throw badRequest(t('orders.parameterCategoryIsRequiredPcb'))
 
   const page = orderSiteUrl(category)
   if (!ssoHandoffEnabled()) return page
@@ -226,13 +227,13 @@ export async function openHuaqiuExternally(
 ): Promise<LaunchResult> {
   const location = await openHuaqiuOrders(host, query)
   if (!isAllowedOrderUrl(location)) {
-    throw Object.assign(new Error('华秋订单地址不在允许的域名内。'), { status: 502, code: 'invalid-target' })
+    throw Object.assign(new Error(t('orders.theHuaqiuOrderAddressIs')), { status: 502, code: 'invalid-target' })
   }
   try {
     return await launch(location)
   } catch (error) {
     throw Object.assign(
-      new Error('无法启动系统浏览器，请手动打开华秋网站查看订单。'),
+      new Error(t('orders.theSystemBrowserCouldNot')),
       { status: 503, code: 'no-launcher', cause: error },
     )
   }
@@ -282,10 +283,10 @@ export async function downloadHuaqiuArtifact(
   signal?: AbortSignal,
 ): Promise<DownloadOutcome> {
   const ref = query.ref?.trim() ?? ''
-  if (ref === '') throw badRequest('参数 ref 必填。')
+  if (ref === '') throw badRequest(t('orders.parameterRefIsRequired'))
   const retained = ordersService(host).artifact(ref)
   if (retained === undefined) {
-    throw Object.assign(new Error('下载链接已失效，请刷新订单列表后重试。'), { status: 410, code: 'expired' })
+    throw Object.assign(new Error(t('orders.thisDownloadLinkHasExpired')), { status: 410, code: 'expired' })
   }
   const token = tokenForUrl(retained.url, retained.category)
     ? await accessToken(host)()

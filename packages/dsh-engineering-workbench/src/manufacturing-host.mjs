@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import gerberToSvg from 'gerber-to-svg'
 import { unzipSync } from 'fflate'
 import { parseCsv, groupBomRows } from './bom-csv.ts'
+import { localeFromHeader, t, translateFor } from './i18n.ts'
 import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
 import { validSnapshot } from './bom-snapshot.ts'
@@ -23,29 +24,29 @@ const fields = [...mpnFields,...manufacturerFields,...descriptionFields,'Huaqiu 
 const pendingSaves=new Map()
 
 /** One sentence and a way back, for a download that failed inside a browser tab. */
-function downloadErrorPage(message){
+function downloadErrorPage(message, locale = 'zh_CN'){
   const text=String(message).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
-  return '<!doctype html><meta charset="utf-8"><title>无法下载</title>'+
+  return '<!doctype html><meta charset="utf-8"><title>'+translateFor(locale,'mfg.downloadFailed')+'</title>'+
     '<body style="font:14px/1.6 system-ui,sans-serif;padding:24px;color:#22302a;background:#fff">'+
-    '<h1 style="font-size:15px;margin:0 0 8px">无法下载这个文件</h1>'+
+    '<h1 style="font-size:15px;margin:0 0 8px">'+translateFor(locale,'mfg.thisFileCouldNotBe')+'</h1>'+
     `<p style="margin:0 0 14px;color:#5b6f63">${text}</p>`+
-    '<button type="button" onclick="history.back()" style="padding:4px 10px">返回</button>'+
+    '<button type="button" onclick="history.back()" style="padding:4px 10px">'+translateFor(locale,'mfg.back')+'</button>'+
     '</body>'
 }
 async function readSavedBom(file){
   let info
   try {info=await lstat(file)} catch(e){if(e.code==='ENOENT')return null;throw e}
-  if(!info.isFile() || info.size>24*1024*1024)throw new Error('BOM 保存文件无效或过大。')
+  if(!info.isFile() || info.size>24*1024*1024)throw new Error(t('mfg.theSavedBomFileIs'))
   const saved=JSON.parse(await readFile(file,'utf8'))
-  if(!validSnapshot(saved) || typeof saved.version!=='string' || typeof saved.savedAt!=='string')throw new Error('BOM 保存文件格式无效。')
+  if(!validSnapshot(saved) || typeof saved.version!=='string' || typeof saved.savedAt!=='string')throw new Error(t('mfg.theSavedBomFileHas'))
   return saved
 }
 export async function saveBom(file,snapshot,expectedVersion){
-  if(!validSnapshot(snapshot))throw new Error('BOM 数据格式无效，请刷新并重试。')
+  if(!validSnapshot(snapshot))throw new Error(t('mfg.theBomDataFormatIs'))
   const key=process.platform==='win32'?file.toLowerCase():file
   const write=(pendingSaves.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
     const previous=await readSavedBom(file)
-    if((previous?.version??null)!==expectedVersion)throw new Error('此 BOM 已在其他窗口更新，请重新打开后再保存。')
+    if((previous?.version??null)!==expectedVersion)throw new Error(t('mfg.thisBomWasUpdatedIn'))
     const version=randomUUID(),savedAt=new Date().toISOString()
     const temp=file+'.'+version+'.tmp'
     try{
@@ -60,7 +61,7 @@ export async function saveBom(file,snapshot,expectedVersion){
 
 async function exportText(service, source, kind, signal) {
   const cli = service.installations().kicad?.cli
-  if (!cli) throw new Error('请在「设置 → 硬件工程」配置 KiCad。')
+  if (!cli) throw new Error(t('mfg.configureKicadInSettingsHardware'))
   const directory = await mkdtemp(join(tmpdir(), 'huaqiu-workbench-'))
   try {
     const output = join(directory, 'export.csv')
@@ -77,7 +78,7 @@ async function exportText(service, source, kind, signal) {
 export async function searchOffers(tools, query, signal) {
   const find = tools.get('search_hqsch_parts')
   const supply = tools.get('get_hqsch_supply_chain')
-  if (!find || !supply) throw new Error('请启用华秋器件搜索插件。')
+  if (!find || !supply) throw new Error(t('mfg.enableTheHuaqiuPartSearch'))
   const page = await find.execute({query,page_size:6,require_eda_model:false}, {signal})
   const candidates = (page.items || []).filter(p => p.manufacturer?.id && p.mpn)
   if (!candidates.length) return { candidates:[] }
@@ -103,22 +104,22 @@ async function renderLayer(text) {
 export async function manufacture(ctx, input, signal) {
   const {operation, path, quantity} = input
   if (operation === 'local-gerber') {
-    if (typeof input.text !== 'string' || !input.text.trim() || Buffer.byteLength(input.text) > 16*1024*1024) throw new Error('Gerber 文件为空或超过 16 MiB。')
+    if (typeof input.text !== 'string' || !input.text.trim() || Buffer.byteLength(input.text) > 16*1024*1024) throw new Error(t('mfg.theGerberFileIsEmpty'))
     return renderLayer(input.text)
   }
   if (operation === 'parts') {
-    if (typeof input.query !== 'string' || !input.query.trim() || input.query.length > 200) throw new Error('无效的器件查询。')
+    if (typeof input.query !== 'string' || !input.query.trim() || input.query.length > 200) throw new Error(t('mfg.invalidPartQuery'))
     return searchOffers(ctx.tools, input.query, signal)
   }
   const hardware = ctx.get('hardwareArtifacts')
-  if (!hardware) throw new Error('请启用硬件工程插件。')
-  if (typeof path !== 'string' || path.length > 4096) throw new Error('请选择工程文件。')
+  if (!hardware) throw new Error(t('mfg.enableTheHardwareEngineeringPlugin'))
+  if (typeof path !== 'string' || path.length > 4096) throw new Error(t('mfg.selectAProjectFile'))
   if (operation === 'layers' || operation === 'gerber') {
     const pkg = await hardware.fabricate({boardPath:path,signal})
     const layers = pkg.archive.files.filter(f => isLayer(f.name))
     if (operation === 'layers') return {layers}
     const layer = layers.find(f => f.name === input.layer)
-    if (!layer || layer.bytes > 32 * 1024 * 1024) throw new Error('图层不存在或超出 32 MiB 预览上限。')
+    if (!layer || layer.bytes > 32 * 1024 * 1024) throw new Error(t('mfg.theLayerDoesNotExist'))
     const files = unzipSync(pkg.archiveData, {filter:f => f.name === layer.name})
     return renderLayer(new TextDecoder().decode(files[layer.name]))
   }
@@ -127,19 +128,19 @@ export async function manufacture(ctx, input, signal) {
     const file=source.path+'.hq-bom.json'
     if(operation==='save-bom')return saveBom(file,input.snapshot,input.version)
     let saved=null,warning=''
-    try{saved=await readSavedBom(file)}catch(e){warning='无法读取已保存的 BOM。'+e.message}
+    try{saved=await readSavedBom(file)}catch(e){warning=t('mfg.theSavedBomCouldNot')+e.message}
     try{return {...await exportText(hardware,source,'bom',signal),saved,warning}}
     catch(e){
       if(!saved || signal.aborted)throw e
-      return {rows:saved.lines.filter(l=>!l.row.manual).map(l=>l.row.source??l.row),saved,warning:'无法重新生成原理图 BOM，当前显示上次保存的版本。'+e.message}
+      return {rows:saved.lines.filter(l=>!l.row.manual).map(l=>l.row.source??l.row),saved,warning:t('mfg.theSchematicBomCouldNot')+e.message}
     }
   }
-  if (source.kind !== 'pcb') throw new Error('请选择 PCB 文件。')
+  if (source.kind !== 'pcb') throw new Error(t('mfg.selectAPcbFile'))
   if (operation === 'positions') return exportText(hardware, source, 'positions', signal)
   if (['pcb','smt'].includes(operation) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 100000) {
     return quoteBoard(operation,source.text,quantity,signal)
   }
-  throw new Error('制造请求参数无效。')
+  throw new Error(t('mfg.invalidManufacturingRequest'))
 }
 
 export function apply(ctx) {
@@ -158,7 +159,7 @@ export function apply(ctx) {
         let body = ''
         for await (const chunk of req) {
           body += chunk
-          if (body.length > 20*1024*1024) throw new Error('请求过大。')
+          if (body.length > 20*1024*1024) throw new Error(t('mfg.requestTooLarge'))
         }
         const data = await manufacture(ctx,JSON.parse(body),AbortSignal.any([ctrl.signal,AbortSignal.timeout(100000)]))
         res.end(JSON.stringify(data))
@@ -235,7 +236,7 @@ export function apply(ctx) {
         let body = ''
         for await (const chunk of req) {
           body += chunk
-          if (body.length > 4096) throw new Error('请求过大。')
+          if (body.length > 4096) throw new Error(t('mfg.requestTooLarge'))
         }
         const asked = body === '' ? {} : JSON.parse(body)
         const data = await openHuaqiuExternally(ctx, {
@@ -275,7 +276,7 @@ export function apply(ctx) {
           // do its job. Still allow-listed: a retained URL only ever points at a
           // Huaqiu host.
           if (!isDownloadableUrl(outcome.url)) {
-            throw Object.assign(new Error('华秋返回的文件地址不在允许的域名内。'), { status: 502 })
+            throw Object.assign(new Error(t('mfg.theHuaqiuFileAddressIs')), { status: 502 })
           }
           res.writeHead(302, {
             Location: outcome.url,
@@ -305,7 +306,7 @@ export function apply(ctx) {
         // anything that asked for it (a test, a script, the panel itself).
         if (String(req.headers.accept ?? '').includes('text/html')) {
           res.setHeader('Content-Type','text/html; charset=utf-8')
-          res.end(downloadErrorPage(message))
+          res.end(downloadErrorPage(translateFor(localeFromHeader(req.headers['accept-language']), message), localeFromHeader(req.headers['accept-language'])))
           return
         }
         res.setHeader('Content-Type','application/json; charset=utf-8')

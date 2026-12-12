@@ -17,6 +17,7 @@
  */
 
 import type { HuaqiuOrder, HuaqiuOrderCategory, OrderPage, ProviderState } from './contract'
+import { t } from '../i18n'
 import { normalizePcb, normalizePcba, normalizePrint3d, type RetainArtifact } from './normalize'
 import {
   pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema,
@@ -101,10 +102,10 @@ function stateOfStatus(status: number): ProviderState {
 
 function reasonOfStatus(status: number, category: HuaqiuOrderCategory): string {
   const state = stateOfStatus(status)
-  if (state === 'unauthenticated') return '华秋账号未连接或登录已过期。'
-  if (state === 'rate-limited') return '华秋订单服务请求过于频繁，请稍后再试。'
-  if (state === 'unavailable') return `华秋 ${category.toUpperCase()} 订单服务暂时不可用（HTTP ${String(status)}）。`
-  return `华秋订单服务返回了 HTTP ${String(status)}。`
+  if (state === 'unauthenticated') return t('orders.theHuaqiuAccountIsNot')
+  if (state === 'rate-limited') return t('orders.tooManyRequestsToThe')
+  if (state === 'unavailable') return t('orders.huaqiuOrderServiceIsTemporarily', { category: category.toUpperCase(), status: String(status) })
+  return t('orders.huaqiuOrderServiceReturnedHttp', { status: String(status) })
 }
 
 /** Keep a diagnostic short, single-line and free of anything secret. */
@@ -135,14 +136,14 @@ async function callJson(
     // A cancelled page is the caller's decision, not a provider failure.
     if (transport.signal?.aborted === true) throw error
     const timedOut = error instanceof Error && error.name === 'TimeoutError'
-    throw new ProviderFailure('network', timedOut ? '华秋订单服务请求超时。' : '无法连接华秋订单服务。')
+    throw new ProviderFailure('network', timedOut ? t('orders.theHuaqiuOrderServiceRequest') : t('orders.theHuaqiuOrderServiceCould'))
   }
   const body = await response.text().catch(() => '')
   if (!response.ok) throw new ProviderFailure(stateOfStatus(response.status), reasonOfStatus(response.status, category))
   try {
     return JSON.parse(body) as unknown
   } catch {
-    throw new ProviderFailure('invalid-response', '华秋订单服务返回了非 JSON 响应。')
+    throw new ProviderFailure('invalid-response', t('orders.huaqiuOrderServiceReturnedA'))
   }
 }
 
@@ -154,7 +155,7 @@ async function callJson(
  */
 function checkEnvelope(json: unknown, category: HuaqiuOrderCategory): void {
   if (json === null || typeof json !== 'object') {
-    throw new ProviderFailure('invalid-response', '华秋订单服务返回了无法识别的响应。')
+    throw new ProviderFailure('invalid-response', t('orders.huaqiuOrderServiceReturnedAn'))
   }
   const code = (json as { retCode?: unknown }).retCode
   if (code === undefined || code === null) return
@@ -163,7 +164,7 @@ function checkEnvelope(json: unknown, category: HuaqiuOrderCategory): void {
   const message = (json as { retMsg?: unknown; errInfo?: unknown }).retMsg
     ?? (json as { errInfo?: unknown }).errInfo
   const detail = typeof message === 'string' && message.trim() !== '' ? `：${sanitizeDetail(message)}` : ''
-  throw new ProviderFailure('invalid-response', `华秋 ${category.toUpperCase()} 订单服务返回错误码 ${String(code)}${detail}`)
+  throw new ProviderFailure('invalid-response', t('orders.huaqiuOrderServiceReturnedError', { code: String(code), detail }))
 }
 
 /** Validate one payload, reporting which field broke the shape. */
@@ -176,7 +177,7 @@ function validate<T>(schema: ZodType<T>, json: unknown, category: HuaqiuOrderCat
   })
   throw new ProviderFailure(
     'invalid-response',
-    `华秋 ${category.toUpperCase()} 订单响应无法识别（${sanitizeDetail(issues.join('; '))}）。`,
+    t('orders.huaqiuOrderResponseCouldNot', { detail: sanitizeDetail(issues.join('; ')) }),
   )
 }
 
@@ -207,12 +208,12 @@ function readPage(info: PageInfo, requestedPage: number, category: HuaqiuOrderCa
     && Number.isInteger(pages) && pages >= 0
     && Number.isInteger(total) && total >= 0
   if (!valid) {
-    throw new ProviderFailure('invalid-response', `华秋 ${category.toUpperCase()} 订单服务返回了无效的分页信息。`)
+    throw new ProviderFailure('invalid-response', t('orders.huaqiuOrderServiceReturnedInvalid'))
   }
   if (requestedPage > 1 && page !== requestedPage) {
     throw new ProviderFailure(
       'invalid-response',
-      `华秋 ${category.toUpperCase()} 订单服务未按请求的分页返回数据（分页参数可能不受支持）。`,
+      t('orders.huaqiuOrderServiceDidNot'),
     )
   }
   return { page, pageSize, pages, total, hasMore: page < pages }

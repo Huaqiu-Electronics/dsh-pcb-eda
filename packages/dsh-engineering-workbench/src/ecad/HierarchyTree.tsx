@@ -19,6 +19,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { t } from '../i18n'
+import { useLocale } from '../use-locale'
 
 import type { HierarchyNode } from './hierarchy'
 
@@ -57,6 +59,7 @@ function ancestorPaths(sheetPath: string): string[] {
 }
 
 export function HierarchyTree({ nodes, activePath, onSelect }: HierarchyTreeProps) {
+  useLocale()
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(collectExpandable(nodes)))
 
   // 工程重建（nodes 换了一份）时把新出现的分支并进展开集合，
@@ -89,11 +92,11 @@ export function HierarchyTree({ nodes, activePath, onSelect }: HierarchyTreeProp
   }, [])
 
   if (nodes.length === 0) {
-    return <div className="tree-empty">（没有层次信息）</div>
+    return <div className="tree-empty">{t('ecad.noHierarchyInformation')}</div>
   }
 
   return (
-    <div role="tree" aria-label="原理图层次">
+    <div role="tree" aria-label={t('ecad.schematicHierarchy')}>
       {nodes.map((node) => (
         <TreeNode
           key={node.sheetPath}
@@ -144,7 +147,7 @@ function TreeNode({ node, depth, expanded, activePath, onToggleExpand, onSelect 
             onSelect(node)
           }
         }}
-        title={node.missing ? `缺少文件：${node.filename ?? '未知'}` : (node.filename ?? node.sheetPath)}
+        title={node.missing ? t('ecad.missingFile') + (node.filename ?? t('ecad.unknown')) : (node.filename ?? node.sheetPath)}
       >
         {/* 层级引导线：每层祖先一条极淡竖线，深一点的层级才看得出从属关系 */}
         {depth > 0 && (

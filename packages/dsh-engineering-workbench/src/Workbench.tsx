@@ -7,11 +7,16 @@ import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useProjectModel } from './ecad/useProjectModel'
 import { validRequest } from './navigation.mjs'
 import { styles } from './styles'
+import { t, translateMessage, type CopyKey } from './i18n'
+import { useLocale } from './use-locale'
 
 import { pages, type View } from './pages'
 import type { DesignTool } from './ToolRail'
 type Kind = 'pcb'|'schematic'
-const drawingNames = {pcb:'PCB', schematic:'原理图'}
+const MANUFACTURING_TAB_KEY: Record<ManufacturingTab, CopyKey> = {
+  BOM: 'common.bom', Gerber: 'common.gerber', '坐标文件': 'common.placementFile',
+}
+const drawingNames = {pcb:'common.pcb', schematic:'workbench.schematic'} as const
 export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool}
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
@@ -35,6 +40,7 @@ export function Workbench(props:Props) {
 
 interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav}
 export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceProps) {
+  useLocale()
   const [data,setData]=useState<DiscoveryInfo>()
   const [reload,setReload]=useState(0)
   const [error,setError]=useState('')
@@ -71,24 +77,25 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     })
     if(nav.path || nav.project){
       if(candidates.length!==1){
-        setError(candidates.length?'多个工程匹配，请指定完整路径。':'当前工作区未找到指定文件或工程。');return
+        setError(t(candidates.length?'common.multipleProjectsMatchSpecifyThe':'common.theSpecifiedFileOrProject'));return
       }
       setProjectPath(candidates[0]!.path)
     }
     setError('');setRequest(nav)
   },[data,nav,view])
-  return <section className="ew" aria-label={pages[view].title} data-view={view}><style>{styles}</style><header className="ew-head">
-    {projects.length>1 ? <select aria-label="当前工程" value={active?.path??''} onChange={e=>{if(active || !request?.designTool)setRequest(undefined);setError('');setProjectPath(e.target.value);Object.assign(selection,{project:e.target.value,board:undefined,sheet:undefined,reference:undefined,kind:undefined})}}>
-      <option value="" disabled>选择工程</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name} · {p.path}</option>)}</select> :
+  return <section className="ew" aria-label={t(pages[view].title)} data-view={view}><style>{styles}</style><header className="ew-head">
+    {projects.length>1 ? <select aria-label={t('workbench.currentProject')} value={active?.path??''} onChange={e=>{if(active || !request?.designTool)setRequest(undefined);setError('');setProjectPath(e.target.value);Object.assign(selection,{project:e.target.value,board:undefined,sheet:undefined,reference:undefined,kind:undefined})}}>
+      <option value="" disabled>{t('workbench.selectAProject')}</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name} · {p.path}</option>)}</select> :
       <span title={active?.path}>{active?.name??basename(cwd)}</span>}
-    <button onClick={()=>setReload(n=>n+1)}>刷新</button></header>
+    <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button></header>
     {error && <p role="alert">{error}</p>}
     {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={data?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :
-      <p role="status">{!data&&!error?'正在查找 KiCad 工程…':projects.length?'请选择要查看的工程。':'当前工作区没有可用的 KiCad 工程。'}</p>}
+      <p role="status">{!data&&!error?t('workbench.lookingForKicadProjects'):projects.length?t('workbench.selectAProjectToView'):t('workbench.noKicadProjectIsAvailable')}</p>}
   </section>
 }
 
 function Project({project,cwd,session,view,selection,request,open,draft}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
+  useLocale()
   const {boards,sheets}=filesOf(project)
   const seed = selection.project === project.path ? selection : {}
   const preferSchematic = (view === 'design' && sheets.length > 0) || boards.length === 0
@@ -125,7 +132,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     setAwaiting3d(false)
     if(request.path){
       const targets=[...boards,...sheets].filter(f=>matches(f.path,request.path!))
-      if(targets.length!==1){setMessage('文件路径不唯一或已移除，请手动选择。');return}
+      if(targets.length!==1){setMessage(t('workbench.theFilePathIsAmbiguous'));return}
       const target=targets[0]!
       const targetKind = boards.includes(target) ? 'pcb' : 'schematic'
       setClosed(prev=>({...prev,[targetKind]:false}))
@@ -147,9 +154,9 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         open(session,'hardware-engineering',{destination:'3d',path:next.board,projectPath:project.path})
       } else if(tool==='3d' && boards.length){
         setAwaiting3d(true)
-        setMessage('请选择要在 3D 中查看的板文件。')
+        setMessage(t('workbench.selectTheBoardFileTo'))
       } else if(!(drawing==='pcb'?boards:sheets).length){
-        setMessage(drawing==='pcb'?'当前工程没有板文件。':'当前工程没有原理图文件。')
+        setMessage(t(drawing==='pcb'?'common.thisProjectHasNoBoard':'common.thisProjectHasNoSchematic'))
       }
     }
     if(request.reference){next.reference=request.reference.trim().toUpperCase();setReference(next.reference)}
@@ -162,11 +169,11 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   const selected=parts.find(p=>p.ref.toUpperCase()===reference.toUpperCase())
   const inspectPath=(kind==='pcb'?board:sheet)?.path
   const ask=()=>{
-    try{draft(session,'请结合当前工程回答：'+project.name+'\n文件：'+(view==='manufacture'?sheetPath:inspectPath||project.path)+(reference?'\n位号：'+reference:'')+'\n');setMessage('已加入左侧对话草稿。')}
-    catch(e){setMessage(messageOf(e))}
+    try{draft(session,t('workbench.answerWithTheCurrentProject')+project.name+'\n'+t('workbench.file')+(view==='manufacture'?sheetPath:inspectPath||project.path)+(reference?'\n'+t('workbench.ref')+reference:'')+'\n');setMessage(t('workbench.addedToTheConversationDraft'))}
+    catch(e){setMessage(translateMessage(messageOf(e)))}
   }
   function nativeOpen(){
-    if(inspectPath)openArtifact({application:'kicad',artifactPath:inspectPath,projectPath:project.path,kind,session}).catch(e=>setMessage(messageOf(e)))
+    if(inspectPath)openArtifact({application:'kicad',artifactPath:inspectPath,projectPath:project.path,kind,session}).catch(e=>setMessage(translateMessage(messageOf(e))))
   }
   function remember(updates:Partial<Selection>) {
     Object.assign(selection,{project:project.path,board:boardPath,sheet:sheetPath,kind,reference},updates)
@@ -187,26 +194,26 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     }
   }
   const order=()=>{
-    if(!board){setMessage('请先选择要下单的板文件。');return}
+    if(!board){setMessage(t('workbench.selectABoardFileTo'));return}
     open(session,'hardware-engineering',{destination:'order',path:board.path,projectPath:project.path,schematicPath:project.rootSheet?.path||project.schematic?.path})
   }
   const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
   return <>{view==='design' && <div className="ew-tools">
-      <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>原理图</button>
+      <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>{t('workbench.schematic')}</button>
       <button aria-pressed={kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
-      <button disabled={!board} onClick={()=>open(session,'hardware-engineering',{destination:'3d',path:boardPath,projectPath:project.path})}>板级 3D ↗</button>
-      <button disabled={!inspectPath} onClick={nativeOpen}>在 KiCad 中打开 ↗</button></div>}
-    {view==='manufacture' && <nav className="ew-tools" aria-label="制造文件">{manufacturingTabs.map(tab=>
-      <button key={tab} aria-pressed={tab===manufacturingTab} onClick={()=>setManufacturingTab(tab)}>{tab}</button>)}</nav>}
+      <button disabled={!board} onClick={()=>open(session,'hardware-engineering',{destination:'3d',path:boardPath,projectPath:project.path})}>{t('rail.board3d')} ↗</button>
+      <button disabled={!inspectPath} onClick={nativeOpen}>{t('workbench.openInKicad')} ↗</button></div>}
+    {view==='manufacture' && <nav className="ew-tools" aria-label={t('workbench.manufacturingFiles')}>{manufacturingTabs.map(tab=>
+      <button key={tab} aria-pressed={tab===manufacturingTab} onClick={()=>setManufacturingTab(tab)}>{t(MANUFACTURING_TAB_KEY[tab])}</button>)}</nav>}
     <div className="ew-files">{(['schematic','pcb'] as Kind[]).filter(type=>(view!=='design'||kind===type) && (view!=='manufacture'||manufacturingTab==='BOM'||type==='pcb')).map(type=>{
       const files=type==='pcb'?boards:sheets
       const file=type==='pcb'?board:sheet
-      const action=closed[type]?'打开':'关闭'
-      return <div className="ew-file-control" key={type}><label>{type==='pcb'?'板文件':'原理图'} <select value={file?.path||''} onChange={e=>selectFile(type,e.target.value)}>
-        <option value="" disabled>选择文件</option>{files.map(f=><option key={f.path} value={f.path}>{basename(f.path)}</option>)}</select></label>
+      const action=t(closed[type]?'common.open':'bom.close')
+      return <div className="ew-file-control" key={type}><label>{t(type==='pcb'?'common.boardFile':'workbench.schematic')} <select value={file?.path||''} onChange={e=>selectFile(type,e.target.value)}>
+        <option value="" disabled>{t('workbench.selectAFile')}</option>{files.map(f=><option key={f.path} value={f.path}>{basename(f.path)}</option>)}</select></label>
         {file && (view!=='manufacture'||(type==='pcb' && manufacturingTab==='BOM')) && <button type="button" className="ew-preview-toggle"
-          aria-label={action+drawingNames[type]+'预览'} title={action+drawingNames[type]+'预览'}
-          onClick={()=>setClosed(prev=>({...prev,[type]:!prev[type]}))}>{action}预览</button>}
+          aria-label={action+t(drawingNames[type])+t('workbench.preview')} title={action+t(drawingNames[type])+t('workbench.preview')}
+          onClick={()=>setClosed(prev=>({...prev,[type]:!prev[type]}))}>{action}{t('workbench.preview')}</button>}
       </div>
     })}</div>
     {message&&<p role="status">{message}</p>}
@@ -217,21 +224,21 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         const file=type==='pcb'?board:sheet
         if (!file || closed[type] || (!visible && !visited[type])) return null
         return <section className="ew-pane" hidden={!visible} key={type}>
-          {view==='review'&&<small>{type==='pcb'?'PCB':'原理图'}</small>}
+          {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
           <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}/>
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
       path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask} order={order}/>}
     </div>
-    {view!=='manufacture' && <section className="ew-inspect"><header><strong>{view==='review'?'评审记录':'对象属性'}</strong>
-      <input list={'ew-refs-'+view+'-'+session} aria-label="位号" placeholder="输入位号，如 J1" value={reference} onChange={e=>chooseReference(e.target.value)}/>
+    {view!=='manufacture' && <section className="ew-inspect"><header><strong>{t(view==='review'?'common.reviewNotes':'common.objectProperties')}</strong>
+      <input list={'ew-refs-'+view+'-'+session} aria-label={t('bom.ref')} placeholder={t('workbench.enterAReferenceEG')} value={reference} onChange={e=>chooseReference(e.target.value)}/>
       <datalist id={'ew-refs-'+view+'-'+session}>{parts.map((p,i)=><option key={i} value={p.ref}/>)}</datalist>
-      <button onClick={ask}>询问助手</button></header>
+      <button onClick={ask}>{t('mfg.askAssistant')}</button></header>
       {selected && <div className="ew-details"><b>{selected.ref}</b> {selected.value} · {selected.footprint}
         {selected.location&&<p>{selected.location}</p>}
-        <details><summary>焊盘与网络（{selected.pins.length}）</summary>{selected.pins.map((p,i)=><span key={i}>{p.number}　{p.net}</span>)}</details></div>}
-      {reference&&!selected&&<small>当前已读 PCB 中未找到此位号。</small>}
-      {view==='review' && <label><input type="checkbox" disabled={!board||!sheet||!reference} checked={records.includes(recordKey)} onChange={e=>setRecords(prev=>e.target.checked?[...prev,recordKey]:prev.filter(k=>k!==recordKey))}/> 当前文件对 · {reference || '选定位号'} 已复核</label>}
+        <details><summary>{t('workbench.padsAndNets')}{selected.pins.length}）</summary>{selected.pins.map((p,i)=><span key={i}>{p.number}　{p.net}</span>)}</details></div>}
+      {reference&&!selected&&<small>{t('workbench.thisReferenceWasNotFound')}</small>}
+      {view==='review' && <label><input type="checkbox" disabled={!board||!sheet||!reference} checked={records.includes(recordKey)} onChange={e=>setRecords(prev=>e.target.checked?[...prev,recordKey]:prev.filter(k=>k!==recordKey))}/> {t('workbench.currentFilePair')}{reference || t('workbench.selectedReference')} {t('workbench.reviewed')}</label>}
     </section>}</div></>
 }

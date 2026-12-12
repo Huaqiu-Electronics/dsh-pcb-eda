@@ -12,6 +12,8 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { t } from '../i18n'
+import { useLocale } from '../use-locale'
 
 /** 拖拽时至少给画布保留的宽度，避免抽屉把画布挤没 */
 const MIN_CANVAS_WIDTH = 320
@@ -83,6 +85,7 @@ export interface DrawerResizeHandleProps {
  * 抽屉右缘的竖向拖拽条：拖拽调整宽度，方向键微调（Shift 加速），双击复位。
  */
 export function DrawerResizeHandle({ drawer }: DrawerResizeHandleProps) {
+  useLocale()
   const [dragging, setDragging] = useState(false)
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -140,12 +143,12 @@ export function DrawerResizeHandle({ drawer }: DrawerResizeHandleProps) {
       data-dragging={dragging ? 'true' : 'false'}
       role="separator"
       aria-orientation="vertical"
-      aria-label="调整面板宽度"
+      aria-label={t('ecad.resizePanel')}
       aria-valuenow={Math.round(drawer.width)}
       aria-valuemin={drawer.min}
       aria-valuemax={drawer.max}
       tabIndex={0}
-      title="拖动调整宽度（双击复位）"
+      title={t('ecad.dragToResizeDoubleClick')}
       onPointerDown={onPointerDown}
       onDoubleClick={() => drawer.reset()}
       onKeyDown={onKeyDown}
