@@ -11,9 +11,59 @@ export const styles = `
 .ew button,.ew select,.ew input:not([type=checkbox]){background:var(--dsw-alias-bg-layer-1,#faf8f1);border:1px solid var(--dsw-alias-border-l2,#abbcac);border-radius:4px;padding:4px 8px}
 .ew button{cursor:pointer}.ew button:disabled{opacity:.45;cursor:default}.ew :focus-visible{outline:2px solid #bf845d;outline-offset:1px}
 .ew-head,.ew-tools,.ew-files,.ew-inspect header,.ew-manufacture header,.ew-manufacture footer{display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:wrap}
-.ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none}
+.ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none;position:relative;z-index:5}
 .ew-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}.ew-head select,.ew-head button{background:#204d40;border-color:#739181;color:#fff5e2}.ew-head select{max-width:48%}
 .ew-head [data-state=missing],.ew-head [data-state=moved]{color:#ffd9a8}
+.ew-head .ew-project{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;max-width:none;overflow:visible;white-space:normal}
+/* One outline around the text and the arrow. The .ew-head span rule clips every
+   span and caps it at 40%, so these selectors have to out-specify it: otherwise
+   the completion list is painted inside a 24px-tall overflow:hidden box. */
+.ew .ew-head .ew-project-field{
+  position:relative;display:flex;align-items:stretch;min-width:0;flex:0 1 24em;max-width:none;
+  overflow:visible;white-space:nowrap;border:1px solid var(--dsw-alias-border-l2,#9aa89f);border-radius:5px;
+  background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
+}
+.ew .ew-head .ew-project-field:focus-within{border-color:#bf845d;box-shadow:0 0 0 2px rgb(191 132 93 / .34)}
+.ew .ew-head .ew-project-field input{
+  flex:1 1 auto;width:100%;min-width:0;padding:3px 7px;border:0;border-radius:0;background:transparent;
+  color:inherit;font:inherit;outline:none;box-shadow:none;
+}
+.ew .ew-head .ew-project-field input::placeholder{color:color-mix(in srgb,currentColor 55%,transparent)}
+.ew .ew-head .ew-project-more{
+  flex:none;display:flex;align-items:center;justify-content:center;width:20px;padding:0;
+  border:0;border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);
+  border-radius:0 4px 4px 0;background:transparent;color:inherit;font-size:10px;line-height:1;
+}
+.ew .ew-head .ew-project-more:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+.ew-project-menu{
+  position:absolute;inset-block-start:calc(100% + 2px);inset-inline-start:0;min-width:100%;width:max-content;
+  max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:8;
+  margin:0;padding:3px;list-style:none;border:1px solid #abbcac;border-radius:6px;
+  background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
+  box-shadow:0 12px 32px rgb(15 26 22 / .28);
+}
+.ew-head .ew-project-menu li{display:flex;align-items:baseline;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap}
+.ew-head .ew-project-menu li>strong{flex:none}
+.ew-head .ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#506357;font-size:12px}
+.ew-head .ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
+.ew-head .ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
+.ew-spotlight{
+  width:min(560px,calc(100vw - 24px));margin:11vh auto auto;padding:10px 0 0;overflow:hidden;
+  border:1px solid rgb(0 0 0 / .18);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#faf8f1);
+  color:var(--dsw-alias-label-primary,#213b30);box-shadow:0 28px 70px rgb(15 26 22 / .38);font:inherit;font-size:13px;
+}
+.ew-spotlight::backdrop{background:rgb(15 26 22 / .34);backdrop-filter:blur(6px)}
+.ew-spotlight-title{margin:0 14px 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7f72}
+.ew-spotlight input{
+  display:block;width:calc(100% - 28px);margin:0 14px 8px;padding:6px 2px;border:0;border-bottom:1px solid rgb(0 0 0 / .12);
+  background:transparent;font:inherit;font-size:17px;color:inherit;outline:none;
+}
+.ew-spotlight-list{margin:0;padding:4px 6px 8px;list-style:none;max-height:min(46vh,340px);overflow:auto}
+.ew-spotlight-list li{display:flex;align-items:baseline;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}
+.ew-spotlight-list li>strong{flex:none}
+.ew-spotlight-list li>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#5d7367;font-size:12px}
+.ew-spotlight-list li[aria-selected=true]{background:color-mix(in srgb,#236045 16%,transparent)}
+.ew-spotlight-empty{padding:2px 16px 14px;color:#5d7367;font-size:12px}
 .ew button[aria-pressed=true]{background:#235642;color:#fff8e9;border-color:#386c53}
 .ew-tools,.ew-files{font-size:12px;padding-block:5px}.ew-files label{max-width:100%}.ew-files select{max-width:min(240px,70cqw)}.ew-drawings{display:flex;flex:1 0 200px;min-height:200px;padding:6px;gap:5px}.ew-pane{display:flex;flex-direction:column;flex:1;min-width:0;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:5px;overflow:hidden}.ew [hidden]{display:none!important}
 .ew-stage{position:relative;flex:1;min-height:140px}.ew-surface{position:absolute;inset:0;overflow:hidden}.ew-message{position:absolute;inset:15px;display:grid;place-content:center;text-align:center;pointer-events:none}.ew-pane small,.ew-inspect small{padding:3px 8px}

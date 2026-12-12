@@ -6,6 +6,7 @@ import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model
 import { loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
 import type { ProjectContextView } from './context/contract'
 import { basenameOf } from './context/paths'
+import { ProjectField } from './ProjectSwitcher'
 import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useProjectModel } from './ecad/useProjectModel'
 import { validRequest } from './navigation.mjs'
@@ -116,11 +117,11 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
   const notice=active===undefined?bodyText(status,!!context,error,remembered):undefined
   return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}><style>{styles}</style><header className="ew-head">
     {lost ? <span data-state={status} title={remembered}>{basenameOf(remembered)||t('workbench.currentProject')}</span>
-      : projects.length>1 ? <select aria-label={t('workbench.currentProject')} value={active?.path??''} onChange={e=>{void change(()=>selectProject(session,e.target.value,cwd))}}>
-      <option value="" disabled>{t('workbench.selectAProject')}</option>{projects.map(p=><option key={p.path} value={p.path}>{p.name} · {p.path}</option>)}</select> :
-      <span title={active?.path}>{active?.name??basename(cwd)}</span>}
+      : <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
+        onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
+        onRefresh={()=>setReload(n=>n+1)}/>}
     {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
-    <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button></header>
+    {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}</header>
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
     {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :

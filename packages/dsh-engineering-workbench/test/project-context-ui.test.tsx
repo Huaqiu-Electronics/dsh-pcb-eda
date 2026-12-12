@@ -6,7 +6,7 @@
  * and what a click sends back — never which project it thinks is current: the
  * Host owns that.
  */
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
@@ -107,9 +107,12 @@ it('requires an explicit selection among several projects and clears the previou
     status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
   }))
   render(panel(selection))
-  const picker = await screen.findByLabelText('当前工程') as HTMLSelectElement
+  // 顶部是可输入过滤的工程行编辑框：空值即“未选择”，输入后回车打开高亮项。
+  const picker = await screen.findByLabelText('当前工程') as HTMLInputElement
   expect(picker.value).toBe('')
-  fireEvent.change(picker,{target:{value:beta.path}})
+  expect(picker.getAttribute('placeholder')).toBe('输入以筛选工程')
+  fireEvent.change(picker,{target:{value:'beta'}})
+  fireEvent.keyDown(picker,{key:'Enter'})
   expect(await screen.findByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb')
   expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
   // §4.2：上一个工程的板 / 图页 / 位号 / 模式都不能跟着过来。
@@ -123,7 +126,9 @@ it('keeps the previous project when the Host refuses the selection', async () =>
   vi.mocked(selectProject).mockRejectedValue(new Error('未能保存工程选择，已保留原工程。'))
   const selection = { project:alpha.path }
   render(panel(selection))
-  fireEvent.change(await screen.findByLabelText('当前工程'),{target:{value:beta.path}})
+  const picker = await screen.findByLabelText('当前工程')
+  fireEvent.change(picker,{target:{value:'beta'}})
+  fireEvent.keyDown(picker,{key:'Enter'})
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','未能保存工程选择，已保留原工程。')
   expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/alpha/a.kicad_pcb')
   expect(selection.project).toBe(alpha.path)
@@ -138,4 +143,75 @@ it('shows a separate notice when only the workspace default could not be written
   await waitFor(()=>expect(screen.getAllByRole('status').map(el=>el.textContent))
     .toContain('未能更新工作区默认工程（本次会话的选择仍然有效）。'))
   expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/alpha/a.kicad_pcb')
+})
+
+it('filters projects as you type in the header and opens the highlighted one', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  // 空值时行编辑框以当前工程为提示，动作按钮就是“刷新”。
+  expect(field.getAttribute('placeholder')).toBe('alpha · /lab/alpha/alpha.kicad_pro')
+  expect(screen.getByRole('button',{name:'刷新'})).toBeTruthy()
+  // 下拉箭头与输入框共用同一个轮廓。
+  const outline = field.parentElement!
+  expect(outline.className).toBe('ew-project-field')
+  expect(within(outline).getByRole('button',{name:'显示全部工程'})).toBeTruthy()
+
+  fireEvent.change(field,{target:{value:'bet'}})
+  const list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  expect(within(list).getAllByRole('option').map(option=>option.textContent)).toEqual(['beta/lab/beta/beta.kicad_pro'])
+  expect(screen.getByRole('button',{name:'打开'})).toBeTruthy()
+
+  fireEvent.mouseDown(within(list).getByRole('option'))
+  // `alpha` is already on screen, so wait for the bound path to change rather
+  // than for a file element to appear.
+  await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
+  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+  // 打开之后过滤文本清空，字段回到“显示当前工程 / 刷新”。
+  expect((screen.getByLabelText('当前工程') as HTMLInputElement).value).toBe('')
+  expect(await screen.findByRole('button',{name:'刷新'})).toBeTruthy()
+})
+
+it('opens the whole project list in a spotlight dialog from the down arrow', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  fireEvent.click(await screen.findByRole('button',{name:'显示全部工程'}))
+  const dialog = await screen.findByRole('dialog',{ name:'全部工程' })
+  const search = within(dialog).getByLabelText('搜索工程')
+  // 未输入时就是完整工程列表。
+  expect(within(dialog).getAllByRole('option').map(option=>option.textContent))
+    .toEqual(['alpha/lab/alpha/alpha.kicad_pro','beta/lab/beta/beta.kicad_pro'])
+
+  fireEvent.change(search,{target:{value:'beta'}})
+  expect(within(dialog).getAllByRole('option')).toHaveLength(1)
+  fireEvent.change(search,{target:{value:'nope'}})
+  expect(within(dialog).getByRole('status').textContent).toBe('没有匹配的工程')
+  fireEvent.change(search,{target:{value:'beta'}})
+  fireEvent.keyDown(search,{key:'Enter'})
+
+  await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
+  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('dismisses the spotlight when the click lands outside it', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  fireEvent.click(await screen.findByRole('button',{name:'显示全部工程'}))
+  const dialog = await screen.findByRole('dialog',{ name:'全部工程' })
+  // 幕布是 dialog 自身的一部分：点在它上面时 target 就是 dialog。
+  fireEvent.click(dialog)
+  expect(screen.queryByRole('dialog')).toBeNull()
 })
