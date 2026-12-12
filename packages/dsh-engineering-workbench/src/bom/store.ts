@@ -273,6 +273,9 @@ export class ProjectBomStore {
         assemblyQty: document.assemblyQty,
         complete: extracted.complete,
         createId: () => this.newId(),
+        // The panel has no curation queue: an unattributable design change is a new
+        // part, kept, and never a question the user has to answer before ordering.
+        autoKeepNew: true,
       })
       const reconciled: BomDocument = regroup({
         ...document,

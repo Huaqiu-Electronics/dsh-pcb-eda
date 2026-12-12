@@ -48,13 +48,16 @@ export interface CopyLocale {
   bind(namespace: string): (key: string, params?: Record<string, unknown>) => string
 }
 
-/** One blocker code, spelled; an unknown code falls back to itself. */
+/**
+ * One blocker code, spelled; an unknown code falls back to itself.
+ *
+ * These are the only codes preparation can answer with: the parts that cannot be
+ * placed. A missing or unconfirmed purchase is not among them, because the vendor
+ * portal matches or skips those lines and refusing here would only strand an order.
+ */
 function blockerReason(code: string): string {
   switch (code) {
     case 'no-components': return translateCopy('order.blockerNoComponents')
-    case 'unresolved-change': return translateCopy('order.blockerUnresolved')
-    case 'missing-purchase': return translateCopy('order.blockerMissingPurchase')
-    case 'unconfirmed-purchase': return translateCopy('order.blockerUnconfirmedPurchase')
     case 'missing-position': return translateCopy('order.blockerMissingPosition')
     case 'no-positions': return translateCopy('order.blockerNoPositions')
     default: return code
@@ -100,11 +103,10 @@ export const COPY = {
     get name(): string { return translateCopy('product.name') },
   },
 
-  /** The five persistent destinations, in `DESTINATIONS` order. */
+  /** The four persistent destinations, in `DESTINATIONS` order. */
   destinations: {
     get schematic(): string { return translateCopy('destinations.schematic') },
     get pcb(): string { return translateCopy('destinations.pcb') },
-    get bom(): string { return translateCopy('destinations.bom') },
     get '3d'(): string { return translateCopy('destinations.3d') },
     get order(): string { return translateCopy('destinations.order') },
   },
@@ -130,14 +132,12 @@ export const COPY = {
   /**
    * Empty viewers. A placeholder names what is missing and then says how to get
    * it: the agent creates hardware, so the copy points there instead of stopping
-   * at "not available". BOM is the one destination nobody creates directly — it
-   * follows the schematic.
+   * at "not available".
    */
   placeholder: {
     title: {
       get schematic(): string { return translateCopy('placeholder.title.schematic') },
       get pcb(): string { return translateCopy('placeholder.title.pcb') },
-      get bom(): string { return translateCopy('placeholder.title.bom') },
       get '3d'(): string { return translateCopy('placeholder.title.3d') },
       get order(): string { return translateCopy('placeholder.title.order') },
     },
@@ -145,7 +145,6 @@ export const COPY = {
     guide: {
       get schematic(): string { return translateCopy('placeholder.guide.schematic') },
       get pcb(): string { return translateCopy('placeholder.guide.pcb') },
-      get bom(): string { return translateCopy('placeholder.guide.bom') },
       get '3d'(): string { return translateCopy('placeholder.guide.3d') },
       get order(): string { return translateCopy('placeholder.guide.order') },
     },
@@ -174,7 +173,7 @@ export const COPY = {
     badManifest: (detail: string): string => translateCopy('discovery.badManifest', { detail }),
   },
 
-  /** schematic / pcb / 3d / bom stages. */
+  /** schematic / pcb / 3d stages. */
   preview: {
     get loading(): string { return translateCopy('preview.loading') },
     get kindSchematic(): string { return translateCopy('preview.kindSchematic') },
@@ -190,18 +189,6 @@ export const COPY = {
     get glbCached(): string { return translateCopy('preview.glbCached') },
     get glbGenerated(): string { return translateCopy('preview.glbGenerated') },
     get glbOverlay(): string { return translateCopy('preview.glbOverlay') },
-    get bomHint(): string { return translateCopy('preview.bomHint') },
-    bomTitle: (lines: number): string => translateCopy('preview.bomTitle', { lines }),
-    bomPlacements: (count: number): string => translateCopy('preview.bomPlacements', { count }),
-    get bomColumns(): readonly string[] {
-      return [
-        translateCopy('preview.bomColumn.reference'),
-        translateCopy('preview.bomColumn.quantity'),
-        translateCopy('preview.bomColumn.value'),
-        translateCopy('preview.bomColumn.footprint'),
-        translateCopy('preview.bomColumn.notes'),
-      ]
-    },
   },
 
   /** Order Placing destination. */

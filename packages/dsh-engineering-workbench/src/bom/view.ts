@@ -159,6 +159,10 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
           : candidates,
         ...(selected === undefined ? {} : { selected }),
         ...(proposal === undefined ? {} : { pending: proposal }),
+        // `setPurchase` records a decision without confirming it, so the row has to
+        // say so: the grid renders this as `PendingConfirmation` plus one Confirm
+        // button, and that click is what turns a proposal into a purchase.
+        ...(purchase !== null && item?.needsConfirmation === true ? { needsConfirmation: true } : {}),
       }
     }
     if (matching !== undefined) matches[key] = matching

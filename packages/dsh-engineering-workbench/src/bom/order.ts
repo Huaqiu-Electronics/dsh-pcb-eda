@@ -106,15 +106,11 @@ export interface OrderSnapshot {
 export interface OrderBlocker {
   code:
     | 'no-components'
-    | 'unresolved-change'
-    | 'missing-purchase'
-    | 'unconfirmed-purchase'
     | 'missing-position'
     | 'no-positions'
   message: string
   designators: string[]
   procurementItemId?: string
-  extractedKey?: string
 }
 
 /** Preparation refused. Carries every blocker, not just the first. */
@@ -175,9 +171,15 @@ export function buildOrderRows(document: BomDocument, groups: readonly BomGroup[
 /**
  * Everything that must be true before a board can be ordered.
  *
- * Deliberately returns a list instead of throwing on the first problem: the agent
- * needs to know all the unmatched parts to fix them in one pass, and the human
- * needs them highlighted together.
+ * Procurement is deliberately *not* on this list. A part with no purchase
+ * selection, or one whose selection predates a design change, is still orderable:
+ * the vendor portal matches it against its own catalogue or the line is skipped
+ * there, and blocking submission in the Workbench only strands an order the user
+ * already decided to place. What genuinely cannot be placed is a part with no
+ * position on the board, or a board with no positions at all.
+ *
+ * Returns a list instead of throwing on the first problem: the agent needs every
+ * offending designator to fix them in one pass.
  */
 export function checkReadiness(
   document: BomDocument,
@@ -186,7 +188,6 @@ export function checkReadiness(
 ): OrderBlocker[] {
   const blockers: OrderBlocker[] = []
   const byId = new Map(document.components.map(component => [component.componentId, component] as const))
-  const items = new Map(document.procurementItems.map(item => [item.procurementItemId, item] as const))
 
   const live = document.components.filter(component => component.archived !== true)
   if (live.length === 0) {
@@ -197,41 +198,12 @@ export function checkReadiness(
     })
   }
 
-  for (const change of document.unresolved) {
-    // A new part is not a blocker; a part the system cannot attribute is.
-    if (change.reason === 'no-candidate') continue
-    blockers.push({
-      code: 'unresolved-change',
-      message: `Unresolved component change: ${change.detail}`,
-      designators: change.designator === '' ? [] : [change.designator],
-      extractedKey: change.extractedKey,
-    })
-  }
-
-  // DNP parts are excluded from procurement, so they cannot block it.
+  // DNP parts are not placed at all, so they cannot block placement either.
   const placed = new Set(positions.map(position => position.designator.trim()))
   for (const group of groups) {
     if (group.dnp) continue
     const designators = designatorsOfGroup(group, byId)
     if (designators.length === 0) continue
-    const item = items.get(group.procurementItemId)
-    if (item === undefined || item.purchase === null) {
-      blockers.push({
-        code: 'missing-purchase',
-        message: `${designators.join(', ')} has no purchase selection.`,
-        designators,
-        procurementItemId: group.procurementItemId,
-      })
-      continue
-    }
-    if (item.needsConfirmation === true) {
-      blockers.push({
-        code: 'unconfirmed-purchase',
-        message: `${designators.join(', ')} was matched before the design changed; confirm ${item.purchase.mpn} again.`,
-        designators,
-        procurementItemId: group.procurementItemId,
-      })
-    }
     if (positions.length === 0) continue
     const missing = designators.filter(designator => !placed.has(designator.trim()))
     if (missing.length > 0) {

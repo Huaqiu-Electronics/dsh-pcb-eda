@@ -15,11 +15,10 @@
  */
 
 export const zh = {
-  // Product name and the five persistent destinations.
+  // Product name and the four persistent destinations.
   'product.name': '硬件工程',
   'destinations.schematic': '原理图',
   'destinations.pcb': 'PCB',
-  'destinations.bom': 'BOM',
   'destinations.3d': '3D 模型',
   'destinations.order': '下单',
 
@@ -41,12 +40,10 @@ export const zh = {
   // Empty viewers: what is missing, and how the agent can create it.
   'placeholder.title.schematic': '暂无原理图',
   'placeholder.title.pcb': '暂无 PCB',
-  'placeholder.title.bom': '暂无 BOM',
   'placeholder.title.3d': '暂无 3D 模型',
   'placeholder.title.order': '暂无可下单的板',
   'placeholder.guide.schematic': '可以让智能体在当前工程中创建原理图（.kicad_sch），创建后会直接在这里显示。',
   'placeholder.guide.pcb': '可以让智能体创建 PCB 并完成布局（.kicad_pcb），保存后会直接在这里显示。',
-  'placeholder.guide.bom': 'BOM 由原理图自动生成：让智能体先创建原理图，BOM 会自动更新。',
   'placeholder.guide.3d': '3D 模型由 PCB 生成：让智能体创建 PCB 后，这里会自动出现三维预览。',
   'placeholder.guide.order': '制板与贴片都需要 PCB：让智能体创建 PCB 后即可在这里报价下单。',
   'placeholder.noProject': '可以让智能体在当前工作区创建 KiCad 工程（.kicad_pro），工程出现后这里会自动刷新。',
@@ -77,14 +74,6 @@ export const zh = {
   'preview.glbCached': '缓存',
   'preview.glbGenerated': '已生成',
   'preview.glbOverlay': '拖拽旋转 · 滚轮缩放',
-  'preview.bomHint': 'BOM 行来自 kicad-cli sch export bom。请在「设置 → 硬件工程」中配置 KiCad。',
-  'preview.bomTitle': '物料清单 · {lines} 行',
-  'preview.bomPlacements': '{count} 个元件位',
-  'preview.bomColumn.reference': '位号',
-  'preview.bomColumn.quantity': '数量',
-  'preview.bomColumn.value': '值',
-  'preview.bomColumn.footprint': '封装',
-  'preview.bomColumn.notes': '备注',
 
   // Order Placing destination.
   'order.title': '制板与贴片',
@@ -107,9 +96,6 @@ export const zh = {
   'order.bomSourceValue': '工程工作台 BOM',
   'order.blockedBy': '下单前需要处理：{lines}',
   'order.blockerNoComponents': 'BOM 还是空的，请先在工程工作台同步设计',
-  'order.blockerUnresolved': '有元件变更还没有处理',
-  'order.blockerMissingPurchase': '没有选择采购料号',
-  'order.blockerUnconfirmedPurchase': '设计变更后需要重新确认采购料号',
   'order.blockerMissingPosition': '板上找不到坐标，无法贴装',
   'order.blockerNoPositions': '没有读到板坐标，请检查板文件',
   'order.smtShort': '贴片',
@@ -399,7 +385,6 @@ export const en: Record<HardwareCopyKey, string> = {
   'product.name': 'Hardware Engineering',
   'destinations.schematic': 'Schematic',
   'destinations.pcb': 'PCB',
-  'destinations.bom': 'BOM',
   'destinations.3d': '3D model',
   'destinations.order': 'Order',
 
@@ -419,12 +404,10 @@ export const en: Record<HardwareCopyKey, string> = {
 
   'placeholder.title.schematic': 'No schematic yet',
   'placeholder.title.pcb': 'No PCB yet',
-  'placeholder.title.bom': 'No BOM yet',
   'placeholder.title.3d': 'No 3D model yet',
   'placeholder.title.order': 'No board to order',
   'placeholder.guide.schematic': 'Ask the agent to create a schematic (.kicad_sch) in the current project; it will appear here once created.',
   'placeholder.guide.pcb': 'Ask the agent to create a PCB and finish its layout (.kicad_pcb); it will appear here once saved.',
-  'placeholder.guide.bom': 'The BOM is generated from the schematic: ask the agent to create the schematic first and the BOM updates automatically.',
   'placeholder.guide.3d': 'The 3D model is generated from the PCB: once the agent creates the PCB, a 3D preview appears here.',
   'placeholder.guide.order': 'Fabrication and assembly both need a PCB: once the agent creates it, you can get a quote and order here.',
   'placeholder.noProject': 'Ask the agent to create a KiCad project (.kicad_pro) in the current workspace; this view refreshes when it appears.',
@@ -453,14 +436,6 @@ export const en: Record<HardwareCopyKey, string> = {
   'preview.glbCached': 'Cached',
   'preview.glbGenerated': 'Generated',
   'preview.glbOverlay': 'Drag to rotate · scroll to zoom',
-  'preview.bomHint': 'BOM lines come from kicad-cli sch export bom. Configure KiCad in Settings → Hardware Engineering.',
-  'preview.bomTitle': 'Bill of materials · {lines} lines',
-  'preview.bomPlacements': '{count} placements',
-  'preview.bomColumn.reference': 'Ref',
-  'preview.bomColumn.quantity': 'Qty',
-  'preview.bomColumn.value': 'Value',
-  'preview.bomColumn.footprint': 'Footprint',
-  'preview.bomColumn.notes': 'Notes',
 
   'order.title': 'Fabrication and assembly',
   'order.packaging': 'Packaging…',
@@ -482,9 +457,6 @@ export const en: Record<HardwareCopyKey, string> = {
   'order.bomSourceValue': 'Workbench BOM',
   'order.blockedBy': 'Resolve before ordering: {lines}',
   'order.blockerNoComponents': 'the BOM is empty; sync the design in the workbench first',
-  'order.blockerUnresolved': 'a component change is still unreviewed',
-  'order.blockerMissingPurchase': 'no purchase part selected',
-  'order.blockerUnconfirmedPurchase': 'the purchase part needs confirming after a design change',
   'order.blockerMissingPosition': 'no board position, so it cannot be placed',
   'order.blockerNoPositions': 'no board positions were read; check the board file',
   'order.smtShort': 'assembly',

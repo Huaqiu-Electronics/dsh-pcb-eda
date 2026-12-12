@@ -22,7 +22,7 @@ import type { EdaAdapter } from './adapter'
 import { rebuildGroups, type BomGroup } from './grouping'
 import type { BomActor, BomDocument, CandidateRecord } from './model'
 import { BomError, parseOperations, type BomOperation } from './operations'
-import { checkReadiness, OrderBlockedError, type BoardPosition, type OrderSnapshot } from './order'
+import { OrderBlockedError, type BoardPosition, type OrderSnapshot } from './order'
 import type { BomPayload } from './payload'
 import { searchCandidates, searchQueryOf } from './search'
 import { ProjectBomStore, projectKeyOf, RevisionConflictError, type ProjectRef, type StorageFacility } from './store'
@@ -267,7 +267,11 @@ export async function bomSearch(
     [{ kind: 'setCandidates', procurementItemId: options.procurementItemId, candidates }],
     'user',
   )
-  return { candidates, payload: payloadOf(document, store.groups(document), { synced: false }) }
+  // Answer with what the document now holds, not with what the catalogue sent: the
+  // stored shortlist is the cleaned one (`null` fields dropped, numbers coerced), and
+  // the agent must see exactly the list the panel renders and an order would carry.
+  const stored = document.procurementItems.find(entry => entry.procurementItemId === options.procurementItemId)
+  return { candidates: stored?.candidates ?? [], payload: payloadOf(document, store.groups(document), { synced: false }) }
 }
 
 /** Where board positions come from. */
@@ -646,7 +650,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_prepare_order',
-    description: 'Validate the BOM and freeze an immutable PCBA order snapshot from the persisted purchasing decisions. Returns blockers naming the designators that need a confirmed purchase, or the snapshot id and vendor BOM. Pass the snapshot id to bom_submit_order.',
+    description: 'Validate the BOM and freeze an immutable PCBA order snapshot from the persisted purchasing decisions. Missing purchase selections do not block: the vendor portal matches or skips those lines, so the snapshot carries the design value instead. Returns blockers only for parts with no board position, or the snapshot id and vendor BOM. Pass the snapshot id to bom_submit_order.',
     parameters: { type: 'object', additionalProperties: false, properties: {
       assemblyQty: { type: 'number', description: 'Build quantity; sets the BOM assembly quantity.' },
       board: { type: 'string', description: 'Board path, when the project has several.' },
@@ -698,11 +702,6 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
       return result
     },
   }), 'bom submit order tool')
-}
-
-/** Readiness for a project, used by the panel's order button before preparing. */
-export function readinessOf(document: BomDocument, groups: readonly BomGroup[], positions: readonly BoardPosition[]): unknown {
-  return { blockers: checkReadiness(document, groups, positions) }
 }
 
 export { toView }

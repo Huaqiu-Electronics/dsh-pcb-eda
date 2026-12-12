@@ -9,6 +9,10 @@
  * 3. several plausible continuations     → leave unresolved, ask
  * 4. nothing plausible                   → a new component with a new id
  *
+ * Step 3 exists so the rule is stated and testable; the Workbench's store runs with
+ * {@link ReconcileOptions.autoKeepNew}, which treats every step-3 case as step 4 and
+ * reports nothing, because the panel has no human curation queue for it.
+ *
  * Two things are deliberately *not* done here:
  *
  * - No score, no threshold, no weighted evidence. The specification asks for
@@ -50,6 +54,16 @@ export interface ReconcileOptions {
   readonly complete: boolean
   /** Injected so tests are deterministic; the store passes `randomUUID`. */
   readonly createId: () => string
+  /**
+   * Apply "keep as new part" to every unattributable change instead of reporting it.
+   *
+   * The Workbench is not a place where a human curates component history: a design
+   * change it cannot attribute is simply a new part, and the panel has no list to
+   * act on. Archiving stays conservative either way — the candidates a dropped
+   * change would have held are still protected from deletion, because they may
+   * carry the only purchase record the old component ever had.
+   */
+  readonly autoKeepNew?: boolean
 }
 
 export interface ReconcileOutcome {
@@ -302,7 +316,7 @@ export function reconcileComponents(
   const ordered = orderComponents(next)
   return {
     components: ordered,
-    unresolved: sortUnresolved(unresolved),
+    unresolved: options.autoKeepNew === true ? [] : sortUnresolved(unresolved),
     changedIds: sortIds([...new Set(changedIds)]),
     addedIds: sortIds([...new Set(addedIds)]),
     archivedIds: sortIds([...new Set(archivedIds)]),

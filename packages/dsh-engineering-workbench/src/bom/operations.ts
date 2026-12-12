@@ -15,7 +15,7 @@
 
 import { z } from 'zod'
 import {
-  MAX_ASSEMBLY_QTY, candidateRecordSchema, purchaseSelectionSchema,
+  MAX_ASSEMBLY_QTY, candidateListSchema, purchaseSelectionSchema,
   type BomActor, type BomComponent, type BomDocument, type CandidateRecord,
   type ComponentId, type DesignAttributes, type ProcurementItem, type ProcurementItemId,
 } from './model'
@@ -60,7 +60,7 @@ export const bomOperationSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('setCandidates'),
     procurementItemId: idSchema,
-    candidates: z.array(candidateRecordSchema).max(64),
+    candidates: candidateListSchema,
   }),
   z.object({ kind: z.literal('confirmPurchase'), procurementItemId: idSchema }),
   z.object({

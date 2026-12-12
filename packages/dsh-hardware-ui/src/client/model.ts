@@ -1,8 +1,12 @@
 /** Product-owned navigation and artifact identity. No shadow project database. */
 import { COPY } from './copy.js'
 
-/** The five persistent product destinations. DFM and mechanical are out of scope. */
-export type HardwareDestination = 'schematic' | 'pcb' | 'bom' | '3d' | 'order'
+/**
+ * The four persistent product destinations. DFM and mechanical are out of
+ * scope, and so is the schematic-derived BOM: the bill of materials that orders
+ * are placed from is the workbench's persisted one, never a `kicad-cli` export.
+ */
+export type HardwareDestination = 'schematic' | 'pcb' | '3d' | 'order'
 
 /**
  * Native applications a document action can hand off to.
@@ -16,7 +20,7 @@ export type HardwareDestination = 'schematic' | 'pcb' | 'bom' | '3d' | 'order'
 export type NativeApplication = 'kicad' | 'solidcraft'
 
 export const DESTINATIONS: readonly HardwareDestination[] = Object.freeze([
-  'schematic', 'pcb', 'bom', '3d', 'order',
+  'schematic', 'pcb', '3d', 'order',
 ])
 
 /**
@@ -31,14 +35,13 @@ export const DESTINATIONS: readonly HardwareDestination[] = Object.freeze([
 export const DESTINATION_LABELS: Readonly<Record<HardwareDestination, string>> = Object.freeze({
   get schematic() { return COPY.destinations.schematic },
   get pcb() { return COPY.destinations.pcb },
-  get bom() { return COPY.destinations.bom },
   get '3d'() { return COPY.destinations['3d'] },
   get order() { return COPY.destinations.order },
 })
 
 /** Which native application a destination can open, if any. */
 export function applicationFor(destination: HardwareDestination): NativeApplication | undefined {
-  if (destination === 'schematic' || destination === 'pcb' || destination === 'bom' || destination === '3d') return 'kicad'
+  if (destination === 'schematic' || destination === 'pcb' || destination === '3d') return 'kicad'
   return undefined
 }
 
@@ -178,7 +181,7 @@ export interface ViewerNavigationParams {
   readonly destination: HardwareDestination
   /** Canonical absolute artifact path for this destination. */
   readonly path?: string
-  /** Artifact kind discriminator (`schematic` | `pcb` | `bom` | `pcb-3d`). */
+  /** Artifact kind discriminator (`schematic` | `pcb` | `project` | `pcb-3d`). */
   readonly kind?: string
   /** Source revision of the artifact at navigation time, when known. */
   readonly revision?: string

@@ -200,16 +200,15 @@ describe('client slot registrations', () => {
   })
 })
 
-describe('five destinations', () => {
+describe('four destinations', () => {
   it('exposes exactly the persistent product destinations', () => {
-    expect(DESTINATIONS).toEqual(['schematic', 'pcb', 'bom', '3d', 'order'])
+    expect(DESTINATIONS).toEqual(['schematic', 'pcb', '3d', 'order'])
     expect(Object.keys(DESTINATION_LABELS)).toEqual([...DESTINATIONS])
   })
 
   it('maps every preview destination to KiCad and leaves order without a native action', () => {
     expect(applicationFor('schematic')).toBe('kicad')
     expect(applicationFor('pcb')).toBe('kicad')
-    expect(applicationFor('bom')).toBe('kicad')
     expect(applicationFor('3d')).toBe('kicad')
     expect(applicationFor('order')).toBeUndefined()
   })
@@ -235,9 +234,9 @@ describe('product store', () => {
     })
     let notified = 0
     const off = first.subscribe(() => { notified += 1 })
-    first.actions.setActive('bom')
-    off()
     first.actions.setActive('3d')
+    off()
+    first.actions.setActive('order')
     expect(notified).toBe(1)
   })
 
@@ -497,10 +496,10 @@ describe('artifact resolution per destination', () => {
     revision: 1,
   }
 
-  it('resolves 3D from the board and BOM from the schematic', () => {
+  it('resolves 3D and PCB from the board', () => {
     expect(selectedArtifact(state, '3d')?.path).toBe('/w/main.kicad_pcb')
-    expect(selectedArtifact(state, 'bom')?.path).toBe('/w/main.kicad_sch')
     expect(selectedArtifact(state, 'pcb')?.path).toBe('/w/main.kicad_pcb')
+    expect(selectedArtifact(state, 'schematic')?.path).toBe('/w/main.kicad_sch')
   })
 
   it('resolves nothing when no artifact is selected', () => {
@@ -541,17 +540,6 @@ describe('empty viewer placeholders', () => {
       expect(view?.title, destination).toBe(COPY.placeholder.title[destination])
       expect(view?.guidance, destination).toBe(COPY.placeholder.guide[destination])
     }
-  })
-
-  it('explains that the BOM follows the schematic', () => {
-    const boardOnly = { ...project, schematic: undefined }
-    const view = missingState(
-      { activeDestination: 'bom', revision: 1, discovery: { cwd: '/w', projects: [boardOnly], selected: boardOnly } },
-      'bom',
-    )
-    expect(view?.title).toBe(COPY.placeholder.title.bom)
-    expect(view?.guidance).toContain('原理图')
-    expect(view?.guidance).toContain('自动')
   })
 
   it('leaves the instruction off a workspace choice the user can see', () => {

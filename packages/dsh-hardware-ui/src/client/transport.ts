@@ -300,8 +300,9 @@ export async function placeOrder(
  * re-exported the schematic's BOM at upload time, which meant the parts a person
  * had reviewed in the Workbench were not necessarily the parts that were bought.
  * Now the panel does what the agent tools do: prepare a snapshot of the document,
- * then submit that snapshot. Preparation is where the checks live — missing or
- * unconfirmed purchases come back as `blockers` and nothing is uploaded.
+ * then submit that snapshot. Preparation is where the checks live — parts with no
+ * board position come back as `blockers` and nothing is uploaded. Procurement
+ * completeness is not a check: the vendor portal matches or skips unmapped lines.
  */
 export async function placeSmtOrder(
   requestBody: {

@@ -265,11 +265,115 @@ const purchaseSchema = z.object({
   description: z.string().max(4000).optional(),
 })
 
+/**
+ * A catalogue field as it actually arrives.
+ *
+ * The vendor answers with `null` where this schema says "absent" — `huaqiuPn`,
+ * `package`, `stock`, even `mpn` — and some feeds send numbers as strings. The grid
+ * writes exactly what the catalogue returned and so do the agent tools, so the
+ * widening has to happen at the one boundary every writer crosses, not in the UI.
+ */
+function textOf(value: unknown): string | undefined {
+  if (typeof value === 'string') return value.trim() === '' ? undefined : value
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value)
+  return undefined
+}
+
+function numberOf(value: unknown): number | undefined {
+  const parsed = typeof value === 'string' ? Number(value.trim()) : value
+  return typeof parsed === 'number' && Number.isFinite(parsed) ? parsed : undefined
+}
+
+function objectOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined
+}
+
+/** Drop every field that arrived absent, so the schema never sees a `null`. */
+function compact(entries: readonly (readonly [string, unknown])[]): Record<string, unknown> {
+  const fields: Record<string, unknown> = {}
+  for (const [key, value] of entries) if (value !== undefined) fields[key] = value
+  return fields
+}
+
+function cleanTier(value: unknown): Record<string, unknown> {
+  const tier = objectOf(value) ?? {}
+  const prices = objectOf(tier.prices) ?? {}
+  return {
+    ...compact([['breakMin', numberOf(tier.breakMin)], ['breakMax', numberOf(tier.breakMax)]]),
+    prices: compact([['rmb', numberOf(prices.rmb)], ['cny', numberOf(prices.cny)]]),
+  }
+}
+
+function cleanOffer(value: unknown): Record<string, unknown> {
+  const offer = objectOf(value) ?? {}
+  const tiers = Array.isArray(offer.priceBreaks) ? offer.priceBreaks : []
+  return {
+    ...compact([
+      ['vendor', textOf(offer.vendor)],
+      ['sku', textOf(offer.sku)],
+      ['stock', numberOf(offer.stock)],
+      ['moq', numberOf(offer.moq)],
+    ]),
+    priceBreaks: tiers.map(cleanTier).slice(0, 64),
+  }
+}
+
+/** A catalogue candidate in the document's shape: no nulls, numbers as numbers. */
+export function cleanCandidate(value: unknown): Record<string, unknown> {
+  const candidate = objectOf(value) ?? {}
+  const offers = Array.isArray(candidate.offers) ? candidate.offers : []
+  return {
+    ...compact([
+      ['mpn', textOf(candidate.mpn)],
+      ['manufacturer', textOf(candidate.manufacturer) ?? ''],
+      ['manufacturerId', textOf(candidate.manufacturerId) ?? ''],
+      ['package', textOf(candidate.package)],
+      ['huaqiuPn', textOf(candidate.huaqiuPn)],
+      ['description', textOf(candidate.description)],
+    ]),
+    offers: offers.map(cleanOffer).slice(0, 64),
+  }
+}
+
+/** A purchase selection in the document's shape. */
+export function cleanPurchase(value: unknown): Record<string, unknown> {
+  const purchase = objectOf(value) ?? {}
+  return compact([
+    ['manufacturerId', textOf(purchase.manufacturerId)],
+    ['manufacturer', textOf(purchase.manufacturer)],
+    ['mpn', textOf(purchase.mpn)],
+    ['hqpn', textOf(purchase.hqpn)],
+    ['supplier', textOf(purchase.supplier)],
+    ['supplierPn', textOf(purchase.supplierPn)],
+    ['unitPrice', numberOf(purchase.unitPrice)],
+    ['currency', textOf(purchase.currency)],
+    ['moq', numberOf(purchase.moq)],
+    ['package', textOf(purchase.package)],
+    ['description', textOf(purchase.description)],
+  ])
+}
+
 /** Candidate validation, shared with the operation schema in `operations.ts`. */
-export const candidateRecordSchema = candidateSchema
+export const candidateRecordSchema = z.preprocess(cleanCandidate, candidateSchema)
+
+/**
+ * A shortlist as a writer may send it.
+ *
+ * A candidate with no MPN is not a part: the catalogue occasionally answers with
+ * one, and dropping it here is better than failing the whole batch and losing the
+ * click that produced it.
+ */
+export const candidateListSchema = z.preprocess(
+  value => Array.isArray(value)
+    ? value.filter(candidate => textOf(objectOf(candidate)?.['mpn']) !== undefined)
+    : value,
+  z.array(candidateRecordSchema).max(64),
+)
 
 /** Purchase validation, shared with the operation schema in `operations.ts`. */
-export const purchaseSelectionSchema = purchaseSchema
+export const purchaseSelectionSchema = z.preprocess(cleanPurchase, purchaseSchema)
 
 const statusSchema = z.enum([
   ProcurementStatus.Unquoted,

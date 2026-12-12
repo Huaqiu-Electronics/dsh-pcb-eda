@@ -48,10 +48,17 @@ function fakeHost(initial:BomDocument){
     mpn:'CR10K',manufacturer:'M',manufacturerId:'1',
     offers:[{stock:150,moq:1,priceBreaks:[{breakMin:1,prices:{rmb:0.25}}]}],
   }]
+  // What the vendor really answers with: `null` for every absent field, numbers as
+  // strings, and the odd row with no MPN at all.
+  const catalogue=[{
+    mpn:'CR10K',manufacturer:null,manufacturerId:null,package:null,huaqiuPn:null,description:null,
+    offers:[{vendor:null,sku:null,stock:'150',moq:null,priceBreaks:[{breakMin:1,breakMax:null,prices:{rmb:'0.25',cny:null}}]}],
+  },{mpn:null,manufacturer:'M',offers:null}]
   const api=vi.fn(async(url:string,init:RequestInit)=>{
     if(url!==BOM_ENDPOINT){
       const {operation}=JSON.parse(String(init.body)) as {operation:string}
       if(operation==='positions') return Response.json({text:'Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,0603,1,2,0,T\n'})
+      if(operation==='parts') return Response.json({candidates:catalogue})
       return Response.json(operation==='pcb'?{total:80}:{total:105})
     }
     const body=JSON.parse(String(init.body)) as {operation:string;baseRevision?:number;operations?:unknown;procurementItemId?:string}
@@ -75,9 +82,9 @@ function fakeHost(initial:BomDocument){
         return Response.json({candidates,payload:answer})
       }
       case 'prepare-order':
-        return document.procurementItems.some(item=>item.purchase===null)
-          ? Response.json({error:'blocked',code:'blocked',blockers:[{code:'missing-purchase',message:'R2 has no purchase selection.',designators:['R2']}]},{status:422})
-          : Response.json({snapshot:{snapshotId:'s_1',projectId:'p',documentRevision:document.revision,assemblyQty:document.assemblyQty,createdAt:NOW,bomRows:[],positions:[],vendorBomCsv:'x'}})
+        // No purchase selection is not a blocker: the vendor portal matches or
+        // skips those lines, which is the whole point of the panel not refusing.
+        return Response.json({snapshot:{snapshotId:'s_1',projectId:'p',documentRevision:document.revision,assemblyQty:document.assemblyQty,createdAt:NOW,bomRows:[],positions:[],vendorBomCsv:'x'}})
       case 'submit-order':
         return Response.json({orderUrl:'https://order.example/smt/1',status:'ready',message:'Prepared',snapshotId:'s_1'})
       default:
@@ -85,7 +92,9 @@ function fakeHost(initial:BomDocument){
     }
   })
   vi.stubGlobal('fetch',api)
-  return {api,current:()=>document}
+  // An agent (or another window) editing the same document: the panel's revision is
+  // now stale without it knowing.
+  return {api,current:()=>document,touch:()=>{document={...document,revision:document.revision+1}}}
 }
 
 function documentWith(components:BomComponent[],assemblyQty=5):BomDocument{
@@ -140,22 +149,25 @@ it('shows the stored revision and reports that design parts are edited in the sc
   expect(await screen.findByText('设计物料请在原理图中修改。')).toBeTruthy()
 })
 
-it('applies a manual part and an assembly quantity as operations, and resolves an ambiguous change',async()=>{
+it('applies a manual part and an assembly quantity as operations, and shows no change queue',async()=>{
   const initial=documentWith([component('c1','R1','10k','R_0603')])
   initial.unresolved=[{
     extractedKey:'rename:R7',designator:'R7',value:'10k',footprint:'R_0603',reason:'ambiguous',
     candidateComponentIds:['c1'],createdComponentId:'c9',
     detail:'2 persisted components have the same value and footprint.',detectedAt:NOW,
   }]
-  const host=fakeHost(initial)
+  fakeHost(initial)
   render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  expect(screen.getByText('2 persisted components have the same value and footprint.')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button',{name:'合并到 R1'}))
-  await waitFor(()=>expect(host.current().unresolved).toHaveLength(0))
+  // An unattributable change is kept as a new part by the store; the panel has no
+  // list to work through and never asks the user to resolve one.
+  expect(screen.queryByText('待处理的组件变更')).toBeNull()
+  expect(screen.queryByText('2 persisted components have the same value and footprint.')).toBeNull()
+  expect(screen.queryByRole('button',{name:/合并到/})).toBeNull()
+  expect(screen.queryByRole('button',{name:'保留为新元件'})).toBeNull()
 
   fireEvent.change(screen.getByRole('spinbutton',{name:/生产套数/}),{target:{value:'7'}})
-  await waitFor(()=>expect(host.current().assemblyQty).toBe(7))
+  await waitFor(()=>expect(screen.getByText(/版本 4/)).toBeTruthy())
 
   fireEvent.click(screen.getByRole('button',{name:'新增器件'}))
   const form=within(screen.getByRole('form',{name:'新增器件'}))
@@ -165,27 +177,68 @@ it('applies a manual part and an assembly quantity as operations, and resolves a
   fireEvent.change(form.getByLabelText('位号'),{target:{value:'BOM-1'}})
   fireEvent.click(form.getByRole('button',{name:'加入 BOM'}))
   await screen.findByText('BOM-1')
-  const manual=host.current().components.find(entry=>entry.source==='manual')
-  expect(manual?.attributes).toMatchObject({designator:'BOM-1',value:'固定夹',mpn:'CLIP2',qtyPerAssembly:2})
   const row=screen.getByText('BOM-1').closest('tr')!
   expect(within(row).getAllByRole('cell')[3]?.textContent).toBe('每套2套数7总量14')
 })
 
-it('prepares an order, reports blockers against the designators, then submits the snapshot',async()=>{
-  fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')]))
+it('hands the order over to the order tab, which owns placing it',async()=>{
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')]))
+  const order=vi.fn()
+  render(<Manufacture {...props} tab="BOM" order={order}/>)
+  await screen.findByText('10k')
+  // One click, one destination — exactly as before the BOM was rewritten. The
+  // panel never prepares or places anything itself, so there is no second step and
+  // no "Place order" button to find.
+  fireEvent.click(screen.getByRole('button',{name:'报价与下单 ↗'}))
+  expect(order).toHaveBeenCalledTimes(1)
+  expect(screen.queryByRole('button',{name:'提交下单'})).toBeNull()
+  expect(screen.queryByText('校验通过，可以下单。')).toBeNull()
+  expect(host.api.mock.calls.some(([, init]) => String((init as RequestInit).body).includes('prepare-order'))).toBe(false)
+  // Unmapped lines are not listed here either: the order tab and the vendor portal
+  // deal with them.
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/没有采购选择|has no purchase selection/)).toBeNull()
+})
+
+it('applies the part picked in the search dialog, then asks for one confirmation',async()=>{
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603')]))
   render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  fireEvent.click(screen.getByRole('button',{name:'报价与下单 ↗'}))
-  const alert=await screen.findByRole('alert')
-  expect(alert.textContent).toContain('R2 has no purchase selection.')
+  fireEvent.click(screen.getByRole('button',{name:'搜索匹配物料 R1'}))
+  const dialog=within(await screen.findByRole('dialog',{name:'搜索匹配物料 · R1'}))
+  fireEvent.change(dialog.getByLabelText('搜索型号或华秋料号'),{target:{value:'CR10K'}})
+  fireEvent.click(dialog.getByRole('button',{name:'搜索'}))
+  fireEvent.click(await dialog.findByRole('button',{name:'设为候选 CR10K'}))
 
-  fireEvent.click(screen.getByRole('button',{name:'查询华秋价格'}))
-  await screen.findByText('0/2 行有价')
+  const cells=()=>within(screen.getByText('10k').closest('tr')!).getAllByRole('cell')
+  // The pick has to land on the matched-part cell …
+  await waitFor(()=>expect(cells()[2]?.textContent).toContain('CR10K'))
+  // … as a document-shaped record: the empty fields the catalogue sent as `null`
+  // are gone, the numbers it sent as strings are numbers, and the row with no MPN
+  // was dropped rather than failing the whole shortlist.
+  expect(host.current().procurementItems[0]?.candidates).toEqual([{
+    mpn:'CR10K',manufacturer:'',manufacturerId:'',
+    offers:[{stock:150,priceBreaks:[{breakMin:1,prices:{rmb:0.25}}]}],
+  }])
+  // … and stay a pending decision until it is confirmed, exactly as before.
+  expect(cells()[5]?.textContent).toContain('待确认')
   fireEvent.click(screen.getByRole('button',{name:'确认采购型号 R1'}))
-  fireEvent.click(await screen.findByRole('button',{name:'确认采购型号 R2'}))
-  await screen.findByText('2/2 行有价')
-  fireEvent.click(screen.getByRole('button',{name:'报价与下单 ↗'}))
-  expect(await screen.findByRole('button',{name:'提交下单'})).toBeTruthy()
-  fireEvent.click(screen.getByRole('button',{name:'提交下单'}))
-  expect(await screen.findByRole('link',{name:/order\.example/})).toBeTruthy()
+  await waitFor(()=>expect(cells()[5]?.textContent).toContain('已报价'))
+})
+
+it('replays a pick that arrives on a stale revision instead of losing it',async()=>{
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603')]))
+  render(<Manufacture {...props} tab="BOM"/>)
+  await screen.findByText('10k')
+  host.touch()
+
+  fireEvent.click(screen.getByRole('button',{name:'搜索匹配物料 R1'}))
+  const dialog=within(await screen.findByRole('dialog',{name:'搜索匹配物料 · R1'}))
+  fireEvent.change(dialog.getByLabelText('搜索型号或华秋料号'),{target:{value:'CR10K'}})
+  fireEvent.click(dialog.getByRole('button',{name:'搜索'}))
+  fireEvent.click(await dialog.findByRole('button',{name:'设为候选 CR10K'}))
+
+  const cells=()=>within(screen.getByText('10k').closest('tr')!).getAllByRole('cell')
+  await waitFor(()=>expect(cells()[2]?.textContent).toContain('CR10K'))
+  expect(host.current().procurementItems[0]?.purchase?.mpn).toBe('CR10K')
 })

@@ -4,7 +4,7 @@ import {
   descriptionFields, descriptionOf, manufacturerFields, manufacturerOf, modelOf, mpnFields,
   originalMpn, referencesLabel, type BomLine,
 } from './bom-rows'
-import { identity, manufacturingRequest, searchTerm, type Candidate } from './procurement'
+import { candidatesOf, identity, manufacturingRequest, searchTerm, type Candidate } from './procurement'
 
 function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -184,10 +184,11 @@ export function SearchPartDialog({ row, candidates, close, pick }: {
     setBusy(true)
     setMessage('')
     try {
-      const reply = await manufacturingRequest<{ candidates: Candidate[] }>('parts', { query: term }, controller.signal)
+      const reply = await manufacturingRequest<{ candidates: unknown[] }>('parts', { query: term }, controller.signal)
       if (!controller.signal.aborted) {
-        setResults(reply.candidates)
-        setMessage(reply.candidates.length ? '' : t('bom.noMatchingPartWasFound'))
+        const found = candidatesOf(reply)
+        setResults(found)
+        setMessage(found.length ? '' : t('bom.noMatchingPartWasFound'))
       }
     } catch (error) {
       if (!controller.signal.aborted) {

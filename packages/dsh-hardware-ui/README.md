@@ -4,19 +4,24 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
 
 ## What it contributes
 
-- **Five** persistent engineering destinations — Schematic, PCB, BOM, 3D CAD and
+- **Four** persistent engineering destinations — Schematic, PCB, 3D CAD and
   Order Placing — reached from the entry points that own them (the workbench
   toolbar and its pages, the desktop Place Order menu, the agent). The panel does
   not navigate between them: each entry point opens the panel at the destination
   it means. DFM is out of scope for this POC and no mechanical-model destination
   exists; `mechanical[]` may still appear in a manifest for agent context, but it
   never drives the viewer.
+- **No BOM destination.** The bill of materials is the Engineering Workbench's
+  persisted document — the one parts are matched and orders are placed from — so
+  this panel no longer previews a second BOM re-derived from the schematic with
+  `kicad-cli`. A read-only copy here could only disagree with the one that gets
+  bought.
 - One `keepMounted` right-panel tab (`hardware-engineering`) that shows the one
   destination it was opened at, filling the panel, and renders that
   destination's artifact from its **saved** file: schematic and PCB through
   `@huaqiu/ecad-renderer`, 3D through the host-generated PCB GLB in Three.js
   (tracks and vias, pads and zone fills included, per the CLI's generation),
-  BOM from the host's KiCad BOM projection, plus deterministic selectors,
+  plus deterministic selectors,
   explicit loading/error states and the canonical artifact identity. The tab
   chip is titled with the destination through the `sidebar.right.pane.tab.title`
   seat, because a type's `title(address)` is captured at open time and a later
@@ -28,11 +33,13 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
 - A Hardware Engineering settings section with KiCad and SolidCraft installation
   roots, persisted through DSH's host-backed config forms.
 - Order Placing shows the selected board and its BOM context plus the exact
-  existing agent tool calls (`quote_pcb`, `quote_smt`, `place_pcb_order`,
-  `place_smt_order`). The UI never builds a quote URL or a second backend, and
-  never places an order itself.
+  existing agent tool calls (`quote_pcb`, `quote_smt`, `place_pcb_order`, and the
+  workbench's `bom_prepare_order` → `bom_submit_order` for assembly). A PCB order
+  is a gerber upload; a PCBA order is a snapshot of the Workbench BOM document,
+  never a re-export of the schematic. The UI never builds a quote URL or a second
+  backend.
 
-All host-side work (discovery, hierarchy resolution, authorized reads, GLB/BOM
+All host-side work (discovery, hierarchy resolution, authorized reads, GLB
 generation, installation probing, shell-free process creation) is delegated to
 `@huaqiu/hardware-artifacts` through its same-origin `/api/v1/hardware/*` routes.
 The browser half never touches Node APIs and never launches a process.

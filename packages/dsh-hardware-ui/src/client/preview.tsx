@@ -9,12 +9,10 @@
 import { createElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { isAbortError, mountEcad } from './ecad.js'
 import { mountGlb } from './glb.js'
-import { loadBom, messageOf, prepareBoardGlb, type BomProjection } from './transport.js'
+import { messageOf, prepareBoardGlb } from './transport.js'
 import { OrderPanel } from './order.js'
 import { COPY } from './copy.js'
-import {
-  C, cardStyle, dotStyle, MONO, MONO_TEXT, pillStyle, R, SECTION_TITLE,
-} from './theme.js'
+import { C, cardStyle, dotStyle, MONO, pillStyle, R } from './theme.js'
 import type { HardwareArtifactInfo, HardwareDestination } from './model.js'
 
 const STAGE: CSSProperties = {
@@ -33,21 +31,12 @@ const TOP_RIGHT: CSSProperties = {
 }
 const CENTER: CSSProperties = {
   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-  // `flex` as well as `height`: the BOM stage wraps this in a row box, and a
-  // height-only child there shrank to its text instead of filling the stage.
+  // `flex` as well as `height`: a height-only child shrank to its text instead
+  // of filling the stage it sits in.
   flex: '1 1 auto', width: '100%', boxSizing: 'border-box',
   height: '100%', gap: 6, padding: 20, textAlign: 'center',
 }
 const CENTER_TEXT: CSSProperties = { margin: 0, fontSize: 11, color: C.text3, maxWidth: 340, lineHeight: 1.6 }
-const TABLE: CSSProperties = { width: '100%', borderCollapse: 'collapse', fontSize: 11 }
-const TH: CSSProperties = {
-  textAlign: 'left', padding: '5px 8px', position: 'sticky', top: 0, zIndex: 1,
-  background: C.raised, color: C.text2, fontWeight: 600, fontSize: 10,
-  borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap',
-}
-const TD: CSSProperties = {
-  padding: '4px 8px', borderBottom: `1px solid ${C.borderSoft}`, verticalAlign: 'top', color: C.text,
-}
 const SCRIPT: CSSProperties = {
   margin: 0, padding: '6px 8px', borderRadius: R.md, fontSize: 10, whiteSpace: 'pre-wrap',
   wordBreak: 'break-all', background: C.base, fontFamily: MONO, color: C.text2,
@@ -62,8 +51,8 @@ function shortRevision(revision: string | undefined): string {
 /**
  * The stage's placeholder: what is missing, why, and what to do about it.
  *
- * Every variant is one centred column, so an empty schematic, an empty BOM and a
- * failed export sit in the same place. A placeholder never stops at "not
+ * Every variant is one centred column, so an empty schematic, an empty board
+ * and a failed export sit in the same place. A placeholder never stops at "not
  * available": the last line always says how the artifact can exist — normally by
  * asking the agent to create it.
  */
@@ -289,113 +278,6 @@ function GlbStage({ boardPath, cwd, session, configured }: {
   )
 }
 
-/**
- * BOM table.
- *
- * Rows come from `kicad-cli sch export bom`, so a missing installation is a
- * configuration state, not a failure: the stage reports it without calling the
- * host, the same way the 3D stage does.
- */
-function BomStage({ schematicPath, session, cwd, configured }: {
-  schematicPath: string
-  session?: string
-  cwd?: string
-  configured: boolean
-}): ReactNode {
-  const [status, setStatus] = useState<Status>('loading')
-  const [message, setMessage] = useState<string>()
-  const [bom, setBom] = useState<BomProjection>()
-
-  useEffect(() => {
-    if (!configured) {
-      setStatus('error')
-      setMessage(COPY.preview.kicadNotConfigured)
-      return
-    }
-    const controller = new AbortController()
-    let live = true
-    setStatus('loading')
-    loadBom(schematicPath, {
-      signal: controller.signal,
-      ...(session === undefined ? {} : { session }),
-      ...(cwd === undefined ? {} : { cwd }),
-    })
-      .then((projection) => {
-        if (!live) return
-        setBom(projection)
-        setStatus('ready')
-      })
-      .catch((error: unknown) => {
-        if (!live || isAbortError(error)) return
-        setStatus('error')
-        setMessage(messageOf(error))
-      })
-    return () => { live = false; controller.abort() }
-  }, [schematicPath, session, cwd, configured])
-
-  if (status !== 'ready' || bom === undefined) {
-    return createElement(
-      Stage,
-      { label: 'bom', attrs: { 'data-hardware-bom': true }, overlay: 'kicad-cli sch export bom' },
-      // The wrapper is a row box so the placeholder can claim its full width;
-      // without that the BOM placeholder sat at the stage's left edge while
-      // every other destination centred.
-      createElement(
-        'div',
-        { style: { flex: '1 1 0', minWidth: 0, display: 'flex' } },
-        statusLine(status, {
-          title: COPY.placeholder.title.bom,
-          ...(message === undefined ? {} : { message }),
-          ...(status === 'error' && !configured ? { hint: COPY.preview.bomHint } : {}),
-          ...(status === 'error' && configured ? { guidance: COPY.placeholder.guide.bom } : {}),
-        }),
-      ),
-    )
-  }
-
-  const total = bom.rows.reduce((sum, row) => sum + row.quantity, 0)
-  return createElement(
-    'div',
-    {
-      style: cardStyle({ padding: 0, overflow: 'hidden', flex: '1 1 0', minHeight: 0 }),
-      'data-hardware-bom': true,
-    },
-    createElement(
-      'div',
-      { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 10px', borderBottom: `1px solid ${C.border}` } },
-      createElement('span', { style: SECTION_TITLE }, COPY.preview.bomTitle(bom.rows.length)),
-      createElement('div', { style: { display: 'flex', gap: 4, alignItems: 'center' } },
-        createElement('span', { style: pillStyle('muted') }, COPY.preview.bomPlacements(total)),
-        createElement('span', { style: pillStyle('muted') }, COPY.preview.revision(shortRevision(bom.revision))),
-      ),
-    ),
-    createElement(
-      'div',
-      { style: { flex: '1 1 0', minHeight: 0, overflow: 'auto' } },
-      createElement(
-        'table',
-        { style: TABLE },
-        createElement('thead', {}, createElement('tr', {},
-          ...COPY.preview.bomColumns.map(label =>
-            createElement('th', { key: label, style: TH }, label)))),
-        createElement('tbody', {},
-          ...bom.rows.map((row, index) => createElement('tr', {
-            key: `${row.references.join(',')}:${String(index)}`,
-            style: index % 2 === 1 ? { background: 'color-mix(in srgb, currentColor 3%, transparent)' } : undefined,
-          },
-          createElement('td', { style: { ...TD, ...MONO_TEXT, whiteSpace: 'nowrap' } }, row.references.join(' ')),
-          createElement('td', { style: { ...TD, ...MONO_TEXT } }, String(row.quantity)),
-          createElement('td', { style: TD }, row.value),
-          createElement('td', { style: { ...TD, color: C.text2, fontFamily: MONO, fontSize: 10 } }, row.footprint),
-          createElement('td', { style: { ...TD, color: C.text3, fontSize: 10 } },
-            [row.dnp ? 'DNP' : '', ...Object.entries(row.fields).map(([key, value]) => `${key}=${value}`)]
-              .filter(Boolean).join(' · ')),
-          ))),
-      ),
-    ),
-  )
-}
-
 export interface HardwarePreviewProps {
   readonly destination: HardwareDestination
   readonly artifact?: HardwareArtifactInfo
@@ -433,15 +315,6 @@ export function HardwarePreview({
     return createElement(GlbStage, {
       key, boardPath: artifact.path, ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
       ...(session === undefined ? {} : { session }), configured,
-    })
-  }
-  if (destination === 'bom') {
-    return createElement(BomStage, {
-      key,
-      schematicPath: artifact.path,
-      ...(session === undefined ? {} : { session }),
-      ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
-      configured,
     })
   }
   return createElement(OrderPanel, {

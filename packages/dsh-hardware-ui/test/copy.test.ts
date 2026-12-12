@@ -79,9 +79,6 @@ describe('zh_CN copy', () => {
       // comes from. "Not available" alone is what this replaced.
       expect(COPY.placeholder.guide[destination], destination).toContain('智能体')
     }
-    // BOM is generated, never authored: its copy says it follows the schematic.
-    expect(COPY.placeholder.guide.bom).toContain('原理图')
-    expect(COPY.placeholder.guide.bom).toContain('自动')
   })
 
   it('no longer says a viewer is simply unavailable', () => {

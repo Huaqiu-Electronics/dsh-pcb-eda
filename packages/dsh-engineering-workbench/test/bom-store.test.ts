@@ -156,18 +156,47 @@ describe('order preparation', () => {
     return await store.applyOperations(PROJECT, document.revision, operations, actor)
   }
 
-  it('blocks on missing purchases and names the designators', async () => {
+  it('prepares an order even when no line has a purchase selection', async () => {
     const { store } = await prepared([{ designator: 'R1', value: '10k' }, { designator: 'R2', value: '22k' }])
+    // The vendor portal matches or skips unmapped lines, so the Workbench must not
+    // refuse an order the user already decided to place.
+    const snapshot = await store.prepareOrder(PROJECT, {}, deps)
+    expect(snapshot.bomRows.map(row => [row.designators.join(','), row.mpn]))
+      .toEqual([['R1', '10k'], ['R2', '22k']])
+    expect(snapshot.positions).toHaveLength(2)
+  })
+
+  it('refuses an order for a part that has no position on the board', async () => {
+    const { store } = await prepared([
+      { designator: 'R1', value: '10k' },
+      { designator: 'R2', value: '22k' },
+      { designator: 'C9', value: '100n' },
+    ])
     const failure = store.prepareOrder(PROJECT, {}, deps)
     await expect(failure).rejects.toBeInstanceOf(OrderBlockedError)
     const error = await failure.then(
       () => { throw new Error('the order should have been blocked') },
       (reason: unknown) => reason as OrderBlockedError,
     )
-    expect(error.blockers).toEqual(expect.arrayContaining([
-      expect.objectContaining({ code: 'missing-purchase', designators: ['R1'] }),
-      expect.objectContaining({ code: 'missing-purchase', designators: ['R2'] }),
-    ]))
+    // Procurement never blocks; a part that cannot be placed still does.
+    expect(error.blockers).toEqual([
+      expect.objectContaining({ code: 'missing-position', designators: ['C9'] }),
+    ])
+  })
+
+  it('keeps an unattributable design change as a new part instead of queueing it', async () => {
+    const { store } = storeOn()
+    await store.reconcile(PROJECT, extraction([{ designator: 'R1', value: '10k' }, { designator: 'R2', value: '10k' }]))
+    // R3 has no designator history and two persisted parts share its value and
+    // footprint: the change cannot be attributed, so it is kept as a new part.
+    const document = await store.reconcile(PROJECT, extraction([{ designator: 'R3', value: '10k' }]))
+
+    expect(document.unresolved).toEqual([])
+    const designators = document.components.map(component => component.attributes.designator).sort()
+    expect(designators).toEqual(['R1', 'R2', 'R3'])
+    // The parts the change could have continued stay alive: archiving one would
+    // destroy the only record of whatever was bought for it.
+    expect(document.components.filter(component => component.archived === true)).toEqual([])
   })
 
   it('builds the vendor CSV from confirmed purchases, at the assembly quantity, without DNP parts', async () => {

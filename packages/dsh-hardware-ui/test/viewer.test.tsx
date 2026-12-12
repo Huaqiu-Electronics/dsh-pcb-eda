@@ -148,7 +148,7 @@ describe('viewer tab title', () => {
   })
 
   it('falls back to the store for a page that carries no navigation yet', async () => {
-    expect(await chip('bom', undefined)).toBe(COPY.destinations.bom)
+    expect(await chip('3d', undefined)).toBe(COPY.destinations['3d'])
   })
 })
 
@@ -166,7 +166,7 @@ describe('empty destination', () => {
     const guidance = card?.querySelector('[data-hardware-guidance]')
     expect(guidance?.textContent).toBe(COPY.placeholder.guide.pcb)
 
-    // Centred on both axes, which is what the BOM stage used to miss.
+    // Centred on both axes.
     expect(card?.style.alignItems).toBe('center')
     expect(card?.style.justifyContent).toBe('center')
     await act(async () => { root.unmount() })
@@ -181,34 +181,5 @@ describe('empty destination', () => {
     expect(card?.textContent).toContain(COPY.placeholder.noProject)
     expect(card?.textContent).toContain(COPY.placeholder.title.schematic)
     await act(async () => { root.unmount() })
-  })
-
-  it('centres the BOM stage’s placeholder like every other destination', async () => {
-    // A failed BOM export is the state that used to say "不可用" at the stage's
-    // left edge.
-    vi.stubGlobal('fetch', async () => ({
-      ok: false, status: 500,
-      json: async () => ({ ok: false, error: { code: 'export-failed', message: 'kicad-cli exit 1' } }),
-    }))
-    try {
-      const { root, panel } = await mount(
-        { activeDestination: 'bom', revision: 1, discovery: BOARD_LESS },
-        { destination: 'bom', navigationRevision: 1 },
-        // A configured KiCad: the failure is the export, not the installation,
-        // so the placeholder carries the agent guidance.
-        true,
-      )
-      const stage = panel.querySelector<HTMLElement>('[data-hardware-bom] [data-hardware-stage]')
-      expect(stage).not.toBeNull()
-      expect(stage?.textContent).toContain(COPY.placeholder.title.bom)
-      expect(stage?.textContent).toContain(COPY.placeholder.guide.bom)
-      expect(stage?.style.alignItems).toBe('center')
-      expect(stage?.style.justifyContent).toBe('center')
-      // Fills the row box it sits in, which is what centres it horizontally.
-      expect(stage?.style.flex).toContain('1 1 auto')
-      await act(async () => { root.unmount() })
-    } finally {
-      vi.unstubAllGlobals()
-    }
   })
 })

@@ -151,7 +151,7 @@ export function selectedArtifact(state: HardwareState, destination: HardwareDest
   const board: HardwareArtifactInfo | undefined = state.pcbPath === undefined
     ? project?.boards?.find(candidate => candidate.path === project?.defaultBoard) ?? project?.boards?.[0]
     : { id: `pcb:${state.pcbPath}`, kind: 'pcb', path: state.pcbPath, title: basename(state.pcbPath) }
-  if (destination === 'schematic' || destination === 'bom') return schematic
+  if (destination === 'schematic') return schematic
   return board
 }
 
@@ -183,7 +183,7 @@ export function missingState(state: HardwareState, destination: HardwareDestinat
   if (discovery.selected === undefined) {
     return { title, reason: COPY.discovery.noProjectSelected, guidance: COPY.placeholder.noProject }
   }
-  if (destination === 'schematic' || destination === 'bom') {
+  if (destination === 'schematic') {
     if (discovery.selected.schematic === undefined) {
       return { title, reason: COPY.discovery.noSchematic, guidance: COPY.placeholder.guide[destination] }
     }
@@ -227,7 +227,7 @@ function nativeAction(
         openNative({
           application,
           artifactPath: artifact.path,
-          kind: active === '3d' ? 'pcb-3d' : active === 'bom' ? 'bom' : artifact.kind,
+          kind: active === '3d' ? 'pcb-3d' : artifact.kind,
         }).catch((error: unknown) => { notice(messageOf(error)) })
       },
     },
@@ -349,7 +349,7 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       ...(discovery?.projects ?? []).map(project => option(project.path, project.name)),
     ))
   }
-  if ((active === 'schematic' || active === 'bom') && selectedProject !== undefined) {
+  if (active === 'schematic' && selectedProject !== undefined) {
     const candidates: HardwareArtifactInfo[] = [selectedProject.schematic, ...(selectedProject.sheets ?? [])]
       .filter((candidate): candidate is HardwareArtifactInfo => candidate !== undefined)
     if (candidates.length > 1) {
@@ -411,7 +411,7 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       : createElement('div', { style: { padding: '6px 10px 0' } }, banner),
     createElement(
       'div',
-      { style: { ...BODY, overflow: active === 'order' || active === 'bom' ? 'auto' : 'hidden' } },
+      { style: { ...BODY, overflow: active === 'order' ? 'auto' : 'hidden' } },
       ...(missing === undefined
         ? [createElement(HardwarePreview, {
             key: `preview:${info.tab.id}:${String(navRevision)}:${active}:${artifact?.path ?? ''}`,

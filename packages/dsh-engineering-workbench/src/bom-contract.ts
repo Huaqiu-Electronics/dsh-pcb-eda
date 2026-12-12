@@ -92,11 +92,19 @@ export function csvStatus(state: BomRowState): ProcurementStatus {
   }
 }
 
-/** The one place that decides a row's procurement state. */
+/**
+ * The one place that decides a row's procurement state.
+ *
+ * `needsConfirmation` outranks `selected`: a part recorded but not confirmed is a
+ * pending decision, and the grid pairs that state with the one click that confirms
+ * it. Without it, a freshly picked part claimed to be `Matched` and offered no way
+ * to accept the choice it had just shown.
+ */
 export function rowState(input: {
   readonly dnp: boolean
   readonly error?: string
   readonly selected: boolean
+  readonly needsConfirmation?: boolean
   readonly quoted: boolean
   readonly hasCandidate: boolean
   readonly searched: boolean
@@ -104,7 +112,10 @@ export function rowState(input: {
 }): BomRowState {
   if (input.dnp) return 'NotAssembled'
   if (input.error) return 'SearchFailed'
-  if (input.selected) return input.quoted ? ProcurementStatus.Quoted : ProcurementStatus.Matched
+  if (input.selected) {
+    if (input.needsConfirmation === true) return ProcurementStatus.PendingConfirmation
+    return input.quoted ? ProcurementStatus.Quoted : ProcurementStatus.Matched
+  }
   if (input.hasCandidate) return ProcurementStatus.PendingConfirmation
   if (input.searched) return ProcurementStatus.NoMatch
   return input.busy ? 'Matching' : ProcurementStatus.Unquoted

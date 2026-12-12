@@ -85,10 +85,11 @@ describe('placeSmtOrder', () => {
       payload: {
         error: 'assembly is not ready to order',
         code: 'blockers',
-        blockers: [{ code: 'missing-purchase', message: 'no part', designators: ['R1', 'R2'] }],
+        // The blockers that survive are the ones the vendor cannot work around.
+        blockers: [{ code: 'missing-position', message: 'no position', designators: ['R1', 'R2'] }],
       },
     }])
-    await expect(placeSmtOrder({ board: 'C:/w/a.kicad_pcb' })).rejects.toThrow(/R1, R2 — 没有选择采购料号/)
+    await expect(placeSmtOrder({ board: 'C:/w/a.kicad_pcb' })).rejects.toThrow(/R1, R2 — 板上找不到坐标，无法贴装/)
     // One request only: a refusal at preparation must not reach submit.
     expect(sent).toHaveLength(1)
   })

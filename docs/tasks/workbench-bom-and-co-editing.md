@@ -281,7 +281,7 @@ Use the following matching order:
 | 1        | Exact designator and compatible attributes              | Reuse existing component ID.               |
 | 2        | Same designator, but value or footprint changed         | Reuse the ID; update design attributes.    |
 | 3        | Designator changed, but one clear semantic match exists | Reuse the ID.                              |
-| 4        | Multiple possible matches                               | Leave unresolved and ask for a resolution. |
+| 4        | Multiple possible matches                               | Keep it as a new component; no resolution queue is shown. |
 | 5        | No plausible match                                      | Create a new component.                    |
 
 A native adapter ID may help find a candidate, but it must never override contradictory design attributes or independently establish identity.
@@ -292,7 +292,7 @@ A native adapter ID may help find a candidate, but it must never override contra
 
 If `R1` becomes `R10` and there is one clear matching component, preserve its `componentId` and procurement decision.
 
-If there are multiple plausible matches, present the old and new components for resolution. The agent is allowed to resolve this using the available design context, or ask the human when the evidence is insufficient.
+If there are multiple plausible matches, the extraction is kept as a new component and the persisted one is left alone: the Workbench has no resolution queue, and asking a developer to adjudicate component history before they can order a board is friction without an upside. `resolveComponent` stays in the operation vocabulary for the agent, which may still use design context to merge two records when it has evidence.
 
 **Value or footprint change**
 
@@ -552,12 +552,12 @@ export interface OrderSnapshot {
 2. Reconcile against the latest available design extraction.
 3. Calculate required quantities from per-assembly quantity and assembly quantity.
 4. Exclude DNP components from procurement quantities.
-5. Check that every placed component has a valid, confirmed purchase selection.
+5. Reuse the recorded purchase where there is one, and fall back to the design value where there is not.
 6. Obtain board positions from the adapter.
 7. Build the vendor BOM using the persisted purchasing decisions.
 8. Persist or retain the immutable snapshot for submission.
 
-If a required component has no confirmed purchase, return a useful validation error listing the affected designators and procurement items. The agent can then continue matching and updating the BOM, and retry preparation.
+Procurement never blocks preparation. A line with no purchase selection, or one whose selection predates a design change, is still ordered: the vendor portal matches it against its own catalogue or the line is skipped there, and refusing in the Workbench only strands an order the user already decided to place. The only blockers are the ones the vendor cannot work around — a part with no position on the board, or a board with no positions at all — reported by designator.
 
 If the board or positions have changed since the cached position data was produced, refresh them before preparing the order.
 
@@ -596,7 +596,7 @@ Do not change the separate KiCad-native quote/order path unless it is actually u
 | --- | --- | --- |
 | Route | `POST /api/v1/engineering-workbench/bom` with `prepare-order`, then `submit-order` | `POST /api/v1/hardware/order/smt` |
 | Agent tool | `bom_prepare_order`, `bom_submit_order` | `hardware_place_smt_order` |
-| UI | Workbench *quote and order* button, and the hardware-engineering order panel's assembly card — both call prepare, then submit | the panel's previous direct `placeOrder('smt', …)` |
+| UI | The hardware-engineering order tab's PCBA card, which the Workbench's *quote and order* button opens at `destination: order` — the card calls prepare, then submit | the panel's previous direct `placeOrder('smt', …)` |
 
 `service.placeOrder({ kind: 'smt' })` now requires the prepared `assembly` and answers `400 invalid-request` without it, so "export a BOM at upload time" cannot come back through a new caller. Bare PCB ordering (`hardware_place_pcb_order`, `POST /order/pcb`) is unchanged: a bare board has no BOM to reconcile. `hardware_fabricate` and `POST /fabrication` still export a BOM, because that is a download preview and never an upload.
 
@@ -609,12 +609,12 @@ Required:
 - Display current BOM data from `BomStore`.
 - Show when the BOM was last reconciled with the design.
 - Show a concise indicator when the design changed after a purchase was matched or confirmed.
-- Provide a simple unresolved-changes view.
+- Show the design-reconciliation timestamp, and keep unattributable changes out of the user's way (they are kept as new parts).
 - Allow both agent and human to resolve an ambiguous component.
 - Show whether a procurement item is confirmed and ready for ordering.
 - Reflect agent changes in the same grid without reopening the panel.
 - Keep manual components editable.
-- Show order-preparation validation errors against the affected designators.
+- Show order-preparation validation errors against the affected designators (board positions only; procurement never blocks).
 
 Do not introduce a separate agent activity center, elaborate approval workflow, or new BOM screen.
 
@@ -709,9 +709,9 @@ Prioritize real hardware-engineering behavior over framework-level tests.
 - Agent order preparation uses the same service.
 - Required quantities reflect assembly quantity.
 - DNP parts are excluded.
-- Unconfirmed purchases block order preparation and are reported clearly.
+- Unconfirmed or missing purchases do **not** block order preparation; they are visible in the grid and left to the vendor portal to match or skip.
 - The agent can resolve the missing purchase decisions and prepare again.
-- Placed components without a valid purchase are reported by designator.
+- A placed component with no position on the board is reported by designator and blocks preparation.
 - The generated vendor CSV contains the selected Huaqiu purchase information.
 - Changing the BOM after preparation requires a new snapshot.
 - Submission sends the exact prepared snapshot and does not export another BOM.

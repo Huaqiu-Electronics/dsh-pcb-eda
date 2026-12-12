@@ -100,7 +100,7 @@ const mutators = {
     // carries the project it belongs to, not the previous artifact.
     if (params.schematicPath !== undefined) draft.schematicPath = params.schematicPath
     if (params.path !== undefined) {
-      if (params.destination === 'schematic' || params.destination === 'bom') {
+      if (params.destination === 'schematic') {
         draft.schematicPath = params.path
         draft.sheetPath = params.path
       } else if (params.destination === 'pcb' || params.destination === '3d' || params.destination === 'order') {

@@ -1,4 +1,5 @@
 import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
+import { cleanCandidate } from './bom/model'
 import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
 import { acceptLanguage, t, translateMessage } from './i18n'
 import type { SavedBom } from './bom-snapshot'
@@ -13,7 +14,16 @@ export interface Offer {
 export interface Candidate {
   mpn:string; manufacturer:string; manufacturerId:string; package?:string; huaqiuPn?:string; description?:string; offers:Offer[]
 }
-export interface Matching { candidates:Candidate[]; selected?:Candidate; pending?:Candidate; error?:string }
+export interface Matching {
+  candidates:Candidate[]
+  /** The persisted purchase, confirmed or not. */
+  selected?:Candidate
+  /** A catalogue result worth one click, shown as a pending confirmation. */
+  pending?:Candidate
+  /** `selected` is recorded but has not been confirmed, so ordering may still change. */
+  needsConfirmation?:boolean
+  error?:string
+}
 export type MatchTable = Record<string, Matching>
 export function searchTerm(r:BomRecord) {
   const pkg = r.footprint.split(':').pop() || ''
@@ -45,6 +55,21 @@ export function bestOffer(part:Candidate, demand:number) {
   return choices.sort((a,b) => a.cost-b.cost)[0]
 }
 export const identity = (p:Candidate) => JSON.stringify([p.manufacturerId,p.mpn.toUpperCase()])
+/**
+ * A catalogue answer, in the shape the grid can trust.
+ *
+ * The vendor sends `null` for absent fields and occasionally a row with no MPN at
+ * all. Both used to reach the renderer (`identity` calls `.toUpperCase()` on the
+ * MPN) and, once the grid persisted a shortlist, the BOM schema as well. Normalising
+ * here is what keeps "search, then pick" a two-click operation.
+ */
+export function candidatesOf(reply:unknown):Candidate[] {
+  const list = (reply as {candidates?:unknown} | undefined)?.candidates
+  if (!Array.isArray(list)) return []
+  return list
+    .map(part => cleanCandidate(part) as unknown as Candidate)
+    .filter(part => typeof part.mpn === 'string' && part.mpn !== '')
+}
 export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:number) {
   const demand = new Map<string,{part:Candidate;count:number}>()
   const included = rows.filter(r => !r.dnp)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { intlLocale, t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { BomGrid } from './BomGrid'
@@ -8,11 +8,8 @@ import { boardReferences, originalMpn, rowKey, type BomLine } from './bom-rows'
 import { basket, bestOffer, manufacturingRequest, type Candidate, type MatchTable } from './procurement'
 import type { BomPayload } from './bom/payload'
 import { toView, type BomViewRow } from './bom/view'
-import {
-  applyBom, BomRequestError, prepareBomOrder, readBom, searchBomItem, submitBomOrder, syncBom,
-} from './bom/client'
+import { applyBom, BomRequestError, readBom, searchBomItem, syncBom } from './bom/client'
 import type { BomOperationInput } from './bom/operations'
-import type { OrderSnapshot } from './bom/order'
 
 export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
 export type ManufacturingTab = typeof manufacturingTabs[number]
@@ -29,7 +26,7 @@ const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimu
  * operations an agent uses, so there is no Save button: a change is durable when the
  * operation succeeds, and a change made by the agent appears here on the next read.
  */
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask}:Props) {
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,order,ask}:Props) {
   useLocale()
   const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
   const [payload,setPayload] = useState<BomPayload>()
@@ -39,10 +36,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const [saving,setSaving] = useState(false)
   const [quotes,setQuotes] = useState({pcb:UNQUOTED,smt:UNQUOTED})
   const [queried,setQueried] = useState(false)
-  const [snapshot,setSnapshot] = useState<OrderSnapshot>()
-  const [blockers,setBlockers] = useState<readonly {code:string;message:string;designators:string[]}[]>([])
-  const [orderUrl,setOrderUrl] = useState('')
-  const [ordering,setOrdering] = useState(false)
 
   const view = useMemo(() => payload===undefined ? undefined : toView(payload.document,payload.groups), [payload])
   const rows = view?.lines ?? []
@@ -50,18 +43,32 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const quantity = payload?.document.assemblyQty ?? 5
   const revision = payload?.document.revision ?? 0
   const summary = useMemo(()=>basket(rows,matches,quantity),[rows,matches,quantity])
-  const editable = payload!==undefined && !loading && !busy && !saving && !ordering
+  const editable = payload!==undefined && !loading && !busy && !saving
+  /**
+   * The revision the panel is showing, read by `apply` without a render closure.
+   *
+   * A batch must be sent against the newest revision this panel knows about, not the
+   * one a click was rendered with: the agent edits the same document, and a stale
+   * base would be refused as a conflict even though the click was perfectly valid.
+   */
+  const latestRevision = useRef(0)
+  const adopt = useCallback((next:BomPayload) => {
+    latestRevision.current = next.document.revision
+    setPayload(next)
+  },[])
 
   /** One place that turns a request failure into something the panel can show. */
   const fail = useCallback((error:unknown) => {
     const problem = error instanceof BomRequestError ? error : undefined
-    if (problem?.payload !== undefined) setPayload(problem.payload)
+    if (problem?.payload !== undefined) adopt(problem.payload)
     if (problem?.code === 'conflict') {
-      setMessage(t('mfg.bomPendingConfirm'))
+      // `apply` already replays a batch once; reaching here means the document kept
+      // moving, so say what happened instead of pretending nothing did.
+      setMessage(t('mfg.theBomChangedElsewhere'))
       return
     }
     setMessage(translateMessage(error instanceof Error ? error.message : String(error)))
-  },[t])
+  },[t,adopt])
 
   const load = useCallback((signal:AbortSignal, sync:boolean) => {
     setLoading(true)
@@ -69,10 +76,10 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     request.then(next => {
       if (signal.aborted) return
       if (next?.document===undefined) throw new Error(t('mfg.theBomDataFormatIs'))
-      setPayload(next)
+      adopt(next)
       setMessage(next.warning ?? (next.document.components.length===0 ? t('mfg.bomNoComponents') : ''))
     }).catch(error => { if (!signal.aborted) fail(error) }).finally(() => { if (!signal.aborted) setLoading(false) })
-  },[session,cwd,fail,t])
+  },[session,cwd,fail,adopt,t])
 
   useEffect(() => {
     if (!path) { setMessage(t('mfg.selectASchematicToGenerate')); return }
@@ -93,16 +100,34 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     return ()=>ctrl.abort()
   },[queried,quantity,board])
 
-  /** Apply a batch against the revision this panel is showing. */
+  /**
+   * Apply a batch against the newest revision this panel has seen.
+   *
+   * A `conflict` refusal means the document moved on under us — the agent edited it,
+   * another window did, or a search replayed with it. The server answers with the
+   * current document, so the batch is replayed once on top of it rather than being
+   * dropped: every operation names its target by id, so a replay cannot double-apply
+   * anything. Without this, picking a part from a search dialog silently did nothing
+   * whenever the revision had moved, which is exactly the click the user made.
+   */
   const apply = useCallback(async (operations:BomOperationInput[], signal?:AbortSignal) => {
     if (payload===undefined) return
     setSaving(true)
     try {
-      const next = await applyBom({session,cwd,baseRevision:payload.document.revision},operations,signal ?? new AbortController().signal)
-      setPayload(next)
-      setMessage('')
+      for (let attempt=0; ; attempt++) {
+        try {
+          const next = await applyBom({session,cwd,baseRevision:latestRevision.current},operations,signal ?? new AbortController().signal)
+          adopt(next)
+          setMessage('')
+          return
+        } catch (error) {
+          const stale = error instanceof BomRequestError && error.code==='conflict' && error.payload!==undefined
+          if (attempt>0 || !stale) throw error
+          adopt((error as BomRequestError).payload!)
+        }
+      }
     } catch (error) { fail(error) } finally { setSaving(false) }
-  },[payload,session,cwd,fail])
+  },[payload,session,cwd,fail,adopt])
 
   const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : t('mfg.noQuotedItemsYet')
   const querying = busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
@@ -127,7 +152,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
           entry.item.procurementItemId,
           signal,
         )
-        if (answer.payload!==undefined) { current = answer.payload; setPayload(answer.payload) }
+        if (answer.payload!==undefined) { current = answer.payload; adopt(answer.payload) }
       }
     } catch (error) { fail(error) } finally { setBusy(false) }
   }
@@ -153,7 +178,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   }
 
   function choose(entry:BomViewRow|undefined, part:Candidate) {
-    if (entry?.item===undefined) return
+    if (entry?.item===undefined) { setMessage(t('mfg.theRowVanishedFromTheBom')); return }
     const item = entry.item.procurementItemId
     void apply([
       {kind:'setPurchase',procurementItemId:item,purchase:purchaseOf(part,entry)},
@@ -162,38 +187,12 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   }
 
   function nominate(entry:BomViewRow|undefined, part:Candidate, results:Candidate[]) {
-    if (entry?.item===undefined) return
+    if (entry?.item===undefined) { setMessage(t('mfg.theRowVanishedFromTheBom')); return }
     const item = entry.item.procurementItemId
     void apply([
       {kind:'setCandidates',procurementItemId:item,candidates:results},
       {kind:'setPurchase',procurementItemId:item,purchase:purchaseOf(part,entry)},
     ])
-  }
-
-  async function prepare(){
-    setOrdering(true); setBlockers([]); setOrderUrl(''); setSnapshot(undefined)
-    setMessage(t('mfg.bomPreparing'))
-    try {
-      const result = await prepareBomOrder({session,cwd,assemblyQty:quantity},new AbortController().signal)
-      setSnapshot(result.snapshot)
-      setMessage(t('mfg.bomReady'))
-    } catch (error) {
-      if (error instanceof BomRequestError && error.blockers!==undefined) {
-        setBlockers(error.blockers)
-        setMessage('')
-      } else fail(error)
-    } finally { setOrdering(false) }
-  }
-
-  async function submit(){
-    if (snapshot===undefined) return
-    setOrdering(true)
-    try {
-      const result = await submitBomOrder({session,cwd,snapshotId:snapshot.snapshotId},new AbortController().signal)
-      setOrderUrl(result.orderUrl)
-      setMessage(result.message)
-      setSnapshot(undefined)
-    } catch (error) { fail(error) } finally { setOrdering(false) }
   }
 
   const part = rows.find(r=>!r.manual && boardReferences(r).some(ref=>ref.toUpperCase()===reference.toUpperCase()))
@@ -204,24 +203,16 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         void apply([{kind:'setAssemblyQty',value:n}])
         setQueried(false); setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
       }
-    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || ordering || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
-      <button disabled={!board || ordering || rows.length===0} onClick={prepare}>{ordering?t('mfg.bomPreparing'):t('mfg.quoteAndOrder')}</button></header>
+    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
+      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button></header>
     <dl className="ew-prices" aria-label={t('mfg.quotesForThisBatch')}>
       <div><dt>{t('mfg.bomPurchase')}</dt><dd>{total}</dd>{summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}</div>
       <div><dt>{t('mfg.barePcb')}</dt><dd>{quotes.pcb}</dd></div><div><dt>{t('mfg.smtAssembly')}</dt><dd>{quotes.smt}</dd></div>
     </dl>
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
       {message && <p role="status">{message}</p>}
-      {blockers.length>0 && <div role="alert" className="ew-bom-blockers"><b>{t('mfg.bomBlockers')}</b><ul>
-        {blockers.map(blocker=><li key={blocker.code+blocker.designators.join(',')}>{blocker.designators.join(', ')||blocker.code} — {translateMessage(blocker.message)}</li>)}
-      </ul></div>}
-      {snapshot!==undefined && <div role="status" className="ew-bom-order">
-        <span>{snapshot.bomRows.length} {t('mfg.linesPriced')} · {snapshot.positions.length} {t('mfg.partReference')} · {t('mfg.bomRevision')} {snapshot.documentRevision}</span>
-        <button onClick={submit} disabled={ordering}>{t('mfg.bomPlaceOrder')}</button>
-      </div>}
-      {orderUrl!=='' && <p role="status"><a href={orderUrl} target="_blank" rel="noreferrer">{orderUrl}</a></p>}
       <div className="ew-files">
-        <button onClick={()=>{const controller=new AbortController();load(controller.signal,true)}} disabled={loading || saving || ordering}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
+        <button onClick={()=>{const controller=new AbortController();load(controller.signal,true)}} disabled={loading || saving}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
         <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,payload?.document.designUpdatedAt??''))}>{t('mfg.exportCsv')}</button>
         <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>
         {view!==undefined && view.pendingConfirmation>0 && <span role="status">{view.pendingConfirmation} {t('mfg.bomPendingConfirm')}</span>}
@@ -231,17 +222,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         choose={(key,part)=>choose(view?.rows.find(entry=>entry.key===key),part)}
         nominate={(key,part,results)=>nominate(view?.rows.find(entry=>entry.key===key),part,results)}
         edit={edit}/>
-      {view!==undefined && view.unresolved.length>0 && <section className="ew-bom-unresolved" aria-label={t('mfg.bomUnresolved')}>
-        <h4>{t('mfg.bomUnresolved')}</h4>
-        <ul>{view.unresolved.map(change=><li key={change.extractedKey}>
-          <b>{change.designator||change.extractedKey}</b> <span>{change.detail}</span>
-          <button onClick={()=>void apply([{kind:'resolveComponent',extractedKey:change.extractedKey}])}>{t('mfg.bomResolveAsNew')}</button>
-          {change.candidateComponentIds.map(id=>{
-            const designator = view.rows.flatMap(entry=>entry.components).find(member=>member.componentId===id)?.attributes.designator ?? id
-            return <button key={id} onClick={()=>void apply([{kind:'resolveComponent',extractedKey:change.extractedKey,componentId:id}])}>{t('mfg.bomMergeInto')} {designator}</button>
-          })}
-        </li>)}</ul>
-      </section>}
       {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
         <span>{location || t('mfg.noPositionMatchedOnThe')}</span><button onClick={ask}>{t('mfg.askAssistant')}</button></footer>}
     </>}

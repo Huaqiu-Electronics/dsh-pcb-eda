@@ -114,8 +114,8 @@ export function BomGrid({ rows, matches, reference, quantity, busy, editable, su
               const candidate = chosen ?? preview?.part
               const price = summary.priceFor(chosen) ?? preview?.price
               const state: BomRowState = rowState({
-                dnp: row.dnp, error: match?.error, selected: !!chosen, quoted: !!(chosen && summary.priceFor(chosen)),
-                hasCandidate: !!candidate, searched: !!match, busy,
+                dnp: row.dnp, error: match?.error, selected: !!chosen, needsConfirmation: match?.needsConfirmation,
+                quoted: !!(chosen && summary.priceFor(chosen)), hasCandidate: !!candidate, searched: !!match, busy,
               })
               const status = statusLabel(state)
               const selected = !row.manual && boardReferences(row).some(ref => ref.toUpperCase() === reference.toUpperCase())

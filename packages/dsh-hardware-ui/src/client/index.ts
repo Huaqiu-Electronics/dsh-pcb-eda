@@ -31,7 +31,7 @@ import { isSetupWindow } from './toolchain/setup-window.js'
 import { applySetupDocument, SetupSurface } from './toolchain/setup-document.js'
 import { ToolchainController } from './toolchain.js'
 import type {
-  ConfigFormLike, HardwareController, HardwareDestination, HardwareInstallationConfig,
+  ConfigFormLike, HardwareController, HardwareInstallationConfig,
   NativeApplication, ViewerNavigationParams,
 } from './model.js'
 import { createHardwareStore } from './store.js'
@@ -223,14 +223,7 @@ export function kindForPath(path: string): string {
   if (path.toLowerCase().endsWith('.kicad_sch')) return 'schematic'
   if (path.toLowerCase().endsWith('.kicad_pcb')) return 'pcb'
   if (path.toLowerCase().endsWith('.kicad_pro')) return 'project'
-  return 'bom'
-}
-
-/** Destination-specific artifact kind used by the host `open` route. */
-function nativeKindFor(destination: HardwareDestination, path: string): string {
-  if (destination === '3d') return 'pcb-3d'
-  if (destination === 'bom') return 'bom'
-  return kindForPath(path)
+  return 'file'
 }
 
 /** Install all product UI contributions on a DSH client context. */
