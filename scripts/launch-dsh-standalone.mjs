@@ -1,17 +1,18 @@
 #!/usr/bin/env node
 /**
- * Standalone Hardware Engineering dev loop without a desktop build.
+ * Standalone Hardware Engineering dev loop (no HQ Edge, no desktop build).
  *
  * The desktop application is the release target, and its boot path is far too
  * slow to iterate on UI work. This launcher uses the *official* DSH web profile
- * instead: the product bundle is `link:`-ed into the profile. Selection mode
- * also links the local selection plugin and builds both preview packages.
+ * instead: the product bundle is `link:`-ed into the profile, so the running
+ * DSH loads this checkout's built `lib/` straight from `packages/*` — rebuild,
+ * reload the page, done.
  *
  * What it does:
  *   1. Builds the product packages (their `lib/` is what DSH loads).
  *   2. Resets the profile to the two official bundles plus
- *      `@huaqiu/hardware-engineering` and the enabled development bundles,
- *      dropping redundant `@huaqiu/*` dependencies. Those child bundles
+ *      `@huaqiu/hardware-engineering`, dropping every other `@huaqiu/*`
+ *      dependency a previous `launch-dsh` run installed. Those child bundles
  *      insert the same row ids the product bundle inserts, so leaving them in
  *      place fails boot with duplicate-entry errors.
  *   3. `pnpm install` in the profile so the `link:` points at this checkout.
@@ -24,16 +25,14 @@
  *   pnpm launch-dsh:standalone            # build the product packages, then boot
  *   pnpm launch-dsh:standalone --no-build # boot the current lib/ as-is
  *   pnpm launch-dsh:standalone --all      # build every workspace package first
- *   pnpm launch-dsh:standalone --ecad-selection # use the plugin package at DSH_ECAD_SELECTION_DIR
  *   pnpm launch-dsh:standalone --no-install
  *   pnpm launch-dsh:standalone --keep-install-anchor  # leave the pinned copy alone
- *   pnpm launch-dsh:standalone --no-open # reuse an existing browser tab
  */
 
 'use strict'
 
 import { execSync, spawn } from 'node:child_process'
-import { accessSync, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,7 +40,6 @@ import { fileURLToPath } from 'node:url'
 const PORT = 3080
 const PROFILE = 'web'
 const PRODUCT_BUNDLE = '@huaqiu/hardware-engineering'
-const SELECTION_BUNDLE = '@huaqiu/dsh-tool-ecad-selection'
 /** Bundles every out-of-tree profile starts from, in template order. */
 const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 /** Package directories whose `lib/` this loop rebuilds by default. */
@@ -68,17 +66,11 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const HARNESS_DIR = path.resolve(SCRIPT_DIR, '..', '..', 'deepseek-harness')
 const BUNDLE_DIR = path.join(REPO_ROOT, 'packages', 'hardware-engineering')
-const RENDERER_DIR = path.resolve(REPO_ROOT, '..', 'ecad-viewer', 'packages', 'ecad-renderer')
-const SELECTION_PREVIEWS = new Map([
-  ['@huaqiu/dsh-engineering-workbench', path.join(REPO_ROOT, 'packages', 'dsh-engineering-workbench')],
-  ['@huaqiu/dsh-hardware-ui', path.join(REPO_ROOT, 'packages', 'dsh-hardware-ui')],
-])
 
 const args = new Set(process.argv.slice(2))
 const buildMode = args.has('--no-build') ? 'none' : args.has('--all') ? 'all' : 'product'
 const doInstall = !args.has('--no-install')
 const keepInstallAnchor = args.has('--keep-install-anchor')
-const withSelection = args.has('--ecad-selection')
 
 /** Child environment for harness commands. */
 function childEnv() {
@@ -174,51 +166,34 @@ function ensureProfile(dir) {
 }
 
 /**
- * Use the product bundle and any explicitly enabled local development bundle.
+ * Point the profile at exactly one Huaqiu bundle.
  *
  * A previous `launch-dsh` run adds every workspace plugin as its own bundle;
  * those layers duplicate the product bundle's row ids. Dropping them makes the
  * loop idempotent and bootable no matter what ran before.
  */
-function selectProductBundle(dir, selectionDir) {
+function selectProductBundle(dir) {
   const manifestPath = path.join(dir, 'package.json')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const drops = []
-  const localBundles = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR]])
-  if (selectionDir !== undefined) {
-    localBundles.set(SELECTION_BUNDLE, selectionDir)
-  }
 
-  // An installed DSH package can take precedence over a product bundle's
-  // transitive workspace link. Pin both previews as direct profile dependencies.
-  const localDependencies = new Map(localBundles)
-  for (const name of PRODUCT_PLUGIN_LINKS) {
-    localDependencies.set(`@huaqiu/${name}`, path.join(REPO_ROOT, 'packages', name))
-  }
-  if (withSelection) {
-    for (const [name, dir] of SELECTION_PREVIEWS) {
-      localDependencies.set(name, dir)
-    }
-  }
   const dependencies = { ...(manifest.dependencies ?? {}) }
+  const kept = new Set([PRODUCT_BUNDLE, ...PRODUCT_PLUGIN_LINKS.map(name => `@huaqiu/${name}`)])
   for (const name of Object.keys(dependencies)) {
-    if (name.startsWith('@huaqiu/') && !localDependencies.has(name)) {
+    if (name.startsWith('@huaqiu/') && !kept.has(name)) {
       delete dependencies[name]
       drops.push(name)
     }
   }
-  for (const [name, dir] of localDependencies) {
-    dependencies[name] = `link:${dir}`
+  dependencies[PRODUCT_BUNDLE] = `link:${BUNDLE_DIR}`
+  for (const name of PRODUCT_PLUGIN_LINKS) {
+    dependencies[`@huaqiu/${name}`] = `link:${path.join(REPO_ROOT, 'packages', name)}`
   }
 
   const previous = manifest.dsh?.profile?.bundles ?? []
   const bundles = previous.filter((name) => !name.startsWith('@huaqiu/'))
-  for (const name of OFFICIAL_BUNDLES) {
-    if (!bundles.includes(name)) {
-      bundles.push(name)
-    }
-  }
-  bundles.push(...localBundles.keys())
+  for (const name of OFFICIAL_BUNDLES) if (!bundles.includes(name)) bundles.push(name)
+  bundles.push(PRODUCT_BUNDLE)
 
   const next = {
     ...manifest,
@@ -229,9 +204,7 @@ function selectProductBundle(dir, selectionDir) {
 
   if (drops.length > 0) {
     console.log(`Removed ${drops.length} standalone plugin link(s) superseded by ${PRODUCT_BUNDLE}:`)
-    for (const name of drops) {
-      console.log(`  - ${name}`)
-    }
+    for (const name of drops) console.log(`  - ${name}`)
   }
   console.log(`Profile bundles: ${bundles.join(', ')}`)
 }
@@ -247,10 +220,7 @@ function build() {
   }
   // Product packages only: everything else already ships a built lib/, and the
   // three below are the ones this loop actually edits.
-  const packages = withSelection
-    ? [...PRODUCT_PACKAGES, 'dsh-engineering-workbench', 'dsh-tool-symbol-footprint']
-    : PRODUCT_PACKAGES
-  const filters = packages.flatMap(name => ['--filter', `./packages/${name}`])
+  const filters = PRODUCT_PACKAGES.flatMap(name => ['--filter', `./packages/${name}`])
   run('pnpm', [...filters, 'build'])
 }
 
@@ -307,58 +277,16 @@ function pointInstallAnchorAtWorkspace() {
   console.log(`  (restore with \`pnpm install\` in ${HARNESS_DIR})`)
 }
 
-function prepareRenderer() {
-  const rendererEntry = process.env.HQ_ECAD_RENDERER_BUILD
-    ? path.resolve(process.env.HQ_ECAD_RENDERER_BUILD)
-    : path.join(RENDERER_DIR, 'dist', 'index.js')
-  if (buildMode !== 'none' && !process.env.HQ_ECAD_RENDERER_BUILD) {
-    run('node', ['./scripts/build.js'], RENDERER_DIR)
-  }
-  if (!existsSync(rendererEntry)) {
-    throw new Error('Built ECAD renderer not found at: ' + rendererEntry)
-  }
-  process.env.HQ_ECAD_RENDERER_BUILD = rendererEntry
-  console.log('Local ECAD renderer: ' + rendererEntry)
-}
-
-function prepareSelection() {
-  if (!withSelection) {
-    return undefined
-  }
-  const configured = process.env.DSH_ECAD_SELECTION_DIR
-  if (!configured) {
-    throw new Error('Set DSH_ECAD_SELECTION_DIR to the local dsh-tool-ecad-selection package directory.')
-  }
-  const dir = path.resolve(configured)
-  const manifest = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'))
-  if (manifest.name !== SELECTION_BUNDLE) {
-    throw new Error('DSH_ECAD_SELECTION_DIR must point at the ' + SELECTION_BUNDLE + ' package directory.')
-  }
-  if (buildMode !== 'none') {
-    run('pnpm', ['build'], dir)
-  }
-  for (const entry of ['lib/index.js', 'lib/client.js']) {
-    if (!existsSync(path.join(dir, entry))) {
-      throw new Error('Build the local ECAD selection plugin before using --no-build: ' + dir)
-    }
-  }
-  return dir
-}
-
 function main() {
   assertHarness()
   const dir = profileDir()
   console.log(`Using local dsh from: ${HARNESS_DIR}`)
   console.log(`Profile: ${dir}`)
 
-  const selectionDir = prepareSelection()
-  if (selectionDir !== undefined) {
-    prepareRenderer()
-  }
   build()
 
   ensureProfile(dir)
-  selectProductBundle(dir, selectionDir)
+  selectProductBundle(dir)
 
   if (doInstall) {
     dsh(['plugin', '--profile', PROFILE, 'install'])
@@ -374,28 +302,11 @@ function main() {
     )
   }
 
-  if (withSelection) {
-    const expectedLinks = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR], ...SELECTION_PREVIEWS])
-    if (selectionDir !== undefined) {
-      expectedLinks.set(SELECTION_BUNDLE, selectionDir)
-    }
-    for (const [name, source] of expectedLinks) {
-      const entry = path.join(dir, 'node_modules', name, 'package.json')
-      const expected = realpathSync(path.join(source, 'package.json'))
-      if (!existsSync(entry) || realpathSync(entry) !== expected) {
-        throw new Error('Local DSH package link is missing or outdated: ' + name + '. Run without --no-install.')
-      }
-      console.log('Local DSH package: ' + name + ' -> ' + path.dirname(expected))
-    }
-  }
-
   console.log(`Freeing port ${PORT}…`)
   killPort(PORT)
   console.log('Starting dsh web…')
-  const webArgs = args.has('--no-open') ? ['--no-open'] : []
-  const child = spawn('pnpm', ['dsh', 'web', ...webArgs], {
-    stdio: 'inherit', cwd: HARNESS_DIR, shell: true,
-    env: childEnv(),
+  const child = spawn('pnpm', ['dsh', 'web'], {
+    stdio: 'inherit', cwd: HARNESS_DIR, env: childEnv(), shell: true,
   })
 
   child.on('exit', (code, signal) => {
