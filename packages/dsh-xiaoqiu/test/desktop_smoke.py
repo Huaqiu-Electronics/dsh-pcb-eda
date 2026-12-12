@@ -96,6 +96,24 @@ def has_surface(hwnd, color):
     return sum(n for n, c in (pixels.getcolors(pixels.width*pixels.height) or []) if c == color) > 35
 
 
+def open_pet_settings(page):
+    """Reach the pet row in Settings (the shell moves the Settings door between releases)."""
+    if page.get_by_role("dialog").count() == 0:
+        trigger = page.get_by_role("button", name="设置", exact=True)
+        if trigger.count():
+            trigger.last.click()
+        else:
+            page.get_by_role("button", name="账号菜单", exact=True).click()
+            item = page.get_by_role("menuitem", name="设置", exact=True)
+            if item.count() == 0:
+                item = page.get_by_role("button", name="设置", exact=True).last
+            item.click()
+    row = page.get_by_role("button", name="小秋", exact=True)
+    row.wait_for(timeout=8000)
+    if row.get_attribute("aria-current") != "true":
+        row.click()
+
+
 def hide_from_menu(hwnd):
     left, top, right, bottom = box(hwnd)
     point = wt.POINT((left + right) // 2, top + (bottom - top) * 2 // 3)
@@ -162,15 +180,16 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                 page = browser.new_page(locale="zh-CN", color_scheme="light")
                 with page.expect_response(lambda res: res.url.endswith("/xiaoqiu/activity") and res.status == 204):
                     page.goto(url)
-                trigger = page.get_by_role("button", name="唤醒小秋", exact=True)
-                trigger.wait_for()
-                assert trigger.count() == 1 and trigger.locator("img").evaluate("(img)=>img.complete && img.naturalWidth > 0")
                 for label in ["继续","稍后配置","暂时跳过"]:
                     try: page.get_by_role("button", name=label, exact=True).last.click(timeout=700)
                     except Exception: pass
-                for theme, sidebar, bg in [("light","#e1eae2",(252,252,248)),("dark","#122f28",(33,50,41)),("light","#e1eae2",(252,252,248))]:
+                open_pet_settings(page)
+                trigger = page.get_by_role("button", name="唤醒小秋", exact=True)
+                trigger.wait_for()
+                assert trigger.count() == 1 and trigger.locator("img").evaluate("(img)=>img.complete && img.naturalWidth > 0")
+                for theme, bg in [("light",(252,252,248)),("dark",(33,50,41)),("light",(252,252,248))]:
                     page.emulate_media(color_scheme=theme)
-                    until(lambda:trigger.evaluate("(e)=>getComputedStyle(e).getPropertyValue('--dsw-specific-sidebar-fill').trim()") == sidebar)
+                    until(lambda:page.evaluate("() => document.body.hasAttribute('data-ds-dark-theme')") == (theme == "dark"))
                     response = page.request.post(url.split("/?")[0].rstrip("/") + "/api/v1/xiaoqiu/activity", headers={"X-Huaqiu-Xiaoqiu":"wait " + theme})
                     assert response.status == 204
                     until(lambda: has_surface(hwnd,bg))
@@ -186,11 +205,12 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                         assert res.status == 204
                     time.sleep(.2)
                     assert u.IsWindow(hwnd) and not u.IsWindowVisible(hwnd)
+                    open_pet_settings(page)
                     with page.expect_response(lambda r:r.request.headers.get("x-huaqiu-xiaoqiu") == "wake" and r.status == 204):
                         trigger.click(timeout=4000)
                     until(lambda:u.IsWindowVisible(hwnd) and box(hwnd)[:2] == saved)
                     assert cat_window(proc.pid) == hwnd
-                print("PASS repeated native hide, hidden session updates and sidebar wake at the saved position.", flush=True)
+                print("PASS repeated native hide, hidden session updates and settings wake at the saved position.", flush=True)
                 browser.close()
         finally:
             proc.stdin.close(); proc.wait(timeout=25)

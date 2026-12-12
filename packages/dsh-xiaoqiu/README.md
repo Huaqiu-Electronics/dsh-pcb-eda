@@ -2,6 +2,8 @@
 
 小秋是华秋 DSH 的 Windows 桌面伙伴。启用插件后，它会跟随 DSH 桌面端启动，首次出现在主屏右下角。即使工作台已最小化，你也能从小秋的动作看出当前会话是否在等你确认。退出 DSH 时，小秋也会关闭。
 
+它的入口在 DSH 设置页的「小秋」行（与「关于」等行并列）：那里显示当前状态与主题，也可以唤醒被隐藏的小秋。工作台左下角不再注入按钮图标。
+
 ## 安装与卸载
 
 在 DSH 工作台的插件管理页选择离线包 `huaqiu-dsh-xiaoqiu-*.tgz`，在桌面配置中启用 `@huaqiu/dsh-xiaoqiu`，然后重启 DSH。小秋可以与华秋外观插件、工程工作台插件搭配使用。若曾安装同名旧版 0.4.0，请先恢复此前使用的外观插件版本。
@@ -28,7 +30,7 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 | 右键 →「回到主屏」 | 回到主屏工作区右下角，并保存新位置。 |
 | 空闲时右键 →「让小秋打个盹」 | 小秋开始打盹，再次右键可选「叫醒小秋」。 |
 | 右键 →「隐藏小秋」 | 本次运行中保持隐藏，任务状态变化时也不会弹出。 |
-| 点击工作台左侧栏底部的「唤醒小秋」图标 | 小秋在原处挥爪，显示「我在这儿！」。 |
+| 在设置页「小秋」行点击「唤醒小秋」 | 小秋在原处挥爪，显示「我在这儿！」。 |
 
 小秋窗口获得焦点后，也可用键盘操作：方向键每次移动 12 像素，`Home` 回到主屏，空格或回车摸头。
 
@@ -42,7 +44,7 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 
 需要区分三种情况：
 
-- **桌面端**：Host 解析到就启动；解析不到（安装包没带、或 Host 没有该能力）会打印一条中文诊断并保持窗口关闭，插件的「唤醒小秋」接口照常返回 `503`，侧栏据此提示重试。
+- **桌面端**：Host 解析到就启动；解析不到（安装包没带、或 Host 没有该能力）会打印一条中文诊断并保持窗口关闭，插件的「唤醒小秋」接口照常返回 `503`，设置页的「小秋」行据此提示重试。
 - **dsh web / 服务器部署**：没有这个能力，也不会开窗，这是正常状态，不报警。
 - **开发（源码运行桌面端）**：`DSH_DESKTOP_DEV_APP=1` 时才会退回到本包 `lib/Xiaoqiu.exe`。这个回退是显式的、只给开发用：已发布的桌面端不会因为它而启动一个旧二进制（`app.asar` 内的路径会自动换成 `app.asar.unpacked` 中的副本）。
 
@@ -55,7 +57,7 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 | 产物 | 来源 | 构建方式 |
 | --- | --- | --- |
 | `lib/host.mjs` | `src/host.mjs` | 原样复制 |
-| `lib/client.js` | `src/client.js` | 把 `__XIAOQIU_PORTRAIT__` 换成侧栏头像的 data URL |
+| `lib/client.js` | `src/client.js` | 把 `__XIAOQIU_PORTRAIT__` 换成设置页头像的 data URL |
 | `lib/Xiaoqiu.exe` | `src/DesktopPet.cs` | 用 Windows 自带的 .NET Framework 4 C# 编译器编译 |
 
 在 Windows 上（Node.js + .NET Framework 4 即可，不需要 SDK、NuGet 或 MSBuild）：
@@ -92,4 +94,4 @@ python -m pip install playwright Pillow psutil
 python test/desktop_smoke.py
 ```
 
-测试覆盖插件包启动、主题切换、透明区域的鼠标穿透、拖动与重启后的位置恢复、隐藏与侧栏唤醒，以及宿主退出时关闭小秋。
+测试覆盖插件包启动、主题切换、透明区域的鼠标穿透、拖动与重启后的位置恢复、隐藏与设置页唤醒，以及宿主退出时关闭小秋。

@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { runInNewContext } from 'node:vm'
+import { describe, expect, it, vi } from 'vitest'
 
 const read = (name: string): string => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json')) as {
@@ -58,9 +59,11 @@ describe('packaging identity', () => {
     expect(pkg.files).toContain('lib')
     expect(pkg.files).not.toContain('src')
     expect(pkg.dsh.client.inject).toEqual(expect.arrayContaining([
+      '@deepseek-ai/dsh-client-locale',
       '@deepseek-ai/dsh-client-ui-session',
-      '@deepseek-ai/dsh-client-ui-sidebar',
+      '@deepseek-ai/dsh-client-ui-slots',
     ]))
+    expect(pkg.dsh.client.inject).not.toContain('@deepseek-ai/dsh-client-ui-sidebar')
   })
 })
 
@@ -166,5 +169,127 @@ describe('packed install', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+/** The browser half as the ModuleLoader sees it, before the build inlines the portrait. */
+interface ClientEntry {
+  id: string
+  factory(require: (name: string) => unknown): {
+    inject: string[]
+    apply(ctx: unknown): void
+  }
+}
+
+interface Element {
+  type: string
+  props: Record<string, unknown>
+  children: unknown[]
+}
+
+/**
+ * Mount the raw client module with fake DSH faces. These assertions cover the
+ * seam no compiler can see: the slot name, the registration identity, and the
+ * wake action on the row that replaced the sidebar icon.
+ */
+describe('settings section', () => {
+  it('registers one Settings row whose button wakes the desktop pet', async () => {
+    const source = read('src/client.js')
+    expect(source).not.toContain('sidebar.footer.action')
+    expect(source).not.toContain('huaqiu-xiaoqiu-wake')
+
+    const fetch = vi.fn(async () => ({ ok: true, status: 204 }))
+    let entry: ClientEntry | undefined
+    runInNewContext(source, {
+      window: { __ModuleLoader__: { load: (value: ClientEntry) => { entry = value } } },
+      AbortController,
+      setTimeout,
+      clearTimeout,
+      fetch,
+      document: { body: { hasAttribute: () => false } },
+    })
+    expect(entry?.id).toBe(pkg.name)
+
+    const createElement = (type: string, props: Record<string, unknown> | null, ...children: unknown[]): Element => ({
+      type, props: props ?? {}, children,
+    })
+    const react = {
+      createElement,
+      useState: (initial: unknown) => [initial, () => {}],
+      useEffect: () => {},
+    }
+    const module = entry!.factory((name: string) => {
+      expect(name).toBe('react')
+      return react
+    })
+    expect(module.inject).toEqual(expect.arrayContaining(['slots', 'locale']))
+
+    const rows: { spec: Record<string, any>; component: (props: Record<string, unknown>) => Element }[] = []
+    const namespaces: string[] = []
+    const store = (snapshot: unknown) => ({ getSnapshot: () => snapshot, subscribe: () => () => {} })
+    const uiSession = {
+      adapter: { current: store({ key: 'session-1' }) },
+      sessionStatus: store(new Map([['session-1', { running: false, pendingInteraction: false }]])),
+    }
+    const ctx = {
+      locale: {
+        register: (namespace: string) => { namespaces.push(namespace) },
+        bind: () => (key: string) => `t:${key}`,
+      },
+      slots: {
+        inject: (name: string, callback: () => unknown) => {
+          expect(name).toBe('settings.section')
+          return callback()
+        },
+        register: (spec: Record<string, any>, component: (props: Record<string, unknown>) => Element) => {
+          rows.push({ spec, component })
+          return () => {}
+        },
+      },
+      effect: (fn: () => unknown) => fn(),
+      inject: (dependencies: string[], callback: (scope: unknown) => void) => {
+        if (dependencies.includes('uiSession')) callback({ uiSession })
+      },
+    }
+
+    module.apply(ctx)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(namespaces).toContain('settings.xiaoqiu')
+    expect(rows).toHaveLength(1)
+    const [row] = rows
+    expect(row.spec).toMatchObject({
+      name: 'settings.section', id: 'xiaoqiu', order: 89, locale: 'settings.xiaoqiu',
+    })
+    expect(row.spec.label()).toBe('t:nav')
+    const face = row.spec.inject() as { pet: { snapshot(): { available: boolean } } }
+    expect(face.pet.snapshot().available).toBe(true)
+    expect(fetch).toHaveBeenCalledWith('/api/v1/xiaoqiu/activity', expect.objectContaining({
+      method: 'POST', headers: { 'X-Huaqiu-Xiaoqiu': 'idle light' },
+    }))
+
+    const findButton = (node: unknown): Element | undefined => {
+      if (Array.isArray(node)) {
+        for (const child of node) {
+          const found = findButton(child)
+          if (found) return found
+        }
+        return undefined
+      }
+      if (typeof node !== 'object' || node === null) return undefined
+      const element = node as Element
+      if (element.type === 'button' && element.props['aria-label'] === 'wake') return element
+      for (const child of element.children ?? []) {
+        const found = findButton(child)
+        if (found) return found
+      }
+      return undefined
+    }
+    const button = findButton(row.component({ t: (key: string) => key, ...face }))
+    expect(button).toBeDefined()
+    await (button!.props.onClick as () => Promise<void>)()
+    expect(fetch).toHaveBeenCalledWith('/api/v1/xiaoqiu/activity', expect.objectContaining({
+      method: 'POST', headers: { 'X-Huaqiu-Xiaoqiu': 'wake' },
+    }))
   })
 })
