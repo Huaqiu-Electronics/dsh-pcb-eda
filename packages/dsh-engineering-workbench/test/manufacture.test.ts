@@ -21,8 +21,8 @@ describe('manufacturing pricing',()=>{
     const get=vi.fn(()=>({execute}))
     const result=await searchOffers({get},'ABC2',new AbortController().signal)
     expect(get.mock.calls).toEqual([['search_hqsch_parts'],['get_hqsch_supply_chain']])
-    expect(result.candidates[0].offers).toHaveLength(1)
-    expect(result.candidates[0].description).toBe('32-bit MCU')
+    expect(result.candidates[0]?.offers).toHaveLength(1)
+    expect(result.candidates[0]?.description).toBe('32-bit MCU')
     expect(execute.mock.calls[1]?.[0]).toEqual({parts:[{manufacturer_id:'2',mpn:'ABC2'}]})
   })
   it('uses the selected board, cm dimensions, assembly sides and physical pads',()=>{
@@ -35,6 +35,7 @@ describe('manufacturing pricing',()=>{
   })
   it('renders an actual Gerber flash as SVG',async()=>{
     const data=await manufacture({}, {operation:'local-gerber',text:'%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\nX10000Y10000D03*\nM02*'},new AbortController().signal)
+    if(!('svg' in data))throw new Error('the Gerber renderer returned no SVG')
     expect(data.svg).toContain('<svg')
     expect(data.svg).toContain('<circle')
   })

@@ -1,5 +1,5 @@
-import { descriptionFields, rowKey, type BomLine } from './bom-rows'
-import type { Candidate, MatchTable } from './procurement'
+import type { BomLine } from './bom-rows'
+import type { Candidate } from './procurement'
 
 export interface SavedLine {
   row:BomLine
@@ -18,41 +18,15 @@ export interface BomSnapshot {
 }
 export interface SavedBom extends BomSnapshot {version:string;savedAt:string}
 
-export function snapshotLines(rows:readonly BomLine[],matches:MatchTable):SavedLine[]{
-  return rows.map(row=>{
-    const match=matches[rowKey(row)]
-    if(!match)return {row}
-    const pending=match.pending ? match.candidates.indexOf(match.pending) : -1
-    return {row,candidates:match.candidates,selection:match.selected?match.candidates.indexOf(match.selected):-1,
-      pending:pending>=0?pending:undefined,error:match.error}
-  })
-}
-function signature(row:BomLine, includeDescription:boolean) {
-  const fields=Object.entries(row.fields).filter(([name])=>includeDescription || !descriptionFields.includes(name))
-  return JSON.stringify([row.manual??false,[...row.references].sort(),row.quantity,row.value,row.footprint,row.dnp,fields.sort(([a],[b])=>a.localeCompare(b))])
-}
-export function restoreRows(rows:readonly BomLine[],saved:SavedBom) {
-  const edits=new Map<string,BomLine>()
-  const additions:BomLine[]=[]
-  for(const {row} of saved.lines){
-    if(row.manual)additions.push(row)
-    else if(row.source)edits.set(signature(row.source,true),row)
-  }
-  return [...rows.map(row=>edits.get(signature(row,true))??row),...additions]
-}
-export function restoreMatches(rows:readonly BomLine[],saved:SavedBom) {
-  const previous=new Map(saved.lines.map(line=>[signature(line.row,false),line]))
-  const matches:MatchTable={}
-  let unchanged=0
-  for(const row of rows){
-    const line=previous.get(signature(row,false))
-    if(!line)continue
-    unchanged++
-    if(line.candidates)matches[rowKey(row)]={candidates:line.candidates,
-      selected:line.candidates[line.selection??-1],pending:line.candidates[line.pending??-1],error:line.error}
-  }
-  return {matches,changed:unchanged!==rows.length || unchanged!==saved.lines.length}
-}
+/**
+ * The old sibling snapshot, read once.
+ *
+ * Only the *reading* half is left: `bom/legacy.ts` folds an existing
+ * `<schematic>.hq-bom.json` into the stored document the first time a project is
+ * opened. The writing half — `snapshotLines`, and the `restoreRows`/`restoreMatches`
+ * pair that re-attached decisions to a fresh `kicad-cli` export by content
+ * signature — is gone with the export it existed for.
+ */
 const object=(x:unknown):x is Record<string,unknown>=>typeof x==='object' && x!==null && !Array.isArray(x)
 const optionalNumber=(x:unknown)=>x==null || typeof x==='number' && Number.isFinite(x)
 const optionalString=(x:unknown)=>x==null || typeof x==='string'

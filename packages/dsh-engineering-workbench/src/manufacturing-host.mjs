@@ -1,17 +1,15 @@
 import { execFile } from 'node:child_process'
-import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import gerberToSvg from 'gerber-to-svg'
 import { unzipSync } from 'fflate'
-import { parseCsv, groupBomRows } from './bom-csv.ts'
 import { localeFromHeader, t, translateFor } from './i18n.ts'
 import { quoteBoard } from './price.mjs'
 import { apply as navigation } from './tool.mjs'
-import { validSnapshot } from './bom-snapshot.ts'
-import { descriptionFields, manufacturerFields, mpnFields } from './bom-rows.ts'
+import { registerBom } from './bom/host.ts'
+import { searchCandidates } from './bom/search.ts'
 import { Readable } from 'node:stream'
 import { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuExternally, openHuaqiuOrders } from './orders/host.ts'
 import { attachmentDisposition, isDownloadableUrl } from './orders/download.ts'
@@ -24,9 +22,6 @@ export { name, inject } from './tool.mjs'
 const run = promisify(execFile)
 const route = '/api/v1/engineering-workbench/manufacture'
 const isLayer = name => /\.(gbr|ger|g[bt][clmops]|gko|gm\d+|g\d+|drl|xln)$/i.test(name)
-const fields = [...mpnFields,...manufacturerFields,...descriptionFields,'Huaqiu PN','华秋料号']
-const pendingSaves=new Map()
-
 /** One sentence and a way back, for a download that failed inside a browser tab. */
 function downloadErrorPage(message, locale = 'zh_CN'){
   const text=String(message).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
@@ -37,63 +32,29 @@ function downloadErrorPage(message, locale = 'zh_CN'){
     '<button type="button" onclick="history.back()" style="padding:4px 10px">'+translateFor(locale,'mfg.back')+'</button>'+
     '</body>'
 }
-async function readSavedBom(file){
-  let info
-  try {info=await lstat(file)} catch(e){if(e.code==='ENOENT')return null;throw e}
-  if(!info.isFile() || info.size>24*1024*1024)throw new Error(t('mfg.theSavedBomFileIs'))
-  const saved=JSON.parse(await readFile(file,'utf8'))
-  if(!validSnapshot(saved) || typeof saved.version!=='string' || typeof saved.savedAt!=='string')throw new Error(t('mfg.theSavedBomFileHas'))
-  return saved
-}
-export async function saveBom(file,snapshot,expectedVersion){
-  if(!validSnapshot(snapshot))throw new Error(t('mfg.theBomDataFormatIs'))
-  const key=process.platform==='win32'?file.toLowerCase():file
-  const write=(pendingSaves.get(key)??Promise.resolve()).catch(()=>{}).then(async()=>{
-    const previous=await readSavedBom(file)
-    if((previous?.version??null)!==expectedVersion)throw new Error(t('mfg.thisBomWasUpdatedIn'))
-    const version=randomUUID(),savedAt=new Date().toISOString()
-    const temp=file+'.'+version+'.tmp'
-    try{
-      await writeFile(temp,JSON.stringify({...snapshot,version,savedAt}),'utf8')
-      await rename(temp,file)
-    }finally{await rm(temp,{force:true})}
-    return {version,savedAt}
-  })
-  pendingSaves.set(key,write)
-  try{return await write}finally{if(pendingSaves.get(key)===write)pendingSaves.delete(key)}
-}
-
-async function exportText(service, source, kind, signal) {
+/**
+ * Export the placement CSV.
+ *
+ * The BOM is deliberately absent: it is a stored document now (`bom/host.ts`), and
+ * a second `kicad-cli sch export bom` here is exactly the disagreement the BOM
+ * store removed. Positions have no stored equivalent, so they still come from the
+ * design.
+ */
+async function exportPositions(service, source, signal) {
   const cli = service.installations().kicad?.cli
   if (!cli) throw new Error(t('mfg.configureKicadInSettingsHardware'))
   const directory = await mkdtemp(join(tmpdir(), 'huaqiu-workbench-'))
   try {
     const output = join(directory, 'export.csv')
-    const args = kind === 'bom'
-      ? ['sch','export','bom','--fields',['Reference','Value','Footprint','QUANTITY','DNP',...fields].join(','),
-          '--labels',['Refs','Value','Footprint','Qty','DNP',...fields].join(',')]
-      : ['pcb','export','pos','--format','csv','--units','mm','--side','both']
-    await run(cli, [...args, '--output', output, source.path], { windowsHide:true, signal, timeout:90000 })
-    const text = await readFile(output,'utf8')
-    return kind === 'bom' ? { rows:groupBomRows(parseCsv(text)) } : { text }
+    await run(cli, ['pcb','export','pos','--format','csv','--units','mm','--side','both','--output',output,source.path],
+      { windowsHide:true, signal, timeout:90000 })
+    return { text: await readFile(output,'utf8') }
   } finally { await rm(directory, {recursive:true,force:true}) }
 }
 
 export async function searchOffers(tools, query, signal) {
-  const find = tools.get('search_hqsch_parts')
-  const supply = tools.get('get_hqsch_supply_chain')
-  if (!find || !supply) throw new Error(t('mfg.enableTheHuaqiuPartSearch'))
-  const page = await find.execute({query,page_size:6,require_eda_model:false}, {signal})
-  const candidates = (page.items || []).filter(p => p.manufacturer?.id && p.mpn)
-  if (!candidates.length) return { candidates:[] }
-  signal.throwIfAborted()
-  const offers = await supply.execute({parts:candidates.map(p => ({manufacturer_id:p.manufacturer.id,mpn:p.mpn}))}, {signal})
-  return { candidates:candidates.map(p => ({
-    mpn:p.mpn, manufacturer:p.manufacturer.name, manufacturerId:p.manufacturer.id, package:p.package, huaqiuPn:p.huaqiuPn,
-    description:p.description,
-    offers:offers.filter(o => o.manufacturerId === p.manufacturer.id && o.mpn.toUpperCase() === p.mpn.toUpperCase())
-      .map(o => ({ vendor:o.vendorName || o.vendor, sku:o.sku, stock:o.stock, moq:o.moq, priceBreaks:o.priceBreaks }))
-  })) }
+  // One catalogue implementation, shared with the BOM panel and the agent tools.
+  return { candidates: await searchCandidates(tools, query, signal) }
 }
 
 async function renderLayer(text) {
@@ -128,19 +89,13 @@ export async function manufacture(ctx, input, signal) {
     return renderLayer(new TextDecoder().decode(files[layer.name]))
   }
   const source = await hardware.readSource({artifactPath:path, signal})
-  if (source.kind === 'schematic' && (operation==='bom' || operation==='save-bom')){
-    const file=source.path+'.hq-bom.json'
-    if(operation==='save-bom')return saveBom(file,input.snapshot,input.version)
-    let saved=null,warning=''
-    try{saved=await readSavedBom(file)}catch(e){warning=t('mfg.theSavedBomCouldNot')+e.message}
-    try{return {...await exportText(hardware,source,'bom',signal),saved,warning}}
-    catch(e){
-      if(!saved || signal.aborted)throw e
-      return {rows:saved.lines.filter(l=>!l.row.manual).map(l=>l.row.source??l.row),saved,warning:t('mfg.theSchematicBomCouldNot')+e.message}
-    }
+  if (source.kind === 'schematic') {
+    // Read the BOM through the stored document instead: this route used to export
+    // its own BOM with `kicad-cli` and re-attach saved decisions by signature.
+    throw new Error(t('mfg.selectAPcbFile'))
   }
   if (source.kind !== 'pcb') throw new Error(t('mfg.selectAPcbFile'))
-  if (operation === 'positions') return exportText(hardware, source, 'positions', signal)
+  if (operation === 'positions') return exportPositions(hardware, source, signal)
   if (['pcb','smt'].includes(operation) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 100000) {
     return quoteBoard(operation,source.text,quantity,signal)
   }
@@ -149,6 +104,9 @@ export async function manufacture(ctx, input, signal) {
 
 export function apply(ctx) {
   navigation(ctx)
+  // The BOM document, its operations and the order snapshot: one store, one route,
+  // the same operations the panel and the agent use.
+  registerBom(ctx)
   ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
     kind:'exact', path:route, async handler(req,res) {
       if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {

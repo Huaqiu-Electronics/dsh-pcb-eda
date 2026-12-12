@@ -300,6 +300,29 @@ export interface OrderConfigInfo {
   readonly provider: 'huaqiu'
 }
 
+/**
+ * A BOM prepared elsewhere (the engineering Workbench), in vendor form.
+ *
+ * `bomCsv` is the exact payload: it is uploaded as-is. `bomRows` is optional and
+ * only used for counting, so a caller that has the rows does not have to make the
+ * service parse its own CSV back.
+ */
+export interface PreparedAssembly {
+  readonly bomCsv: string
+  readonly bomRows?: readonly {
+    readonly designators: readonly string[]
+    readonly mpn: string
+    readonly description: string
+    readonly footprint: string
+    readonly quantity: number
+  }[]
+}
+
+/** Data rows of a vendor BOM CSV, for the summary shown beside the upload. */
+function countCsvRows(text: string): number {
+  return text.split(/\r?\n/u).filter(line => line.trim() !== '').length - 1
+}
+
 export interface PlaceOrderRequest {
   readonly kind: 'pcb' | 'smt'
   readonly boardPath: string
@@ -307,6 +330,14 @@ export interface PlaceOrderRequest {
   readonly sessionId?: string
   readonly quantity?: number
   readonly signal?: AbortSignal
+  /**
+   * The prepared Workbench BOM.
+   *
+   * When present the assembly BOM is not re-exported: this is the exact payload the
+   * human or agent reviewed, and the PCBA order must not be able to disagree with
+   * the BOM the Workbench shows.
+   */
+  readonly assembly?: PreparedAssembly
   /**
    * Hand the resulting page to the OS default browser.
    *
@@ -1646,6 +1677,8 @@ export class HardwareArtifactService {
     readonly schematicPath?: string
     readonly sessionId?: string
     readonly signal?: AbortSignal
+    /** A BOM prepared by the Workbench, used instead of a fresh export. */
+    readonly assembly?: PreparedAssembly
   }): Promise<FabricationResult & { readonly archiveData: Uint8Array; readonly assemblyFiles?: {
     readonly positions: string
     readonly bom: string
@@ -1663,7 +1696,13 @@ export class HardwareArtifactService {
     const schematicPath = request.schematicPath === undefined
       ? undefined
       : this.authorize(request.schematicPath).path
-    const key = `${path}:${revision}:${schematicPath ?? ''}`
+    // The prepared BOM is part of the cache key: the same board with a different
+    // purchasing decision is a different package, and reusing the archive would
+    // upload yesterday's parts.
+    const prepared = request.assembly === undefined
+      ? ''
+      : `:${createHash('sha256').update(request.assembly.bomCsv).digest('hex').slice(0, 16)}`
+    const key = `${path}:${revision}:${schematicPath ?? ''}${prepared}`
     const cached = this.packageCache.get(key)
     if (cached !== undefined) return cached
 
@@ -1706,21 +1745,32 @@ export class HardwareArtifactService {
 
       let assembly: FabricationResult['assembly']
       let assemblyFiles: { positions: string; bom: string } | undefined
-      if (schematicPath !== undefined) {
+      if (schematicPath !== undefined || request.assembly !== undefined) {
         await run(['pcb', 'export', 'pos', '--format', 'csv', '--units', 'mm', '--side', 'both',
           '--output', positionsFile, path], 'pcb export pos')
         const positions = parsePositions(readFileSync(positionsFile, 'utf8'))
-        const bom = await this.exportBom({
-          artifactPath: schematicPath,
-          ...(signal === undefined ? {} : { signal }),
-        })
-        const bomRows = orderBomRows(positions, bom.rows)
         const positionsText = positionsCsv(positions)
-        const bomText = orderBomCsv(bomRows)
+        // A prepared BOM wins over a fresh export. This is the whole point of the
+        // Workbench owning the document: the bytes it validated are the bytes that
+        // get uploaded, and an export run here could disagree with them.
+        let bomText: string
+        let bomLineCount: number
+        if (request.assembly !== undefined) {
+          bomText = request.assembly.bomCsv
+          bomLineCount = request.assembly.bomRows?.length ?? countCsvRows(bomText)
+        } else {
+          const bom = await this.exportBom({
+            artifactPath: schematicPath as string,
+            ...(signal === undefined ? {} : { signal }),
+          })
+          const bomRows = orderBomRows(positions, bom.rows)
+          bomText = orderBomCsv(bomRows)
+          bomLineCount = bomRows.length
+        }
         assemblyFiles = { positions: positionsText, bom: bomText }
         assembly = {
           positions: positions.length,
-          bomLines: bomRows.length,
+          bomLines: bomLineCount,
           positionsBytes: Buffer.byteLength(positionsText, 'utf8'),
           bomBytes: Buffer.byteLength(bomText, 'utf8'),
         }
@@ -1804,6 +1854,7 @@ export class HardwareArtifactService {
       ...(request.schematicPath === undefined ? {} : { schematicPath: request.schematicPath }),
       ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
+      ...(request.assembly === undefined ? {} : { assembly: request.assembly }),
     })
     // Checked after the install gate so a missing KiCad is reported as such,
     // but before any upload: the page would open signed out without a token.

@@ -1,68 +1,88 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { intlLocale, t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { BomGrid } from './BomGrid'
 import { FabricationFiles } from './FabricationFiles'
-import { restoreMatches, restoreRows, snapshotLines, type SavedBom } from './bom-snapshot'
 import { bomCsv, downloadBom } from './bom-export'
-import { boardReferences, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
-import { basket,identity,manufacturingRequest,matchRow,readManufacturingBom,searchTerm,type Candidate,type MatchTable } from './procurement'
+import { boardReferences, originalMpn, rowKey, type BomLine } from './bom-rows'
+import { basket, bestOffer, manufacturingRequest, type Candidate, type MatchTable } from './procurement'
+import type { BomPayload } from './bom/payload'
+import { toView, type BomViewRow } from './bom/view'
+import {
+  applyBom, BomRequestError, prepareBomOrder, readBom, searchBomItem, submitBomOrder, syncBom,
+} from './bom/client'
+import type { BomOperationInput } from './bom/operations'
+import type { OrderSnapshot } from './bom/order'
 
 export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
 export type ManufacturingTab = typeof manufacturingTabs[number]
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
-  select:(v:string)=>void; order:()=>void; ask:()=>void
+  select:(v:string)=>void; order?:()=>void; ask:()=>void
 }
 const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,order,ask}:Props) {
+/**
+ * The BOM tab.
+ *
+ * Reads one persistent document from `BomStore` and writes through the same
+ * operations an agent uses, so there is no Save button: a change is durable when the
+ * operation succeeds, and a change made by the agent appears here on the next read.
+ */
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask}:Props) {
   useLocale()
   const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
-  const [lines,setLines] = useState<readonly BomLine[]>()
-  const rows = useMemo(() => lines ?? [], [lines])
+  const [payload,setPayload] = useState<BomPayload>()
   const [loading,setLoading]=useState(!!path)
   const [message,setMessage] = useState('')
-  const [quantity,setQuantity] = useState(5)
-  const [quoteRows,setQuoteRows] = useState<readonly {row:BomLine;query:string}[]>()
-  const [matches,setMatches] = useState<MatchTable>({})
   const [busy,setBusy] = useState(false)
-  const [builtIn,setBuiltIn] = useState(false)
+  const [saving,setSaving] = useState(false)
   const [quotes,setQuotes] = useState({pcb:UNQUOTED,smt:UNQUOTED})
-  const [queriedAt,setQueriedAt]=useState('')
-  const [saved,setSaved]=useState<Pick<SavedBom,'version'|'savedAt'>>()
-  const [saving,setSaving]=useState(false)
-  const [dirty,setDirty]=useState(false)
-  const [saveError,setSaveError]=useState('')
-  useEffect(()=>{
-    if (!path) {setMessage(t('mfg.selectASchematicToGenerate'));return}
-    const ctrl = new AbortController()
-    setLoading(true)
-    setMessage(t('mfg.generatingTheBomFromThe'))
-    readManufacturingBom(path,cwd,session,ctrl.signal).then(bom=>{
-      if (ctrl.signal.aborted)return
-      const loaded=bom.saved ? restoreRows(bom.rows,bom.saved) : bom.rows
-      setLines(loaded)
-      setBuiltIn(bom.builtIn)
-      let message=bom.warning || (bom.rows.length?'':t('mfg.thisSchematicHasNoMaterial'))
-      if(bom.saved){
-        const previous=bom.saved
-        const restored=restoreMatches(loaded,previous)
-        setSaved({version:previous.version,savedAt:previous.savedAt});setMatches(restored.matches)
-        setQuantity(previous.quantity);setQueriedAt(previous.queriedAt)
-        if(previous.boardKey===boardKey)setQuotes(previous.quotes)
-        if(restored.changed){
-          message=[message,t('mfg.schematicMaterialsChangedOnlyProcurement')].filter(Boolean).join(' ')
-          setDirty(true)
-        }
-      }
-      setMessage(message)
-    }).catch(e=>{if(!ctrl.signal.aborted)setMessage(String(e.message))}).finally(()=>{if(!ctrl.signal.aborted)setLoading(false)})
-    return ()=>ctrl.abort()
-  },[path,cwd,session,boardKey])
+  const [queried,setQueried] = useState(false)
+  const [snapshot,setSnapshot] = useState<OrderSnapshot>()
+  const [blockers,setBlockers] = useState<readonly {code:string;message:string;designators:string[]}[]>([])
+  const [orderUrl,setOrderUrl] = useState('')
+  const [ordering,setOrdering] = useState(false)
 
-  useEffect(()=>{
-    if (!quoteRows) return
+  const view = useMemo(() => payload===undefined ? undefined : toView(payload.document,payload.groups), [payload])
+  const rows = view?.lines ?? []
+  const matches: MatchTable = view?.matches ?? {}
+  const quantity = payload?.document.assemblyQty ?? 5
+  const revision = payload?.document.revision ?? 0
+  const summary = useMemo(()=>basket(rows,matches,quantity),[rows,matches,quantity])
+  const editable = payload!==undefined && !loading && !busy && !saving && !ordering
+
+  /** One place that turns a request failure into something the panel can show. */
+  const fail = useCallback((error:unknown) => {
+    const problem = error instanceof BomRequestError ? error : undefined
+    if (problem?.payload !== undefined) setPayload(problem.payload)
+    if (problem?.code === 'conflict') {
+      setMessage(t('mfg.bomPendingConfirm'))
+      return
+    }
+    setMessage(translateMessage(error instanceof Error ? error.message : String(error)))
+  },[t])
+
+  const load = useCallback((signal:AbortSignal, sync:boolean) => {
+    setLoading(true)
+    const request = sync ? syncBom({session,cwd},signal) : readBom({session,cwd},signal)
+    request.then(next => {
+      if (signal.aborted) return
+      if (next?.document===undefined) throw new Error(t('mfg.theBomDataFormatIs'))
+      setPayload(next)
+      setMessage(next.warning ?? (next.document.components.length===0 ? t('mfg.bomNoComponents') : ''))
+    }).catch(error => { if (!signal.aborted) fail(error) }).finally(() => { if (!signal.aborted) setLoading(false) })
+  },[session,cwd,fail,t])
+
+  useEffect(() => {
+    if (!path) { setMessage(t('mfg.selectASchematicToGenerate')); return }
+    const controller = new AbortController()
+    load(controller.signal,true)
+    return () => controller.abort()
+  },[path,load])
+
+  useEffect(() => {
+    if (!queried) return
     const ctrl = new AbortController()
     setQuotes({pcb:board?QUERYING:NO_BOARD,smt:board?QUERYING:NO_BOARD})
     if (board) for (const kind of ['pcb','smt'] as const) {
@@ -71,129 +91,190 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       }).catch(e=>{ if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:t('mfg.unquoted')+translateMessage(e instanceof Error ? e.message : String(e))})) })
     }
     return ()=>ctrl.abort()
-  },[quoteRows,quantity,board])
+  },[queried,quantity,board])
 
-  useEffect(()=>{
-    if (!quoteRows?.length || builtIn) return
-    const ctrl = new AbortController()
-    const groups = new Map<string,BomLine[]>()
-    for (const {row,query} of quoteRows) {
-      groups.set(query,[...(groups.get(query) || []),row])
-    }
-    const jobs = [...groups]
-    async function worker() {
-      while (!ctrl.signal.aborted && jobs.length) {
-        const [query,group] = jobs.shift()!
-        let candidates:Candidate[] = [], error=''
-        try {
-          if (query) ({candidates}=await manufacturingRequest<{candidates:Candidate[]}>('parts',{query},ctrl.signal))
-        } catch(e) {error=e instanceof Error ? e.message : String(e)}
-        if (ctrl.signal.aborted) return
-        setMatches(prev=>{
-          const next={...prev}
-          for (const row of group) {
-            const key=rowKey(row), match=matchRow(row,candidates)
-            const current=prev[key]
-            const preferred=current?.selected ?? current?.pending
-            if (!preferred) {
-              next[key]={...match,error}
-              continue
-            }
-            const refreshed=candidates.find(part=>identity(part)===identity(preferred))
-            const retained=refreshed ?? {...preferred,offers:[]}
-            next[key]={candidates:refreshed?candidates:[retained,...candidates],error,
-              selected:current?.selected?retained:undefined,pending:current?.pending?retained:undefined}
-          }
-          return next
-        })
+  /** Apply a batch against the revision this panel is showing. */
+  const apply = useCallback(async (operations:BomOperationInput[], signal?:AbortSignal) => {
+    if (payload===undefined) return
+    setSaving(true)
+    try {
+      const next = await applyBom({session,cwd,baseRevision:payload.document.revision},operations,signal ?? new AbortController().signal)
+      setPayload(next)
+      setMessage('')
+    } catch (error) { fail(error) } finally { setSaving(false) }
+  },[payload,session,cwd,fail])
+
+  const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : t('mfg.noQuotedItemsYet')
+  const querying = busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
+
+  /**
+   * Search the catalogue for every item that has no purchase yet.
+   *
+   * Sequential on purpose: each search records its candidates, which bumps the
+   * revision, so a parallel sweep would fight its own optimistic checks.
+   */
+  async function queryPrices() {
+    if (view===undefined || payload===undefined) return
+    const signal = new AbortController().signal
+    setBusy(true); setQueried(true); setMessage('')
+    try {
+      let current = payload
+      for (const entry of view.rows) {
+        if (entry.row.dnp || entry.item===undefined) continue
+        if (entry.item.purchase!==null && entry.item.needsConfirmation!==true) continue
+        const answer = await searchBomItem(
+          {session,cwd,baseRevision:current.document.revision},
+          entry.item.procurementItemId,
+          signal,
+        )
+        if (answer.payload!==undefined) { current = answer.payload; setPayload(answer.payload) }
       }
-    }
-    setBusy(true)
-    Promise.all([worker(),worker()]).then(()=>{if(!ctrl.signal.aborted)setBusy(false)})
-    return ()=>ctrl.abort()
-  },[quoteRows,builtIn])
-
-  const summary=useMemo(()=>basket(rows,matches,quantity),[rows,matches,quantity])
-  const part = rows.find(r=>!r.manual && boardReferences(r).some(ref=>ref.toUpperCase()===reference.toUpperCase()))
-  const total=summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : queriedAt?t('mfg.noQuotedItemsYet'):UNQUOTED
-  const querying=busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
-  const editable=!!lines && !loading && !querying && !saving && !builtIn
-
-  function quote() {
-    setQuoteRows(rows.filter(row=>!row.dnp).map(row=>{
-      const match=matches[rowKey(row)]
-      return {row,query:(match?.selected ?? match?.pending)?.mpn ?? searchTerm(row)}
-    }))
-    setQueriedAt(new Date().toISOString())
-    setDirty(true)
+    } catch (error) { fail(error) } finally { setBusy(false) }
   }
 
   function add(row:BomLine) {
-    setLines(previous=>[...(previous??[]),row])
-    setDirty(true)
+    void apply([{kind:'addManualComponent',attributes:{
+      designator:row.references[0] ?? '',
+      value:row.value,
+      footprint:row.footprint,
+      description:row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
+      ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
+      ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
+      dnp:row.dnp,
+      qtyPerAssembly:Math.max(1,row.quantity),
+    }}])
   }
 
-  function edit(row:BomLine, update:BomLine) {
-    const next=row.manual ? update : {...update,source:row.source??row}
-    const previousKey=rowKey(row)
-    const nextKey=rowKey(next)
-    const materialChanged=row.value!==next.value || row.footprint!==next.footprint
-      || originalMpn(row)!==originalMpn(next) || manufacturerOf(row)!==manufacturerOf(next)
-    setLines(previous=>previous?.map(line=>line===row?next:line))
-    if (materialChanged || previousKey!==nextKey) setMatches(previous=>{
-      const match=previous[previousKey]
-      const changed={...previous}
-      delete changed[previousKey]
-      if (!materialChanged && match) changed[nextKey]=match
-      return changed
-    })
-    setDirty(true)
+  function edit(row:BomLine, next:BomLine) {
+    const entry = view?.rows.find(candidate => candidate.key===rowKey(row))
+    const component = entry?.components.find(member => member.source==='manual')
+    if (component===undefined) { setMessage(t('mfg.bomEditInSchematic')); return }
+    void apply([{kind:'editManualComponent',componentId:component.componentId,attributes:attributesOf(next)}])
   }
 
-  function nominate(key:string,part:Candidate,candidates:Candidate[]) {
-    setMatches(previous=>({...previous,[key]:{candidates,pending:part}}))
-    setQueriedAt(new Date().toISOString())
-    setDirty(true)
+  function choose(entry:BomViewRow|undefined, part:Candidate) {
+    if (entry?.item===undefined) return
+    const item = entry.item.procurementItemId
+    void apply([
+      {kind:'setPurchase',procurementItemId:item,purchase:purchaseOf(part,entry)},
+      {kind:'confirmPurchase',procurementItemId:item},
+    ])
   }
 
-  function choose(key:string,part:Candidate) {
-    setMatches(previous=>({...previous,[key]:{candidates:previous[key]?.candidates??[part],selected:part}}))
-    setDirty(true)
+  function nominate(entry:BomViewRow|undefined, part:Candidate, results:Candidate[]) {
+    if (entry?.item===undefined) return
+    const item = entry.item.procurementItemId
+    void apply([
+      {kind:'setCandidates',procurementItemId:item,candidates:results},
+      {kind:'setPurchase',procurementItemId:item,purchase:purchaseOf(part,entry)},
+    ])
   }
-  async function save(){
-    setSaving(true);setSaveError('')
-    try{
-      const result=await manufacturingRequest<Pick<SavedBom,'version'|'savedAt'>>('save-bom',{path,version:saved?.version??null,
-        snapshot:{schema:1,boardKey,quantity,queriedAt,quotes,lines:snapshotLines(rows,matches)}},new AbortController().signal)
-      setSaved(result);setDirty(false)
-    }catch(e){setSaveError(t('mfg.savingFailed')+(e instanceof Error?translateMessage(e.message):String(e)))}
-    finally{setSaving(false)}
+
+  async function prepare(){
+    setOrdering(true); setBlockers([]); setOrderUrl(''); setSnapshot(undefined)
+    setMessage(t('mfg.bomPreparing'))
+    try {
+      const result = await prepareBomOrder({session,cwd,assemblyQty:quantity},new AbortController().signal)
+      setSnapshot(result.snapshot)
+      setMessage(t('mfg.bomReady'))
+    } catch (error) {
+      if (error instanceof BomRequestError && error.blockers!==undefined) {
+        setBlockers(error.blockers)
+        setMessage('')
+      } else fail(error)
+    } finally { setOrdering(false) }
   }
+
+  async function submit(){
+    if (snapshot===undefined) return
+    setOrdering(true)
+    try {
+      const result = await submitBomOrder({session,cwd,snapshotId:snapshot.snapshotId},new AbortController().signal)
+      setOrderUrl(result.orderUrl)
+      setMessage(result.message)
+      setSnapshot(undefined)
+    } catch (error) { fail(error) } finally { setOrdering(false) }
+  }
+
+  const part = rows.find(r=>!r.manual && boardReferences(r).some(ref=>ref.toUpperCase()===reference.toUpperCase()))
   return <section className="ew-manufacture" data-manufacturing-tab={tab}>
     <header className="ew-pricing"><label>{t('mfg.assemblies')} <input type="number" min="1" max="100000" value={quantity} onChange={e=>{
       const n=e.target.valueAsNumber
       if(Number.isSafeInteger(n) && n>=1 && n<=100000 && n!==quantity){
-        setQuantity(n);setDirty(true)
-        if(!quoteRows)setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
+        void apply([{kind:'setAssemblyQty',value:n}])
+        setQueried(false); setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
       }
-    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={quote} disabled={loading || querying || saving || builtIn || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
-      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button></header>
-    {builtIn && <p role="status">{t('mfg.theSchematicBomWasRead')}</p>}
+    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || ordering || !rows.length && !board}>{busy?t('mfg.matchingParts'):t('mfg.queryHuaqiuPrices')}</button>
+      <button disabled={!board || ordering || rows.length===0} onClick={prepare}>{ordering?t('mfg.bomPreparing'):t('mfg.quoteAndOrder')}</button></header>
     <dl className="ew-prices" aria-label={t('mfg.quotesForThisBatch')}>
-      <div><dt>{t('mfg.bomPurchase')}</dt><dd>{total}</dd>{queriedAt && summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}</div>
+      <div><dt>{t('mfg.bomPurchase')}</dt><dd>{total}</dd>{summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}</div>
       <div><dt>{t('mfg.barePcb')}</dt><dd>{quotes.pcb}</dd></div><div><dt>{t('mfg.smtAssembly')}</dt><dd>{quotes.smt}</dd></div>
     </dl>
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
-      {message && (message!==t('mfg.thisSchematicHasNoMaterial') || !rows.length) && <p role="status">{message}</p>}
+      {message && <p role="status">{message}</p>}
+      {blockers.length>0 && <div role="alert" className="ew-bom-blockers"><b>{t('mfg.bomBlockers')}</b><ul>
+        {blockers.map(blocker=><li key={blocker.code+blocker.designators.join(',')}>{blocker.designators.join(', ')||blocker.code} — {translateMessage(blocker.message)}</li>)}
+      </ul></div>}
+      {snapshot!==undefined && <div role="status" className="ew-bom-order">
+        <span>{snapshot.bomRows.length} {t('mfg.linesPriced')} · {snapshot.positions.length} {t('mfg.partReference')} · {t('mfg.bomRevision')} {snapshot.documentRevision}</span>
+        <button onClick={submit} disabled={ordering}>{t('mfg.bomPlaceOrder')}</button>
+      </div>}
+      {orderUrl!=='' && <p role="status"><a href={orderUrl} target="_blank" rel="noreferrer">{orderUrl}</a></p>}
       <div className="ew-files">
-        <button onClick={save} disabled={!rows.length || querying || saving || builtIn}>{saving?t('mfg.saving'):t('mfg.saveBom')}</button>
-        <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,queriedAt))}>{t('mfg.exportCsv')}</button>
-        <span role="status">{saveError || (dirty?t('mfg.unsavedChanges'):saved?t('mfg.saved')+new Date(saved.savedAt).toLocaleString(intlLocale()):'')}</span>
+        <button onClick={()=>{const controller=new AbortController();load(controller.signal,true)}} disabled={loading || saving || ordering}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
+        <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,payload?.document.designUpdatedAt??''))}>{t('mfg.exportCsv')}</button>
+        <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>
+        {view!==undefined && view.pendingConfirmation>0 && <span role="status">{view.pendingConfirmation} {t('mfg.bomPendingConfirm')}</span>}
       </div>
       <BomGrid rows={rows} matches={matches} quantity={quantity} reference={reference} busy={busy} summary={summary}
-        select={select} editable={editable} add={editable ? add : undefined} choose={choose} edit={edit} nominate={nominate}/>
+        select={select} editable={editable} add={editable ? add : undefined}
+        choose={(key,part)=>choose(view?.rows.find(entry=>entry.key===key),part)}
+        nominate={(key,part,results)=>nominate(view?.rows.find(entry=>entry.key===key),part,results)}
+        edit={edit}/>
+      {view!==undefined && view.unresolved.length>0 && <section className="ew-bom-unresolved" aria-label={t('mfg.bomUnresolved')}>
+        <h4>{t('mfg.bomUnresolved')}</h4>
+        <ul>{view.unresolved.map(change=><li key={change.extractedKey}>
+          <b>{change.designator||change.extractedKey}</b> <span>{change.detail}</span>
+          <button onClick={()=>void apply([{kind:'resolveComponent',extractedKey:change.extractedKey}])}>{t('mfg.bomResolveAsNew')}</button>
+          {change.candidateComponentIds.map(id=>{
+            const designator = view.rows.flatMap(entry=>entry.components).find(member=>member.componentId===id)?.attributes.designator ?? id
+            return <button key={id} onClick={()=>void apply([{kind:'resolveComponent',extractedKey:change.extractedKey,componentId:id}])}>{t('mfg.bomMergeInto')} {designator}</button>
+          })}
+        </li>)}</ul>
+      </section>}
       {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
         <span>{location || t('mfg.noPositionMatchedOnThe')}</span><button onClick={ask}>{t('mfg.askAssistant')}</button></footer>}
     </>}
   </section>
+}
+
+/** A grid row's attributes, for the manual-edit operation. */
+function attributesOf(row: BomLine) {
+  return {
+    designator: row.references[0] ?? '',
+    value: row.value,
+    footprint: row.footprint,
+    description: row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
+    ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
+    ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
+    dnp: row.dnp,
+    qtyPerAssembly: Math.max(1,row.quantity),
+  }
+}
+
+/** A chosen candidate as a purchase selection, priced for the current demand. */
+function purchaseOf(part: Candidate, entry: BomViewRow) {
+  const priced = bestOffer(part, Math.max(1, entry.group.demand))
+  return {
+    manufacturerId: part.manufacturerId,
+    manufacturer: part.manufacturer,
+    mpn: part.mpn,
+    ...(part.huaqiuPn===undefined?{}:{hqpn:part.huaqiuPn}),
+    ...(priced?.offer.vendor===undefined?{}:{supplier:priced.offer.vendor}),
+    ...(priced?.offer.sku===undefined?{}:{supplierPn:priced.offer.sku}),
+    ...(priced===undefined?{}:{unitPrice:priced.unit,currency:'CNY'}),
+    ...(priced?.offer.moq===undefined?{}:{moq:priced.offer.moq}),
+    ...(part.package===undefined?{}:{package:part.package}),
+    ...(part.description===undefined?{}:{description:part.description}),
+  }
 }

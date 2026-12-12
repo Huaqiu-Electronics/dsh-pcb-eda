@@ -37,6 +37,7 @@ export type {
   QuoteSmtResult,
 } from './service.js'
 export { HardwareArtifactService } from './service.js'
+export type { PreparedAssembly } from './service.js'
 export {
   DEFAULT_ORDER_BASE_URL, DEFAULT_ORDER_PAGE_BASE, ORDER_PATHS, ORDER_SOURCE_TID, orderBomCsv,
   orderBomRows, orderIdsFromUrl, parsePositions, pcbOrderForm, pcbOrderUrl, positionsCsv,
