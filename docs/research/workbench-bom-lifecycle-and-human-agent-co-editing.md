@@ -1,6 +1,7 @@
 # Workbench BOM Lifecycle, Human–Agent Co-Editing, and Unified PCBA Procurement
 
 **Status:** research and specification only. Nothing in this document is implemented.
+**Partially superseded:** the component-identity decision in §4.4/§5.3 (`symbolUuid + sheetPath`) is withdrawn. The canonical BOM must be EDA-neutral; see `docs/research/eda-bom-id-and-semantic-reconciliation.md`. Everything else here — lifecycle, persistence, concurrency, co-editing, ordering — remains current, with §7.2's storage key adjusted there (§10.2).
 **Repositories investigated:** `/Users/admin/code/dsh-pcb-eda` (primary), `/Users/admin/code/hq-edge` (reference).
 **Audience:** an engineer or coding LLM that must implement the target architecture without repeating this investigation.
 
