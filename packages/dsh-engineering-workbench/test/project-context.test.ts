@@ -3,14 +3,14 @@
  * (§3, §4.1, §5, §9, §11), tested against the resolver alone.
  *
  * Everything the resolver touches outside itself is injected, so these tests
- * need no filesystem, no Session log and no storage backend: a "world" is a
- * discovered project list, one stored preference per workspace, and the
- * bindings each Session's log would fold to.
+ * need no filesystem and no storage backend: a "world" is a discovered project
+ * list, one stored preference per workspace, and the binding each Session
+ * already stored.
  */
 
 import { describe, expect, it } from 'vitest'
 import type { WorkspaceProjectRecord } from '../src/context/contract'
-import type { ProjectBinding, ProjectSelectedPayload } from '../src/context/events'
+import type { ProjectBinding, ProjectSelection } from '../src/context/binding'
 import {
   ProjectContextError, resolveProjectContext, validationScope,
   type DiscoveredProject, type DiscoveryLike, type ProjectContextDeps,
@@ -27,7 +27,7 @@ interface WorldOptions {
   projects?: string[]
   /** Projects discovery can confirm when asked for one path explicitly. */
   outside?: string[]
-  binding?: { sessionId?: string; payload: ProjectSelectedPayload }
+  binding?: { sessionId?: string; selection: ProjectSelection }
   preference?: WorkspaceProjectRecord
   failAppend?: boolean
   failPreference?: boolean
@@ -39,11 +39,11 @@ interface WorldOptions {
 interface World {
   cwd: string
   deps: ProjectContextDeps
-  appended: { sessionId: string; payload: ProjectSelectedPayload }[]
+  appended: { sessionId: string; selection: ProjectSelection }[]
   writes: WorkspaceProjectRecord[]
   scopes: string[]
   logs: string[]
-  bindings: Map<string, ProjectSelectedPayload>
+  bindings: Map<string, ProjectSelection>
   preferences: Map<string, WorkspaceProjectRecord>
 }
 
@@ -61,9 +61,9 @@ function world(options: WorldOptions = {}): World {
   const writes: WorkspaceProjectRecord[] = []
   const scopes: string[] = []
   const logs: string[] = []
-  const bindings = new Map<string, ProjectSelectedPayload>()
+  const bindings = new Map<string, ProjectSelection>()
   const preferences = new Map<string, WorkspaceProjectRecord>()
-  if (options.binding !== undefined) bindings.set(options.binding.sessionId ?? SESSION_A, options.binding.payload)
+  if (options.binding !== undefined) bindings.set(options.binding.sessionId ?? SESSION_A, options.binding.selection)
   if (options.preference !== undefined) preferences.set(options.preference.workspaceId, options.preference)
 
   const deps: ProjectContextDeps = {
@@ -84,12 +84,12 @@ function world(options: WorldOptions = {}): World {
     },
     async readBinding(sessionId): Promise<ProjectBinding | undefined> {
       const stored = bindings.get(sessionId)
-      return stored === undefined ? undefined : { ...stored, seq: 1 }
+      return stored === undefined ? undefined : { ...stored, sessionId }
     },
-    async appendBinding(sessionId, payload) {
+    async appendBinding(sessionId, selection) {
       if (options.failAppend === true) throw new Error('the session log is closed')
-      appended.push({ sessionId, payload })
-      bindings.set(sessionId, payload)
+      appended.push({ sessionId, selection })
+      bindings.set(sessionId, selection)
     },
     async readPreference(id) {
       return id === undefined ? undefined : preferences.get(id)
@@ -125,7 +125,7 @@ describe('resolving a Session in a workspace (§3, §11.1–§11.3)', () => {
     expect(view.project).toMatchObject({ path: '/work/alpha/main.kicad_pro' })
     expect(w.appended).toEqual([{
       sessionId: SESSION_A,
-      payload: { projectPath: '/work/alpha/main.kicad_pro', projectPathRelativeToCwd: 'main.kicad_pro', selectedAt: NOW },
+      selection: { projectPath: '/work/alpha/main.kicad_pro', projectPathRelativeToCwd: 'main.kicad_pro', selectedAt: NOW },
     }])
     expect(w.writes).toEqual([{
       workspaceId: 'ws-alpha',
@@ -188,13 +188,13 @@ describe('workspace defaults are defaults only (§3.2, §11.4–§11.5, §11.17)
     expect(view).toMatchObject({ status: 'ready', source: 'workspace', projectPath: '/work/alpha/b.kicad_pro' })
     // §3.2: an automatically selected project still becomes the Session's own
     // binding, so the next restore does not depend on the default again.
-    expect(w.appended.map(entry => entry.payload.projectPath)).toEqual(['/work/alpha/b.kicad_pro'])
+    expect(w.appended.map(entry => entry.selection.projectPath)).toEqual(['/work/alpha/b.kicad_pro'])
   })
 
   it('never lets a stale default override a valid Session binding', async () => {
     const w = world({
       projects: ['/work/alpha/a.kicad_pro', '/work/alpha/b.kicad_pro'],
-      binding: { payload: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 5 } },
+      binding: { selection: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 5 } },
       preference: preference('ws-alpha', '/work/alpha/b.kicad_pro'),
     })
     const view = await resolve(w)
@@ -207,7 +207,7 @@ describe('workspace defaults are defaults only (§3.2, §11.4–§11.5, §11.17)
     const w = world({
       workspaceId: null,
       projects: ['/work/alpha/a.kicad_pro'],
-      binding: { payload: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 5 } },
+      binding: { selection: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 5 } },
     })
     const view = await resolve(w)
     expect(view).toMatchObject({ status: 'ready', source: 'session' })
@@ -238,7 +238,7 @@ describe('sessions stay independent (§2.2, §11.6–§11.10)', () => {
     // The default still points at B; A must come back as A (§3.1 example).
     const w = world({
       projects: ['/work/alpha/a.kicad_pro', '/work/alpha/b.kicad_pro'],
-      binding: { sessionId: SESSION_A, payload: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { sessionId: SESSION_A, selection: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
       preference: {
         workspaceId: 'ws-alpha', lastActiveProjectPath: '/work/alpha/b.kicad_pro', updatedAt: NOW - 1,
       },
@@ -250,7 +250,7 @@ describe('sessions stay independent (§2.2, §11.6–§11.10)', () => {
   it('changes only the Session that selected, and moves the default with it', async () => {
     const w = world({
       projects: ['/work/alpha/a.kicad_pro', '/work/alpha/b.kicad_pro', '/work/alpha/c.kicad_pro'],
-      binding: { sessionId: SESSION_A, payload: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { sessionId: SESSION_A, selection: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
     })
     await resolve(w, SESSION_B, '/work/alpha', '/work/alpha/b.kicad_pro')
     await resolve(w, SESSION_A, '/work/alpha', '/work/alpha/c.kicad_pro')
@@ -274,7 +274,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
   it('reports a deleted project as missing and selects nothing else', async () => {
     const w = world({
       projects: ['/work/alpha/other.kicad_pro'],
-      binding: { payload: { projectPath: '/work/alpha/gone.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/work/alpha/gone.kicad_pro', selectedAt: NOW - 9 } },
     })
     const view = await resolve(w)
     expect(view).toMatchObject({
@@ -295,7 +295,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
       cwd: '/work/alpha-v2',
       projects: ['/work/alpha-v2/board/main.kicad_pro'],
       binding: {
-        payload: {
+        selection: {
           projectPath: '/work/alpha/board/main.kicad_pro',
           projectPathRelativeToCwd: 'board/main.kicad_pro',
           selectedAt: NOW - 9,
@@ -308,7 +308,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
       projectPath: '/work/alpha-v2/board/main.kicad_pro',
     })
     // §5.2.4: the recovered canonical path is persisted.
-    expect(w.appended.at(-1)?.payload).toMatchObject({
+    expect(w.appended.at(-1)?.selection).toMatchObject({
       projectPath: '/work/alpha-v2/board/main.kicad_pro',
       projectPathRelativeToCwd: 'board/main.kicad_pro',
     })
@@ -318,7 +318,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
     const w = world({
       projects: ['/work/alpha/a.kicad_pro'],
       outside: ['/elsewhere/shared.kicad_pro'],
-      binding: { payload: { projectPath: '/elsewhere/shared.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/elsewhere/shared.kicad_pro', selectedAt: NOW - 9 } },
     })
     const view = await resolve(w)
     expect(view).toMatchObject({ status: 'ready', source: 'session', projectPath: '/elsewhere/shared.kicad_pro' })
@@ -331,7 +331,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
     const w = world({
       projects: ['/work/alpha/other.kicad_pro'],
       outside: [],
-      binding: { payload: { projectPath: '/work/alpha/board/main.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/work/alpha/board/main.kicad_pro', selectedAt: NOW - 9 } },
     })
     expect(await resolve(w)).toMatchObject({
       status: 'missing', rememberedPath: '/work/alpha/board/main.kicad_pro',
@@ -342,7 +342,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
   it('reports a renamed project directory as moved, without adopting the new path', async () => {
     const w = world({
       projects: ['/work/alpha/new-name/main.kicad_pro'],
-      binding: { payload: { projectPath: '/work/alpha/old-name/main.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/work/alpha/old-name/main.kicad_pro', selectedAt: NOW - 9 } },
     })
     const view = await resolve(w)
     expect(view).toMatchObject({ status: 'moved', reason: 'projectMoved', rememberedPath: '/work/alpha/old-name/main.kicad_pro' })
@@ -354,7 +354,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
     const w = world({
       projects: [],
       confirmFails: true,
-      binding: { payload: { projectPath: '/work/alpha/locked/main.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/work/alpha/locked/main.kicad_pro', selectedAt: NOW - 9 } },
     })
     expect(await resolve(w)).toMatchObject({
       status: 'missing', source: 'session', rememberedPath: '/work/alpha/locked/main.kicad_pro',
@@ -366,7 +366,7 @@ describe('a stored project that no longer resolves (§5, §11.11–§11.16, §11
     const w = world({
       cwd: 'C:/Work/Alpha',
       projects: ['c:/work/alpha/Main.kicad_pro'],
-      binding: { payload: { projectPath: 'C:\\Work\\Alpha\\Main.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: 'C:\\Work\\Alpha\\Main.kicad_pro', selectedAt: NOW - 9 } },
     })
     expect(await resolve(w, SESSION_A, 'C:/Work/Alpha')).toMatchObject({
       status: 'ready', projectPath: 'c:/work/alpha/Main.kicad_pro',
@@ -378,7 +378,7 @@ describe('failed writes (§4.1, §9, §11.19)', () => {
   it('refuses an explicit selection the Session could not record, keeping the old project', async () => {
     const w = world({
       projects: ['/work/alpha/a.kicad_pro', '/work/alpha/b.kicad_pro'],
-      binding: { payload: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
+      binding: { selection: { projectPath: '/work/alpha/a.kicad_pro', selectedAt: NOW - 9 } },
       failAppend: true,
     })
     await expect(resolve(w, SESSION_A, '/work/alpha', '/work/alpha/b.kicad_pro'))

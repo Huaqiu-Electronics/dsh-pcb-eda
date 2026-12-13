@@ -96,9 +96,9 @@ export interface ProjectContextView {
   /**
    * Failures that did not stop the resolution.
    *
-   * The one that matters is a workspace preference write that failed after the
-   * Session event succeeded (§4.1): the Session binding stays authoritative and
-   * this list says the workspace default did not move.
+   * The one that matters is a workspace default write that failed after the
+   * Session binding was stored (§4.1): the binding stays authoritative and this
+   * list says the workspace default did not move.
    */
   readonly warnings?: readonly string[]
 }

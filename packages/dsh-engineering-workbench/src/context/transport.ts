@@ -68,9 +68,9 @@ export async function loadProjectContext(session: string, cwd?: string): Promise
 /**
  * Record an explicit selection of one discovered project.
  *
- * Resolves to the new context only after the Session event was appended: a panel
- * that showed the project before that would show a selection a restart forgets
- * (§4.1).
+ * Resolves to the new context only after the Host stored the Session binding: a
+ * panel that showed the project before that would show a selection a restart
+ * forgets (§4.1).
  */
 export async function selectProject(session: string, projectPath: string, cwd?: string): Promise<ProjectContextView> {
   return call('/select', {

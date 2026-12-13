@@ -52,31 +52,58 @@ The DSH registry already owns canonical workspace paths and session membership. 
 
 ### 2.2 Session project binding
 
-Persist the explicitly selected project as session-owned state.
-
-Use a production-supported DSH session event:
+Persist the explicitly selected project as session-owned state, in the
+workbench's **own** storage domain — never in the DSH Session log.
 
 ```ts
-interface SessionEventMap {
-  'engineering/project-selected': {
-    projectPath: string
-    projectPathRelativeToCwd?: string
-    selectedAt: number
-  }
+interface SessionProjectRecord {
+  sessionId: string                 // stored, not inferred from the key
+  projectPath: string
+  projectPathRelativeToCwd?: string
+  selectedAt: number
 }
 ```
 
 Requirements:
 
-- Declare the event in the appropriate merged `SessionEventMap`.
-- Include the event in the generated session persistence catalog.
-- Add runtime payload validation; TypeScript declarations alone do not validate persisted JSON.
-- Treat it as a log-only event. It must not create an assistant or user message.
-- Fold the latest valid event to obtain the current session project binding.
-- Do not use the experimental `appendPluginRecord()` API for this production package.
+- Store one record per Session in the package-owned domain (§2.3), table
+  `session`, keyed by a SHA-256 digest of the Session id (the per-record medium
+  turns keys into path segments; a client-supplied id is not path-safe).
+- Validate the record on read. A record that does not validate, or whose
+  `sessionId` disagrees with the Session being read, is treated as absent with a
+  logged warning — never applied to the wrong Session, and never fatal.
+- Keep the domain name (`engineering_project_context`) and the existing
+  `preference` table name frozen; the `session` table is additive.
 - Do not modify immutable `SessionHeader` fields.
+- Do not cache the binding in the client; a selection the Host did not store
+  must not be shown as durable.
 
-If the current package integration does not expose a supported way to append and read production session events, add the smallest required Host-side adapter. Do not simulate persistence with a client-side cache.
+#### Why the Session log is off limits (revised 2026-12-13)
+
+This section originally required a production DSH Session event
+(`engineering/project-selected`, declared in the harness `SessionEventMap`). That
+was wrong, and it broke real Sessions:
+
+- A Session log is read by whatever harness build the user runs, and its
+  `SessionEventMap` is fixed at release time. The desktop product consumes
+  *published* harness packages, so an event declared only in a local harness fork
+  never reaches it.
+- A build that meets an event type outside its own catalogue **refuses to
+  interpret the whole log** unless the record carries `ignorable: true`
+  ("contains event type … unknown to this harness and not marked ignorable;
+  refusing to interpret the log"). One business event therefore made the Session
+  permanently unopenable — the failure this revision fixes.
+- The production `Session.append()` cannot stamp `ignorable`; only the
+  experimental `appendPluginRecord()` can, and that API does not exist in the
+  released build. So a plugin has **no** supported way to persist a custom,
+  required Session event that survives across harness builds.
+- DSH must not carry engineering vocabulary at all: the Session log is the
+  harness's format, and a KiCad project choice is not part of it.
+
+Consequence: any log already carrying the old event is repaired by
+`scripts/repair-session-log.mjs`, which stamps those records `ignorable: true` so
+every build — one that knows the type and one that does not — reads the log
+again. New logs never contain the type.
 
 ### 2.3 Workspace last-active preference
 
@@ -117,7 +144,7 @@ Project resolution must distinguish restored sessions from newly created session
 
 Apply this precedence:
 
-1. Latest valid project binding from the session event log.
+1. Latest valid project binding stored for this Session (§2.2).
 2. Workspace last-active project preference, if no session binding exists and the project is discoverable in this workspace.
 3. Automatically select the only discovered project, if exactly one exists.
 4. Otherwise require explicit user selection.
@@ -210,7 +237,7 @@ When the user selects a project:
 1. Resolve the selected path against the discovered project list.
 2. Canonicalize the path.
 3. Validate that it is still a recognized KiCad project.
-4. Append the session project-selection event.
+4. Store the Session project binding (§2.2).
 5. Update the workspace preference, if a workspace ID is available.
 6. Update the in-memory selection.
 7. Reset project-dependent state that belongs to the previous project.
@@ -220,7 +247,7 @@ Do not update the in-memory UI as though the selection is durable before the req
 
 If persistence fails, report the error and retain the previous active project.
 
-For a workspace preference write failure after the session event has succeeded, keep the session binding authoritative and report the workspace preference failure separately. Do not roll back a valid session selection.
+For a workspace preference write failure after the Session binding was stored, keep the binding authoritative and report the workspace preference failure separately. Do not roll back a valid session selection.
 
 ### 4.2 Project-dependent state
 
@@ -428,12 +455,13 @@ The Host must validate the session/workspace relationship before accepting works
 
 ### 8.4 Host-side persistence
 
-Implement the storage domain and session event integration in the appropriate Host-side package.
+Implement the storage domain integration in the appropriate Host-side package.
 
 The Host owns:
 
 - Workspace ID resolution through DSH.
-- Session event reading and appending.
+- The package-owned domain: one record per Session and one per workspace.
+- Session binding reads and writes (never a Session-log event, §2.2).
 - Workspace preference reads and writes.
 - Runtime payload validation.
 - Canonical path validation.
@@ -464,15 +492,25 @@ Rules:
 5. A deleted workspace must not make its sessions or conversation history unreadable.
 6. Unknown or malformed persisted records must be ignored safely and reported through logging.
 
-Workspace preference writes should be serialized per workspace. Session event writes should use the existing session single-writer lifecycle.
+Both record kinds are written through one owner-side path and serialized per row
+(table + key), on top of the domain's own write chain.
 
 ---
 
 ## 10. Migration and compatibility
 
-This feature must not require rewriting existing session logs.
+The feature itself writes nothing into Session logs. One repair is nevertheless
+required, and only for logs that the abandoned design damaged:
 
-- Existing sessions without an engineering project-selection event use the normal resolution precedence.
+- A log written while the old `engineering/project-selected` event existed holds
+  records the released harness refuses to read. `scripts/repair-session-log.mjs`
+  stamps those records `ignorable: true` (nothing else changes: order, sequence
+  numbers, payloads, encoding and the header frame stay as they were). Run it once
+  per affected `sessions` root.
+- A repaired record is preserved by every build — one that knows the type reads
+  it, one that does not skips it — so the history comes back.
+- Sessions that never recorded a project selection need no repair at all.
+- Existing sessions without a stored binding use the normal resolution precedence.
 - First successful automatic or explicit selection establishes a session binding.
 - Existing `SessionHeader` records remain unchanged.
 - Existing DSH workspace records remain unchanged.
@@ -480,7 +518,9 @@ This feature must not require rewriting existing session logs.
 - Existing projects and artifacts remain readable.
 - Removing the engineering workbench must not prevent DSH from restoring the session or its unrelated history.
 
-If the event is added to the DSH fork's persistence catalog, follow its current format compatibility and migration rules. Do not assume that declaring a TypeScript event type alone makes old persisted formats compatible.
+Do not reintroduce an event type into a DSH persistence catalog. A catalogue is
+fixed per harness release, and an unknown required record makes old readers
+refuse the whole log (§2.2).
 
 ---
 
@@ -516,6 +556,8 @@ If the event is added to the DSH fork's persistence catalog, follow its current 
 20. Project switching must clear stale board, sheet, reference, and model state.
 21. Mechanical and order pages must remain usable without a KiCad project.
 22. Removing or disabling the engineering plugin must not corrupt or prevent restoration of unrelated DSH session history.
+23. A stored binding that does not validate, or that belongs to another Session, reads as no binding with a logged warning.
+24. A Session log repaired by `scripts/repair-session-log.mjs` keeps its records, its order, its encoding and its header frame, and no longer carries a required record any build must understand.
 
 ---
 

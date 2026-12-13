@@ -26,9 +26,9 @@
 import type {
   ProjectContextReason, ProjectContextSource, ProjectContextStatus, ProjectContextView, WorkspaceProjectRecord,
 } from './contract'
-import type { ProjectBinding, ProjectSelectedPayload } from './events'
+import type { ProjectBinding, ProjectSelection } from './binding'
 import { basenameOf, relativeTo, resolveInside, samePath } from './paths'
-import type { PreferenceWrite } from './preference'
+import type { StoreWrite } from './store'
 
 /** The fields of one discovered project this module reads. */
 export interface DiscoveredProject {
@@ -58,12 +58,12 @@ export interface ProjectContextDeps {
    * @param explicitProject - one project to confirm instead of walking.
    */
   discover(cwd: string, scope: string, explicitProject?: string): Promise<DiscoveryLike>
-  /** Fold the Session's latest valid binding. */
+  /** Read the Session's own stored binding. */
   readBinding(sessionId: string): Promise<ProjectBinding | undefined>
-  /** Append one selection; throws when the Session cannot record it. */
-  appendBinding(sessionId: string, payload: ProjectSelectedPayload): Promise<void>
+  /** Store one selection; throws when it cannot be persisted. */
+  appendBinding(sessionId: string, selection: ProjectSelection): Promise<void>
   readPreference(workspaceId: string | undefined): Promise<WorkspaceProjectRecord | undefined>
-  writePreference(record: WorkspaceProjectRecord): Promise<PreferenceWrite>
+  writePreference(record: WorkspaceProjectRecord): Promise<StoreWrite>
   log(message: string): void
 }
 
@@ -265,14 +265,14 @@ async function adopt(
   const view = ready(base, projects, project, source, options.recovered === true ? { recovered: true } : {})
   const warnings: string[] = []
   const relative = relativeTo(base.cwd, project.path)
-  const payload: ProjectSelectedPayload = {
+  const selection: ProjectSelection = {
     projectPath: project.path,
     ...(relative === undefined ? {} : { projectPathRelativeToCwd: relative }),
     selectedAt: deps.now(),
   }
 
   try {
-    await deps.appendBinding(base.sessionId, payload)
+    await deps.appendBinding(base.sessionId, selection)
   } catch (error) {
     const message = messageOf(error)
     if (options.strict) throw new ProjectContextError(`the project selection could not be recorded: ${message}`, 'not-persisted', 503)

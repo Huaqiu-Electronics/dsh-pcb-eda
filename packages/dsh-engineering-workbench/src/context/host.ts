@@ -3,9 +3,10 @@
  * a selection is written.
  *
  * The Host owns what the panel must not: which DSH workspace a Session belongs
- * to, whether a stored path is still a recognized project, the Session log
- * append, and the workspace preference record. The panel sends a Session id and
- * a clicked path; it never sends a workspace id and never writes state.
+ * to, whether a stored path is still a recognized project, and the durable
+ * records — one Session binding, one workspace default. The panel sends a
+ * Session id and a clicked path; it never sends a workspace id and never writes
+ * state.
  *
  * Workspace identity comes from `ctx.workspaceRegistry` — resolved by the
  * Session's own directory, never by a name or a raw path — and the discovery
@@ -14,9 +15,9 @@
  * @module
  */
 
-import { foldProjectBinding, sessionLogPort, type ProjectBinding, type ProjectSelectedPayload } from './events'
+import type { ProjectBinding, ProjectSelection } from './binding'
 import { normalizePath, samePath } from './paths'
-import { WorkspacePreferenceStore, type PreferenceWrite, type StorageFacility } from './preference'
+import { ProjectContextStore, type StorageFacility, type StoreWrite } from './store'
 import {
   ProjectContextError, resolveProjectContext, validationScope,
   type DiscoveryLike, type ProjectContextDeps,
@@ -32,11 +33,9 @@ export const PROJECT_CONTEXT_SELECT_ROUTE = `${PROJECT_CONTEXT_ROUTE}/select`
 /** Re-point the binding at a project the user locates on disk. */
 export const PROJECT_CONTEXT_LOCATE_ROUTE = `${PROJECT_CONTEXT_ROUTE}/locate`
 
-/** The subset of a DSH Session this module reads. */
+/** The subset of a DSH Session this module reads: its own workspace root. */
 interface SessionLike {
   readonly header?: { readonly cwd?: string }
-  append?: (type: string, data: unknown) => unknown
-  snapshotEvents?: () => readonly { type: string; seq: number; data?: unknown }[]
 }
 
 /** A structurally typed Cordis host context. */
@@ -115,22 +114,22 @@ export async function workspaceIdOf(ctx: HostContext, cwd: string): Promise<stri
 /**
  * The dependencies of one Host context.
  *
- * Built once per context: the preference store owns an open storage domain, and
- * a second `open` of the same domain name rejects with `already-open`. Callers
- * therefore share one resolver wiring for the plugin's lifetime.
+ * Built once per context: the project context store owns an open storage
+ * domain, and a second `open` of the same domain name rejects with
+ * `already-open`. Callers therefore share one resolver wiring for the plugin's
+ * lifetime.
  */
 export function contextDeps(ctx: HostContext): ProjectContextDeps {
   const existing = depsFor.get(ctx)
   if (existing !== undefined) return existing
-  const port = sessionLogPort(ctx as { get?: (name: string) => unknown })
-  const preferences = new WorkspacePreferenceStore(
+  const store = new ProjectContextStore(
     () => service<StorageFacility>(ctx, 'storageDomain'),
     message => log(ctx, message),
   )
-  // Open ahead of the first read: a restore should not answer "no default"
+  // Open ahead of the first read: a restore should not answer "no project"
   // merely because the domain was still loading.
-  void preferences.ready()
-  preferenceStoreFor.set(ctx, preferences)
+  void store.ready()
+  storeFor.set(ctx, store)
 
   const deps: ProjectContextDeps = {
     now: () => Date.now(),
@@ -142,21 +141,26 @@ export function contextDeps(ctx: HostContext): ProjectContextDeps {
       }
       return discovery.discover(cwd, explicitProject, scope)
     },
+    // Both reads await `ready()`: it is what makes the very first answer after a
+    // boot see the stored record, because the domain loads its rows on open and a
+    // half-open domain would silently answer "nothing remembered".
     async readBinding(sessionId) {
-      const events = await port.events(sessionId)
-      return events === undefined ? undefined : foldProjectBinding(events, message => log(ctx, message))
+      await store.ready()
+      return store.session(sessionId)
     },
-    async appendBinding(sessionId, payload) {
-      port.append(sessionId, payload)
+    async appendBinding(sessionId, selection) {
+      const written = await store.setSession(sessionId, selection)
+      if (written !== 'persisted') {
+        throw Object.assign(new Error('the project context store is unavailable in this Host'), {
+          code: 'storage-unavailable',
+        })
+      }
     },
-    // Awaiting `ready()` is what makes the very first read after a boot see the
-    // stored default: the domain loads its records on open, and reading a
-    // half-open domain would silently answer "no default".
     async readPreference(workspaceId) {
-      await preferences.ready()
-      return preferences.get(workspaceId)
+      await store.ready()
+      return store.workspace(workspaceId)
     },
-    writePreference: record => preferences.set(record),
+    writePreference: record => store.setWorkspace(record),
     log: message => log(ctx, message),
   }
   depsFor.set(ctx, deps)
@@ -167,12 +171,12 @@ export function contextDeps(ctx: HostContext): ProjectContextDeps {
 const depsFor = new WeakMap<object, ProjectContextDeps>()
 
 /** One store per Host context, so `close()` on unmount reaches the same one. */
-const preferenceStoreFor = new WeakMap<object, WorkspacePreferenceStore>()
+const storeFor = new WeakMap<object, ProjectContextStore>()
 
 /** Release the storage domain this context opened, if any. */
 export async function closeContext(ctx: object): Promise<void> {
-  const store = preferenceStoreFor.get(ctx)
-  preferenceStoreFor.delete(ctx)
+  const store = storeFor.get(ctx)
+  storeFor.delete(ctx)
   depsFor.delete(ctx)
   await store?.close()
 }
@@ -193,8 +197,8 @@ export async function readProjectContext(
 /**
  * Select one project explicitly.
  *
- * The Session event is written first and must succeed; the workspace default is
- * written second and a failure there is reported beside a still-valid Session
+ * The Session binding is written first and must succeed; the workspace default
+ * is written second and a failure there is reported beside a still-valid Session
  * binding (§4.1).
  */
 export async function selectProjectContext(
@@ -267,4 +271,4 @@ function requireSession(value: string | null | undefined): string {
   return sessionId
 }
 
-export type { ProjectBinding, ProjectSelectedPayload, PreferenceWrite, WorkspaceProjectRecord }
+export type { ProjectBinding, ProjectSelection, StoreWrite, WorkspaceProjectRecord }

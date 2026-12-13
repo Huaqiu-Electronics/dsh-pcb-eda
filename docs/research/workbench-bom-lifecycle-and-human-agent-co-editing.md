@@ -587,7 +587,7 @@ Minimum viable, in order of cost:
 | C. `ctx.storageDomain` domain, one record per project (**chosen**) | project key | record-level put; **open question** on durability semantics | domain `version` + `invalidRecords: 'backup-and-skip'` **[V]** | **chosen** |
 | D. hq-edge-style per-project SQLite | canonical path | transactions **[V]** | migration table **[V]** | correct but a second database, a second migration story, and a new dependency in a plugin — rejected for phase 1 |
 
-**Why C.** The facility already exists in this plugin: `WorkspacePreferenceStore` opens `engineering_project_context` with `layout:'per-record'`, `invalidRecords:'backup-and-skip'`, a zod `valueSchema`, and a per-key write chain (`context/preference.ts:59-79,175-194`). A BOM is exactly the same shape of data: one record per project, small, replaceable, and worse to lose than a preference but not worth a database. Reusing the facility means no new storage dependency, no new path convention, and the same degradation story (a Host without storage still allows an in-memory session-scoped BOM).
+**Why C.** The facility already exists in this plugin: `WorkspacePreferenceStore` (since renamed `ProjectContextStore` in `context/store.ts`) opens `engineering_project_context` with `layout:'per-record'`, `invalidRecords:'backup-and-skip'`, a zod `valueSchema`, and a per-key write chain. A BOM is exactly the same shape of data: one record per project, small, replaceable, and worse to lose than a preference but not worth a database. Reusing the facility means no new storage dependency, no new path convention, and the same degradation story (a Host without storage still allows an in-memory session-scoped BOM).
 
 ```ts
 // packages/dsh-engineering-workbench/src/bom/store.ts  (proposed)
@@ -618,7 +618,7 @@ export function projectKey(projectPath: string): string {
 ### 7.3 Durability rules
 
 1. **Write after every successful mutation**, not on a Save button. The current manual save (D5) is the single biggest source of lost work; a document this small has no reason to be dirty.
-2. **One write at a time per project.** Reuse the `pendingSaves` map pattern (`manufacturing-host.mjs:28,51,63`) and `WorkspacePreferenceStore.queues` (`preference.ts:92,180-193`): chain writes per key, never let a retry overtake the write it replaces.
+2. **One write at a time per project.** Reuse the `pendingSaves` map pattern (`manufacturing-host.mjs:28,51,63`) and the per-key write queue of `ProjectContextStore` (`context/store.ts`): chain writes per key, never let a retry overtake the write it replaces.
 3. **The write is a whole-document put** with `revision+1`. There is no partial update, therefore no torn document.
 4. **Interrupted write.** A record put is either the old record or the new one at the medium level **[?]** — must be confirmed against the storage backend. Until confirmed, the mitigation is a **shadow copy**: before putting revision *n*, write the previous revision under key `document:n-1`. Cost: one extra small put, bounded recovery.
 5. **Corruption.** If the record fails `bomDocumentSchema`, treat the project as having no BOM, log loudly, and import the legacy `hq-bom.json` if present. Never repair by guessing.
