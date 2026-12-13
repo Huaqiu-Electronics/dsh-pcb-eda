@@ -166,10 +166,22 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
     })
   } else {
     // 1. Browser login → `HUAQIU_API_KEY` (in memory).
-    ctx.effect(() => {
-      const bridge = new HuaqiuStandaloneCredentialBridge(service.auth, storeProvider, syncLog)
-      bridge.start()
-      return () => bridge.dispose()
+    //
+    //    Mounted under `inject(['credentials'])` rather than immediately: this
+    //    `apply()` runs as soon as `webServer` exists, while the credentials
+    //    provider — a `Service` whose async init reads `.credentials.yaml` — can
+    //    still be activating, and `ctx.get('credentials')` answers `undefined`
+    //    until its fiber is ACTIVE. After a DSH restart the bridge's initial
+    //    read is the ONLY chance to restore the mirror (the browser half just
+    //    reads `/session`; it never pushes again), so a mount that raced
+    //    activation left the operator signed in but every turn failing
+    //    `MISSING_CREDENTIAL` until the next manual login.
+    ctx.inject(['credentials'], (scoped) => {
+      scoped.effect(() => {
+        const bridge = new HuaqiuStandaloneCredentialBridge(service.auth, storeProvider, syncLog)
+        bridge.start()
+        return () => bridge.dispose()
+      })
     })
     // 2. `huaqiu` provider + default model, seeded from `HQ_AI_ENV`.
     //

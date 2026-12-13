@@ -4,13 +4,16 @@
  * Contract under test:
  *  - a credential that already exists at boot reaches `HUAQIU_API_KEY` without
  *    waiting for a new login (silent restore / pushed session);
+ *  - a bridge that starts before the credentials service is ACTIVE recovers on
+ *    its own — after a DSH restart the browser half never pushes again, so a
+ *    one-shot miss would leave the operator signed in but every turn failing
+ *    MISSING_CREDENTIAL;
+ *  - a rejected write is retried, and only a landed write counts as mirrored;
  *  - every push (login, refresh) mirrors the token in memory;
  *  - an unchanged token writes nothing (no store churn);
  *  - logout unsets the reference so the next request fails as
  *    MISSING_CREDENTIAL rather than silently reusing a dead token;
- *  - a credentials service that is not active yet does not crash the boot — the
- *    next push retries;
- *  - dispose() stops listening.
+ *  - dispose() stops listening and stops retrying.
  */
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -50,6 +53,11 @@ function fakeStore() {
 }
 
 const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn() } as unknown as SyncLogger
+
+/** A fresh logger, so an assertion cannot see another test's lines. */
+function ownLogger(): SyncLogger & { warn: ReturnType<typeof vi.fn> } {
+  return { debug: vi.fn(), info: vi.fn(), warn: vi.fn() } as unknown as SyncLogger & { warn: ReturnType<typeof vi.fn> }
+}
 
 async function flush(times = 4): Promise<void> {
   for (let i = 0; i < times; i += 1) await Promise.resolve()
@@ -98,23 +106,63 @@ describe('HuaqiuStandaloneCredentialBridge', () => {
     bridge.dispose()
   })
 
-  it('does not crash when the credentials service is not active yet', async () => {
-    const auth = fakeAuth({ id: 'u1', token: 'tok-1' })
-    const bridge = new HuaqiuStandaloneCredentialBridge(auth, () => null, logger)
+  it('restores the mirror after a restart when the credentials service appears late', async () => {
+    // The reported fault: `apply()` runs before the credentials provider is
+    // ACTIVE, nothing pushes the credential again after a restart, so the
+    // initial read was the only chance — and it used to be lost forever.
+    const auth = fakeAuth({ id: 'u1', token: 'tok-restored' })
+    let store: ReturnType<typeof fakeStore> | null = null
+    const bridge = new HuaqiuStandaloneCredentialBridge(auth, () => store, ownLogger(), {
+      delayMs: 2,
+      attempts: 50,
+    })
     bridge.start()
     await flush()
-    expect(logger.debug).toHaveBeenCalled()
-    // Once the service appears, the same bridge mirrors the next push.
-    const store = fakeStore()
-    const live = new HuaqiuStandaloneCredentialBridge(auth, () => store, logger)
-    auth.push('tok-2')
-    await flush()
-    expect(store.setVolatile).toHaveBeenCalledWith(HUAQIU_API_KEY_REF, 'tok-2')
+    expect(auth.getUserInfo).toHaveBeenCalled()
+
+    store = fakeStore()
+    await vi.waitFor(() => {
+      expect(store!.setVolatile).toHaveBeenCalledWith(HUAQIU_API_KEY_REF, 'tok-restored')
+    }, { timeout: 500, interval: 5 })
+    expect(store.set).not.toHaveBeenCalled()
     bridge.dispose()
-    live.dispose()
   })
 
-  it('stops listening after dispose()', async () => {
+  it('retries a rejected write and only then records the token as mirrored', async () => {
+    const log = ownLogger()
+    const store = fakeStore()
+    store.setVolatile = vi.fn()
+      .mockRejectedValueOnce(new Error('store locked'))
+      .mockResolvedValue(undefined)
+    const auth = fakeAuth({ id: 'u1', token: 'tok-1' })
+    const bridge = new HuaqiuStandaloneCredentialBridge(auth, () => store, log, { delayMs: 2, attempts: 5 })
+    bridge.start()
+    await vi.waitFor(() => {
+      expect(store.setVolatile).toHaveBeenCalledTimes(2)
+    }, { timeout: 500, interval: 5 })
+    expect(store.setVolatile).toHaveBeenLastCalledWith(HUAQIU_API_KEY_REF, 'tok-1')
+    expect(log.warn).toHaveBeenCalled()
+    // The token now counts as mirrored, so the same push is a no-op.
+    auth.push('tok-1')
+    await flush(8)
+    expect(store.setVolatile).toHaveBeenCalledTimes(2)
+    bridge.dispose()
+  })
+
+  it('gives up after its attempt budget instead of spinning forever', async () => {
+    const log = ownLogger()
+    const auth = fakeAuth({ id: 'u1', token: 'tok-1' })
+    const bridge = new HuaqiuStandaloneCredentialBridge(auth, () => null, log, { delayMs: 1, attempts: 2 })
+    bridge.start()
+    await vi.waitFor(() => {
+      expect(log.warn).toHaveBeenCalledWith(
+        'huaqiu api-key credential not mirrored: the credentials service stayed unavailable',
+      )
+    }, { timeout: 500, interval: 5 })
+    bridge.dispose()
+  })
+
+  it('stops listening and stops retrying after dispose()', async () => {
     const store = fakeStore()
     const auth = fakeAuth(null)
     const bridge = new HuaqiuStandaloneCredentialBridge(auth, () => store, logger)
@@ -124,5 +172,22 @@ describe('HuaqiuStandaloneCredentialBridge', () => {
     auth.push('tok-3')
     await flush()
     expect(store.setVolatile).not.toHaveBeenCalled()
+  })
+
+  it('stops the retry timer on dispose()', async () => {
+    const provider = vi.fn(() => null)
+    const auth = fakeAuth({ id: 'u1', token: 'tok-1' })
+    const bridge = new HuaqiuStandaloneCredentialBridge(auth, provider, ownLogger(), {
+      delayMs: 5,
+      attempts: 100,
+    })
+    bridge.start()
+    await vi.waitFor(() => { expect(provider.mock.calls.length).toBeGreaterThan(1) }, { interval: 2 })
+    bridge.dispose()
+    // Let an in-flight attempt observe `disposed` before the baseline is read.
+    await flush(8)
+    const settled = provider.mock.calls.length
+    await new Promise(resolve => setTimeout(resolve, 25))
+    expect(provider.mock.calls.length).toBe(settled)
   })
 })
