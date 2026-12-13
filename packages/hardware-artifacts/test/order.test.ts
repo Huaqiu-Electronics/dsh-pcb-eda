@@ -286,12 +286,11 @@ function serviceWithFakeCli(options: {
 /**
  * The assembly package the engineering workbench prepares from its BOM document.
  *
- * Two rows, matching what the fake exporter would have produced, because the
- * vendor form's line count has to keep coming out the same.
+ * Two rows in the workbench's own column set, which is what the vendor now takes:
+ * the uploaded bytes are the reviewed table, not a second export shaped by us.
  */
 const PREPARED = {
-  bomCsv: '\uFEFF序号,型号,规格参数,封装,品牌,位号,单机用量\n1,RC0603-10K,10k,0603,,R1,1\n2,RC0603-1K,1k,0603,,R2,1\n',
-  bomRows: [],
+  bomCsv: '\uFEFF"Ref","PN","Footprint","MPN","PurchasePN","ProcurementStatus"\r\n"R1","10k","0603","","RC0603-10K","Matched"\r\n"R2","1k","0603","","RC0603-1K","Matched"\r\n',
 }
 
 function project(): { board: string; schematic: string } {
@@ -415,6 +414,10 @@ describe('order submission', () => {
     for (const part of ['pcbFile', 'coordFile', 'bomFile']) {
       expect(request?.body).toContain(`name="${part}"`)
     }
+    // The BOM file in the body is the workbench table verbatim: our columns, not a
+    // vendor sheet this package reshaped on the way out.
+    expect(request?.body).toContain('"ProcurementStatus"')
+    expect(request?.body).not.toContain('单机用量')
     const parse = /name="reqParseVO"\r\n[^\r]*\r\n\r\n(.*)\r\n--/u.exec(request?.body ?? '')
     expect(parse).not.toBeNull()
     const form = JSON.parse(parse?.[1] ?? '{}') as { pcb_order?: { blayer?: string }, smt_order?: { number?: string } }

@@ -1,5 +1,5 @@
 /**
- * Order preparation: one BOM, one vendor payload, one snapshot.
+ * Order preparation: one BOM, one payload, one snapshot.
  *
  * Before this file there were two BOMs in the PCBA path — the Workbench's
  * `kicad-cli` export that a human had curated, and the export `fabricate()` ran on
@@ -8,11 +8,14 @@
  * producing the exact bytes to upload *from the persisted document*, keeping them
  * in an immutable snapshot, and letting submission send nothing but that snapshot.
  *
- * The CSV formatting itself is a local copy of the vendor contract on purpose: the
- * Workbench cannot depend on `@huaqiu/hardware-artifacts` (the dependency runs the
- * other way), and after this change the prepared snapshot — not the hardware
- * package — is what produces the uploaded bytes. The copy is marked so a vendor
- * contract change is applied in both places deliberately.
+ * The bytes are the **Workbench's own BOM table**, not the vendor's old assembly
+ * sheet: {@link orderBom} runs the same projection the panel renders (`toView`)
+ * through the same formatter its export button uses (`bomCsv`), so HQPCB receives
+ * exactly the rows and columns the person reviewed — the purchase part, the
+ * procurement status, the prices, and the rows nobody bought yet. The previous
+ * shape (序号/型号/规格参数/封装/品牌/位号/单机用量) re-derived its own rows, dropped
+ * the manufacturer and every procurement decision, and no longer matches what the
+ * vendor accepts.
  *
  * @module
  */
@@ -22,6 +25,8 @@ import type { OperationContext } from './operations'
 import type { BomDocument, BomComponent, ComponentId } from './model'
 import type { BomGroup } from './grouping'
 import { compareDesignators, hash64 } from './normalize'
+import { bomCsv } from '../bom-export'
+import { toView } from './view'
 
 /** A placed component's position, as the adapter read it from the board. */
 export interface BoardPosition {
@@ -32,45 +37,26 @@ export interface BoardPosition {
   side?: string
 }
 
-/** One line of the vendor BOM; the same shape `hardware-artifacts` already uses. */
-export interface OrderBomRow {
-  designators: string[]
-  mpn: string
-  description: string
-  footprint: string
-  quantity: number
-}
-
 /**
- * The vendor's assembly table.
+ * The Workbench BOM as the order payload.
  *
- * The column order is the vendor contract and is *copied verbatim* from
- * `packages/hardware-artifacts/src/order.ts:orderBomCsv()` — the same header, the
- * same BOM-less brand column, the same `单机用量` as the designator count. It is
- * duplicated rather than imported because the dependency would point the Workbench
- * at the hardware package for one string, and because the *new* path must be the
- * only producer: once a prepared snapshot exists, `hardware-artifacts` uploads
- * these bytes instead of formatting its own. A vendor contract change therefore has
- * to touch both call sites, which is the visibility we want for it.
+ * Two shared pieces, no local copy: `toView` is the projection the panel renders
+ * (so a row here is a row there), and `bomCsv` is the Workbench's canonical export
+ * — the `BOM_HEADERS` of the BOM contract, `ProcurementStatus` values, CRLF, BOM
+ * prefix. Every row of the table is carried, DNP and unbought ones included: the
+ * vendor matches or skips those lines itself, and the file has to stay identical
+ * to the table the person approved before the button was pressed.
  */
-export const VENDOR_BOM_HEADER = '序号,型号,规格参数,封装,品牌,位号,单机用量'
-
-function csvCell(value: string): string {
-  return /[",\r\n]/u.test(value) ? `"${value.replace(/"/gu, '""')}"` : value
-}
-
-/** Serialize rows into the vendor's exact bytes, BOM prefix included. */
-export function vendorBomCsv(rows: readonly OrderBomRow[]): string {
-  const body = rows.map((row, index) => [
-    String(index + 1),
-    csvCell(row.mpn),
-    csvCell(row.description),
-    csvCell(row.footprint),
-    '',
-    csvCell(row.designators.join(',')),
-    String(row.designators.length),
-  ].join(','))
-  return `\uFEFF${[VENDOR_BOM_HEADER, ...body].join('\n')}\n`
+export function orderBom(
+  document: BomDocument,
+  groups: readonly BomGroup[],
+  queriedAt: string,
+): { rows: number; csv: string } {
+  const view = toView(document, groups)
+  return {
+    rows: view.lines.length,
+    csv: bomCsv(view.lines, view.matches, view.quantity, queriedAt),
+  }
 }
 
 export interface PrepareOrderRequest {
@@ -95,9 +81,11 @@ export interface OrderSnapshot {
   designFingerprint?: string
   boardRevision?: string
   createdAt: string
-  bomRows: OrderBomRow[]
+  /** Table rows carried by {@link OrderSnapshot.bomCsv}, header excluded. */
+  rows: number
   positions: BoardPosition[]
-  vendorBomCsv: string
+  /** The exact bytes to upload: the Workbench BOM table, verbatim. */
+  bomCsv: string
   /** Kept so submission does not have to guess which board was prepared. */
   boardPath?: string
 }
@@ -131,41 +119,6 @@ function designatorsOfGroup(
     if (component !== undefined) designators.push(component.attributes.designator)
   }
   return designators.sort(compareDesignators)
-}
-
-/**
- * Build the vendor rows from the persisted document.
- *
- * `mpn` falls back to the design value exactly as the old path did, so a BOM with
- * no MPNs still produces the same file it always produced. The description column
- * carries the design value, and the manufacturer column stays empty — the vendor
- * contract has no manufacturer input and changing it is a contract change, not a
- * refactor.
- */
-export function buildOrderRows(document: BomDocument, groups: readonly BomGroup[]): OrderBomRow[] {
-  const byId = new Map(document.components.map(component => [component.componentId, component] as const))
-  const items = new Map(document.procurementItems.map(item => [item.procurementItemId, item] as const))
-  const rows: { first: string; row: OrderBomRow }[] = []
-  for (const group of groups) {
-    if (group.dnp) continue
-    const designators = designatorsOfGroup(group, byId)
-    if (designators.length === 0) continue
-    const purchase = items.get(group.procurementItemId)?.purchase ?? null
-    const mpn = purchase?.mpn !== undefined && purchase.mpn !== '' ? purchase.mpn : (group.mpn ?? group.value)
-    rows.push({
-      first: designators[0] ?? '',
-      row: {
-        designators,
-        mpn,
-        description: group.value,
-        footprint: group.footprint,
-        quantity: designators.length,
-      },
-    })
-  }
-  return rows
-    .sort((a, b) => compareDesignators(a.first, b.first))
-    .map(entry => entry.row)
 }
 
 /**
@@ -235,7 +188,7 @@ export function createSnapshot(args: {
   createId: () => string
   boardPath?: string
 }): OrderSnapshot {
-  const rows = buildOrderRows(args.document, args.groups)
+  const payload = orderBom(args.document, args.groups, args.now)
   const positions = [...args.positions].sort((a, b) => compareDesignators(a.designator, b.designator))
   return {
     snapshotId: `s_${args.createId()}`,
@@ -250,9 +203,9 @@ export function createSnapshot(args: {
       : { boardRevision: hash64(positions.map(position =>
         `${position.designator}|${String(position.x)}|${String(position.y)}|${String(position.rotation)}|${position.side ?? ''}`).join(';')) }),
     createdAt: args.now,
-    bomRows: rows,
+    rows: payload.rows,
     positions,
-    vendorBomCsv: vendorBomCsv(rows),
+    bomCsv: payload.csv,
     ...(args.boardPath === undefined ? {} : { boardPath: args.boardPath }),
   }
 }

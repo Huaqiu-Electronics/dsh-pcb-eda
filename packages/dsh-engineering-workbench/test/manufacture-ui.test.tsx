@@ -85,7 +85,7 @@ function fakeHost(initial:BomDocument, gate?:{search?:()=>Promise<void>}){
       case 'prepare-order':
         // No purchase selection is not a blocker: the vendor portal matches or
         // skips those lines, which is the whole point of the panel not refusing.
-        return Response.json({snapshot:{snapshotId:'s_1',projectId:'p',documentRevision:document.revision,assemblyQty:document.assemblyQty,createdAt:NOW,bomRows:[],positions:[],vendorBomCsv:'x'}})
+        return Response.json({snapshot:{snapshotId:'s_1',projectId:'p',documentRevision:document.revision,assemblyQty:document.assemblyQty,createdAt:NOW,rows:0,positions:[],bomCsv:'x'}})
       case 'submit-order':
         return Response.json({orderUrl:'https://order.example/smt/1',status:'ready',message:'Prepared',snapshotId:'s_1'})
       default:

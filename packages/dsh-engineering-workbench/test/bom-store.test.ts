@@ -5,6 +5,7 @@ import type { BomActor } from '../src/bom/model'
 import type { BoardPosition, OrderSnapshot } from '../src/bom/order'
 import { OrderBlockedError } from '../src/bom/order'
 import type { ExtractResult } from '../src/bom/reconcile'
+import { BOM_HEADERS } from '../src/bom-contract'
 
 const NOW = '2026-12-01T00:00:00Z'
 const PROJECT = { projectId: 'p1', projectPath: '/lab/board/main.kicad_pro' }
@@ -61,6 +62,18 @@ const positions: BoardPosition[] = [
   { designator: 'R2', x: 3, y: 4, rotation: 90 },
 ]
 const deps = { positions: async () => positions, board: '/lab/board/main.kicad_pcb' }
+
+/** Read an exported BOM back into header-keyed records. Every cell is quoted. */
+function parseCsv(csv: string): Record<string, string>[] {
+  const lines = csv.replace(/^\uFEFF/u, '').trimEnd().split('\r\n')
+  const cells = (line: string): string[] =>
+    (line.match(/"(?:[^"]|"")*"/gu) ?? []).map(cell => cell.slice(1, -1).replaceAll('""', '"'))
+  const headers = cells(lines[0] ?? '')
+  return lines.slice(1).map(line => {
+    const values = cells(line)
+    return Object.fromEntries(headers.map((header, index) => [header, values[index] ?? '']))
+  })
+}
 
 describe('the BOM store', () => {
   it('survives a restart and keeps per-project documents apart', async () => {
@@ -161,8 +174,11 @@ describe('order preparation', () => {
     // The vendor portal matches or skips unmapped lines, so the Workbench must not
     // refuse an order the user already decided to place.
     const snapshot = await store.prepareOrder(PROJECT, {}, deps)
-    expect(snapshot.bomRows.map(row => [row.designators.join(','), row.mpn]))
-      .toEqual([['R1', '10k'], ['R2', '22k']])
+    const rows = parseCsv(snapshot.bomCsv)
+    expect(Object.keys(rows[0] ?? {})).toEqual([...BOM_HEADERS])
+    expect(rows.map(row => [row.Ref, row.PN, row.ProcurementStatus]))
+      .toEqual(expect.arrayContaining([['R1', '10k', 'Unquoted'], ['R2', '22k', 'Unquoted']]))
+    expect(rows).toHaveLength(2)
     expect(snapshot.positions).toHaveLength(2)
   })
 
@@ -199,7 +215,7 @@ describe('order preparation', () => {
     expect(document.components.filter(component => component.archived === true)).toEqual([])
   })
 
-  it('builds the vendor CSV from confirmed purchases, at the assembly quantity, without DNP parts', async () => {
+  it('sends the Workbench BOM table itself, DNP rows included', async () => {
     const { store } = await prepared([
       { designator: 'R1', value: '10k' },
       { designator: 'R2', value: '10k' },
@@ -210,13 +226,22 @@ describe('order preparation', () => {
 
     expect(snapshot.assemblyQty).toBe(3)
     expect(snapshot.documentRevision).toBe((await store.read(PROJECT)).revision)
-    expect(snapshot.vendorBomCsv.startsWith('\uFEFF序号,型号,规格参数,封装,品牌,位号,单机用量')).toBe(true)
-    // One line for the two identical resistors, with the confirmed part number.
-    expect(snapshot.bomRows).toHaveLength(1)
-    expect(snapshot.bomRows[0]?.designators).toEqual(['R1', 'R2'])
-    expect(snapshot.bomRows[0]?.mpn).toBe('RC0603-10K')
-    expect(snapshot.vendorBomCsv).toContain('RC0603-10K')
-    expect(snapshot.vendorBomCsv).not.toContain('LED')
+    // The payload is the panel's own table: the contract's headers, one row per BOM
+    // row, nothing re-derived and nothing dropped.
+    const rows = parseCsv(snapshot.bomCsv)
+    expect(Object.keys(rows[0] ?? {})).toEqual([...BOM_HEADERS])
+    // Two rows, as the table shows them: the pair of identical resistors on one line.
+    expect(rows).toHaveLength(2)
+    expect(snapshot.rows).toBe(2)
+    const resistors = rows.find(row => row.Ref === 'R1, R2')
+    // The bought resistor carries the purchase, at the build quantity.
+    expect([resistors?.PurchasePN, resistors?.Manufacturer, resistors?.RequiredQty, resistors?.ProcurementStatus])
+      .toEqual(['RC0603-10K', 'Yageo', '6', 'Matched'])
+    // The DNP part stays in the file as an unquoted row, marked not assembled: the
+    // vendor skips it, and the uploaded table still matches what was reviewed.
+    const unplaced = rows.find(row => row.Ref === 'D1')
+    expect([unplaced?.PN, unplaced?.ProcurementStatus]).toEqual(['LED', 'Unquoted'])
+    expect(unplaced?.SearchNotes).not.toBe('')
     expect(snapshot.positions).toHaveLength(2)
   })
 
@@ -245,6 +270,6 @@ describe('order preparation', () => {
 
     await expect(store.verifySnapshot(PROJECT, snapshot.snapshotId)).rejects.toThrow(/Prepare the order again/u)
     // The snapshot itself is untouched: submission sends exactly what was prepared.
-    expect(store.snapshot(snapshot.snapshotId)?.vendorBomCsv).toBe(snapshot.vendorBomCsv)
+    expect(store.snapshot(snapshot.snapshotId)?.bomCsv).toBe(snapshot.bomCsv)
   })
 })

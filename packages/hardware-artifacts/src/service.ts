@@ -301,24 +301,18 @@ export interface OrderConfigInfo {
 }
 
 /**
- * A BOM prepared elsewhere (the engineering Workbench), in vendor form.
+ * A BOM prepared elsewhere: the engineering Workbench's own table, verbatim.
  *
- * `bomCsv` is the exact payload: it is uploaded as-is. `bomRows` is optional and
- * only used for counting, so a caller that has the rows does not have to make the
- * service parse its own CSV back.
+ * `bomCsv` is the exact payload — the workbench's BOM contract columns, in the
+ * workbench's order — and it is uploaded as-is. This package neither reshapes nor
+ * re-exports it: the vendor now accepts that table, so anything generated here
+ * would be a second BOM nobody reviewed.
  */
 export interface PreparedAssembly {
   readonly bomCsv: string
-  readonly bomRows?: readonly {
-    readonly designators: readonly string[]
-    readonly mpn: string
-    readonly description: string
-    readonly footprint: string
-    readonly quantity: number
-  }[]
 }
 
-/** Data rows of a vendor BOM CSV, for the summary shown beside the upload. */
+/** Data rows of the uploaded BOM, for the summary shown beside the upload. */
 function countCsvRows(text: string): number {
   return text.split(/\r?\n/u).filter(line => line.trim() !== '').length - 1
 }
@@ -1757,7 +1751,7 @@ export class HardwareArtifactService {
         let bomLineCount: number
         if (request.assembly !== undefined) {
           bomText = request.assembly.bomCsv
-          bomLineCount = request.assembly.bomRows?.length ?? countCsvRows(bomText)
+          bomLineCount = countCsvRows(bomText)
         } else {
           const bom = await this.exportBom({
             artifactPath: schematicPath as string,

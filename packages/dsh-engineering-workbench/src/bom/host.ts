@@ -332,9 +332,10 @@ export async function bomSubmitOrder(
     boardPath,
     ...(project.schematic === undefined ? {} : { schematicPath: project.schematic.path }),
     quantity: snapshot.assemblyQty,
-    // The prepared bytes, not a fresh export: this is the payload the human (or the
-    // agent) reviewed, verbatim.
-    assembly: { bomCsv: snapshot.vendorBomCsv, bomRows: snapshot.bomRows },
+    // The prepared bytes, not a fresh export: this is the BOM table the human (or
+    // the agent) reviewed, in the Workbench's own column set — what HQPCB accepts
+    // from us now. `hardware-artifacts` uploads it verbatim and counts its rows.
+    assembly: { bomCsv: snapshot.bomCsv },
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
   store.forgetSnapshot(options.snapshotId)
@@ -650,7 +651,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_prepare_order',
-    description: 'Validate the BOM and freeze an immutable PCBA order snapshot from the persisted purchasing decisions. Missing purchase selections do not block: the vendor portal matches or skips those lines, so the snapshot carries the design value instead. Returns blockers only for parts with no board position, or the snapshot id and vendor BOM. Pass the snapshot id to bom_submit_order.',
+    description: 'Validate the BOM and freeze an immutable PCBA order snapshot from the persisted purchasing decisions. Missing purchase selections do not block: the vendor portal matches or skips those lines, so the snapshot carries the row as the BOM shows it. Returns blockers only for parts with no board position, or the snapshot id and the Workbench BOM CSV that will be uploaded. Pass the snapshot id to bom_submit_order.',
     parameters: { type: 'object', additionalProperties: false, properties: {
       assemblyQty: { type: 'number', description: 'Build quantity; sets the BOM assembly quantity.' },
       board: { type: 'string', description: 'Board path, when the project has several.' },
@@ -671,9 +672,9 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
           snapshotId: result.snapshot.snapshotId,
           documentRevision: result.snapshot.documentRevision,
           assemblyQty: result.snapshot.assemblyQty,
-          rows: result.snapshot.bomRows.length,
+          rows: result.snapshot.rows,
           positions: result.snapshot.positions.length,
-          vendorBomCsv: result.snapshot.vendorBomCsv,
+          bomCsv: result.snapshot.bomCsv,
         }
       } catch (error) {
         if (error instanceof OrderBlockedError) {

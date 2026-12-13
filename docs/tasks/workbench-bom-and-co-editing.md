@@ -538,11 +538,12 @@ export interface OrderSnapshot {
   boardRevision?: string;
   createdAt: string;
 
-  bomRows: OrderBomRow[];
+  // Table rows carried by `bomCsv`, header excluded.
+  rows: number;
   positions: BoardPosition[];
 
-  // Exact vendor payload, or its exact serialized source data.
-  vendorBomCsv: string;
+  // Exact upload payload: the Workbench BOM table, verbatim.
+  bomCsv: string;
 }
 ```
 
@@ -554,7 +555,7 @@ export interface OrderSnapshot {
 4. Exclude DNP components from procurement quantities.
 5. Reuse the recorded purchase where there is one, and fall back to the design value where there is not.
 6. Obtain board positions from the adapter.
-7. Build the vendor BOM using the persisted purchasing decisions.
+7. Serialize the Workbench BOM table from the persisted purchasing decisions — the same projection the panel renders (`toView`) through the same formatter its export button uses (`bomCsv`), so the uploaded columns are the BOM contract's headers and every row of the table is carried, DNP rows included.
 8. Persist or retain the immutable snapshot for submission.
 
 Procurement never blocks preparation. A line with no purchase selection, or one whose selection predates a design change, is still ordered: the vendor portal matches it against its own catalogue or the line is skipped there, and refusing in the Workbench only strands an order the user already decided to place. The only blockers are the ones the vendor cannot work around — a part with no position on the board, or a board with no positions at all — reported by designator.
@@ -567,8 +568,9 @@ If the board or positions have changed since the cached position data was produc
 
 It must:
 
-- Submit the exact vendor payload contained in the snapshot.
+- Submit the exact BOM bytes contained in the snapshot.
 - Avoid re-exporting a new BOM from `kicad-cli`.
+- Avoid reshaping the payload into a second, vendor-specific column set: HQPCB now accepts the Workbench BOM table as it is.
 - Avoid changing the snapshot after it has been submitted.
 - Return the existing order result.
 
@@ -585,7 +587,7 @@ Refactor the current `hardware-artifacts` order flow rather than building a seco
 - Keep existing PCB/PCBA packaging and upload logic.
 - Replace the independent `exportBom()` call used for PCBA procurement with the prepared Workbench BOM.
 - Continue using the existing position-export mechanism where appropriate.
-- Keep the existing vendor CSV field order and formatting unless a confirmed vendor contract change is required.
+- Upload the Workbench BOM table unchanged. The old 7-column vendor sheet (`序号,型号,规格参数,封装,品牌,位号,单机用量`) is retired: it re-derived its own rows, dropped the manufacturer and every procurement decision, and the vendor no longer wants it.
 - Route every PCBA order — the Workbench order UI, the hardware-engineering order panel, and the agent — through the same prepared-snapshot submission.
 
 Do not change the separate KiCad-native quote/order path unless it is actually used by the Workbench PCBA flow being replaced.
@@ -713,7 +715,7 @@ Prioritize real hardware-engineering behavior over framework-level tests.
 - Unconfirmed or missing purchases do **not** block order preparation; they are visible in the grid and left to the vendor portal to match or skip.
 - The agent can resolve the missing purchase decisions and prepare again.
 - A placed component with no position on the board is reported by designator and blocks preparation.
-- The generated vendor CSV contains the selected Huaqiu purchase information.
+- The generated order BOM is the Workbench table itself: the BOM contract's columns, every row of the table (DNP rows marked `Unquoted` with a not-assembled note), and the selected Huaqiu purchase in `PurchasePN`/`Manufacturer`/`HQPN`.
 - Changing the BOM after preparation requires a new snapshot.
 - Submission sends the exact prepared snapshot and does not export another BOM.
 
