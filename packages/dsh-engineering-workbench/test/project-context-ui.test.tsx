@@ -168,6 +168,7 @@ it('filters projects as you type in the header and opens the highlighted one', a
   expect(screen.getByRole('button',{name:'打开'})).toBeTruthy()
 
   fireEvent.mouseDown(within(list).getByRole('option'))
+  fireEvent.click(within(list).getByRole('option'))
   // `alpha` is already on screen, so wait for the bound path to change rather
   // than for a file element to appear.
   await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
@@ -175,6 +176,62 @@ it('filters projects as you type in the header and opens the highlighted one', a
   // 打开之后过滤文本清空，字段回到“显示当前工程 / 刷新”。
   expect((screen.getByLabelText('当前工程') as HTMLInputElement).value).toBe('')
   expect(await screen.findByRole('button',{name:'刷新'})).toBeTruthy()
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+it('lists the workspace projects on focus alone, before anything is typed', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/alpha/a.kicad_pcb'))
+  expect(screen.queryByRole('listbox')).toBeNull()
+
+  fireEvent.focus(field)
+  const list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  // 空值不是“没有可选项”，而是“把工作区里的工程都摆出来”。
+  expect(within(list).getAllByRole('option').map(option=>option.textContent))
+    .toEqual(['alpha/lab/alpha/alpha.kicad_pro','beta/lab/beta/beta.kicad_pro'])
+  expect(field.getAttribute('aria-expanded')).toBe('true')
+})
+
+it('opens the option the press lands on even when the press drops the input focus first', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  const list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  const option = within(list).getAllByRole('option')[1]!
+
+  // Windows 上点击的顺序可能是“先失焦，再 click”：列表不能因为失焦就整个消失，
+  // 否则 click 落在空处，回车却仍然能用——这正是报告的缺陷。
+  fireEvent.mouseDown(option)
+  fireEvent.blur(field,{ relatedTarget: document.body })
+  fireEvent.click(option)
+
+  await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
+  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+it('dismisses the completion list when the press lands outside the field', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  vi.mocked(selectProject).mockClear()
+  fireEvent.focus(await screen.findByLabelText('当前工程'))
+  expect(await screen.findByRole('listbox',{name:'匹配的工程'})).toBeTruthy()
+
+  fireEvent(document.body,new Event('pointerdown',{ bubbles:true }))
+  expect(screen.queryByRole('listbox')).toBeNull()
+  expect(selectProject).not.toHaveBeenCalled()
 })
 
 it('opens the whole project list in a spotlight dialog from the down arrow', async () => {

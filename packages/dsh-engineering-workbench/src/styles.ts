@@ -11,7 +11,11 @@ export const styles = `
 .ew button,.ew select,.ew input:not([type=checkbox]){background:var(--dsw-alias-bg-layer-1,#faf8f1);border:1px solid var(--dsw-alias-border-l2,#abbcac);border-radius:4px;padding:4px 8px}
 .ew button{cursor:pointer}.ew button:disabled{opacity:.45;cursor:default}.ew :focus-visible{outline:2px solid #bf845d;outline-offset:1px}
 .ew-head,.ew-tools,.ew-files,.ew-inspect header,.ew-manufacture header,.ew-manufacture footer{display:flex;align-items:center;gap:8px;padding:8px 12px;flex-wrap:wrap}
-.ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none;position:relative;z-index:5}
+/* The header owns the project completion list, which hangs down over the pane
+   below it. It therefore has to outrank every layer the canvas floats on top of
+   itself, or the list is painted under them: home button 10, drawer 20, overlap
+   candidates 25, side-panel ball 80. Keep this number above all of those. */
+.ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none;position:relative;z-index:90}
 .ew-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}.ew-head select,.ew-head button{background:#204d40;border-color:#739181;color:#fff5e2}.ew-head select{max-width:48%}
 .ew-head [data-state=missing],.ew-head [data-state=moved]{color:#ffd9a8}
 .ew-head .ew-project{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;max-width:none;overflow:visible;white-space:normal}
@@ -37,7 +41,7 @@ export const styles = `
 .ew .ew-head .ew-project-more:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
 .ew-project-menu{
   position:absolute;inset-block-start:calc(100% + 2px);inset-inline-start:0;min-width:100%;width:max-content;
-  max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:8;
+  max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:20;
   margin:0;padding:3px;list-style:none;border:1px solid #abbcac;border-radius:6px;
   background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
   box-shadow:0 12px 32px rgb(15 26 22 / .28);
