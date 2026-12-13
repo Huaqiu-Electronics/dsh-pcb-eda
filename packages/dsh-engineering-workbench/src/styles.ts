@@ -56,11 +56,16 @@ export const styles = `
   margin:0;padding:3px;list-style:none;border:1px solid #abbcac;border-radius:6px;
   background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
   box-shadow:0 12px 32px rgb(15 26 22 / .28);-webkit-app-region:no-drag;
+  /* Everything here has to be restated: the list is portalled out of the panel,
+     so it no longer inherits the panel's 13px and would show the page's default
+     16px — every option bigger than the same option in the spotlight dialog. The
+     metrics below are the spotlight's, so a project reads the same in both. */
+  box-sizing:border-box;font-size:13px;line-height:1.5;
 }
 /* Not scoped to the header any more: the list lives in a portal outside it. */
-.ew-project-menu li{display:flex;align-items:baseline;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap}
+.ew-project-menu li{display:flex;align-items:baseline;gap:8px;padding:5px 8px;border-radius:4px;cursor:pointer;white-space:nowrap}
 .ew-project-menu li>strong{flex:none}
-.ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#506357;font-size:12px}
+.ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#5d7367;font-size:12px}
 .ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
 .ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
 .ew-spotlight{
