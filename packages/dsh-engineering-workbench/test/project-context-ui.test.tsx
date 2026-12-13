@@ -302,10 +302,11 @@ it('picks an option even when the panel sits behind a shadow boundary', async ()
   // 按下本身不是“点在字段外面”，列表要活着等到 click。
   fireEvent(option,new Event('pointerdown',{ bubbles:true, composed:true }))
   expect(inside.queryByRole('listbox')).not.toBeNull()
+  expect(selectProject).not.toHaveBeenCalled()
   fireEvent.mouseDown(option)
   fireEvent.click(option)
 
-  // 一次物理按下只开一次工程：pointerdown / mousedown / click 三者去重。
+  // 只有 click 是选择：按下不选，一次物理按下仍然只开一次工程。
   await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(1))
   expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
 })
@@ -328,6 +329,62 @@ it('picks an option when the platform only delivers the click', async () => {
 
   await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(1))
   expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+})
+
+/**
+ * 选项按下时不改动焦点，输入框因此一直持有焦点：`focus` 不会再来一次，
+ * 只靠 `focus` 开列表的字段在选过一次之后就再也打不开，只能靠输入才会响应。
+ * 打开必须挂在按下本身上，选择也不能被上一次的记忆挡住——否则“再选同一个工程”
+ * 是一次没有任何请求、也没有任何提示的空点击。
+ */
+it('reopens the list on a press and selects the same project twice', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockClear()
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  let list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  fireEvent.click(within(list).getAllByRole('option')[1]!)
+  await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(1))
+  expect(screen.queryByRole('listbox')).toBeNull()
+
+  // 没有 focus 事件，没有输入：这一下按下自己就是“打开”。
+  fireEvent(field,new Event('pointerdown',{ bubbles:true }))
+  list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  fireEvent.click(within(list).getAllByRole('option')[1]!)
+
+  await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(2))
+  expect(selectProject).toHaveBeenLastCalledWith('s',beta.path,'/lab')
+  expect(screen.queryByRole('listbox')).toBeNull()
+})
+
+/**
+ * 压在表头上方的面板（ECAD 舞台、宿主表面、抽屉）在表头的堆叠上下文之外，
+ * 菜单只要还是表头的后代，就会被它整个盖住：菜单打开了、看起来也对，
+ * 可落在选项上的按下其实落在压层上——按下判成“点在字段外面”，列表被收起，
+ * 后面那个 click 什么也没碰到，于是没有任何请求。菜单必须挂在表头之外。
+ */
+it('keeps the list out of the header and un-dismissed when the press is on it', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  const list = await screen.findByRole('listbox',{name:'匹配的工程'})
+  // 不在字段里，也不在表头的堆叠上下文里。
+  expect(list.parentNode).toBe(document.body)
+  expect(field.parentElement!.contains(list)).toBe(false)
+
+  // 菜单已经不在字段里了，“点在字段里”的判定必须把菜单本身也算进去，
+  // 否则按下菜单就被当成“点了外面”，列表在 click 之前就没了。
+  fireEvent(list,new Event('pointerdown',{ bubbles:true }))
+  expect(screen.queryByRole('listbox')).not.toBeNull()
 })
 
 it('shows the list as a popover in the top layer, placed from the field', async () => {

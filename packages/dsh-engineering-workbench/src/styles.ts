@@ -39,25 +39,30 @@ export const styles = `
   border-radius:0 4px 4px 0;background:transparent;color:inherit;font-size:10px;line-height:1;
 }
 .ew .ew-head .ew-project-more:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
-/* The list is a native popover: painted from the top layer, so no pane the header
-   floats over can cover it. That also means it starts from the UA rule that pins
-   all four sides, so every side it does not use goes back to auto. The no-drag
-   line keeps the desktop shell's window-drag rectangles from swallowing presses:
+/* The list is mounted in its own portal at the root of the document, not inside
+   the header: a pane painted above the header is *outside* the header's stacking
+   context, so a list nested in the header can be buried under it no matter what
+   z-index it asks for. Its fixed coordinates come from the field's own rectangle
+   (see place() in ProjectSwitcher), so the sides it does not use go back to auto.
+   The z-index is the high end of the range on purpose: the list must outrank
+   every chrome layer a panel can hold, and it is transient. The no-drag line
+   keeps the desktop shell's window-drag rectangles from swallowing presses:
    those only re-enable button, input and friends, and an option is neither. */
 .ew-project-menu{
-  position:absolute;inset-block-start:calc(100% + 2px);inset-inline-start:0;
+  position:fixed;inset-block-start:0;inset-inline-start:0;
   inset-block-end:auto;inset-inline-end:auto;
-  min-width:100%;width:max-content;
-  max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:20;
+  min-width:0;width:max-content;
+  max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:2147483000;
   margin:0;padding:3px;list-style:none;border:1px solid #abbcac;border-radius:6px;
   background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
   box-shadow:0 12px 32px rgb(15 26 22 / .28);-webkit-app-region:no-drag;
 }
-.ew-head .ew-project-menu li{display:flex;align-items:baseline;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap}
-.ew-head .ew-project-menu li>strong{flex:none}
-.ew-head .ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#506357;font-size:12px}
-.ew-head .ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
-.ew-head .ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
+/* Not scoped to the header any more: the list lives in a portal outside it. */
+.ew-project-menu li{display:flex;align-items:baseline;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap}
+.ew-project-menu li>strong{flex:none}
+.ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#506357;font-size:12px}
+.ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
+.ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
 .ew-spotlight{
   width:min(560px,calc(100vw - 24px));margin:11vh auto auto;padding:10px 0 0;overflow:hidden;
   border:1px solid rgb(0 0 0 / .18);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#faf8f1);
