@@ -39,12 +39,19 @@ export const styles = `
   border-radius:0 4px 4px 0;background:transparent;color:inherit;font-size:10px;line-height:1;
 }
 .ew .ew-head .ew-project-more:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+/* The list is a native popover: painted from the top layer, so no pane the header
+   floats over can cover it. That also means it starts from the UA rule that pins
+   all four sides, so every side it does not use goes back to auto. The no-drag
+   line keeps the desktop shell's window-drag rectangles from swallowing presses:
+   those only re-enable button, input and friends, and an option is neither. */
 .ew-project-menu{
-  position:absolute;inset-block-start:calc(100% + 2px);inset-inline-start:0;min-width:100%;width:max-content;
+  position:absolute;inset-block-start:calc(100% + 2px);inset-inline-start:0;
+  inset-block-end:auto;inset-inline-end:auto;
+  min-width:100%;width:max-content;
   max-width:min(34em,calc(100vw - 24px));max-height:min(16em,42vh);overflow:auto;z-index:20;
   margin:0;padding:3px;list-style:none;border:1px solid #abbcac;border-radius:6px;
   background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);
-  box-shadow:0 12px 32px rgb(15 26 22 / .28);
+  box-shadow:0 12px 32px rgb(15 26 22 / .28);-webkit-app-region:no-drag;
 }
 .ew-head .ew-project-menu li{display:flex;align-items:baseline;gap:6px;padding:3px 6px;border-radius:4px;cursor:pointer;white-space:nowrap}
 .ew-head .ew-project-menu li>strong{flex:none}

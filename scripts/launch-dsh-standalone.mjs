@@ -9,7 +9,8 @@
  * reload the page, done.
  *
  * What it does:
- *   1. Builds the product packages (their `lib/` is what DSH loads).
+ *   1. Builds the product packages and the client-half packages linked into the
+ *      profile (their `lib/` is what DSH loads).
  *   2. Resets the profile to the two official bundles plus
  *      `@huaqiu/hardware-engineering`, dropping every other `@huaqiu/*`
  *      dependency a previous `launch-dsh` run installed. Those child bundles
@@ -218,9 +219,12 @@ function build() {
     run('pnpm', ['-r', '--workspace-concurrency=4', 'build'])
     return
   }
-  // Product packages only: everything else already ships a built lib/, and the
-  // three below are the ones this loop actually edits.
-  const filters = PRODUCT_PACKAGES.flatMap(name => ['--filter', `./packages/${name}`])
+  // Product packages, plus the client-half packages pinned into the profile. A
+  // link is not a build: those are resolved from this checkout, so skipping them
+  // leaves the panel running whatever the last manual build left behind while
+  // every other package is current — the code you edit then "does nothing".
+  const built = [...new Set([...PRODUCT_PACKAGES, ...PRODUCT_PLUGIN_LINKS])]
+  const filters = built.flatMap(name => ['--filter', `./packages/${name}`])
   run('pnpm', [...filters, 'build'])
 }
 

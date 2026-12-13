@@ -32,6 +32,10 @@ it('keeps the header above every layer the pane floats over its canvas', () => {
   }
 })
 
-it('keeps the completion list above the rest of the header it is drawn in', () => {
-  expect(zIndexOf(styles, '.ew-project-menu')).toBeGreaterThan(0)
+it('keeps the completion list out of the desktop window drag rectangles', () => {
+  // 壳层只给 button / input 这类控件重新打开指针事件，`[role=option]` 不在其列；
+  // 没有这一行，落在菜单上的按下会被窗口拖拽吃掉。
+  const rule = /(?:^|\n)\.ew-project-menu\s*\{([^}]*)\}/
+  const body = rule.exec(styles)?.[1] ?? ''
+  expect(body).toContain('-webkit-app-region:no-drag')
 })

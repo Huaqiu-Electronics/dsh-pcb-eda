@@ -46,6 +46,9 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
   const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLUListElement>(null)
+  /** The option this press already opened, so the events behind it are no-ops. */
+  const pressed = useRef<string | undefined>(undefined)
 
   const matches = projectMatches(projects, query)
   const opening = query.trim() !== ''
@@ -71,19 +74,78 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
     onPick(project.path)
   }
 
+  /**
+   * A press is the choice.
+   *
+   * Pointer, mouse and click all arrive for one physical press, and no platform
+   * sends all three, so the first event that carries a choice takes it and the
+   * rest are refused — otherwise a press that only sends `click` (Windows eats
+   * the press that activates the window) finds the list gone and does nothing.
+   */
+  const press = (project: HardwareProjectInfo, event?: { preventDefault: () => void }) => {
+    // Keep the caret in the input: a press is a choice, not a focus change.
+    event?.preventDefault()
+    if (pressed.current === project.path) return
+    pick(project)
+    pressed.current = project.path
+  }
+
   // Dismissal is a press anywhere outside the field, which is what `blur` was
   // standing in for and could not tell apart from a press on an option.
+  //
+  // The test is `composedPath`, not `contains`: a wrapper that mounts this panel
+  // in its own shadow root retargets `event.target` at document level to the
+  // shadow host, and `contains` then answers "outside" for a press that is on an
+  // option — the list closes on the press and the click behind it hits nothing.
   useEffect(() => {
     if (!open) return
     const dismiss = (event: Event) => {
       const root = field.current
-      if (root !== null && event.target instanceof Node && root.contains(event.target)) return
+      if (root !== null && event.composedPath().includes(root)) return
       setOpen(false)
       setMoved(false)
     }
     document.addEventListener('pointerdown', dismiss, true)
     return () => document.removeEventListener('pointerdown', dismiss, true)
   }, [open])
+
+  // The list is a native popover, so it is painted and hit-tested from the top
+  // layer instead of from inside the header's stacking context. Without that, a
+  // pane drawn above the header — the ECAD stage, a host surface, anything the
+  // panel floats over — takes the press meant for an option: the menu opens,
+  // looks right, and every click on it hits the pane behind it instead.
+  // Environments without the popover API keep the plain absolutely-positioned
+  // list, which is what the tests run against.
+  useEffect(() => {
+    const list = menu.current
+    if (list === null) return
+    // The attribute is what opts the element into the popover UA styles; the same
+    // element then goes to the top layer through the imperative API.
+    list.setAttribute('popover', 'manual')
+    const layer = list as HTMLUListElement & { showPopover?: () => void; hidePopover?: () => void }
+    if (typeof layer.showPopover !== 'function') return
+    try { layer.showPopover() } catch { /* already showing */ }
+
+    // In the top layer the containing block is the viewport, so the CSS anchors
+    // (percentages of the field) no longer mean anything: the list is placed from
+    // the field's own rectangle and follows it while the panel scrolls or resizes.
+    const place = () => {
+      const anchor = field.current
+      if (anchor === null) return
+      const rect = anchor.getBoundingClientRect()
+      list.style.insetInlineStart = `${rect.left}px`
+      list.style.insetBlockStart = `${rect.bottom + 2}px`
+      list.style.minWidth = `${rect.width}px`
+    }
+    place()
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    return () => {
+      window.removeEventListener('resize', place)
+      window.removeEventListener('scroll', place, true)
+      try { layer.hidePopover?.() } catch { /* already hidden */ }
+    }
+  }, [listed])
 
   return <span className="ew-project">
     <span className="ew-project-field" ref={field}>
@@ -102,18 +164,20 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
         disabled={busy}
         // Focusing the empty field opens the whole list: what projects the
         // workspace holds is the first thing a person wants to see there.
-        onFocus={() => setOpen(true)}
+        onFocus={() => { pressed.current = undefined; setOpen(true) }}
         onBlur={event => {
           // Only a step onto another focusable control closes the list here. A
           // press on an option reports no target (or the body) because the option
           // is not focusable, and that press still has to reach the option.
           const next = event.relatedTarget
           if (next === null || next === document.body) return
-          if (next instanceof Node && field.current?.contains(next) === true) return
+          const root = field.current
+          if (root !== null && typeof (next as Node).nodeType === 'number' && root.contains(next as Node)) return
           close()
         }}
         onChange={event => {
           setQuery(event.target.value)
+          pressed.current = undefined
           setOpen(true)
           setMoved(false)
           setCursor(0)
@@ -143,7 +207,8 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
       />
       <button type="button" className="ew-project-more" aria-label={t('workbench.showAllProjects')}
         aria-haspopup="dialog" disabled={busy} onClick={() => { close(); setSpotlight(true) }}>▾</button>
-      {listed && <ul className="ew-project-menu" id={listId} role="listbox" aria-label={t('workbench.matchingProjects')}
+      {listed && <ul ref={menu} className="ew-project-menu" id={listId} role="listbox"
+        aria-label={t('workbench.matchingProjects')}
         // Reaching for an option with the pointer points the highlight at it, so
         // what a press would open is visible before the press.
         onMouseLeave={() => setCursor(0)}>
@@ -153,10 +218,9 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
           aria-selected={project === highlighted}
           title={project.path}
           onMouseEnter={() => setCursor(matches.indexOf(project))}
-          // Keep the caret in the input: a press is a choice, not a focus change.
-          onMouseDown={event => { event.preventDefault() }}
-          // The choice itself is the `click`, the one event every pointer sends.
-          onClick={() => pick(project)}
+          onPointerDown={event => { if (event.button === 0) press(project, event) }}
+          onMouseDown={event => { if (event.button === 0) press(project, event) }}
+          onClick={() => press(project)}
         >
           <strong>{project.name}</strong>
           <span>{project.path}</span>

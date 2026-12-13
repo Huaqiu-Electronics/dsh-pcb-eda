@@ -272,3 +272,87 @@ it('dismisses the spotlight when the click lands outside it', async () => {
   fireEvent.click(dialog)
   expect(screen.queryByRole('dialog')).toBeNull()
 })
+
+/**
+ * 面板外面再包一层 shadow root（宿主或别的封装都可能这么做）时，document 层上的
+ * `event.target` 会被重定向成 shadow host：用 `contains` 判断“这次按下在不在字段里”
+ * 会对落在选项上的按下答“不在”，列表在 click 之前就被收起来，点击于是完全没有反应。
+ * 判定必须走 `composedPath()`。
+ */
+it('picks an option even when the panel sits behind a shadow boundary', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockClear()
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const shadow = host.attachShadow({ mode:'open' })
+  const mount = document.createElement('div')
+  shadow.append(mount)
+  render(panel({ project:alpha.path }), { container:mount })
+  const inside = within(shadow as unknown as HTMLElement)
+  const field = await inside.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  const list = await inside.findByRole('listbox',{ name:'匹配的工程' })
+  const option = within(list).getAllByRole('option')[1]!
+
+  // 按下本身不是“点在字段外面”，列表要活着等到 click。
+  fireEvent(option,new Event('pointerdown',{ bubbles:true, composed:true }))
+  expect(inside.queryByRole('listbox')).not.toBeNull()
+  fireEvent.mouseDown(option)
+  fireEvent.click(option)
+
+  // 一次物理按下只开一次工程：pointerdown / mousedown / click 三者去重。
+  await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(1))
+  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+})
+
+it('picks an option when the platform only delivers the click', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(selectProject).mockClear()
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  const list = await screen.findByRole('listbox',{ name:'匹配的工程' })
+
+  // Windows 上激活窗口的那次按下会被系统吃掉，只剩 click。
+  fireEvent.click(within(list).getAllByRole('option')[1]!)
+
+  await waitFor(()=>expect(selectProject).toHaveBeenCalledTimes(1))
+  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
+})
+
+it('shows the list as a popover in the top layer, placed from the field', async () => {
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  const show = vi.fn()
+  const hide = vi.fn()
+  const proto = HTMLElement.prototype as unknown as { showPopover?: () => void; hidePopover?: () => void }
+  proto.showPopover = show
+  proto.hidePopover = hide
+  try {
+    render(panel({ project:alpha.path }))
+    fireEvent.focus(await screen.findByLabelText('当前工程'))
+    const list = await screen.findByRole('listbox',{ name:'匹配的工程' })
+    // 顶层的显示与命中测试：菜单不再和面板里的任何层比 z-index。
+    expect(list.getAttribute('popover')).toBe('manual')
+    await waitFor(()=>expect(show).toHaveBeenCalledTimes(1))
+    // 顶层里包含块是视口，所以位置必须由字段的矩形给出，而不是 CSS 百分比。
+    expect(list.style.insetBlockStart).toMatch(/^-?\d+(\.\d+)?px$/)
+    expect(list.style.insetInlineStart).toMatch(/^-?\d+(\.\d+)?px$/)
+    cleanup()
+    expect(hide).toHaveBeenCalled()
+  } finally {
+    proto.showPopover = undefined
+    proto.hidePopover = undefined
+  }
+})

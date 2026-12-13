@@ -25,7 +25,7 @@ fixture that belongs to release verification.
 ## One command
 
 ```bash
-pnpm launch-dsh:standalone             # build the 3 product packages, reset the profile, boot
+pnpm launch-dsh:standalone             # build the product packages + the linked client half, boot
 pnpm launch-dsh:standalone --no-build  # boot the current lib/ (host-only edits, docs, tests)
 pnpm launch-dsh:standalone --all       # rebuild every workspace package
 pnpm launch-dsh:standalone --no-install  # skip the profile pnpm install (links already correct)
@@ -33,9 +33,11 @@ pnpm launch-dsh:standalone --no-install  # skip the profile pnpm install (links 
 
 What the launcher does, in order:
 
-1. Builds `hardware-artifacts`, `dsh-hardware-ui`, `dsh-plugin-market`,
-   `hardware-engineering` — the packages this loop actually edits. Everything
-   else already ships a built `lib/`; `--all` is for the rare cross-workspace change.
+1. Builds `hardware-artifacts`, `dsh-hardware-ui`, `hardware-engineering` — and
+   `dsh-engineering-workbench`, whose client half is `link:`ed into the profile. A
+   link is not a build: without that last one the panel keeps serving whatever the
+   last manual build left in `lib/` while every other package is current, so edits
+   to the panel appear to do nothing. `--all` is for the rare cross-workspace change.
 2. Rewrites `$DSH_HOME/profiles/web/package.json` so `bundles` is exactly
    `dsh-base`, `dsh-web-app`, `@huaqiu/hardware-engineering`, and **deletes** every
    other `@huaqiu/*` dependency. This is what makes the loop idempotent: a previous
