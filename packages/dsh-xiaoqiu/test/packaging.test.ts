@@ -37,8 +37,35 @@ describe('packaging identity', () => {
 
   it('leaves the portrait for the build to inline', () => {
     // A client module cannot fetch an asset from the install directory, so the
-    // single placeholder is the only way the image reaches the browser.
+    // placeholder is the only way the image reaches the browser.
     expect(read('src/client.js')).toContain('__XIAOQIU_PORTRAIT__')
+  })
+
+  it('inlines every portrait, not just the first', () => {
+    // The section draws the portrait twice (header and wake-button icon). A
+    // string `replace` handles one, so the second stayed a literal placeholder
+    // and the button rendered a broken image.
+    const src = read('src/client.js')
+    const uses = src.match(/__XIAOQIU_PORTRAIT__/g)?.length ?? 0
+    expect(uses).toBeGreaterThan(1)
+    const build = read('build.mjs')
+    expect(build).toContain('client.split(PLACEHOLDER).join(')
+    expect(build).not.toMatch(/client\.replace\(\s*['"]__XIAOQIU_PORTRAIT__/)
+    // A survived placeholder is an error, not a warning.
+    expect(build).toContain('survived rendering')
+  })
+
+  it('remembers a hidden pet across host restarts', () => {
+    // Hiding writes the choice beside the saved position; the next start reads it
+    // back instead of opening the window, and a wake deletes it. `Run(window)`
+    // shows unconditionally, so the window must no longer be handed to it.
+    const pet = read('src/DesktopPet.cs')
+    expect(pet).toContain('hidden.txt')
+    expect(pet).toContain('hidden = HiddenOnDisk()')
+    expect(pet).toContain('SetHidden(true)')
+    expect(pet).toContain('SetHidden(false)')
+    expect(pet).toContain('EnsureHandle')
+    expect(pet).not.toMatch(/app\.Run\(\s*new DesktopPet/)
   })
 
   it('compiles the sources it ships and embeds the atlas it declares', () => {

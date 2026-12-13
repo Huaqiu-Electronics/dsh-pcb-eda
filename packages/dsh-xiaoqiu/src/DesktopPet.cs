@@ -34,11 +34,11 @@ internal sealed class DesktopPet : Window {
     private readonly BitmapSource[,] frames = new BitmapSource[15, 12];
     private readonly DispatcherTimer timer = new DispatcherTimer();
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private readonly string positionPath;
+    private readonly string positionPath, hiddenPath;
     private IntPtr handle;
     private string activity = "idle", gesture = "";
     private long gestureUntil, lastInteraction;
-    private bool pressing, dragging, doubleClick, sleeping, closing, dark;
+    private bool pressing, dragging, doubleClick, sleeping, closing, dark, hidden;
     private Pixel anchor, origin;
     private int lastRow = -1, lastFrame = -1;
 
@@ -46,12 +46,19 @@ internal sealed class DesktopPet : Window {
     private static int Main(string[] args) {
         if (args.Length != 1 || !Path.IsPathRooted(args[0])) return 2;
         var app = new Application();
-        app.Run(new DesktopPet(args[0]));
+        var pet = new DesktopPet(args[0]);
+        // The window is opened by `Start`, not by `Run`: `Run(window)` shows it
+        // unconditionally, which is exactly how a hidden pet came back on every
+        // restart of the Desktop Host.
+        pet.Start();
+        app.Run();
         return 0;
     }
 
     private DesktopPet(string directory) {
         positionPath = Path.Combine(directory, "position.txt");
+        hiddenPath = Path.Combine(directory, "hidden.txt");
+        hidden = HiddenOnDisk();
         Title = "小秋 · 华秋 DSH 桌面伙伴";
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.NoResize;
         AllowsTransparency = true; Background = Brushes.Transparent;
@@ -76,6 +83,7 @@ internal sealed class DesktopPet : Window {
         hide.Click += delegate {
             ContextMenu.IsOpen = false;
             if (pressing) FinishDrag();
+            SetHidden(true);
             timer.Stop();
             Hide();
         };
@@ -109,13 +117,25 @@ internal sealed class DesktopPet : Window {
         KeyDown += Keys;
     }
 
+    // Runs before the dispatcher loop, so the window can stay unshown: hiding is a
+    // choice the user made, and the Host restarting is no reason to overrule it.
+    // The handle is still created here — `EnsureHandle` builds the HWND without
+    // making it appear — so the saved position is applied before the first frame
+    // and a display change while hidden still has a rectangle to work with.
+    private void Start() {
+        new WindowInteropHelper(this).EnsureHandle();
+        if (hidden) Hide();
+        timer.Interval = TimeSpan.FromMilliseconds(80);
+        timer.Tick += delegate { Refresh(); };
+        SystemEvents.DisplaySettingsChanged += DisplaysChanged;
+        var reader = new Thread(ReadHost) { IsBackground = true }; reader.Start();
+        if (!hidden) Show();
+    }
+
     private void FirstLoad(object sender, RoutedEventArgs args) {
         Loaded -= FirstLoad;
         RestorePosition(); Refresh();
-        timer.Interval = TimeSpan.FromMilliseconds(80);
-        timer.Tick += delegate { Refresh(); }; timer.Start();
-        SystemEvents.DisplaySettingsChanged += DisplaysChanged;
-        var reader = new Thread(ReadHost) { IsBackground = true }; reader.Start();
+        timer.Start();
     }
 
     private void ReadHost() {
@@ -126,11 +146,12 @@ internal sealed class DesktopPet : Window {
                 Dispatcher.BeginInvoke(new Action(delegate { Receive(command); }));
             }
         } catch (IOException) { /* Closing the Host releases the input pipe. */ }
-        Dispatcher.BeginInvoke(new Action(Close));
+        Dispatcher.BeginInvoke(new Action(delegate { Application.Current.Shutdown(); }));
     }
 
     private void Receive(string command) {
         if (command == "wake") {
+            SetHidden(false);
             if (!IsVisible) Show();
             if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
             React("wake", 1400); Refresh(); timer.Start();
@@ -212,9 +233,27 @@ internal sealed class DesktopPet : Window {
         } catch (IOException) {} catch (UnauthorizedAccessException) {}
         finally { try { File.Delete(temp); } catch (IOException) {} catch (UnauthorizedAccessException) {} }
     }
+
+    // Visibility survives the session the same way the position does. The file
+    // records only the hidden choice, so an install that never hid the pet keeps
+    // opening visible, and deleting it is the whole "show again" operation.
+    private bool HiddenOnDisk() {
+        try { return File.Exists(hiddenPath); }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+    private void SetHidden(bool value) {
+        hidden = value;
+        try {
+            if (value) {
+                Directory.CreateDirectory(Path.GetDirectoryName(hiddenPath));
+                File.WriteAllText(hiddenPath, "hidden");
+            } else if (File.Exists(hiddenPath)) File.Delete(hiddenPath);
+        } catch (IOException) {} catch (UnauthorizedAccessException) {}
+    }
     private void DisplaysChanged(object sender, EventArgs args) {
         Dispatcher.BeginInvoke(new Action(delegate {
-            if (closing || pressing) return;
+            if (closing || pressing || handle == IntPtr.Zero) return;
             var rect = WindowBounds(); Fit(rect, Screen.FromRectangle(rect)); SavePosition();
         }));
     }

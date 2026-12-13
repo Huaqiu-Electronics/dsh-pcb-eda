@@ -10,6 +10,8 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 import psutil
 from PIL import ImageGrab
 from playwright.sync_api import sync_playwright
@@ -49,6 +51,12 @@ def cat_window(parent):
         return True
     u.EnumWindows(callback_type(visit), 0)
     return matches[0] if matches else None
+
+
+def cat_process(parent):
+    """The window process the Host started, whether or not it shows a window."""
+    return next((p for p in psutil.Process(parent).children(recursive=True)
+                 if p.name().lower() == "xiaoqiu.exe"), None)
 
 
 def box(hwnd):
@@ -94,6 +102,16 @@ def has_surface(hwnd, color):
     # Capture only the small native window and keep the image in memory.
     pixels = ImageGrab.grab(bbox=box(hwnd), all_screens=True).convert("RGB")
     return sum(n for n, c in (pixels.getcolors(pixels.width*pixels.height) or []) if c == color) > 35
+
+
+def wake(endpoint):
+    """Ask the Host to wake the pet; it answers 503 until the window process is up."""
+    request = urllib.request.Request(endpoint, data=b"", method="POST", headers={"X-Huaqiu-Xiaoqiu":"wake"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
 
 
 def open_pet_settings(page):
@@ -161,6 +179,8 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
     (profile / "package.json").write_text(json.dumps({"name":"dsh-profile-web", "private":True, "dsh":{"profile":{"bundles":bundles}}}))
     env = dict(os.environ, DSH_HOME=tmp, HQ_EDGE_HOME=str(home / "data"), DSH_AGENTS_HOME=str(home / "agents"),
                ELECTRON_RUN_AS_NODE="1", DSH_TELEMETRY_DISABLED="1")
+    path = home / "data/plugin-data/dsh-xiaoqiu/position.txt"
+    hidden = home / "data/plugin-data/dsh-xiaoqiu/hidden.txt"
     for attempt in range(2):
         proc = subprocess.Popen(["node",str(root/"dsh-pcb-eda/.smoke/bom_desktop_host.cjs"),str(product/(product.name+".exe")),
                                  str(product/"resources/app.asar/dsh"),str(profile)], cwd=tmp, env=env,
@@ -171,10 +191,21 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
             threading.Thread(target=lambda:ready.put(proc.stdout.readline().strip()), daemon=True).start()
             url = ready.get(timeout=40)
             assert url.startswith("http://127.0.0.1:")
-            hwnd = until(lambda:cat_window(proc.pid))
             if attempt == 1:
-                until(lambda: box(hwnd)[:2] == saved)
+                # The previous run ended hidden. A restarted shell must start the
+                # window process and still leave it closed, then honour a wake at
+                # the position the drag saved before the restart.
+                until(lambda:cat_process(proc.pid))
+                time.sleep(3)
+                assert hidden.exists() and cat_window(proc.pid) is None, "a hidden pet reappeared after restarting"
+                endpoint = url.split("/?")[0].rstrip("/") + "/api/v1/xiaoqiu/activity"
+                until(lambda:wake(endpoint) == 204)
+                hwnd = until(lambda:cat_window(proc.pid))
+                until(lambda:box(hwnd)[:2] == saved)
+                until(lambda:not hidden.exists())
+                print("PASS a hidden pet stays hidden across a restart and wakes at the saved position.", flush=True)
                 continue
+            hwnd = until(lambda:cat_window(proc.pid))
             with sync_playwright() as p:
                 browser = p.chromium.launch(channel="chrome",headless=True,timeout=15000)
                 page = browser.new_page(locale="zh-CN", color_scheme="light")
@@ -195,7 +226,6 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                     until(lambda: has_surface(hwnd,bg))
                 assert page.locator("hq-floating-pet").count() == 0
                 saved = desktop_drag(hwnd)
-                path = home / "data/plugin-data/dsh-xiaoqiu/position.txt"
                 until(lambda:path.exists() and path.read_text() == "%d,%d" % saved)
                 for _ in range(2):
                     hide_from_menu(hwnd)
@@ -210,6 +240,10 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                         trigger.click(timeout=4000)
                     until(lambda:u.IsWindowVisible(hwnd) and box(hwnd)[:2] == saved)
                     assert cat_window(proc.pid) == hwnd
+                # End this run hidden: the second pass restarts the shell and must
+                # not bring the pet back on its own.
+                hide_from_menu(hwnd)
+                until(lambda:hidden.exists())
                 print("PASS repeated native hide, hidden session updates and settings wake at the saved position.", flush=True)
                 browser.close()
         finally:

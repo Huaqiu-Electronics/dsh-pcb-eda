@@ -29,14 +29,14 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 | 按住并拖动 | 可拖到另一台显示器。松开后保存位置，下次启动时恢复。 |
 | 右键 →「回到主屏」 | 回到主屏工作区右下角，并保存新位置。 |
 | 空闲时右键 →「让小秋打个盹」 | 小秋开始打盹，再次右键可选「叫醒小秋」。 |
-| 右键 →「隐藏小秋」 | 本次运行中保持隐藏，任务状态变化时也不会弹出。 |
+| 右键 →「隐藏小秋」 | 本次运行中保持隐藏，任务状态变化时也不会弹出。选择会记在插件数据目录里，重启 DSH 后小秋仍然是隐藏的。 |
 | 在设置页「小秋」行点击「唤醒小秋」 | 小秋在原处挥爪，显示「我在这儿！」。 |
 
 小秋窗口获得焦点后，也可用键盘操作：方向键每次移动 12 像素，`Home` 回到主屏，空格或回车摸头。
 
 小秋会跟随**当前会话**切换动作：任务运行时捧起电路板，等待交互时举爪并显示「这一步等你确认」，本轮结束时短暂显示「这一轮结束啦」。空闲时，它会看向附近的指针、眨眼和摆尾。指针移开且空闲一分钟后，它会自行打盹。提示气泡和右键菜单跟随 DSH 的深浅主题，关闭 Windows 动画效果后，各状态以静态姿势显示。
 
-位置默认保存在 `~/.hq-edge/plugin-data/dsh-xiaoqiu/position.txt`。若将 `HQ_EDGE_HOME` 设为绝对路径，位置文件就保存在该目录下的 `plugin-data/dsh-xiaoqiu/` 中。
+位置默认保存在 `~/.hq-edge/plugin-data/dsh-xiaoqiu/position.txt`，隐藏的选择记在同一目录的 `hidden.txt` 里（该文件存在即表示隐藏，点击「唤醒小秋」会删掉它）。若将 `HQ_EDGE_HOME` 设为绝对路径，这两个文件就保存在该目录下的 `plugin-data/dsh-xiaoqiu/` 中。
 
 ## 窗口程序从哪来
 
@@ -57,7 +57,7 @@ $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Plat
 | 产物 | 来源 | 构建方式 |
 | --- | --- | --- |
 | `lib/host.mjs` | `src/host.mjs` | 原样复制 |
-| `lib/client.js` | `src/client.js` | 把 `__XIAOQIU_PORTRAIT__` 换成设置页头像的 data URL |
+| `lib/client.js` | `src/client.js` | 把每一处 `__XIAOQIU_PORTRAIT__` 换成设置页头像的 data URL |
 | `lib/Xiaoqiu.exe` | `src/DesktopPet.cs` | 用 Windows 自带的 .NET Framework 4 C# 编译器编译 |
 
 在 Windows 上（Node.js + .NET Framework 4 即可，不需要 SDK、NuGet 或 MSBuild）：
@@ -94,4 +94,4 @@ python -m pip install playwright Pillow psutil
 python test/desktop_smoke.py
 ```
 
-测试覆盖插件包启动、主题切换、透明区域的鼠标穿透、拖动与重启后的位置恢复、隐藏与设置页唤醒，以及宿主退出时关闭小秋。
+测试覆盖插件包启动、主题切换、透明区域的鼠标穿透、拖动与重启后的位置恢复、隐藏状态的持久化、设置页唤醒，以及宿主退出时关闭小秋。

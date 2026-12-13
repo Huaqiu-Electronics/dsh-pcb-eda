@@ -40,13 +40,18 @@ await copyFile(join(src, 'host.mjs'), join(lib, 'host.mjs'))
 // directory, so the image has to be part of the script.
 const client = await readFile(join(src, 'client.js'), 'utf8')
 const portrait = await readFile(join(src, 'launcher.png'))
-if (!client.includes('__XIAOQIU_PORTRAIT__')) {
-  throw new Error('src/client.js no longer carries the __XIAOQIU_PORTRAIT__ placeholder')
+const PLACEHOLDER = '__XIAOQIU_PORTRAIT__'
+if (!client.includes(PLACEHOLDER)) {
+  throw new Error(`src/client.js no longer carries the ${PLACEHOLDER} placeholder`)
 }
-await writeFile(
-  join(lib, 'client.js'),
-  client.replace('__XIAOQIU_PORTRAIT__', `data:image/png;base64,${portrait.toString('base64')}`),
-)
+// Every use is inlined, not just the first: the settings section shows the
+// portrait twice (the header, and the icon inside the wake button), and a
+// string `replace` leaves the second one rendering a broken image.
+const rendered = client.split(PLACEHOLDER).join(`data:image/png;base64,${portrait.toString('base64')}`)
+if (rendered.includes(PLACEHOLDER)) {
+  throw new Error('a portrait placeholder survived rendering')
+}
+await writeFile(join(lib, 'client.js'), rendered)
 
 // ── Desktop window ─────────────────────────────────────────────────────────
 // `csc.exe` from .NET Framework 4 is the only compiler this needs; it is part
