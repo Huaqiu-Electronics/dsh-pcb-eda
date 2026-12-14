@@ -69,7 +69,7 @@ MRD 回答谁需要、为何值得做；PRD 定义整机结果、验收及已有
 标准模式默认使用：
 
 ```text
-doc/
+docs/
 ├─ 01-MRD.md                 市场/立项依据、场景、成功目标与范围
 ├─ 02-hardware-PRD.md        整机/板级需求分配、接口边界、验收方法
 └─ 03-design-brief.md        整机方案与单板实施方案，或多板方案索引
@@ -79,7 +79,7 @@ doc/
 
 保留 `03-design-brief.md` 文件名以兼容旧项目，标题与内容改为“硬件方案设计”。更新旧文件时保留仍有效的详细约束，并标注阶段归属，不擅自删除工程输入。
 
-精简模式默认生成 `doc/project-brief.md`，以章节承载完整需求和实施方案；不以“简报”为由省略选型或电路。多板项目在 MRD 中识别已知产品组成，在 PRD 中分配整机/单板要求，在方案中明确每种 PCB 的稳定编号、数量、边界和互连，并逐板展开。通常增加 `doc/boards/B01-名称.md` 等单板文件和 `doc/interfaces/board-interconnects.md`；用户只要一个文件时改为独立板级章节和公共互连表。详见 [多 PCB 指南](references/multi-board-guide.md)。
+精简模式默认生成 `docs/project-brief.md`，以章节承载完整需求和实施方案；不以“简报”为由省略选型或电路。多板项目在 MRD 中识别已知产品组成，在 PRD 中分配整机/单板要求，在方案中明确每种 PCB 的稳定编号、数量、边界和互连，并逐板展开。通常增加 `docs/boards/B01-名称.md` 等单板文件和 `docs/interfaces/board-interconnects.md`；用户只要一个文件时改为独立板级章节和公共互连表。详见 [多 PCB 指南](references/multi-board-guide.md)。
 
 非市场驱动项目不要求单独 MRD；用户仅请求一份文件时只交付该文件，把前提、板级分解、风险和待办内嵌。
 
