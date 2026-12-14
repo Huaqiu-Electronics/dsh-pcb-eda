@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -86,11 +87,15 @@ export async function exportNativeNetlist(
     }
     signal.throwIfAborted()
     const artifact = await publish(netlistFile, contents)
+    const reviewInput = await publish('review-input.json', JSON.stringify({
+      schematicPath: schematic, sourceHashes: source.sourceHashes,
+      netlistSha256: createHash('sha256').update(contents).digest('hex'),
+    }))
     return {
       ok: true,
       schematicPath: schematic,
       ...source,
-      files: { netlist: artifact },
+      files: { netlist: artifact, reviewInput },
     }
   } finally {
     await rm(temporary, { recursive: true, force: true })

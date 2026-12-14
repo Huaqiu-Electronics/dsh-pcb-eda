@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { createCircuitRulesTool } from './circuit-rules.js'
 import { createDatasheetLookupTool } from './datasheet/lookup.js'
+import { createPublishReviewTool } from './publish-review.js'
 import { exportNativeNetlist, message, type Runtime } from './runner.js'
 import { json, output, publisher, workspace, type ErcContext } from './tool-context.js'
 
@@ -66,6 +67,7 @@ export function createTools(ctx: ErcContext, runtime: Runtime) {
     exportNetlist,
     createCircuitRulesTool(ctx, runtime),
     createDatasheetLookupTool(ctx, runtime),
+    createPublishReviewTool(ctx, runtime),
   ]
 }
 

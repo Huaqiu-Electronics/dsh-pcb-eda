@@ -1,12 +1,13 @@
 # @huaqiu/dsh-kicad-erc
 
-本地 DeepSeek Harness 插件。注册 `kicad-erc-review` 技能和三个 agent 工具。KiCad 在本机导出原生网表，电路规则工具基于这份网表运行，模型按 Skill 流程核对电路。手册查询使用配置的 MySQL 数据源。
+本地 DeepSeek Harness 插件。注册 `kicad-erc-review` 技能。KiCad 在本机导出原生网表，电路规则工具基于这份网表运行，模型按 Skill 流程核对电路。手册查询使用配置的 MySQL 数据源。
 
 | 工具 | 输入 | 输出 |
 |---|---|---|
-| `kicad_export_netlist` | `schematicPath`，当前 DSH 工作区中已保存的根原理图 | `ok`、原生 XML 路径 `files.netlist` 和 `sourceHashes`。 |
+| `kicad_export_netlist` | `schematicPath`，当前 DSH 工作区中已保存的根原理图 | `ok`、原生 XML 路径 `files.netlist`、用于提交检查结果的 `files.reviewInput` 和 `sourceHashes`。 |
 | `kicad_check_circuit_rules` | `netlistPath`，原生网表路径。可选 `rules`，默认 `SP-001` 和 `PR-001` | `ok`、规则计数、网表 SHA-256 和 `files.circuitRules`。 |
 | `kicad_erc_lookup_datasheet` | 必填 `mpn`，可选 `manufacturer_id` 和 `contentTypes`，默认 `[4,5,6]` | `status`、章节块数及完整 JSON 路径。 |
+| `kicad_publish_review` | `schematicPath`、`findings`、可选 `reviewInputPath` | `review.json`、检查项及核实后的定位信息。 |
 
 按料号查手册时，可传 `{"mpn":"INA226AIDGSR","contentTypes":[5,6]}`。工具先从华秋器件目录识别厂商。匹配唯一时继续查询，并在结果中附上识别出的 `resolvedPart`。多个厂商使用同一料号时返回 `ambiguous_mpn` 和候选。核实厂商后用 `manufacturer_id` 加 `mpn` 重试。目录没有可识别的精确匹配时返回 `mpn_not_found`。
 
@@ -19,6 +20,8 @@
 `ok: true` 表示该工具执行完成。模型根据原生网表的位号、引脚和网络追线，并在需要时查询手册复核。
 
 [`kicad-erc-review`](skills/kicad-erc-review/SKILL.md) 先按[通用检查项](skills/kicad-erc-review/references/common-checks.md)复核，再根据实际电路读取专项。Skill 显式传入本次选中的 `rules`，通用检查选择 `SP-001`，识别 I²C 时追加 `PR-001`。
+
+The final `kicad_publish_review` result becomes a card below the completed chat turn. With the matching KiCad project selected in the engineering workbench, click a verified reference or pin to open its sheet and highlight it. The workbench checks the saved sheet revision before applying the highlight.
 
 ## 配置
 

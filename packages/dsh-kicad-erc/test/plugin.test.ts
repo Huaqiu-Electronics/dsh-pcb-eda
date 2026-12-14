@@ -1,4 +1,5 @@
-import { join, resolve, sep } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { apply, type ErcContext } from '../src/index.js'
@@ -11,11 +12,12 @@ function fixture() {
   const registerSkill = vi.fn(() => unregister)
   const fs: ErcContext['fs'] = {
     resolve: async (path, options) => ({ displayPath: resolve(options.cwd ?? root, path) }),
-    contains: (dir, target) => target.displayPath === dir.displayPath
-      || target.displayPath === resolve(dir.displayPath, 'saved.kicad_sch')
-      || target.displayPath === resolve(dir.displayPath, 'netlist.xml')
-      || target.displayPath.startsWith(resolve(dir.displayPath, '.erc-review') + sep),
+    contains: (dir, target) => {
+      const path = relative(dir.displayPath, target.displayPath)
+      return path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path)
+    },
     stat: async () => ({ type: 'file' }),
+    readText: vi.fn(),
     writeText: vi.fn(),
   }
   const ctx: ErcContext = {
@@ -42,10 +44,10 @@ describe('local ERC plugin', () => {
     vi.unstubAllGlobals()
   })
 
-  it('registers the netlist, circuit rules and datasheet tools used by the review skill', () => {
+  it('registers the netlist, circuit rules, datasheet and review tools used by the review skill', () => {
     const { ctx, tools, registerSkill, unregister } = fixture()
     const dispose = apply(ctx)
-    const names = ['kicad_export_netlist', 'kicad_check_circuit_rules', 'kicad_erc_lookup_datasheet']
+    const names = ['kicad_export_netlist', 'kicad_check_circuit_rules', 'kicad_erc_lookup_datasheet', 'kicad_publish_review']
     expect([...tools.keys()]).toEqual(names)
     expect(registerSkill).toHaveBeenCalledWith(expect.objectContaining({
       name: 'kicad-erc-review', source: 'runtime',
@@ -73,15 +75,20 @@ describe('local ERC plugin', () => {
     const { ctx, tools, exec } = fixture()
     const native = vi.spyOn(runner, 'exportNativeNetlist').mockImplementation(
       async (_runtime, schematic, _workspace, _signal, publish) => ({
-        ok: true, schematicPath: schematic, files: { netlist: await publish('netlist.xml', 'native output') },
+        ok: true, schematicPath: schematic, files: {
+          netlist: await publish('netlist.xml', 'native output'),
+          reviewInput: await publish('review-input.json', '{}'),
+        },
       }),
     )
     apply(ctx)
     const result = await tools.get('kicad_export_netlist')!.execute({ schematicPath: 'saved.kicad_sch' }, exec)
     expect(native).toHaveBeenCalledOnce()
     expect(native.mock.calls[0]?.[1]).toBe(resolve('review-workspace', 'saved.kicad_sch'))
-    expect(result).toMatchObject({ ok: true, files: { netlist: expect.stringContaining('netlist.xml') } })
-    expect(ctx.fs.writeText).toHaveBeenCalledOnce()
+    expect(result).toMatchObject({ ok: true, files: {
+      netlist: expect.stringContaining('netlist.xml'), reviewInput: expect.stringContaining('review-input.json'),
+    } })
+    expect(ctx.fs.writeText).toHaveBeenCalledTimes(2)
   })
 
   it('runs selected circuit rules on the existing XML and publishes their own report', async () => {
@@ -114,6 +121,51 @@ describe('local ERC plugin', () => {
     const result = await tools.get('kicad_check_circuit_rules')!.execute({ netlistPath: '../external.xml' }, exec)
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('current workspace') })
     expect(run).not.toHaveBeenCalled()
+    expect(ctx.fs.writeText).not.toHaveBeenCalled()
+  })
+
+  const snapshotPath = '.erc-review/netlist-1234/review-input.json'
+  const schematicPath = resolve('review-workspace', 'saved.kicad_sch')
+  const revision = 'a'.repeat(64)
+  const snapshot = {
+    schematicPath, sourceHashes: { [schematicPath]: revision },
+    netlistSha256: createHash('sha256').update('native output').digest('hex'),
+  }
+  const requested = {
+    schematicPath, reviewInputPath: snapshotPath,
+    findings: [{
+      title: 'Unconnected signal', status: 'confirmed', severity: 'high',
+      targets: [{ reference: 'U1', pin: '4' }, { reference: 'U1', pin: '99' }],
+    }],
+  }
+
+  it('publishes a review with verified physical targets and retains unmatched targets', async () => {
+    const { ctx, tools, exec } = fixture()
+    vi.mocked(ctx.fs.readText).mockResolvedValueOnce(JSON.stringify(snapshot)).mockResolvedValueOnce('native output')
+    vi.spyOn(runner, 'runCommand').mockResolvedValue({ code: 0, stdout: JSON.stringify({
+      sourceHashes: snapshot.sourceHashes,
+      locations: [{ reference: 'U1', path: schematicPath, uuid: 'symbol', sheetPath: '/root', pins: ['4'] }],
+    }) })
+    apply(ctx)
+    const result = await tools.get('kicad_publish_review')!.execute(requested, exec)
+    expect(result).toMatchObject({
+      ok: true, version: 1, artifact: expect.stringContaining('review.json'),
+      findings: [{ targets: requested.findings[0]!.targets, locations: [{
+        reference: 'U1', pin: '4', path: schematicPath, sheetPath: '/root', uuid: 'symbol', revision,
+      }] }],
+    })
+    expect(ctx.fs.writeText).toHaveBeenCalledOnce()
+  })
+
+  it('rejects stale review input without publishing a card', async () => {
+    const { ctx, tools, exec } = fixture()
+    vi.mocked(ctx.fs.readText).mockResolvedValueOnce(JSON.stringify(snapshot)).mockResolvedValueOnce('native output')
+    vi.spyOn(runner, 'runCommand').mockResolvedValue({ code: 0, stdout: JSON.stringify({
+      sourceHashes: { [schematicPath]: 'b'.repeat(64) }, locations: [],
+    }) })
+    apply(ctx)
+    const result = await tools.get('kicad_publish_review')!.execute(requested, exec)
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('changed after netlist export') })
     expect(ctx.fs.writeText).not.toHaveBeenCalled()
   })
 

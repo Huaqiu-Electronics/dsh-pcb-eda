@@ -18,6 +18,7 @@ export interface ErcContext {
     resolve(path: string, opts: { cwd?: string; signal: AbortSignal }): Promise<Target>
     contains(root: Target, target: Target): boolean
     stat(target: Target, signal: AbortSignal): Promise<{ type: string } | undefined>
+    readText(target: Target, signal: AbortSignal): Promise<string>
     writeText(target: Target, content: string, intent: { kind: 'createIfAbsent' },
       signal: AbortSignal, policy: unknown): Promise<unknown>
   }

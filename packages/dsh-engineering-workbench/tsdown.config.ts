@@ -16,7 +16,7 @@ export default defineConfig([{
   // it pulls in the STEP reader's emscripten glue: the ModuleLoader can only
   // `require` the platform's own modules, never an npm package, so it has to ride
   // inside this bundle. Its `.wasm` is fetched from the host route at runtime.
-  deps: { neverBundle: ['react', 'react-dom', /^react\//], alwaysBundle: [/^@huaqiu\//, 'three', /^three\//, 'occt-import-js', 'immutable', 'jszip'] },
+  deps: { neverBundle: ['react', 'react-dom', /^react\//], alwaysBundle: [/^@huaqiu\//, 'three', /^three\//, 'occt-import-js', 'immutable', 'jszip', 'zod'] },
   outputOptions: {
     entryFileNames: 'client.js',
     banner: 'window.__ModuleLoader__.load({id:"@huaqiu/dsh-engineering-workbench",factory:(require)=>{',

@@ -30,6 +30,7 @@ import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/moun
 import { installNetDblclickGuard } from './net-filter'
 import { installPcbPickingFixes } from './pcb-picking-fix'
 import { prepareSchematic } from './schematic-prepare'
+import { focusReviewTarget, type SchematicFocusRequest, type SchematicFocusViewer } from './review-focus'
 
 export type EcadCanvasKind = 'schematic' | 'pcb'
 
@@ -40,7 +41,7 @@ export type EcadCanvasKind = 'schematic' | 'pcb'
  * 这里只声明本组件真正会碰的成员，其余一概不碰——升级 renderer 时
  * 这份接口就是唯一的兼容面。
  */
-interface EcadViewer extends EventTarget {
+interface EcadViewer extends EventTarget, SchematicFocusViewer {
   zoom_fit_top_item?: () => void
   show_drawing_sheet?: boolean
   paint?: () => void
@@ -65,6 +66,8 @@ export interface KicadCanvasProps {
   onReady?: (viewer: unknown | null) => void
   /** PCB 重叠命中多个图元时的候选列表，坐标是视口坐标 */
   onMultiSelect?: (items: unknown[], position: { x: number; y: number }) => void
+  reviewFocus?: SchematicFocusRequest
+  onReviewFocusUnavailable?: () => void
 }
 
 export function KicadCanvas({
@@ -76,6 +79,8 @@ export function KicadCanvas({
   onSheetChange,
   onReady,
   onMultiSelect,
+  reviewFocus,
+  onReviewFocusUnavailable,
 }: KicadCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -93,8 +98,11 @@ export function KicadCanvas({
   const retainedViewerRef = useRef(false)
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect }
+  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, onReviewFocusUnavailable })
+  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, onReviewFocusUnavailable }
+  const applyReviewFocus = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(() => applyReviewFocus.current?.(), [reviewFocus])
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -344,6 +352,25 @@ export function KicadCanvas({
 
         retainedViewerRef.current = 'selection' in result && result.selection !== undefined
         renderedRef.current = true
+        if (kind === 'schematic') {
+          let focusedRequest: string | undefined
+          applyReviewFocus.current = () => {
+            const target = handlers.current.reviewFocus
+            if (!target || target.sheetPath !== sheetPath || target.requestId === focusedRequest || signal.aborted) return
+            focusedRequest = target.requestId
+            try {
+              if (focusReviewTarget(live, target)) {
+                userMoved = true
+                return
+              }
+            } catch {
+              // Surface an unsupported or invalid target without losing the preview.
+            }
+            handlers.current.onReviewFocusUnavailable?.()
+          }
+          cleanup.push(() => { applyReviewFocus.current = undefined })
+          applyReviewFocus.current()
+        }
         handlers.current.onReady?.(live)
       } catch (cause) {
         if (signal.aborted) {

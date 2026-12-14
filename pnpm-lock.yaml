@@ -382,6 +382,9 @@ importers:
       '@huaqiu/part-search':
         specifier: 0.2.6
         version: 0.2.6
+      react:
+        specifier: ^18
+        version: 18.3.1
 
   packages/dsh-pcb-initial-placement:
     dependencies:

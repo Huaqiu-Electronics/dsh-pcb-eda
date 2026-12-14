@@ -35,6 +35,7 @@ import { KicadCanvas, type EcadCanvasKind } from './KicadCanvas'
 import { applyNetFilter, currentNetFilter } from './net-filter'
 import { PcbLeftPanel, type BoardViewerLike } from './PcbLeftPanel'
 import { PropertiesPanel } from './PropertiesPanel'
+import { reviewPage, type SchematicFocusRequest } from './review-focus'
 import { ECAD_SCOPE_CLASS, ecadStyles } from './theme'
 import type { ProjectModel } from './adapters/project-model'
 
@@ -48,6 +49,7 @@ export interface EcadWorkspaceProps {
   kind: EcadCanvasKind
   /** 这个 pane 要显示的文件的绝对路径 */
   path: string
+  reviewFocus?: SchematicFocusRequest
 }
 
 /** 在层次树里找「对应这个文件」的节点；找不到就退回根节点 */
@@ -119,7 +121,7 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
   }
 }
 
-export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspaceProps) {
+export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus }: EcadWorkspaceProps) {
   useLocale()
   const hierarchy = useMemo(() => (model === undefined ? [] : buildHierarchy(model)), [model])
 
@@ -163,12 +165,32 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
   const hostRef = useRef<HTMLDivElement | null>(null)
   // 画布就绪后才拿得到 viewer；层面板和属性面板都要它
   const [viewer, setViewer] = useState<BoardViewerLike | null>(null)
+  const [reviewMessage, setReviewMessage] = useState('')
+  const reviewNode = useMemo(() => reviewFocus ? reviewPage(hierarchy, reviewFocus, document) : undefined,
+    [document, hierarchy, reviewFocus])
+  const currentReview = reviewFocus && model?.revisions.get(path) === reviewFocus.revision ? reviewFocus : undefined
 
   const onSelectNode = useCallback((node: HierarchyNode) => {
     if (node.missing || node.document === undefined) return
     setPage({ document: node.document, sheetPath: node.sheetPath })
     setSelectedItem(null)
   }, [])
+
+  useEffect(() => {
+    setReviewMessage('')
+    if (!reviewFocus || !model || loading) return
+    if (!currentReview) {
+      setReviewMessage(t('workbench.reviewRefreshDrawing'))
+    } else if (!reviewNode?.document || !reviewNode.document.symbols?.some(symbol => symbol.uuid === currentReview.uuid)) {
+      setReviewMessage(t('workbench.reviewTargetNotFound'))
+    } else {
+      onSelectNode(reviewNode)
+    }
+  }, [currentReview, loading, model, onSelectNode, reviewFocus, reviewNode])
+
+  const focusOnPage = currentReview && page?.document === reviewNode?.document
+    && page?.sheetPath === currentReview.sheetPath
+    && reviewNode?.document?.symbols?.some(symbol => symbol.uuid === currentReview.uuid) ? currentReview : undefined
 
   // 双击原理图里的 sheet 符号：渲染器只给 sheetfile 和页路径，文档要自己找
   const onSheetChange = useCallback(
@@ -384,6 +406,8 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
             onSelect={onCanvasSelect}
             onMultiSelect={onCanvasMultiSelect}
             onReady={onCanvasReady}
+            {...(focusOnPage ? { reviewFocus: focusOnPage } : {})}
+            onReviewFocusUnavailable={() => setReviewMessage(t('workbench.reviewTargetNotFound'))}
           />
         )}
 
@@ -415,12 +439,12 @@ export function EcadWorkspace({ model, loading, error, kind, path }: EcadWorkspa
             })}
           </div>
         )}
-        {status !== '' && (
+        {(status !== '' || (reviewFocus && reviewMessage !== '')) && (
           <div
             className={failure !== undefined || error !== undefined ? 'ecad-status is-error' : 'ecad-status'}
             role="status"
           >
-            {status}
+            {status || reviewMessage}
           </div>
         )}
 

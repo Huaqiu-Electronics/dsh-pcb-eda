@@ -4,11 +4,14 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
+import { loadArtifactSource } from '../../dsh-hardware-ui/src/client/transport'
+import type { SchematicFocusRequest } from '../src/ecad/review-focus'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
 // 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
 vi.mock('../src/ecad/EcadWorkspace', () => ({
-  EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
+  EcadWorkspace: ({path, reviewFocus}: {path:string; reviewFocus?:SchematicFocusRequest}) =>
+    <div data-testid="file" data-focus={reviewFocus?.pin}>{path}</div>,
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   messageOf: String,
@@ -129,4 +132,31 @@ it('refuses a navigation request that belongs to another project instead of swit
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','该请求属于另一个工程，请先在工程选择器中选择它。')
   // 选择仍停在原来的工程上。
   expect(screen.getAllByTestId('file').map(el=>el.textContent)).toEqual(['/lab/alpha/a.kicad_pcb'])
+})
+
+it('opens the reviewed sheet and only passes through a target with a verified revision', async () => {
+  const rootSheet = { id:'root', kind:'schematic', title:'Main', path:'/lab/main.kicad_sch' }
+  const child = { id:'child', kind:'schematic', title:'Child', path:'/lab/child.kicad_sch' }
+  const project = { name:'Main', path:'/lab/main.kicad_pro', rootSheet, sheets:[child] }
+  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
+  const revision = 'a'.repeat(64)
+  const uuid = '11111111-2222-3333-4444-555555555555'
+  vi.mocked(loadArtifactSource).mockImplementation((_path, options) => options?.expectedRevision
+    ? Promise.resolve({ path: child.path, kind:'schematic', bytes:0, text:'', revision })
+    : new Promise(() => {}))
+  const nav = {
+    view:'design' as const, designTool:'schematic' as const, project:project.path, path:child.path, requestId:'review-1',
+    reference:'U2',
+    schematicFocus:{ uuid, pin:'37', sheetPath:`/${uuid}/${uuid}`, revision },
+  }
+  const props = {view:'design' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
+  const app = render(<Workspace {...props} nav={nav}/>)
+  await waitFor(() => {
+    expect(screen.getByText(child.path).getAttribute('data-focus')).toBe('37')
+  })
+  expect(loadArtifactSource).toHaveBeenCalledWith(child.path, expect.objectContaining({ expectedRevision:revision, session:'s' }))
+  expect(screen.queryByText('当前已读 PCB 中未找到此位号。')).toBeNull()
+  app.rerender(<Workspace {...props} nav={{...nav, requestId:'stale', schematicFocus:{...nav.schematicFocus, revision:'b'.repeat(64)}}}/>)
+  await screen.findByText('原理图版本与检查结果不一致，请重新检查后再定位。')
+  expect(screen.getByText(child.path).getAttribute('data-focus')).toBe(null)
 })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
 import { basename, filesOf, matches, partsOf, type Part } from './files'
-import { messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
+import { loadArtifactSource, messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
 import { loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
 import type { ProjectContextView } from './context/contract'
@@ -9,6 +9,8 @@ import { basenameOf } from './context/paths'
 import { ProjectField } from './ProjectSwitcher'
 import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useProjectModel } from './ecad/useProjectModel'
+import { canonicalPath } from './ecad/paths'
+import type { SchematicFocus, SchematicFocusRequest } from './ecad/review-focus'
 import { validRequest } from './navigation.mjs'
 import { styles } from './styles'
 import { t, translateMessage, type CopyKey } from './i18n'
@@ -21,7 +23,7 @@ const MANUFACTURING_TAB_KEY: Record<ManufacturingTab, CopyKey> = {
   BOM: 'common.bom', Gerber: 'common.gerber', '坐标文件': 'common.placementFile',
 }
 const drawingNames = {pcb:'common.pcb', schematic:'workbench.schematic'} as const
-export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool}
+export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool;schematicFocus?:SchematicFocus}
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
   draft:(session:string,text:string)=>void
@@ -102,11 +104,15 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     // A request naming another project cannot switch it: only the selector does
     // that (§7). Until a project is ready the request stays pending, so a user
     // selection right after it still lands.
-    if(nav.project && !matches(active.path,nav.project)){lastNav.current=nav.requestId;setError(t('workbench.thatRequestBelongsToAnotherProject'));return}
+    if(nav.project && !(nav.schematicFocus
+      ? canonicalPath(active.path) === canonicalPath(nav.project) : matches(active.path,nav.project))){
+      lastNav.current=nav.requestId;setError(t('workbench.thatRequestBelongsToAnotherProject'));return
+    }
     lastNav.current=nav.requestId
     if(nav.path){
       const {boards,sheets}=filesOf(active)
-      const candidates=[...boards,...sheets].filter(f=>matches(f.path,nav.path!))
+      const candidates=[...boards,...sheets].filter(f=>nav.schematicFocus
+        ? canonicalPath(f.path)===canonicalPath(nav.path!) : matches(f.path,nav.path!))
       if(candidates.length!==1){
         setError(t(candidates.length?'common.multipleProjectsMatchSpecifyThe':'common.theSpecifiedFileOrProject'));return
       }
@@ -161,6 +167,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   const [reference,setReference]=useState(seed.reference??'')
   const [parsedBoard,setParsedBoard]=useState<{key:string;parts:Part[]}>()
   const [message,setMessage]=useState('')
+  const [reviewFocus,setReviewFocus]=useState<SchematicFocusRequest>()
   const [visited,setVisited]=useState<Partial<Record<Kind,boolean>>>({})
   const [closed,setClosed]=useState({pcb:false, schematic:false})
   const [records,setRecords]=useState<string[]>([])
@@ -185,7 +192,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     const next = {project:project.path,board:boardPath,sheet:sheetPath,reference,kind}
     setAwaiting3d(false)
     if(request.path){
-      const targets=[...boards,...sheets].filter(f=>matches(f.path,request.path!))
+      const targets=[...boards,...sheets].filter(f=>request.schematicFocus
+        ? canonicalPath(f.path)===canonicalPath(request.path!) : matches(f.path,request.path!))
       if(targets.length!==1){setMessage(t('workbench.theFilePathIsAmbiguous'));return}
       const target=targets[0]!
       const targetKind = boards.includes(target) ? 'pcb' : 'schematic'
@@ -216,11 +224,30 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     if(request.reference){next.reference=request.reference.trim().toUpperCase();setReference(next.reference)}
     Object.assign(selection,next)
   },[request,boards,sheets])
+  useEffect(() => {
+    const focus = request?.schematicFocus
+    const requestId = request?.requestId
+    if (!focus || !requestId || !sheet || !request.path || canonicalPath(sheet.path) !== canonicalPath(request.path)) return
+    const controller = new AbortController()
+    void loadArtifactSource(sheet.path, { session, cwd, expectedRevision: focus.revision, signal: controller.signal }).then(source => {
+      if (controller.signal.aborted) return
+      if (source.revision !== focus.revision) {
+        setMessage(t('workbench.reviewRevisionUnavailable'))
+        return
+      }
+      setReviewFocus({ ...focus, requestId })
+    }, error => {
+      if (!controller.signal.aborted) setMessage(translateMessage(messageOf(error)))
+    })
+    return () => controller.abort()
+  }, [cwd, request, session, sheet])
   const showPcb=!!board && !closed.pcb && (view!=='design'||kind==='pcb') && (view!=='manufacture'||manufacturingTab==='BOM')
   const showSch=!!sheet && !closed.schematic && (view==='review'||(view==='design'&&kind==='schematic'))
   const hasPreview=showPcb||showSch
   useEffect(()=>{setVisited(prev=>({...prev,pcb:prev.pcb||showPcb,schematic:prev.schematic||showSch}))},[showPcb,showSch])
   const selected=parts.find(p=>p.ref.toUpperCase()===reference.toUpperCase())
+  const reviewingSchematicTarget = kind === 'schematic' && request?.schematicFocus
+    && reference === request.reference?.trim().toUpperCase()
   const inspectPath=(kind==='pcb'?board:sheet)?.path
   const ask=()=>{
     try{draft(session,t('workbench.answerWithTheCurrentProject')+project.name+'\n'+t('workbench.file')+(view==='manufacture'?sheetPath:inspectPath||project.path)+(reference?'\n'+t('workbench.ref')+reference:'')+'\n');setMessage(t('workbench.addedToTheConversationDraft'))}
@@ -279,7 +306,9 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         if (!file || closed[type] || (!visible && !visited[type])) return null
         return <section className="ew-pane" hidden={!visible} key={type}>
           {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
-          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}/>
+          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}
+            {...(type==='schematic' && visible && reviewFocus && reviewFocus.requestId===request?.requestId && request.path
+              && canonicalPath(file.path)===canonicalPath(request.path) ? { reviewFocus } : {})}/>
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
@@ -292,7 +321,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
       {selected && <div className="ew-details"><b>{selected.ref}</b> {selected.value} · {selected.footprint}
         {selected.location&&<p>{selected.location}</p>}
         <details><summary>{t('workbench.padsAndNets')}{selected.pins.length}）</summary>{selected.pins.map((p,i)=><span key={i}>{p.number}　{p.net}</span>)}</details></div>}
-      {reference&&!selected&&<small>{t('workbench.thisReferenceWasNotFound')}</small>}
+      {reference&&!selected&&!reviewingSchematicTarget&&<small>{t('workbench.thisReferenceWasNotFound')}</small>}
       {view==='review' && <label><input type="checkbox" disabled={!board||!sheet||!reference} checked={records.includes(recordKey)} onChange={e=>setRecords(prev=>e.target.checked?[...prev,recordKey]:prev.filter(k=>k!==recordKey))}/> {t('workbench.currentFilePair')}{reference || t('workbench.selectedReference')} {t('workbench.reviewed')}</label>}
     </section>}</div></>
 }
