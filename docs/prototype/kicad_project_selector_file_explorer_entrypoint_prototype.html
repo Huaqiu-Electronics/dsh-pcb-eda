@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KiCad Project Picker & OS File Explorer Entrypoint Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    .font-mono-path {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.45);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(100, 116, 139, 0.7);
+    }
+  </style>
+</head>
+<body class="bg-[#e8ede8] text-slate-800 h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- Prototype Guidance Banner -->
+  <div class="bg-[#1e293b] text-slate-100 text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 border-b border-slate-700">
+    <div class="flex items-center gap-2">
+      <span class="inline-flex items-center px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-medium border border-emerald-500/30">
+        Interactive UI Prototype
+      </span>
+      <span class="text-slate-300">
+        Try: <strong>1)</strong> Type in the top project box for autocomplete, <strong>2)</strong> Click <kbd class="px-1.5 py-0.5 bg-slate-700 rounded text-[11px]">▾</kbd> to open <em>ALL PROJECTS</em> &amp; click <strong>Browse .kicad_pro...</strong>, or <strong>3)</strong> Click the folder button next to <strong>Open</strong>.
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <span class="text-slate-400">Entrypoint Highlight:</span>
+      <button id="toggleHighlightBtn" class="px-2.5 py-1 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 hover:bg-amber-500/30 transition text-xs font-medium cursor-pointer">
+        ON
+      </button>
+    </div>
+  </div>
+
+  <!-- Main Workspace Shell (mirrors screenshot layout) -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- Left Sidebar (Condensed faithful representation) -->
+    <aside class="hidden md:flex w-60 bg-[#dfe6df] border-r border-[#cbd4cb] flex-col justify-between p-3 shrink-0">
+      <div class="space-y-3">
+        <div class="flex items-center justify-between px-1">
+          <div class="flex items-center gap-2">
+            <div class="w-6 h-6 rounded bg-red-600 text-white font-bold text-xs flex items-center justify-center">H</div>
+            <span class="font-semibold text-sm text-slate-800">华秋经纬</span>
+            <span class="text-[11px] text-slate-500">硬件工作台</span>
+          </div>
+        </div>
+
+        <button class="w-full py-2 px-3 rounded-lg bg-[#d4ddd4] hover:bg-[#c8d3c8] border border-[#bcc7bc] text-xs font-medium text-slate-700 flex items-center justify-center gap-1.5 transition">
+          <span>+</span> New Session
+        </button>
+
+        <nav class="space-y-1 text-xs text-slate-700 pt-1">
+          <div class="px-2.5 py-1.5 rounded-md hover:bg-[#d3dcd3] flex items-center gap-2 cursor-pointer">Footprint Gen</div>
+          <div class="px-2.5 py-1.5 rounded-md hover:bg-[#d3dcd3] flex items-center gap-2 cursor-pointer">Symbol Gen</div>
+          <div class="px-2.5 py-1.5 rounded-md hover:bg-[#d3dcd3] flex items-center gap-2 cursor-pointer">Schematic Gen</div>
+          <div class="px-2.5 py-1.5 rounded-md hover:bg-[#d3dcd3] flex items-center gap-2 cursor-pointer">Plugins</div>
+        </nav>
+
+        <div class="pt-3 border-t border-[#cbd4cb]">
+          <div class="text-[11px] font-medium text-slate-500 px-2 mb-1.5">Workspaces</div>
+          <div class="space-y-1 text-xs">
+            <div class="px-2.5 py-1.5 rounded-md font-medium text-slate-800 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+              kicad-cli
+            </div>
+            <div class="px-2.5 py-1.5 rounded-md bg-[#d1dbd1] text-slate-900 font-medium pl-6">New Session</div>
+            <div class="px-2.5 py-1.5 rounded-md text-slate-600 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+              Default workspace
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-1.5 text-xs text-slate-600 border-t border-[#cbd4cb] pt-2.5">
+        <div class="px-2.5 py-1.5 rounded-md bg-[#d4ddd4] text-slate-800 font-medium">Huaqiu EDA AI login</div>
+        <div class="px-2.5 py-1">Settings</div>
+      </div>
+    </aside>
+
+    <!-- Center Chat Pane (Condensed) -->
+    <section class="hidden lg:flex w-[36%] bg-[#f5f7f5] border-r border-[#d5ddd5] flex-col items-center justify-center p-6 shrink-0">
+      <div class="max-w-md w-full space-y-5 text-center">
+        <div class="flex items-center justify-center gap-2">
+          <span class="text-xl font-semibold text-slate-800">Into the Unknown</span>
+          <span class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-medium">Preview</span>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 text-left space-y-3">
+          <div class="text-xs text-slate-400">Describe what you want to build, / commands, @ files or sessions</div>
+          <div class="flex items-center justify-between pt-4 border-t border-slate-100">
+            <div class="flex items-center gap-2 text-xs text-slate-500">
+              <span class="w-6 h-6 rounded-full border border-slate-200 flex items-center justify-center">+</span>
+              <span>Full access</span>
+            </div>
+            <div class="w-7 h-7 rounded-full bg-slate-300 text-white flex items-center justify-center text-xs">↑</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right EDA Design Pane -->
+    <main class="flex-1 flex flex-col bg-[#e2e7e2] min-w-0 relative">
+
+      <!-- Document Tabs Header -->
+      <div class="h-9 bg-[#e6ebe6] border-b border-[#cfd7cf] px-3 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-1.5">
+          <div class="px-2.5 py-1 rounded-md bg-[#eef2ee] border border-[#cfd7cf] text-xs font-medium text-slate-800 flex items-center gap-2">
+            <span id="activeTabTitle">CM5_MINIMA_3</span>
+            <span class="text-slate-400 hover:text-slate-600 cursor-pointer">×</span>
+          </div>
+          <button class="w-6 h-6 rounded hover:bg-[#d7dfd7] text-slate-600 flex items-center justify-center text-sm">+</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs text-slate-600">
+          <span class="px-2 py-0.5 rounded bg-[#d7dfd7] font-medium">▾ Design</span>
+        </div>
+      </div>
+
+      <!-- =====================================================================
+           PROJECT PICKER TOOLBAR (Target Area from Screenshot 1)
+           ===================================================================== -->
+      <div class="bg-[#e8ede8] border-b border-[#cfd7cf] px-3 py-2 flex items-center gap-2 relative z-30 shrink-0">
+
+        <!-- Combo Input Box: Typing triggers autocomplete | Down-arrow triggers ALL PROJECTS modal -->
+        <div class="relative flex-1 max-w-xl" id="comboContainer">
+          <div class="flex items-center bg-[#f8faf8] border border-[#b9c4b9] focus-within:border-emerald-600 focus-within:ring-2 focus-within:ring-emerald-600/20 rounded-md shadow-sm overflow-hidden transition">
+            <input
+              id="projectLineEdit"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Type project name to filter, or click ▾ to browse..."
+              value="CM5_MINIMA_3"
+              class="w-full bg-transparent px-2.5 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none"
+            />
+            <!-- Clear button when text exists -->
+            <button
+              id="clearInputBtn"
+              title="Clear input"
+              class="px-1.5 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+            >
+              ✕
+            </button>
+            <!-- Divider -->
+            <div class="w-px h-4 bg-[#cfd7cf]"></div>
+            <!-- Down Arrow Button -> Opens ALL PROJECTS Picker Dialog -->
+            <button
+              id="openPickerModalBtn"
+              type="button"
+              title="Open All Projects dialog (or browse .kicad_pro)"
+              class="px-2.5 py-1.5 text-slate-600 hover:text-slate-900 hover:bg-[#e5ece5] transition flex items-center justify-center cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Autocomplete Dropdown (Triggered by typing in line edit) -->
+          <div
+            id="autocompleteDropdown"
+            class="hidden absolute left-0 right-0 mt-1 bg-white rounded-lg border border-slate-200 shadow-xl overflow-hidden z-40"
+          >
+            <div id="autocompleteList" class="max-h-64 overflow-y-auto divide-y divide-slate-100">
+              <!-- Populated dynamically by JS -->
+            </div>
+            <!-- Subtle footer link inside autocomplete too -->
+            <button
+              type="button"
+              data-trigger-os-browser="true"
+              class="w-full px-3 py-2 bg-slate-50 hover:bg-emerald-50 text-left text-xs text-slate-600 hover:text-emerald-700 border-t border-slate-200/80 flex items-center justify-between transition cursor-pointer"
+            >
+              <span class="flex items-center gap-2 font-medium">
+                <svg class="w-3.5 h-3.5 text-emerald-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+                </svg>
+                Browse OS file explorer for <code class="font-mono-path text-[11px]">.kicad_pro</code>...
+              </span>
+              <span class="text-[11px] text-slate-400">⌘O / Ctrl+O</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Primary Open Button (Loads currently typed/selected project) -->
+        <button
+          id="openSelectedBtn"
+          type="button"
+          class="px-3 py-1.5 rounded-md bg-[#f4f7f4] hover:bg-white active:bg-[#e2e8e2] border border-[#b9c4b9] text-xs font-medium text-slate-800 shadow-sm transition cursor-pointer"
+        >
+          Open
+        </button>
+
+        <!-- NEW ENTRYPOINT #2 (Secondary Quick Access): Folder Icon Button beside Open -->
+        <div class="relative">
+          <button
+            id="toolbarOsBrowseBtn"
+            data-trigger-os-browser="true"
+            type="button"
+            title="Select a .kicad_pro file from OS file explorer..."
+            class="entrypoint-highlight px-2.5 py-1.5 rounded-md bg-[#f4f7f4] hover:bg-emerald-50 border border-[#b9c4b9] hover:border-emerald-500 text-xs font-medium text-slate-700 hover:text-emerald-800 shadow-sm flex items-center gap-1.5 transition cursor-pointer"
+          >
+            <svg class="w-3.5 h-3.5 text-emerald-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+            </svg>
+            <span class="hidden sm:inline">Browse...</span>
+          </button>
+          <span class="entrypoint-badge hidden sm:inline-block absolute -bottom-5 left-1/2 -translate-x-1/2 whitespace-nowrap text-[10px] font-medium bg-amber-500 text-slate-950 px-1.5 py-0.5 rounded shadow">
+            Quick Entrypoint
+          </span>
+        </div>
+
+      </div>
+
+      <!-- Schematic Canvas Preview Area + Right Inspector -->
+      <div class="flex-1 flex min-h-0 overflow-hidden">
+        <!-- Schematic Canvas -->
+        <div class="flex-1 bg-[#bcbcbc] p-4 flex flex-col items-center justify-center overflow-auto relative">
+          <!-- Loaded Project Status Pill -->
+          <div class="mb-2.5 px-3 py-1 rounded-full bg-slate-900/75 text-white text-[11px] flex items-center gap-2 shadow backdrop-blur-sm max-w-full">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            <span class="text-slate-300 shrink-0">Loaded:</span>
+            <span id="loadedProjectPath" class="font-mono-path truncate text-emerald-200">/Users/admin/code/kicad-cli/demos/cm5_minima/CM5_MINIMA_3.kicad_pro</span>
+          </div>
+
+          <!-- Mock KiCad Schematic Sheet -->
+          <div class="w-full max-w-3xl aspect-[1.414/1] bg-[#fdfdfb] border-2 border-red-800/70 shadow-lg p-4 flex flex-col justify-between relative">
+            <div class="border border-red-800/50 flex-1 p-3 relative overflow-hidden">
+              <!-- Decorative schematic blocks matching screenshot -->
+              <div class="grid grid-cols-3 gap-4 h-full opacity-85">
+                <div class="border border-emerald-700/60 bg-emerald-50/30 rounded p-2 flex flex-col justify-between">
+                  <div class="text-[10px] font-mono-path text-red-800 font-semibold">USB-C Power &amp; Data</div>
+                  <div class="w-10 h-14 border-2 border-red-700 bg-amber-100/70 rounded-sm mx-auto my-auto flex items-center justify-center text-[9px] font-bold text-red-900">USB</div>
+                  <div class="text-[9px] font-mono-path text-slate-500">VBUS / CC1 / CC2</div>
+                </div>
+                <div class="border border-emerald-700/60 bg-emerald-50/30 rounded p-2 flex flex-col justify-between">
+                  <div class="text-[10px] font-mono-path text-red-800 font-semibold">CM5 High-Density Interface</div>
+                  <div class="space-y-1.5 my-auto">
+                    <div class="h-1.5 bg-emerald-700/50 rounded w-full"></div>
+                    <div class="h-1.5 bg-blue-700/50 rounded w-5/6"></div>
+                    <div class="h-1.5 bg-emerald-700/50 rounded w-full"></div>
+                    <div class="h-1.5 bg-red-700/50 rounded w-4/5"></div>
+                  </div>
+                  <div class="text-[9px] font-mono-path text-slate-500">PCIe / HDMI / MIPI</div>
+                </div>
+                <div class="border border-emerald-700/60 bg-emerald-50/30 rounded p-2 flex flex-col justify-between">
+                  <div class="text-[10px] font-mono-path text-red-800 font-semibold">IO &amp; Status LEDs</div>
+                  <div class="grid grid-cols-2 gap-1.5 my-auto">
+                    <div class="h-6 border border-red-700/60 rounded flex items-center justify-center text-[8px] font-mono-path">GPIO</div>
+                    <div class="h-6 border border-red-700/60 rounded flex items-center justify-center text-[8px] font-mono-path">UART</div>
+                    <div class="h-6 border border-red-700/60 rounded flex items-center justify-center text-[8px] font-mono-path">I2C</div>
+                    <div class="h-6 border border-red-700/60 rounded flex items-center justify-center text-[8px] font-mono-path">SPI</div>
+                  </div>
+                  <div class="text-[9px] font-mono-path text-slate-500">3V3_SYS</div>
+                </div>
+              </div>
+
+              <!-- Title Block (bottom right of schematic sheet) -->
+              <div class="absolute bottom-2 right-2 border border-red-800/70 bg-white/95 px-2.5 py-1.5 text-[10px] font-mono-path text-slate-700">
+                <div class="text-[8px] text-slate-400">KiCad Schematic Sheet</div>
+                <div class="font-semibold text-red-900">Title: <span id="sheetTitleName">CM5_MINIMA_3</span></div>
+                <div class="text-[9px] text-slate-500">File: <span id="sheetFileName">CM5_MINIMA_3.kicad_pro</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Object Properties + Tool Rail -->
+        <div class="hidden sm:flex shrink-0">
+          <div class="w-48 bg-[#eef2ee] border-l border-[#cfd7cf] p-3 space-y-3">
+            <div class="text-xs font-semibold text-slate-700">Object properties</div>
+            <input type="text" placeholder="Enter a reference" class="w-full px-2.5 py-1.5 rounded bg-white border border-slate-300 text-xs" />
+            <button class="px-2.5 py-1.5 rounded bg-white border border-slate-300 text-xs text-slate-700 hover:bg-slate-50">Ask assistant</button>
+          </div>
+          <div class="w-12 bg-[#e6ebe6] border-l border-[#cfd7cf] flex flex-col items-center py-2 gap-3 text-[10px] text-slate-600">
+            <div class="px-1.5 py-1 rounded bg-[#d3dcd3] font-semibold text-slate-900">Sch</div>
+            <div>PCB</div>
+            <div>3D</div>
+            <div>Mech</div>
+            <div>Review</div>
+            <div>Fab</div>
+            <div>Orders</div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- =========================================================================
+       ALL PROJECTS MODAL DIALOG (Triggered by clicking ▾ arrow)
+       Includes Primary OS File Explorer Entrypoint in Header & Pinned Footer
+       ========================================================================= -->
+  <div
+    id="allProjectsModal"
+    class="hidden fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-center justify-center p-4"
+  >
+    <div class="bg-white w-full max-w-xl rounded-xl border border-slate-200/90 shadow-2xl overflow-hidden flex flex-col max-h-[82vh]">
+
+      <!-- Modal Header with Primary "Browse .kicad_pro..." Entrypoint -->
+      <div class="px-4 pt-3.5 pb-2.5 border-b border-slate-100 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold tracking-wider uppercase text-slate-400">
+            ALL PROJECTS
+          </span>
+
+          <!-- NEW ENTRYPOINT #1 (Primary): Browse .kicad_pro Button in Modal Header -->
+          <div class="flex items-center gap-2">
+            <button
+              id="modalHeaderBrowseBtn"
+              data-trigger-os-browser="true"
+              type="button"
+              class="entrypoint-highlight px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+              </svg>
+              <span>Browse <code class="font-mono-path text-[11px] bg-emerald-700/80 px-1 rounded">.kicad_pro</code>...</span>
+            </button>
+            <button
+              id="closeModalBtn"
+              type="button"
+              title="Close (Esc)"
+              class="w-7 h-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-sm cursor-pointer"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Modal Filter Input (matches Screenshot 2 header filter) -->
+        <div class="relative">
+          <input
+            id="modalFilterInput"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Filter workspace projects by name or path..."
+            class="w-full text-sm text-slate-800 placeholder-slate-400 bg-slate-50 border border-slate-200 focus:border-emerald-500 focus:bg-white focus:outline-none rounded-lg px-3 py-1.5 transition"
+          />
+        </div>
+      </div>
+
+      <!-- Scrollable List of Known Projects -->
+      <div id="modalProjectList" class="flex-1 overflow-y-auto divide-y divide-slate-100/80 py-1">
+        <!-- Populated dynamically by JS -->
+      </div>
+
+      <!-- Pinned Action Footer in Modal (Keyboard-reachable alternative) -->
+      <div class="bg-slate-50 border-t border-slate-200/80 px-4 py-2.5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          data-trigger-os-browser="true"
+          class="text-xs font-medium text-emerald-700 hover:text-emerald-800 flex items-center gap-1.5 cursor-pointer"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+          </svg>
+          <span>Open external <code class="font-mono-path">.kicad_pro</code> from disk...</span>
+        </button>
+        <span class="text-[11px] text-slate-400 hidden sm:inline">↑↓ Navigate · Enter Select · Esc Close</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       SIMULATED OS FILE EXPLORER DIALOG (Filtered to *.kicad_pro)
+       ========================================================================= -->
+  <div
+    id="osFileDialogModal"
+    class="hidden fixed inset-0 z-[60] bg-slate-950/50 backdrop-blur-[2px] flex items-center justify-center p-4"
+  >
+    <div class="bg-[#f6f6f6] w-full max-w-2xl rounded-xl border border-slate-300 shadow-2xl overflow-hidden flex flex-col">
+
+      <!-- Native-style OS Window Titlebar -->
+      <div class="bg-[#e8e8e8] border-b border-slate-300 px-3.5 py-2 flex items-center justify-between">
+        <div class="flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-full bg-red-400 inline-block"></span>
+          <span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span>
+          <span class="w-3 h-3 rounded-full bg-emerald-400 inline-block"></span>
+        </div>
+        <div class="text-xs font-semibold text-slate-700">Select KiCad Project File (*.kicad_pro)</div>
+        <div class="w-10"></div>
+      </div>
+
+      <!-- Path Breadcrumb & File Filter Bar -->
+      <div class="bg-white border-b border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-1.5 text-slate-600 font-mono-path text-[11px] bg-slate-100 px-2.5 py-1 rounded border border-slate-200">
+          <span>/Users/admin/Documents/Hardware_Projects/</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-[11px] text-slate-500">
+          <span>Filter:</span>
+          <span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono-path font-medium">
+            KiCad Project (*.kicad_pro)
+          </span>
+        </div>
+      </div>
+
+      <!-- Simulated OS Directory Listing -->
+      <div class="bg-white p-2 max-h-72 overflow-y-auto divide-y divide-slate-100" id="osFileList">
+        <!-- Populated dynamically by JS -->
+      </div>
+
+      <!-- OS Dialog Footer Actions -->
+      <div class="bg-[#ededed] border-t border-slate-300 px-4 py-2.5 flex items-center justify-between">
+        <div class="text-[11px] text-slate-500 truncate max-w-xs" id="osSelectedHint">
+          Select a <code class="font-mono-path">.kicad_pro</code> file to open
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            id="cancelOsDialogBtn"
+            type="button"
+            class="px-3.5 py-1.5 rounded-md bg-white hover:bg-slate-50 border border-slate-300 text-xs font-medium text-slate-700 cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            id="confirmOsDialogBtn"
+            type="button"
+            disabled
+            class="px-4 py-1.5 rounded-md bg-blue-600 disabled:bg-blue-300 hover:bg-blue-700 text-white text-xs font-medium shadow-sm transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            Open
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div
+    id="toastBanner"
+    class="fixed bottom-4 right-4 z-[70] hidden bg-slate-900 text-white text-xs px-4 py-2.5 rounded-lg shadow-xl border border-slate-700 flex items-center gap-2"
+  >
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toastMessage">Project loaded</span>
+  </div>
+
+  <script>
+    // Known workspace projects (from the user's screenshots)
+    const workspaceProjects = [
+      { name: "CM5_MINIMA_3", path: "/Users/admin/code/kicad-cli/demos/cm5_minima/CM5_MINIMA_3.kicad_pro" },
+      { name: "complex_hierarchy", path: "/Users/admin/code/kicad-cli/demos/complex_hierarchy/complex_hierarchy.kicad_pro" },
+      { name: "smps-com", path: "/Users/admin/code/kicad-cli/demos/simulation/power_supply/smps-com.kicad_pro" },
+      { name: "component_classes", path: "/Users/admin/code/kicad-cli/qa/data/eeschema/component_classes.kicad_pro" },
+      { name: "hierarchical_component_classes", path: "/Users/admin/code/kicad-cli/qa/data/eeschema/hierarchical_component_classes.kicad_pro" },
+      { name: "ecc83-pp", path: "/Users/admin/code/kicad-cli/demos/ecc83/ecc83-pp.kicad_pro" },
+      { name: "ecc83-pp_v2", path: "/Users/admin/code/kicad-cli/demos/ecc83/ecc83-pp_v2.kicad_pro" },
+      { name: "interf_u", path: "/Users/admin/code/kicad-cli/demos/interf_u/interf_u.kicad_pro" },
+      { name: "jetson-agx-thor-baseboard", path: "/Users/admin/code/kicad-cli/demos/jetson-agx-thor-baseboard/jetson-agx-thor-baseboard.kicad_pro" },
+      { name: "kit-dev-coldfire-xilinx_5213", path: "/Users/admin/code/kicad-cli/demos/kit-dev-coldfire-xilinx_5213/kit-dev-coldfire-xilinx_5213.kicad_pro" },
+      { name: "microwave", path: "/Users/admin/code/kicad-cli/demos/microwave/microwave.kicad_pro" },
+      { name: "multichannel_mixer", path: "/Users/admin/code/kicad-cli/demos/multichannel/multichannel_mixer.kicad_pro" },
+      { name: "One-Air-Max", path: "/Users/admin/code/kicad-cli/demos/openair-max/One-Air-Max.kicad_pro" },
+      { name: "pic_programmer", path: "/Users/admin/code/kicad-cli/demos/pic_programmer/pic_programmer.kicad_pro" },
+      { name: "RoyalBlue54L-Feather", path: "/Users/admin/code/kicad-cli/demos/royalblue54l_feather/RoyalBlue54L-Feather.kicad_pro" },
+      { name: "RoyalBlue54L-NFC-Antenna", path: "/Users/admin/code/kicad-cli/demos/royalblue54l_feather/RoyalBlue54L-NFC-Antenna.kicad_pro" }
+    ];
+
+    // External files simulated inside OS File Explorer
+    const externalDiskFiles = [
+      {
+        name: "stm32h7_flight_controller.kicad_pro",
+        projectName: "stm32h7_flight_controller",
+        path: "/Users/admin/Documents/Hardware_Projects/Drone_FC/stm32h7_flight_controller.kicad_pro",
+        size: "24 KB",
+        modified: "Today, 12:18 AM",
+        selectable: true
+      },
+      {
+        name: "usb4_nvme_enclosure_revB.kicad_pro",
+        projectName: "usb4_nvme_enclosure_revB",
+        path: "/Users/admin/Documents/Hardware_Projects/Storage/usb4_nvme_enclosure_revB.kicad_pro",
+        size: "19 KB",
+        modified: "Dec 12, 2026",
+        selectable: true
+      },
+      {
+        name: "bldc_motor_driver_48v.kicad_pro",
+        projectName: "bldc_motor_driver_48v",
+        path: "/Users/admin/Documents/Hardware_Projects/Robotics/bldc_motor_driver_48v.kicad_pro",
+        size: "31 KB",
+        modified: "Dec 09, 2026",
+        selectable: true
+      },
+      {
+        name: "stm32h7_flight_controller.kicad_sch (Disabled by *.kicad_pro filter)",
+        projectName: "",
+        path: "",
+        size: "412 KB",
+        modified: "Today, 12:18 AM",
+        selectable: false
+      },
+      {
+        name: "stm32h7_flight_controller.kicad_pcb (Disabled by *.kicad_pro filter)",
+        projectName: "",
+        path: "",
+        size: "1.8 MB",
+        modified: "Today, 12:18 AM",
+        selectable: false
+      }
+    ];
+
+    let activeProject = workspaceProjects[0];
+    let selectedOsFile = null;
+    let highlightEntrypoints = true;
+    let modalSelectedIndex = 0;
+
+    // DOM Elements
+    const lineEdit = document.getElementById("projectLineEdit");
+    const clearInputBtn = document.getElementById("clearInputBtn");
+    const openPickerModalBtn = document.getElementById("openPickerModalBtn");
+    const openSelectedBtn = document.getElementById("openSelectedBtn");
+    const autocompleteDropdown = document.getElementById("autocompleteDropdown");
+    const autocompleteList = document.getElementById("autocompleteList");
+
+    const allProjectsModal = document.getElementById("allProjectsModal");
+    const modalFilterInput = document.getElementById("modalFilterInput");
+    const modalProjectList = document.getElementById("modalProjectList");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+
+    const osFileDialogModal = document.getElementById("osFileDialogModal");
+    const osFileList = document.getElementById("osFileList");
+    const osSelectedHint = document.getElementById("osSelectedHint");
+    const cancelOsDialogBtn = document.getElementById("cancelOsDialogBtn");
+    const confirmOsDialogBtn = document.getElementById("confirmOsDialogBtn");
+
+    const activeTabTitle = document.getElementById("activeTabTitle");
+    const loadedProjectPath = document.getElementById("loadedProjectPath");
+    const sheetTitleName = document.getElementById("sheetTitleName");
+    const sheetFileName = document.getElementById("sheetFileName");
+    const toastBanner = document.getElementById("toastBanner");
+    const toastMessage = document.getElementById("toastMessage");
+    const toggleHighlightBtn = document.getElementById("toggleHighlightBtn");
+
+    // Helper: Show Toast
+    let toastTimeout = null;
+    function showToast(msg) {
+      toastMessage.textContent = msg;
+      toastBanner.classList.remove("hidden");
+      clearTimeout(toastTimeout);
+      toastTimeout = setTimeout(() => {
+        toastBanner.classList.add("hidden");
+      }, 3200);
+    }
+
+    // Load a project into the active workspace
+    function selectAndLoadProject(project, addedFromOs = false) {
+      activeProject = project;
+      lineEdit.value = project.name;
+      activeTabTitle.textContent = project.name;
+      loadedProjectPath.textContent = project.path;
+      sheetTitleName.textContent = project.name;
+      sheetFileName.textContent = `${project.name}.kicad_pro`;
+
+      // Add to workspaceProjects if picked externally so future autocomplete/picker finds it
+      const exists = workspaceProjects.some(p => p.path === project.path);
+      if (!exists) {
+        workspaceProjects.unshift(project);
+      }
+
+      autocompleteDropdown.classList.add("hidden");
+      allProjectsModal.classList.add("hidden");
+
+      showToast(
+        addedFromOs
+          ? `Opened external .kicad_pro & added to recent list: ${project.name}`
+          : `Loaded project: ${project.name}`
+      );
+    }
+
+    // Render Autocomplete Dropdown when typing in Line Edit
+    function renderAutocomplete(query) {
+      const q = query.trim().toLowerCase();
+      const matches = workspaceProjects.filter(
+        p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q)
+      );
+
+      autocompleteList.innerHTML = "";
+
+      if (matches.length === 0) {
+        autocompleteList.innerHTML = `
+          <div class="px-3 py-3 text-xs text-slate-500">
+            No matching workspace projects for "<span class="font-medium text-slate-700">${query}</span>".
+          </div>
+        `;
+      } else {
+        matches.slice(0, 7).forEach((proj, idx) => {
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = `w-full px-3 py-2 text-left text-xs flex items-center gap-2 hover:bg-[#e5efe5] transition cursor-pointer ${
+            idx === 0 ? "bg-[#ebf2eb]" : "bg-white"
+          }`;
+          item.innerHTML = `
+            <span class="font-semibold text-slate-800 shrink-0">${proj.name}</span>
+            <span class="text-slate-400 truncate font-mono-path text-[11px]">${proj.path}</span>
+          `;
+          item.addEventListener("click", () => selectAndLoadProject(proj));
+          autocompleteList.appendChild(item);
+        });
+      }
+
+      autocompleteDropdown.classList.remove("hidden");
+    }
+
+    // Render ALL PROJECTS Modal List
+    function renderModalList(filterText = "") {
+      const q = filterText.trim().toLowerCase();
+      const filtered = workspaceProjects.filter(
+        p => p.name.toLowerCase().includes(q) || p.path.toLowerCase().includes(q)
+      );
+
+      modalProjectList.innerHTML = "";
+      if (filtered.length === 0) {
+        modalProjectList.innerHTML = `
+          <div class="px-4 py-8 text-center space-y-2">
+            <div class="text-xs text-slate-500">No workspace projects match "${filterText}".</div>
+            <button type="button" data-trigger-os-browser="true" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium hover:bg-emerald-100 cursor-pointer">
+              Browse OS file explorer for .kicad_pro...
+            </button>
+          </div>
+        `;
+        bindOsBrowserTriggers();
+        return;
+      }
+
+      filtered.forEach((proj, idx) => {
+        const isCurrent = proj.path === activeProject.path;
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = `w-full px-4 py-2 text-left text-xs flex items-center justify-between gap-3 hover:bg-[#e7efe7] transition cursor-pointer ${
+          isCurrent ? "bg-[#e7efe7]" : ""
+        }`;
+        row.innerHTML = `
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="font-semibold text-slate-800 shrink-0">${proj.name}</span>
+            <span class="text-slate-400 truncate font-mono-path text-[11px]">${proj.path}</span>
+          </div>
+          ${
+            isCurrent
+              ? '<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-600/15 text-emerald-800 shrink-0">Active</span>'
+              : ""
+          }
+        `;
+        row.addEventListener("click", () => selectAndLoadProject(proj));
+        modalProjectList.appendChild(row);
+      });
+    }
+
+    // Open ALL PROJECTS Modal (triggered by clicking the down arrow ▾)
+    function openAllProjectsModal() {
+      autocompleteDropdown.classList.add("hidden");
+      modalFilterInput.value = "";
+      renderModalList("");
+      allProjectsModal.classList.remove("hidden");
+      setTimeout(() => modalFilterInput.focus(), 20);
+    }
+
+    // Open Simulated OS File Explorer Dialog
+    function openOsFileDialog() {
+      selectedOsFile = null;
+      confirmOsDialogBtn.disabled = true;
+      osSelectedHint.innerHTML = 'Select a <code class="font-mono-path">.kicad_pro</code> file to open';
+      renderOsFileList();
+      osFileDialogModal.classList.remove("hidden");
+    }
+
+    function renderOsFileList() {
+      osFileList.innerHTML = "";
+      externalDiskFiles.forEach(file => {
+        const row = document.createElement("button");
+        row.type = "button";
+        row.disabled = !file.selectable;
+        const isSelected = selectedOsFile && selectedOsFile.path === file.path;
+
+        row.className = `w-full px-3 py-2 rounded-md text-left text-xs flex items-center justify-between gap-3 transition ${
+          !file.selectable
+            ? "opacity-40 cursor-not-allowed bg-slate-50"
+            : isSelected
+            ? "bg-blue-600 text-white cursor-pointer"
+            : "hover:bg-slate-100 text-slate-800 cursor-pointer"
+        }`;
+
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono-path font-semibold ${
+              !file.selectable
+                ? "bg-slate-200 text-slate-500"
+                : isSelected
+                ? "bg-blue-500 text-white"
+                : "bg-emerald-100 text-emerald-800"
+            }">
+              ${file.selectable ? "KICAD" : "FILE"}
+            </span>
+            <span class="font-mono-path truncate">${file.name}</span>
+          </div>
+          <div class="flex items-center gap-4 shrink-0 text-[11px] ${
+            isSelected ? "text-blue-100" : "text-slate-400"
+          }">
+            <span>${file.size}</span>
+            <span class="hidden sm:inline">${file.modified}</span>
+          </div>
+        `;
+
+        if (file.selectable) {
+          row.addEventListener("click", () => {
+            selectedOsFile = file;
+            confirmOsDialogBtn.disabled = false;
+            osSelectedHint.textContent = file.name;
+            renderOsFileList();
+          });
+          row.addEventListener("dblclick", () => {
+            selectedOsFile = file;
+            confirmOsSelection();
+          });
+        }
+
+        osFileList.appendChild(row);
+      });
+    }
+
+    function confirmOsSelection() {
+      if (!selectedOsFile) return;
+      osFileDialogModal.classList.add("hidden");
+      selectAndLoadProject(
+        {
+          name: selectedOsFile.projectName,
+          path: selectedOsFile.path
+        },
+        true
+      );
+    }
+
+    // Bind all triggers that open the OS file explorer
+    function bindOsBrowserTriggers() {
+      document.querySelectorAll('[data-trigger-os-browser="true"]').forEach(el => {
+        el.onclick = e => {
+          e.stopPropagation();
+          openOsFileDialog();
+        };
+      });
+    }
+
+    // Event Listeners
+    lineEdit.addEventListener("input", e => {
+      renderAutocomplete(e.target.value);
+    });
+
+    lineEdit.addEventListener("focus", e => {
+      if (e.target.value.trim().length > 0) {
+        renderAutocomplete(e.target.value);
+      }
+    });
+
+    clearInputBtn.addEventListener("click", () => {
+      lineEdit.value = "";
+      lineEdit.focus();
+      renderAutocomplete("");
+    });
+
+    // Clicking the down arrow opens ALL PROJECTS modal
+    openPickerModalBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      openAllProjectsModal();
+    });
+
+    // Clicking "Open" button loads matched or active project
+    openSelectedBtn.addEventListener("click", () => {
+      const typed = lineEdit.value.trim().toLowerCase();
+      const match = workspaceProjects.find(p => p.name.toLowerCase() === typed) ||
+                    workspaceProjects.find(p => p.name.toLowerCase().includes(typed)) ||
+                    activeProject;
+      selectAndLoadProject(match);
+    });
+
+    // Modal interactions
+    modalFilterInput.addEventListener("input", e => {
+      renderModalList(e.target.value);
+    });
+
+    closeModalBtn.addEventListener("click", () => {
+      allProjectsModal.classList.add("hidden");
+    });
+
+    allProjectsModal.addEventListener("click", e => {
+      if (e.target === allProjectsModal) {
+        allProjectsModal.classList.add("hidden");
+      }
+    });
+
+    // OS File Explorer Dialog interactions
+    cancelOsDialogBtn.addEventListener("click", () => {
+      osFileDialogModal.classList.add("hidden");
+    });
+
+    confirmOsDialogBtn.addEventListener("click", confirmOsSelection);
+
+    osFileDialogModal.addEventListener("click", e => {
+      if (e.target === osFileDialogModal) {
+        osFileDialogModal.classList.add("hidden");
+      }
+    });
+
+    // Close autocomplete when clicking outside
+    document.addEventListener("click", e => {
+      if (!document.getElementById("comboContainer").contains(e.target)) {
+        autocompleteDropdown.classList.add("hidden");
+      }
+    });
+
+    // Keyboard shortcuts (Esc to close dialogs, Cmd/Ctrl+O to open OS picker)
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape") {
+        if (!osFileDialogModal.classList.contains("hidden")) {
+          osFileDialogModal.classList.add("hidden");
+        } else if (!allProjectsModal.classList.contains("hidden")) {
+          allProjectsModal.classList.add("hidden");
+        } else {
+          autocompleteDropdown.classList.add("hidden");
+        }
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "o") {
+        e.preventDefault();
+        openOsFileDialog();
+      }
+    });
+
+    // Toggle visual highlight ring on the proposed entrypoints
+    function updateEntrypointHighlights() {
+      document.querySelectorAll(".entrypoint-highlight").forEach(el => {
+        if (highlightEntrypoints) {
+          el.classList.add("ring-2", "ring-amber-400", "ring-offset-1");
+        } else {
+          el.classList.remove("ring-2", "ring-amber-400", "ring-offset-1");
+        }
+      });
+      document.querySelectorAll(".entrypoint-badge").forEach(badge => {
+        badge.style.display = highlightEntrypoints ? "" : "none";
+      });
+      toggleHighlightBtn.textContent = highlightEntrypoints ? "ON" : "OFF";
+    }
+
+    toggleHighlightBtn.addEventListener("click", () => {
+      highlightEntrypoints = !highlightEntrypoints;
+      updateEntrypointHighlights();
+    });
+
+    // Initialize
+    bindOsBrowserTriggers();
+    updateEntrypointHighlights();
+  </script>
+</body>
+</html>
