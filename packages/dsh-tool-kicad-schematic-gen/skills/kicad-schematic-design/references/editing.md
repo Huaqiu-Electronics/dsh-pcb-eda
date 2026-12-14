@@ -9,7 +9,7 @@
 ```json
 {
   "action": "list",
-  "sourcePath": "designs/ldo/sources/module.kicad_sch",
+  "sourcePath": ".inputs/sources/module.kicad_sch",
   "types": ["text", "text_box", "image", "symbol", "hierarchical_label"]
 }
 ```
@@ -23,7 +23,7 @@
 实际适配时需要准确定位复位、启动或接口的可见导线接入位置，调用同一工具；只问电气上连接到哪里时用 analyze_kicad_module 的 nets：
 
 ```json
-{"action":"connections","sourcePath":"designs/ldo/sources/module.kicad_sch","reference":"U1","pin":"3"}
+{"action":"connections","sourcePath":".inputs/sources/module.kicad_sch","reference":"U1","pin":"3"}
 ```
 
 `connection.target` 给出引脚名称、实际页坐标、符号 UUID、unit 和可直接用于 `addWires.from/to` 的 `endpoint`。`objects` 分页返回与该引脚通过可见导线相连的器件引脚、导线、标签、结点和未连接标记；符号只列本次相连的引脚。电阻/电容内部不会被穿透，检查另一端时查询其另一引脚。`connection.netNames` 是接在这组导线上的标签文字，不是完整网络命名解析。同名但不相接的标签、隐式电源和其他页面不跟踪；普通内部交叉没有 junction 时不相连。查看 `limitations` 和 `diagnostics`，结果不等于 ERC 或网表验证。
@@ -35,8 +35,8 @@
 ```json
 {
   "action": "create",
-  "sourcePath": "designs/ldo/sources/module.kicad_sch",
-  "targetDir": "designs/ldo",
+  "sourcePath": ".inputs/sources/module.kicad_sch",
+  "targetDir": ".candidate/<run-id>",
   "projectName": "ldo_3v3",
   "setValues": [{"reference": "C1", "value": "10uF"}],
   "frames": [{

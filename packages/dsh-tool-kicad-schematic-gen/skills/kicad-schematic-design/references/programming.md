@@ -98,18 +98,9 @@ node <skill目录>/scripts/run-design.mjs <design.mjs绝对路径> <唯一候选
 
 候选收敛按 [布局修复与交付停止条件](layout-delivery.md) 执行。启动器每次返回 nextAction 提醒集中检查和停止条件，它不是“已就绪”证明；构建成功或零警告都不能替代看图与连接检查。首版满足条件就发布，不为完成固定轮数重建；同一批问题一次修改，额外构建要有具体阻塞缺陷。先完成收尾再正式 delivery。
 
-一个设计只交付一个可打开的 KiCad 工程：
+按 `hardware-workspace` 的目录约定交付一个正式工程。
 
-```text
-designs/<name>/
-├─ scripts/design.mjs
-├─ project/<name>.kicad_pro
-├─ project/<name>.kicad_sch
-├─ previews/
-└─ .candidate/<run-id>/
-```
-
-调用脚本时传入唯一候选目录的绝对路径。候选目录存在时换一个 run-id，不删除或覆盖来源文件。候选预览通过后，将其中同名 `.kicad_sch` 和 `.kicad_pro` 复制到 `project/`；正式文件已存在时只替换这两个由本设计生成的文件，不清空 `project/`，不改本地符号库和其他工程文件。复制完成后对 `project/<name>.kicad_sch` 生成最终预览，再删除本轮 `.candidate/<run-id>/`。
+调用脚本时传入唯一候选目录的绝对路径。候选目录存在时换一个 run-id，不删除或覆盖来源文件。候选预览通过后，将其中同名 `.kicad_sch` 和 `.kicad_pro` 复制到 正式工程根目录；正式文件已存在时只替换这两个由本设计生成的文件，不清空 正式工程根目录，不改本地符号库和其他工程文件。复制完成后对 `<name>.kicad_sch` 生成最终预览，再删除本轮 `.candidate/<run-id>/`。
 
 不要把 `.candidate/`、`history/` 或 `revN/` 中的工程作为交付链接，也不要提示用户在 KiCad 中打开这些目录。默认用 `scripts/design.mjs` 和现有版本控制保存设计历史；用户明确要求独立历史工程时再生成，并说明打开该工程会被 KiCad 集成识别为另一个工作区。
 

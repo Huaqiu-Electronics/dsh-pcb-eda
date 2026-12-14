@@ -2,7 +2,7 @@
 
 仅在需要了解配置字段、复制后改名或使用 KiCad 手动编辑时读取此参考。
 
-`edit_kicad_flat_schematic` 的 `create` 操作将已有单页图复制到设计根目录的 `schematic/`，生成同名 `.kicad_sch` 和 `.kicad_pro`。`targetDir` 是已存在的设计根目录，例如 `designs/ldo_ams1117`，不是其 `schematic/` 子目录；缺少子目录时由工具写入过程创建。输出名称必须未被占用，后续再编辑也需使用未占用的工程名或目录。
+`edit_kicad_flat_schematic` 的 `create` 操作将已有单页图复制到设计根目录的 `schematic/`，生成同名 `.kicad_sch` 和 `.kicad_pro`。`targetDir` 是已创建的候选根目录，例如 `.candidate/<run-id>`，不是其 `schematic/` 子目录；缺少子目录时由工具写入过程创建。输出名称必须未被占用，后续再编辑也需使用未占用的工程名或目录。
 
 固定配置在 [project.kicad_pro](../templates/project.kicad_pro)，取自当前安装的 KiCad 10 工程模板，包含 `board`、`libraries`、`meta`、`net_settings` 等最低工程字段。工具将 `meta.filename` 更新为输出工程名，不复制来源工程的路径或 ERC 忽略项。不要自行查找其他工程配置，也不要用 `{}` 代替模板。模板目录由工具插件的 `flatTemplateDir` 配置指定；修改模板后重启 DSH。
 

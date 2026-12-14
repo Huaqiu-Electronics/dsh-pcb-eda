@@ -9,11 +9,11 @@
 `analyze_kicad_module` 必填 schematicPath、view；可选 reference、pin、net、offset、kicadCliPath。view 为 summary/components/nets/bom。pin 必须与 reference、view:nets 同用；net 只用于 nets。offset 是分页位置，不用于 summary。kicadCliPath 仅用于异常恢复，传宿主提供的 kicad-cli 绝对路径；正常查询省略。
 
 ```json
-{"schematicPath":"designs/demo/sources/module.kicad_sch","view":"components"}
+{"schematicPath":".inputs/sources/module.kicad_sch","view":"components"}
 ```
 
 ```json
-{"schematicPath":"designs/demo/sources/module.kicad_sch","view":"nets","reference":"U1","pin":"7"}
+{"schematicPath":".inputs/sources/module.kicad_sch","view":"nets","reference":"U1","pin":"7"}
 ```
 
 CLI 和配套工程默认由内部解析，不传 sourceProjectPath。下载或分析时提供的环境按工作区和实际源路径记忆。重启后，HQ_EDA_* 原理图优先采用同名 .source.kicad_pro，否则采用同名 .kicad_pro；其他本地图采用同名 .kicad_pro。不扫描任意工程文件；非标准命名的外部本地图需先准备同名配套工程。CLI 使用插件配置及现有可移植发现，默认命令名 kicad-cli/kicad-cli.exe 不覆盖自动发现。来源工程保持不变，正式工程使用模板。

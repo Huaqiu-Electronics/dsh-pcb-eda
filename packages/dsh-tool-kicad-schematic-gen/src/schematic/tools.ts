@@ -419,12 +419,12 @@ export function registerSchematicTools(ctx: Context, config: Config): void {
   }
   const hierarchy: ToolDefinition = {
     name: 'create_kicad_hierarchy',
-    description: 'Create a KiCad 10 hierarchical schematic from 1-9 single-sheet modules with explicit hierarchy ports. Connect by port name and root net; all generated hierarchy pins and copied labels are passive. For every port, supply a connection or list it in unconnectedPorts. Preflight reports port and symbol problems across all sheets before writing. The tool does not choose electrical connections, add ports, export a netlist, or run ERC. targetDir is an existing design root, for example designs/alarm_clock (not its schematic subfolder). The schematic subfolder is created during publication; output filenames must be unused.',
+    description: 'Create a KiCad 10 hierarchical schematic from 1-9 single-sheet modules with explicit hierarchy ports. Connect by port name and root net; all generated hierarchy pins and copied labels are passive. For every port, supply a connection or list it in unconnectedPorts. Preflight reports port and symbol problems across all sheets before writing. The tool does not choose electrical connections, add ports, export a netlist, or run ERC. targetDir is an existing candidate root, for example .candidate/run-1 (not its schematic subfolder). The schematic subfolder is created during publication; output filenames must be unused.',
     parameters: { type: 'object', additionalProperties: false,
       properties: {
         designPlan:designPlanSchema,
         projectName: { type: 'string', description: 'ASCII filename stem: letters, digits, underscores, and hyphens; starts with a letter.' },
-        title: { type: 'string' }, targetDir: { type: 'string', description: 'Existing design root, e.g. designs/alarm_clock. Children go into targetDir/schematic, created automatically. Do not pass designs/alarm_clock/schematic.' },
+        title: { type: 'string' }, targetDir: { type: 'string', description: 'Existing candidate root, e.g. .candidate/run-1. Children go into targetDir/schematic, created automatically. Do not pass .candidate/run-1/schematic.' },
         sheets: { type: 'array', items: { type: 'object', additionalProperties: false,
           properties: {
             name: { type: 'string' }, sourcePath: { type: 'string' },
@@ -474,7 +474,7 @@ export function registerSchematicTools(ctx: Context, config: Config): void {
       }
       const schematicInfo = await ctx.fs.stat(schematicDir, exec.signal)
       if (schematicInfo !== undefined && schematicInfo.type !== 'directory') {
-        throw new Error(`code=HIERARCHY_OUTPUT_DIRECTORY; retryUnchanged=false; targetDir=${directory.displayPath}; childOutputDir=${schematicDir.displayPath}; child output path is a file. Choose an existing design root with an available schematic subfolder.`)
+        throw new Error(`code=HIERARCHY_OUTPUT_DIRECTORY; retryUnchanged=false; targetDir=${directory.displayPath}; childOutputDir=${schematicDir.displayPath}; child output path is a file. Choose an existing candidate root with an available schematic subfolder.`)
       }
       const sheets = await Promise.all(input.sheets.map(async (item, index) => {
         const sheet = validateKeys(item, ['name', 'sourcePath', 'connections', 'unconnectedPorts'], `sheets[${index}]`)

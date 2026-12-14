@@ -1,6 +1,6 @@
 # 单模块复用与多模块平铺整合
 
-单页候选已符合需求时，用 edit_kicad_flat_schematic 的 create 创建副本和外框，省略无用编辑项。修改副本前 list 选定对象，保留 sources/。调用方法见 [editing.md](editing.md)。新增或移动符号不由该编辑工具完成；构建库可导入修改后的单页，并添加所需符号。
+单页候选已符合需求时，用 edit_kicad_flat_schematic 的 create 创建副本和外框，省略无用编辑项。修改副本前 list 选定对象，保留 .inputs/sources/。调用方法见 [editing.md](editing.md)。新增或移动符号不由该编辑工具完成；构建库可导入修改后的单页，并添加所需符号。
 
 多个下载模块、修改副本和从零脚本模块共用一个 Schematic。调用 `sch.importModule({sourcePath,name,offset,nets})` 导入已准备的单页电路：name 为唯一 ASCII 标识，offset 为全局毫米平移量，nets 将源标签/电源网络名映射到明确共享网络。未映射命名网络自动加模块前缀，避免同页误连；不要把所有同名 GND 或电源默认合并，只有规划共享的网络才映射。
 

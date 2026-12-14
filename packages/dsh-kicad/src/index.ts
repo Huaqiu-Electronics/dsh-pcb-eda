@@ -7,7 +7,7 @@
  *   1. ten KiCad tools, registered with `ctx.tools.register(defineTool(...))`
  *   2. every bundled skill under `skills/`, registered with
  *      `ctx.skills.register(...)` — currently `kicad-ipc` (the reasoning around
- *      the tools), `hardware-design-brief` (requirements → design inputs) and
+ *      the tools), `hardware-workspace` (file locations), `hardware-design-brief` (requirements → design inputs) and
  *      `pcb-copper-pour`. `pcb-initial-placement` used to live here; it is now
  *      its own plugin (`@huaqiu/dsh-pcb-initial-placement`) so HQ Edge and the
  *      desktop bundle can decide independently whether to install it.

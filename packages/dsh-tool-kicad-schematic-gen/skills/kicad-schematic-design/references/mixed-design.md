@@ -9,12 +9,12 @@
 ```json
 {
   "projectName": "mixed_demo", "title": "Mixed circuit", "paper": "A4",
-  "source": { "sourcePath": "<实际项目绝对路径>/designs/demo/work/core.kicad_sch", "name": "core", "offset": [0, 0], "nets": { "OUT": "SIGNAL", "GND": "GND" } },
+  "source": { "sourcePath": "<实际项目绝对路径>/.inputs/work/core.kicad_sch", "name": "core", "offset": [0, 0], "nets": { "OUT": "SIGNAL", "GND": "GND" } },
   "sourceTitle": "核心模块", "sourceDescription": "已检查的核心电路；适用条件简述",
   "signalPort": "OUT", "groundNet": "GND",
   "powerSymbols": { "libraryPath": "<实际符号库目录>/power.kicad_sym", "nets": { "GND": "power:GND" } },
   "loadRegion": { "name": "新增负载", "description": "用途及参数", "origin": [160, 30], "size": [70, 80] },
-  "resistor": { "libraryPath": "<实际项目绝对路径>/designs/demo/project/selected.kicad_sym", "libId": "Selected:ExactSymbol", "unit": 1, "value": "10k", "pins": { "signal": "1", "ground": "2" } }
+  "resistor": { "libraryPath": "<实际项目绝对路径>/libraries/symbols/selected.kicad_sym", "libId": "Selected:ExactSymbol", "unit": 1, "value": "10k", "pins": { "signal": "1", "ground": "2" } }
 }
 ```
 

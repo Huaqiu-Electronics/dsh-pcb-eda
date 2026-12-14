@@ -19,8 +19,14 @@ test('delivery snapshots include local paired libraries, exclude scripts, surviv
  await mkdir(join(project,'libraries','mappings'),{recursive:true});await writeFile(join(project,'libraries','mappings','module.json'),'{"version":1}')
  await writeFile(join(project,'scripts','secret.mjs'),'not exported');await writeFile(png,'png-v1')
  const input={workspace:root,projectDir:project,schematicPath:source,revision:'v1',pages:[{exportedPageName:'root',pngPath:png}],sources:[{schematicPath:source,sha256:createHash('sha256').update('schematic-v1').digest('hex')}]}
+ for(const dir of ['.inputs/sources','.inputs/work','.candidate/run-1','mechanical']){
+  await mkdir(join(project,dir),{recursive:true})
+  await writeFile(join(project,dir,dir==='mechanical'?'case.step':'draft.kicad_sch'),'fixture')
+ }
+ const rootCard=await createOverview({...input,workspace:project},store)
+ assert.equal(rootCard.documentPath,'design.kicad_sch')
  const card=await createOverview(input,store)
- assert.equal(card.fileCount,7)
+ assert.equal(card.fileCount,8)
  assert.match(card.projectKey,/^[0-9a-f]{64}$/);assert.ok(card.createdAt>0)
  // The sheet path travels workspace-relative: the right column claims
  // `dsh-resource://file/session/<id>/<path>` and resolves it from that Session's
@@ -36,6 +42,8 @@ test('delivery snapshots include local paired libraries, exclude scripts, surviv
   assert.equal(Buffer.from(files['design.kicad_sch']!).toString(),'schematic-v1')
   assert.ok(files['libraries/footprints/parts.pretty/part.kicad_mod']);assert.ok(!files['scripts/secret.mjs'])
   assert.ok(files['libraries/mappings/module.json'])
+  assert.ok(files['mechanical/case.step'])
+  assert.ok(!Object.keys(files).some(path=>path.endsWith('draft.kicad_sch')))
   const placement=await (await fetch(base+card.downloadUrl.replace('project.zip','placement.json'))).json() as any
   assert.equal(placement.type,'schematic');assert.equal(placement.root,'design.kicad_sch')
   const {fileURLToPath}=await import('node:url')

@@ -67,6 +67,11 @@ export const KICAD_SKILLS: Readonly<Record<string, KicadBundledSkill>> = {
       'autorouter-result import — not for editing .kicad_pcb files directly.',
     ownsScripts: true,
   },
+  'hardware-workspace': {
+    id: 'hardware-workspace',
+    summary: 'Resolve workspace paths for hardware designs, documentation and mechanical or 3D files.',
+    ownsScripts: false,
+  },
   'hardware-design-brief': {
     id: 'hardware-design-brief',
     summary:
