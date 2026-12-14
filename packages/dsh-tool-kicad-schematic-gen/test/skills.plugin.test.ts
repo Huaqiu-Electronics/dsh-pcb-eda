@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {access} from 'node:fs/promises'
+import {access,readFile,readdir} from 'node:fs/promises'
 import {isAbsolute,join} from 'node:path'
 import {apply,skillResourcePaths} from '../src/skills.ts'
 test('migrated skill resolves resources and instructs the split component flow',async()=>{
@@ -11,6 +11,13 @@ test('migrated skill resolves resources and instructs the split component flow',
  assert.ok(candidate.resourceBase.path.includes('skills'))
  await access(candidate.locator)
  const skill=await provider.get(candidate,{signal:new AbortController().signal})
+ assert.match(skill.content,/hardware-workspace/)
+ const refs=join(candidate.resourceBase.path,'references')
+ const workspaceRules=/\.inputs\/|\.candidate\/|libraries\/|docs\/|previews\/|revN|\bGit\b/
+ assert.doesNotMatch(skill.content,workspaceRules)
+ for(const file of await readdir(refs)){
+  if(file.endsWith('.md'))assert.doesNotMatch(await readFile(join(refs,file),'utf8'),workspaceRules,file)
+ }
  assert.match(skill.content,/search_hqsch_parts/)
  assert.match(skill.content,/@huaqiu\/dsh-tool-kicad-schematic-gen/)
  assert.match(skill.content,/@huaqiu\/dsh-tool-part-search/)

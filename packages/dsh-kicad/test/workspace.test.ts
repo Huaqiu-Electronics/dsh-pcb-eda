@@ -9,6 +9,9 @@ test('the design brief delegates file locations to the bundled workspace skill',
   const read = (name: string) =>
     readFileSync(new URL(`../skills/${name}/SKILL.md`, import.meta.url), 'utf8')
   const layout = read(id)
+  for (const path of ['.inputs/sources/', '.inputs/work/', '.candidate/', 'libraries/mappings/', 'previews/']) {
+    expect(layout).toContain(path)
+  }
   expect(layout).toContain('Git commits')
   expect(layout).toContain('git rev-parse --show-toplevel')
   expect(layout).toContain('git init')

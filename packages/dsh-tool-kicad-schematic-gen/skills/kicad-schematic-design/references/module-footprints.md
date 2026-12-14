@@ -27,10 +27,10 @@ const imported = sch.importModule({
 });
 ```
 
-映射文件保存到 libraries/mappings/，与准确来源内容哈希绑定。修改来源器件或原理图后需要重新生成映射；不能继续套用旧文件。局部布局只修改集成脚本、不改来源时，映射可直接复用。手动的最终编号映射接口为 `sch.assignFootprints({U1:"LocalLibrary:Footprint"})`；优先采用 importModule 的映射文件方式，避免固定最终编号在后续重建中失效。
+映射文件与准确来源内容哈希绑定。修改来源器件或原理图后需要重新生成映射；不能继续套用旧文件。局部布局只修改集成脚本、不改来源时，映射可直接复用。手动的最终编号映射接口为 `sch.assignFootprints({U1:"LocalLibrary:Footprint"})`；优先采用 importModule 的映射文件方式，避免固定最终编号在后续重建中失效。
 
 如需直接修改单页工作副本，可显式传 targetPath；工具仅更新 Footprint 属性。不要将不可变 sources 原文件作为 targetPath。I/O 失败可能留下部分库文件，按返回错误检查，不清空 project 重试。
 
 5. 正式发布后调用 `localize_kicad_module_footprints({action:"check",schematicPath:最终原理图,projectDir})`。层次工程逐个检查实际子页。ready 只说明项目库表和对应封装文件齐全；未解决条目需要定位，不盲目替换型号。正式 delivery 也会检查所有已收集的根图/子页，缺失时返回 FOOTPRINTS_UNRESOLVED，不生成完整交付卡片。此类错误补齐映射即可，不重画电路、不重做布局。
 
-项目 ZIP 递归包含本地封装和 libraries/mappings 下的映射记录。3D 模型并非本步骤保证项，上游外部模型路径可能仍不可用。
+项目 ZIP 递归包含本地封装和 映射记录。3D 模型并非本步骤保证项，上游外部模型路径可能仍不可用。

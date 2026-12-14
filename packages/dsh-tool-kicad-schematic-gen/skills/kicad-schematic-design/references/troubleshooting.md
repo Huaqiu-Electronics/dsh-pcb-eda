@@ -2,7 +2,7 @@
 
 ## 路径与请求失败
 
-插件根目录 pluginDir 与技能根目录 skillDir 不同。技能返回的 runtimePath、runnerPath、geometryPath 可直接使用；其他相对资源以 skillDir 为根，文档内相对链接以该文档所在目录为根。安装资源只读，生成文件保存到当前工作区。
+插件根目录 pluginDir 与技能根目录 skillDir 不同。技能返回的 runtimePath、runnerPath、geometryPath 可直接使用；其他相对资源以 skillDir 为根，文档内相对链接以该文档所在目录为根。
 
 | 错误 | 下一步 |
 | --- | --- |
@@ -32,4 +32,4 @@ retryUnchanged:false 时修正原因后才调用；失败结果没有可读取 P
 
 ## SVG 输出路径过长
 
-PREVIEW_OUTPUT_PATH_TOO_LONG 表示计划或实际 SVG 输出路径达到 Windows MAX_PATH 长度，不是原理图语法错误。使用当前工作区内更短的 outputDir 后重试；不修改原理图、纸张或图像尺寸。预览使用短哈希目录，来源路径、完整版本与渲染参数在 manifestPath 中。必须读取工具返回的路径，不能从旧缓存路径拼接新的文件名。
+PREVIEW_OUTPUT_PATH_TOO_LONG 表示计划或实际 SVG 输出路径达到 Windows MAX_PATH 长度，不是原理图语法错误。使用更短的 outputDir 后重试；不修改原理图、纸张或图像尺寸。预览使用短哈希目录，来源路径、完整版本与渲染参数在 manifestPath 中。必须读取工具返回的路径，不能从旧缓存路径拼接新的文件名。

@@ -69,7 +69,7 @@ attachPinLabel(region, {reference:'U1',pin:'1',net:'MOT_PWM',direction:'left',le
 
 ```text
 node <skill目录>/scripts/run-design.mjs --read-plan <已保存方案.md绝对路径>
-node <skill目录>/scripts/run-design.mjs <design.mjs绝对路径> <唯一候选目录> <构建报告.json> --plan <方案绝对路径> --plan-sha256 <读回的sha256>
+node <skill目录>/scripts/run-design.mjs <design.mjs绝对路径> <候选输出路径> <构建报告.json> --plan <方案绝对路径> --plan-sha256 <读回的sha256>
 ```
 
 第一条命令返回方案全文和 designPlan（path、sha256），先阅读并据此编写脚本。第二条命令在启动脚本前校验同一方案版本；缺失或版本变化直接阻止启动。启动器用当前 Node、参数数组启动项目脚本，自动提供插件目录，并将退出码、stdout/stderr 保存为 UTF-8 JSON，终端只返回摘要。读取报告中的 stdout 得到 save 返回值；不要用 PowerShell `>` 重定向后猜 UTF-8/UTF-16/BOM，不用复杂 node -e 内联正则、Select-Object 截断诊断或为打印状态重新构建。沿用 get_eda_host_info 已知路径，需要时在进程环境提供 KICAD_SYMBOL_DIR；首次预览传已知 kicadCliPath，避免先运行找不到的裸 kicad-cli 再重试。
@@ -88,21 +88,15 @@ node <skill目录>/scripts/run-design.mjs <design.mjs绝对路径> <唯一候选
 - `frame({name,description,autoBounds:true,objectUuids?,excludeUuids:[]})` 或 `frame({name,description,start:[x,y],end:[x,y]})`：沿用现有模板，计算范围和写文字；不自动分组或移动内容。
 - `Schematic` 构造器要求已有方案：启动器自动传入方案环境；独立调用必须显式提供 `designPlan:{path,sha256}`。构造和 render/save 均检查方案，缺失、空文档或版本过期不能生成。方案是 Markdown 文件，有标题、实质章节且至少 200 字符；程序只作结构检查，电气内容仍须读回审核。
 - `render()`：返回 `schematic`、`project` 文本、`resolvedFrames` 和修改统计，不写文件。
-- `save(directory)`：写同名 `.kicad_sch` 和 `.kicad_pro`，返回 `schematicPath`、`projectPath`。不覆盖任一现有输出；每轮生成使用唯一候选目录。写入异常可能留下部分输出，以异常和目录实际内容为准。
+- `save(directory)`：写同名 `.kicad_sch` 和 `.kicad_pro`，返回 `schematicPath`、`projectPath`。不覆盖任一现有输出。写入异常可能留下部分输出，以异常和目录实际内容为准。
 
 符号库中的简单 `extends` 会展开父符号图形和派生属性；派生符号自定义图形覆盖不支持。符号文件路径需来自真实安装库或导入工具返回值。重复引脚号在多 unit 中需要选择唯一实例；不能用猜坐标绕过歧义。
 
-生成错误会抛出具体原因；不存在引脚需改引脚标识或放置相应 unit，非正交路径需补折点，缓存差异需统一实际库定义。调试先修生成脚本，再重跑至新的候选目录，然后预览。库不执行电气正确性审计或 ERC。
+生成错误会抛出具体原因；不存在引脚需改引脚标识或放置相应 unit，非正交路径需补折点，缓存差异需统一实际库定义。调试先修生成脚本，再重新生成候选，然后预览。库不执行电气正确性审计或 ERC。
 
-## 固定工程与候选输出
+## 候选检查
 
 候选收敛按 [布局修复与交付停止条件](layout-delivery.md) 执行。启动器每次返回 nextAction 提醒集中检查和停止条件，它不是“已就绪”证明；构建成功或零警告都不能替代看图与连接检查。首版满足条件就发布，不为完成固定轮数重建；同一批问题一次修改，额外构建要有具体阻塞缺陷。先完成收尾再正式 delivery。
-
-按 `hardware-workspace` 的目录约定交付一个正式工程。
-
-调用脚本时传入唯一候选目录的绝对路径。候选目录存在时换一个 run-id，不删除或覆盖来源文件。候选预览通过后，将其中同名 `.kicad_sch` 和 `.kicad_pro` 复制到 正式工程根目录；正式文件已存在时只替换这两个由本设计生成的文件，不清空 正式工程根目录，不改本地符号库和其他工程文件。复制完成后对 `<name>.kicad_sch` 生成最终预览，再删除本轮 `.candidate/<run-id>/`。
-
-不要把 `.candidate/`、`history/` 或 `revN/` 中的工程作为交付链接，也不要提示用户在 KiCad 中打开这些目录。按 `hardware-workspace` 的 Git 版本管理流程保存正式工程和 `scripts/design.mjs`，在调用最终交付预览前完成版本记录。用户明确要求独立历史工程时再生成，并说明打开该工程会被 KiCad 集成识别为另一个工作区。
 
 ## 先规划外框，再放置电路
 

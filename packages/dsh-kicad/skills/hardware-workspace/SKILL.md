@@ -15,6 +15,15 @@ Use the active session's authorized workspace as the project root. Resolve paths
 
 Create directories on demand. Treat installed plugins, skills and templates as read-only. Check for collisions and unsaved edits before publishing. Replace only verified outputs owned by this design. Never clear the workspace or deliver a candidate as the final project. Verify paths and references before reporting delivery.
 
+## Workspace handoff for schematic design
+
+Before editing, confirm the active project and check for unsaved editor changes. Resolve the design brief, script entry point, input paths, preview destination and official project directory (`projectDir`) once. Use a stable ASCII project name for new KiCad boards. Resolve script references relative to the script location. Preserve relative imports when copying examples.
+
+- Create download and preview destinations before use. Keep source files unchanged and edit copies. Allocate a fresh absolute candidate path per build. For tools that create `schematic/` themselves, pass its existing parent as `targetDir`. For runners requiring a nonexistent output directory, leave the final path uncreated.
+- Keep symbols in `libraries/symbols/`, footprints in `libraries/footprints/*.pretty/` and mappings in `libraries/mappings/`. Register paths relative to `${KIPRJMOD}` in the root library tables. Resolve conflicting table entries explicitly. Never duplicate libraries at the root.
+- After schematic checks pass, publish the candidate's project configuration and root sheet to `projectDir`. Include every declared child sheet with its relative hierarchy intact. Use the generated output list and preserve unrelated files, libraries and sources. Verify the published files before removing only the current run's candidate.
+- Finish workspace changes, including the Git milestone below, before the final delivery preview. Deliver the official project path. Only create a separate historical project on explicit request and explain that KiCad integration may treat it as another workspace.
+
 ## Design revisions
 
 Use Git commits to track design revisions. Keep one working project at stable paths. Avoid numbered project copies such as `rev2/` or `history/`.

@@ -25,7 +25,7 @@
 
 ## 调用约定
 
-这些是可复制的 ESM 范例，不是新工具或 builder 公共 API。复制所选 mjs 与共用的 [geometry.mjs](../assets/drawing-patterns/geometry.mjs) 到项目同一目录，从功能模块中 import `place`。
+这些是可复制的 ESM 范例，不是新工具或 builder 公共 API。所选 mjs 依赖共用的 [geometry.mjs](../assets/drawing-patterns/geometry.mjs)。从功能模块中 import `place`。
 
 ```js
 const led = place({ region, at: [10, 12], parts,

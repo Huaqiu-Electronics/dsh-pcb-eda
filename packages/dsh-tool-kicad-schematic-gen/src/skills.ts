@@ -69,7 +69,7 @@ export function apply(ctx: Pick<Context, 'skills' | 'effect'>, kicadCliPath?:str
         provider: providerName,
         source: candidate.source,
         resourceBase,
-        content: `${loaded.content}\n\n## 当前安装路径（运行时生成）\n\n只读资源路径清单（直接使用，不从 pluginDir 猜测技能资源路径；输出另存当前工作区）：\n\n\`\`\`json\n${JSON.stringify(skillResourcePaths(), null, 2)}\n\`\`\`\n\n项目脚本设置 DSH_SCHEMATIC_PLUGIN_DIR=${JSON.stringify(skillResourcePaths().pluginDir)}。CLI=${JSON.stringify(paths.kicadCliPath)}。${paths.symbolDir ? `KICAD_SYMBOL_DIR=${JSON.stringify(paths.symbolDir)}。` : '未找到标准符号库；使用项目符号或配置 KICAD_SYMBOL_DIR。不要扫描或猜测其他安装目录；随包参考符号不提供实际器件的本地封装。'}`,
+        content: `${loaded.content}\n\n## 当前安装路径（运行时生成）\n\n只读资源路径清单（直接使用，不从 pluginDir 猜测技能资源路径）：\n\n\`\`\`json\n${JSON.stringify(skillResourcePaths(), null, 2)}\n\`\`\`\n\n项目脚本设置 DSH_SCHEMATIC_PLUGIN_DIR=${JSON.stringify(skillResourcePaths().pluginDir)}。CLI=${JSON.stringify(paths.kicadCliPath)}。${paths.symbolDir ? `KICAD_SYMBOL_DIR=${JSON.stringify(paths.symbolDir)}。` : '未找到标准符号库；使用项目符号或配置 KICAD_SYMBOL_DIR。不要扫描或猜测其他安装目录；随包参考符号不提供实际器件的本地封装。'}`,
       }
     },
   })))
