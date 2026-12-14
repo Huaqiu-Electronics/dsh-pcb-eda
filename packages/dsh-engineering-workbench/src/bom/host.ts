@@ -13,8 +13,11 @@
  */
 
 import { lstat, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { validSnapshot, type BomSnapshot } from '../bom-snapshot'
 import { readProjectContext } from '../context/host'
+import { samePath } from '../context/paths'
+import { invalidateAgentContext } from '../context/agent-cache'
 import type { HardwareProjectInfo } from '../../../dsh-hardware-ui/src/client/model'
 import { KicadAdapter } from './adapters/kicad'
 import { UnavailableAdapter } from './adapters/fixture'
@@ -104,24 +107,57 @@ async function resolveProject(
     throw new BomError('invalid', 'A session or a project path is required.')
   }
   const sessionId = (options.session ?? '').trim()
-  if (sessionId === '' && options.project !== undefined) {
+  const wanted = (options.project ?? '').trim()
+  if (sessionId === '' && wanted !== '') {
     // A bare project path with no session: the agent named the project itself.
+    // The path is the file, so the discovery root is its own directory — asking
+    // discovery to walk the file answered "no project" for every path.
     const discovery = service<{ discover(cwd: string, explicit?: string): { projects: HardwareProjectInfo[] } }>(ctx, 'hardwareArtifacts')
-    const found = discovery?.discover(options.project)?.projects?.[0]
+    const found = discovery?.discover(dirname(wanted), wanted)?.projects?.[0]
     if (found !== undefined) return found
-    throw new BomError('not-found', `No project at ${options.project}.`)
+    throw new BomError('not-found', `No project at ${wanted}.`)
   }
   const view = await readProjectContext(ctx, {
     sessionId,
     ...(options.cwd === undefined ? {} : { cwdHint: options.cwd }),
   })
-  const project = options.project === undefined
-    ? view.project
-    : view.projects.find(candidate => candidate.path === options.project) ?? view.project
+  if (wanted !== '') {
+    // An explicit path is a claim, not a hint: a path this Session cannot open is
+    // refused instead of being swapped for the active project, because the caller
+    // would then read, edit and order a different board than the one it named.
+    const named = view.projects.find(candidate => samePath(candidate.path, wanted))
+      ?? confirmProject(ctx, view, wanted)
+    if (named === undefined) {
+      throw new BomError('not-found', `${wanted} is not a project this session can open${view.projectPath === undefined ? '' : ` (active: ${view.projectPath})`}.`)
+    }
+    return named
+  }
+  const project = view.project
   if (project === undefined) {
     throw new BomError('not-found', view.message ?? `No KiCad project is resolved for this session (${view.status}).`)
   }
   return project
+}
+
+/**
+ * Confirm an explicit project path that is not in the workspace's discovered list.
+ *
+ * A project the user located outside the workspace is still a project; discovery
+ * accepts an absolute path on a scope of its own, so confirming one does not
+ * rewrite the list the panel is showing.
+ */
+function confirmProject(
+  ctx: HostContext,
+  view: { cwd: string },
+  wanted: string,
+): HardwareProjectInfo | undefined {
+  const discovery = service<{ discover(cwd: string, explicit?: string, sessionId?: string): { projects: HardwareProjectInfo[] } }>(ctx, 'hardwareArtifacts')
+  if (discovery === undefined) return undefined
+  try {
+    return discovery.discover(view.cwd, wanted)?.projects?.[0]
+  } catch {
+    return undefined
+  }
 }
 
 function refOf(project: HardwareProjectInfo): ProjectRef {
@@ -163,7 +199,14 @@ export async function bomRead(
  */
 export async function bomSync(
   ctx: HostContext,
-  options: { session?: string; cwd?: string; project?: string; signal?: AbortSignal; importLegacy?: boolean },
+  options: {
+    session?: string
+    cwd?: string
+    project?: string
+    signal?: AbortSignal
+    importLegacy?: boolean
+    actor?: BomActor
+  },
 ): Promise<BomPayload> {
   const project = await resolveProject(ctx, options)
   const store = bomStore(ctx)
@@ -172,7 +215,7 @@ export async function bomSync(
   const extracted = await adapter.extractComponents(project, {
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
-  let document = await store.reconcile(ref, extracted, 'user')
+  let document = await store.reconcile(ref, extracted, options.actor ?? 'user')
   let warning: string | undefined
   if (options.importLegacy !== false && document.legacyImportedAt === undefined) {
     const snapshot = await readLegacySnapshot(project)
@@ -184,6 +227,8 @@ export async function bomSync(
       }
     }
   }
+  // The revision moved, so the agent's cached summary is stale.
+  invalidateAgentContext(ctx, options.session)
   return payloadOf(document, store.groups(document), {
     synced: true,
     ...(warning === undefined ? {} : { warning }),
@@ -209,6 +254,8 @@ export async function bomApply(
   const baseRevision = options.baseRevision ?? document.revision
   const operations = parseOperations(options.operations)
   const next = await store.applyOperations(ref, baseRevision, operations, options.actor ?? 'user')
+  // A committed write moves the revision, so the agent's cached summary is stale.
+  invalidateAgentContext(ctx, options.session)
   return payloadOf(next, store.groups(next), { synced: false })
 }
 
@@ -223,6 +270,7 @@ export async function bomSearch(
     query?: string
     baseRevision?: number
     signal?: AbortSignal
+    actor?: BomActor
   },
 ): Promise<{ candidates: CandidateRecord[]; payload?: BomPayload }> {
   const project = await resolveProject(ctx, options)
@@ -265,8 +313,9 @@ export async function bomSearch(
     ref,
     options.baseRevision ?? document.revision,
     [{ kind: 'setCandidates', procurementItemId: options.procurementItemId, candidates }],
-    'user',
+    options.actor ?? 'user',
   )
+  invalidateAgentContext(ctx, options.session)
   // Answer with what the document now holds, not with what the catalogue sent: the
   // stored shortlist is the cleaned one (`null` fields dropped, numbers coerced), and
   // the agent must see exactly the list the panel renders and an order would carry.
@@ -413,7 +462,7 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
 // ---------------------------------------------------------------------------
 
 /**
- * Register the BOM route and the five agent tools.
+ * Register the BOM route and the six agent tools.
  *
  * One route with an `operation` field, mirroring the manufacture route: the panel
  * sends the same bodies the tools build, so a disagreement between the two is a
@@ -539,18 +588,19 @@ async function runOperation(
   const session = typeof body.session === 'string' ? body.session : undefined
   const cwd = typeof body.cwd === 'string' ? body.cwd : undefined
   const project = typeof body.project === 'string' ? body.project : undefined
+  const actor = body.actor === 'agent' || body.actor === 'user' ? body.actor : undefined
   const scope = { ...(session === undefined ? {} : { session }), ...(cwd === undefined ? {} : { cwd }), ...(project === undefined ? {} : { project }) }
   switch (operation) {
     case 'read':
       return await bomRead(ctx, scope)
     case 'sync':
-      return await bomSync(ctx, { ...scope, signal })
+      return await bomSync(ctx, { ...scope, signal, ...(actor === undefined ? {} : { actor }) })
     case 'apply':
       return await bomApply(ctx, {
         ...scope,
         ...(typeof body.baseRevision === 'number' ? { baseRevision: body.baseRevision } : {}),
         operations: body.operations,
-        ...(body.actor === 'agent' || body.actor === 'user' ? { actor: body.actor } : {}),
+        ...(actor === undefined ? {} : { actor }),
       })
     case 'search':
       return await bomSearch(ctx, {
@@ -559,6 +609,7 @@ async function runOperation(
         ...(typeof body.query === 'string' ? { query: body.query } : {}),
         ...(typeof body.baseRevision === 'number' ? { baseRevision: body.baseRevision } : {}),
         signal,
+        ...(actor === undefined ? {} : { actor }),
       })
     case 'prepare-order':
       return await bomPrepareOrder(ctx, {
@@ -575,14 +626,36 @@ async function runOperation(
   }
 }
 
-/** The five tools. One per job, not one per field. */
+/**
+ * The DSH Session one tool execution belongs to.
+ *
+ * Read from `exec.agent.id`, which is where the tool contract actually puts it
+ * (`ToolExecutionInput.agent: Agent`, `Agent.id: SessionId`). The older guesses —
+ * `exec.sessionId`, `exec.session.id`, `exec.context.sessionId` — are kept as a
+ * fallback for a Host that spells execution identity differently, because a wrong
+ * guess here silently degrades every BOM tool to "no project": the execution has
+ * no session, `resolveProject` refuses, and the agent is told to name a path the
+ * conversation already had.
+ */
+export function sessionOfExec(exec: unknown): string | undefined {
+  const scope = exec as {
+    agent?: { id?: unknown }
+    sessionId?: unknown
+    session?: { id?: unknown }
+    context?: { sessionId?: unknown }
+  } | undefined
+  const candidates = [scope?.agent?.id, scope?.sessionId, scope?.session?.id, scope?.context?.sessionId]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim()
+  }
+  return undefined
+}
+
+/** One tool per job, not one per field. */
 function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Function }): void {
   const tools = ctx.tools
   if (tools === undefined || typeof tools.register !== 'function') return
-  const sessionOf = (exec: unknown): string | undefined => {
-    const scope = exec as { sessionId?: string; session?: { id?: string }; context?: { sessionId?: string } } | undefined
-    return scope?.sessionId ?? scope?.session?.id ?? scope?.context?.sessionId
-  }
+  const sessionOf = sessionOfExec
   const text = (_args: unknown, value: unknown): { type: string; text: string }[] =>
     [{ type: 'text', text: JSON.stringify(value) }]
 
@@ -604,6 +677,24 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
   }), 'bom read tool')
 
   ctx.effect(() => tools.register({
+    name: 'bom_sync',
+    description: 'Synchronize the persisted Workbench BOM with the project design: add newly drawn components, archive removed ones, and keep every existing purchase decision and manual component. The BOM stays readable and editable if the design cannot be read. Returns the updated BOM projection and revision.',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      project: { type: 'string' },
+    } },
+    output: { schema: {}, render: text },
+    async execute(args: { project?: string }, exec: unknown) {
+      const session = sessionOf(exec)
+      const payload = await bomSync(ctx, {
+        ...(session === undefined ? {} : { session }),
+        ...(args?.project === undefined ? {} : { project: args.project }),
+        actor: 'agent',
+      })
+      return describeBom(payload.document, payload.groups)
+    },
+  }), 'bom sync tool')
+
+  ctx.effect(() => tools.register({
     name: 'bom_search',
     description: 'Search the Huaqiu catalogue for one procurement item of the BOM and record the candidates on it. Returns MPN, manufacturer, Huaqiu PN and offers. Use bom_apply to select and confirm a purchase afterwards.',
     parameters: { type: 'object', additionalProperties: false, required: ['procurementItemId'], properties: {
@@ -619,6 +710,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
         ...(args?.project === undefined ? {} : { project: args.project }),
         procurementItemId: args.procurementItemId,
         ...(args?.query === undefined ? {} : { query: args.query }),
+        actor: 'agent',
       })
       return {
         candidates: result.candidates,

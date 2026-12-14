@@ -17,6 +17,7 @@ import {
   PROJECT_CONTEXT_BROWSE_ROUTE, PROJECT_CONTEXT_LOCATE_ROUTE, PROJECT_CONTEXT_ROUTE, PROJECT_CONTEXT_SELECT_ROUTE,
   browseProjectContext, closeContext as closeProjectContext, locateProjectContext, readProjectContext, selectProjectContext,
 } from './context/host.ts'
+import { registerAgentContext } from './context/agent.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -281,6 +282,10 @@ export function apply(ctx) {
   // the existing discovery — in that order. Nothing here is cached in the
   // renderer, and a project that no longer resolves is reported, never replaced.
   registerProjectContext(ctx)
+  // The same answer, told to the model. Registered through the Host's prompt
+  // assembly so the agent starts each turn already knowing the project and the
+  // BOM revision instead of asking or re-discovering what the panel already knows.
+  registerAgentContext(ctx)
 }
 
 /**

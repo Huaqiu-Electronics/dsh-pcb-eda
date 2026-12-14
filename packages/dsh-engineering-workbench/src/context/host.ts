@@ -17,6 +17,7 @@
 
 import type { ProjectBinding, ProjectSelection } from './binding'
 import { normalizePath, samePath } from './paths'
+import { invalidateAgentContext } from './agent-cache'
 import { ProjectContextStore, type StorageFacility, type StoreWrite } from './store'
 import {
   ProjectContextError, resolveProjectContext, validationScope,
@@ -225,7 +226,11 @@ export async function selectProjectContext(
   }
   const cwd = await sessionRoot(ctx, sessionId) ?? clean(options.cwdHint)
   if (cwd === '') throw new ProjectContextError('this Session has no workspace directory', 'no-workspace', 409)
-  return resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: projectPath })
+  const view = await resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: projectPath })
+  // The agent's prompt context names the project; a switch must reach it before the
+  // next turn, not after the memo's window expires.
+  invalidateAgentContext(ctx, sessionId)
+  return view
 }
 
 /**
@@ -271,7 +276,9 @@ export async function locateProjectContext(
     }
     projectPath = (scan.projects[0] as { path: string }).path
   }
-  return resolveProjectContext(deps, { sessionId, cwd, explicitProject: projectPath })
+  const view = await resolveProjectContext(deps, { sessionId, cwd, explicitProject: projectPath })
+  invalidateAgentContext(ctx, sessionId)
+  return view
 }
 
 /**
@@ -323,7 +330,9 @@ export async function browseProjectContext(
   if (!/\.kicad_pro$/iu.test(picked)) {
     throw new ProjectContextError('the chosen file is not a KiCad project', 'invalid-project', 400)
   }
-  return resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: picked })
+  const view = await resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: picked })
+  invalidateAgentContext(ctx, sessionId)
+  return view
 }
 
 function clean(value: string | null | undefined): string {

@@ -6,6 +6,7 @@ export const BUILTIN_TOOLS = [
   "bom_read",
   "bom_search",
   "bom_submit_order",
+  "bom_sync",
   "create_kicad_hierarchy",
   "download_eda_module_schematic",
   "eda_module_category_search",

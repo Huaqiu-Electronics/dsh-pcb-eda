@@ -69,12 +69,24 @@ The context should contain a compact summary:
 ```ts
 interface AgentWorkbenchContext {
   project: {
-    status: 'ready' | 'missing' | 'moved' | 'unavailable'
+    // The resolver's own vocabulary: `ambiguous` (several projects, none chosen)
+    // and `none` (empty workspace) need different sentences from `unavailable`
+    // (the Host could not look). Collapsing them would tell the model to retry
+    // when it should ask.
+    status: 'ready' | 'missing' | 'moved' | 'ambiguous' | 'none' | 'unavailable'
     name?: string
     path?: string
     schematic?: string
     activeBoard?: string
     boards: string[]
+    /** Resolver code for a non-ready status. */
+    reason?: string
+    /** The stored path a missing/moved project lost. */
+    rememberedPath?: string
+    /** Host prose for a failure with no code. */
+    message?: string
+    /** Discovered projects, only when a choice is needed. */
+    discovered?: string[]
   }
 
   bom?: {
@@ -106,9 +118,7 @@ The BOM summary must reflect the latest committed BOM revision when the context 
 
 ### 3.3 Session identity
 
-Review the current `sessionOf(exec)` implementation in `bom/host.ts`.
-
-It currently assumes that the tool execution object exposes one of:
+`sessionOf(exec)` in `bom/host.ts` assumed the tool execution object exposes one of:
 
 ```ts
 exec.sessionId
@@ -116,9 +126,14 @@ exec.session.id
 exec.context.sessionId
 ```
 
-Verify this against the actual DSH tool execution contract.
-
-Use the host-provided session identity as the authoritative value. If necessary, add a small host-side adapter to provide the session identity to the Workbench tools.
+**Verified — none of them exist.** The tool contract is
+`execute(args, exec: ToolRunContext)`, `ToolRunContext extends ToolExecutionInput`,
+which carries `agent?: Agent`, and `Agent.id` is the `SessionId`. So the identity is
+`exec.agent.id`, and every BOM tool was resolving with no session at all — which is
+why they answered "A session or a project path is required" for a conversation that
+already had a project. `sessionOfExec()` now reads `exec.agent.id` first and keeps
+the three older spellings only as a fallback for a Host that spells execution
+identity differently; an empty or blank id is never accepted.
 
 Do not fall back to `process.cwd()` or workspace-wide project discovery when the session identity is unavailable.
 
@@ -401,6 +416,17 @@ Expose the project and BOM summary as contextual information, not as another too
 
 Keep the full BOM retrieval on demand through `bom_read`.
 
+Registered on `system-prompt/assemble` — the Host's own waterfall, awaited per
+request — rather than as a static section, because resolving a project reads the
+filesystem and a section's `text` provider is synchronous. The waterfall awaits one
+resolution (deduped, reused for 5 s) and appends a single
+`engineering-workbench:project` context entry with `interpolate: false`, so a path
+containing braces cannot be mistaken for a prompt variable. Selection changes and
+committed BOM writes invalidate the memo, so the next turn describes the state the
+panel just committed instead of a cache-window-old one. `context/agent-cache.ts`
+holds the memo and imports nothing, which is what lets both `context/host.ts` and
+`bom/host.ts` invalidate without depending on the resolver or the store.
+
 ### 8.4 Workbench UI
 
 - Continue using the existing BOM endpoint and shared operations.
@@ -411,6 +437,13 @@ Keep the full BOM retrieval on demand through `bom_read`.
 ### 8.5 Tests
 
 Extend existing tests rather than introducing a separate test framework.
+
+Covered by `test/bom-host.test.ts` (Session identity from `exec.agent.id`, the six
+registered tools, agent-stamped writes and candidate persistence, stale-revision
+retry, explicit-project refusal, cross-project read) and
+`test/agent-context.test.ts` (the projection, its rendering per status, one context
+entry per assembly, a switch visible on the next assembly, one resolution per
+window, and a Host that cannot resolve a workspace).
 
 ## 9. Acceptance Tests
 
