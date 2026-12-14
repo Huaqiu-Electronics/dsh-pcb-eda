@@ -3,7 +3,7 @@ import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufac
 import { basename, filesOf, matches, partsOf, type Part } from './files'
 import { messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
-import { loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
+import { browseProject, loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
 import type { ProjectContextView } from './context/contract'
 import { basenameOf } from './context/paths'
 import { ProjectField } from './ProjectSwitcher'
@@ -119,7 +119,8 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     {lost ? <span data-state={status} title={remembered}>{basenameOf(remembered)||t('workbench.currentProject')}</span>
       : <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
         onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
-        onRefresh={()=>setReload(n=>n+1)}/>}
+        onRefresh={()=>setReload(n=>n+1)}
+        onBrowse={()=>{void change(()=>browseProject(session,cwd))}}/>}
     {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
     {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}</header>
     {error && <p role="alert">{error}</p>}

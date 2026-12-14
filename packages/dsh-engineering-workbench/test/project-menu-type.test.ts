@@ -2,7 +2,7 @@
  * The completion list is portalled out of the workbench panel so that no pane
  * painted above the header can bury it. That moves it out of the panel's type
  * context too: unless it restates the scale, it inherits the document's, and
- * every option renders larger than the same option in the spotlight dialog.
+ * every option renders larger than the same option in the panel itself.
  *
  * No layout engine runs in the tests, so the numbers are asserted against the
  * stylesheets themselves.
@@ -26,14 +26,9 @@ it('gives the portalled list its own type scale', () => {
   expect(declared(styles, '.ew-project-menu', 'line-height')).toBe('1.5')
 })
 
-it('reads a project the same way in the list and in the spotlight dialog', () => {
-  const panel = declared(styles, '.ew', 'font-size')
-  const menu = declared(styles, '.ew-project-menu', 'font-size')
-  const spotlight = declared(styles, '.ew-spotlight', 'font-size')
-  expect(menu).toBe(panel)
-  expect(menu).toBe(spotlight)
-
-  // The dimmed path under each name has one shared size as well.
-  expect(declared(styles, '.ew-project-menu li>span', 'font-size'))
-    .toBe(declared(styles, '.ew-spotlight-list li>span', 'font-size'))
+it('keeps the portalled list at the panel type scale', () => {
+  expect(declared(styles, '.ew-project-menu', 'font-size')).toBe(declared(styles, '.ew', 'font-size'))
+  // The dimmed path under each name has its own declared size, so it does not
+  // inherit the page default either.
+  expect(declared(styles, '.ew-project-menu li>span', 'font-size')).toBe('12px')
 })

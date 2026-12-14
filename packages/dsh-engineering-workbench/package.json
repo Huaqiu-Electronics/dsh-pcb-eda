@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@huaqiu/dsh-plugin-utils": "workspace:*",
+    "@huaqiu/hardware-artifacts": "workspace:*",
     "zod": "4.4.3"
   }
 }

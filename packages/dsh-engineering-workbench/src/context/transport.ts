@@ -32,6 +32,7 @@ interface FailureBody {
 /** The host codes this panel can name without repeating host prose. */
 const FAILURES: Readonly<Record<string, CopyKey>> = {
   'invalid-request': 'workbench.theProjectRequestWasNotValid',
+  'invalid-project': 'workbench.theChosenFileIsNotAKicadProject',
   'no-workspace': 'workbench.thatProjectIsNotInThisWorkspace',
   'unknown-project': 'workbench.thatProjectIsNotInThisWorkspace',
   'not-persisted': 'workbench.theProjectSelectionCouldNotBeSaved',
@@ -86,6 +87,21 @@ export async function selectProject(session: string, projectPath: string, cwd?: 
  */
 export async function locateProject(session: string, cwd?: string): Promise<ProjectContextView> {
   return call('/locate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ session, ...(cwd === undefined || cwd === '' ? {} : { cwd }) }),
+  })
+}
+
+/**
+ * Open the OS file explorer on a `.kicad_pro` and bind the picked project.
+ *
+ * The Host drives a native dialog; this panel only asks and renders the
+ * answer. A cancel is a structured failure, not a silent no-op, so the picker
+ * can say what happened (§4.1).
+ */
+export async function browseProject(session: string, cwd?: string): Promise<ProjectContextView> {
+  return call('/browse', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ session, ...(cwd === undefined || cwd === '' ? {} : { cwd }) }),

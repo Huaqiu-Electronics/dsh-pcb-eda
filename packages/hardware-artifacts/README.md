@@ -8,5 +8,6 @@ Hardware Engineering host capability. It is a local Cordis plugin, not a daemon 
 - Exposes a compact `<hardware_environment>` prompt context and `HUAQIU_*` child-process environment values without mutating global `process.env`.
 - Serves read-only same-origin routes under `/api/v1/hardware`.
 - Exports a board to GLB with `kicad-cli`. When the Desktop package carries the optional `gltfpack.exe` (resolved through the Host's `desktopNativeTools` service, `-kn` so node names survive for component picking), the KiCad output is optimized first; a missing tool, a launch failure, a non-zero exit or an unusable result is reported as a warning and the KiCad GLB is served unchanged. The optimizer is never required and is never downloaded at runtime.
+- Publishes the plugin-owned native file chooser as `@huaqiu/hardware-artifacts/dialog` (`pickFile` and its typed request/result/filter types), so another Huaqiu plugin can open a real OS file dialog with a filter instead of duplicating platform scripts. The Host's `directoryPicker` remains directory-only.
 
 Native KiCad files remain authoritative. The service stores path pointers only.
