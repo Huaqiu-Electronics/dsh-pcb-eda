@@ -222,7 +222,7 @@ function Glyph(props: { readonly path: string; readonly size?: number; readonly 
 
 /** Stable empty snapshot for the no-controller case (identity must not churn). */
 const EMPTY: ToolchainSnapshot = {
-  loading: true, jobs: {}, drafts: { kicad: '', solidcraft: '' }, checks: {}, confirmed: {}, toasts: [],
+  loading: true, jobs: {}, drafts: { kicad: '', solidcraft: '' }, checks: {}, confirmed: {}, toasts: [], cancelling: [],
 }
 const emptySnapshot = (): ToolchainSnapshot => EMPTY
 

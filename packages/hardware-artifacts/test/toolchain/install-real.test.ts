@@ -2,36 +2,36 @@
  * The whole install pipeline against the *real* vendor archives.
  *
  * Skipped by default: it needs the actual distribution zips, which cannot live in
- * the repository. Point `HUAQIU_TOOLCHAIN_ZIP` at one or more `tool=path` pairs:
+ * the repository. Point `HUAQIU_TOOLCHAIN_ZIP` at one or more `tool=path` pairs and
+ * `HUAQIU_7ZA_EXE` at the packaged extractor:
  *
  * ```
  * $env:HUAQIU_TOOLCHAIN_ZIP = 'kicad=C:\tmp\dsh-toolchains\kicad-huaqiu-10.0.7-2-x86_64.zip,solidcraft=C:\tmp\dsh-toolchains\solidcraft-0.49.1-windows-x64-portable.zip'
+ * $env:HUAQIU_7ZA_EXE = '<staged>\7za.exe'
  * pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/install-real.test.ts
  * ```
  *
  * Why it earns its keep: the decoders are verified entry-by-entry elsewhere, but
- * checksum → extract → layout → promote → validate only proves itself on a real
- * archive — the 99k-entry ZIP64 central directory, the vendor's own nesting (or
- * lack of it), and the executables the promoted tree actually has to resolve.
+ * checksum → extract → promote only proves itself on a real archive — the
+ * 99k-entry ZIP64 central directory, the vendor's own nesting (or lack of it),
+ * and the executables the promoted tree actually has to resolve.
+ *
+ * The transfer is stubbed from the local file, because aria2's own segmented
+ * download is not what this suite is about and pointing it at a fixture takes a
+ * network. Everything it feeds is real: the same archive, the same SHA-256, the
+ * same 7-Zip, the same promotion.
  *
  * The archives are fixtures, never committed. Every scratch root is tracked and
  * removed, whatever the outcome: a failed case here leaves gigabytes behind.
- *
- * A second pass runs the same archives through the packaged `7za.exe` when
- * `HUAQIU_7ZA_EXE` names one. That is the extraction path a Windows Desktop
- * actually takes (`7-Zip` first, this reader as the fallback), and it is the only
- * way to see the difference: the KiCad archive is ZIP64 with ~99k entries, 83548
- * of them LZMA-in-ZIP, which is exactly where a foreign extractor earns its keep.
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { copyFile, mkdtemp, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
-import { Readable } from 'node:stream'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ToolchainInstaller, type InstallPhase } from '../../src/toolchain/install.js'
-import { resolveToolchain, type ToolchainId } from '../../src/toolchain/resolve.js'
+import type { ToolchainId } from '../../src/toolchain/resolve.js'
 
 interface Target {
   readonly tool: ToolchainId
@@ -69,16 +69,10 @@ async function digest(path: string): Promise<string> {
   return hash.digest('hex')
 }
 
-/** Stream a local archive where the download would have come from. */
-function localFetch(target: Target, size: number): typeof fetch {
-  return (async () => new Response(
-    Readable.toWeb(createReadStream(target.path)) as ReadableStream<Uint8Array>,
-    { headers: { 'content-length': String(size) } },
-  )) as unknown as typeof fetch
-}
-
-/** The packaged extractor to prefer, when the environment points at one. */
+/** The packaged extractor; without it nothing can be installed, so the suite skips. */
 const sevenZip = process.env.HUAQIU_7ZA_EXE ?? ''
+/** A stand-in downloader that stores a copy of the local archive. */
+const aria2 = process.env.HUAQIU_ARIA2_EXE ?? 'aria2c.exe'
 
 const cases = targets()
 const scratchRoots: string[] = []
@@ -89,24 +83,27 @@ async function scratchRoot(): Promise<string> {
   return root
 }
 
-/** One install through every stage, with the manager's own validation. */
+/** One install through every stage, from a real archive and the real extractor. */
 async function install(
   target: Target,
   root: string,
-  fetchImpl: typeof fetch,
-  extractor?: string,
 ): Promise<{
   readonly installer: ToolchainInstaller
   readonly phases: InstallPhase[]
   readonly outcome: Awaited<ReturnType<ToolchainInstaller['start']>['done']>
 }> {
-  const identity = await stat(target.path)
   const sha256 = await digest(target.path)
   const installer = new ToolchainInstaller({
     root,
-    idleTimeoutMs: 60_000,
-    fetchImpl,
-    ...(extractor === undefined ? {} : { resolveExtractor: async () => extractor }),
+    stallTimeoutMs: 60_000,
+    resolveDownloader: async () => aria2,
+    resolveExtractor: async () => sevenZip,
+    // The transfer itself is aria2's business, and it is covered by its own
+    // cases; here it only has to put the archive where the pipeline expects it.
+    downloadWith: async (options) => {
+      await copyFile(target.path, options.destination)
+      return options.destination
+    },
   })
   const entry = {
     version: target.version,
@@ -117,21 +114,12 @@ async function install(
   }
   const phases: InstallPhase[] = []
   const job = installer.start(target.tool, entry, {
-    validate: async (installPath) => {
-      // The manager probes the real CLI; the test supplies the version it would
-      // have printed, so the check is the layout, not the spawn.
-      const resolution = resolveToolchain(target.tool, installPath, {
-        platform: 'win32',
-        probeVersion: () => target.version,
-      })
-      return resolution.configured ? { ok: true } : { ok: false, error: resolution.error ?? 'not configured' }
-    },
     onProgress: snapshot => { phases.push(snapshot.phase) },
   })
   return { installer, phases, outcome: await job.done }
 }
 
-describe.skipIf(cases.length === 0)('real archive install', () => {
+describe.skipIf(cases.length === 0 || sevenZip === '')('real archive install', () => {
   afterAll(async () => {
     for (const root of scratchRoots) {
       await rm(root, { recursive: true, force: true, maxRetries: 5 })
@@ -141,8 +129,7 @@ describe.skipIf(cases.length === 0)('real archive install', () => {
   for (const target of cases) {
     it(`installs ${target.tool} ${target.version} from ${basename(target.path)}`, async () => {
       const root = await scratchRoot()
-      const size = (await stat(target.path)).size
-      const { phases, outcome } = await install(target, root, localFetch(target, size))
+      const { phases, outcome } = await install(target, root)
 
       expect({ code: outcome.errorCode, message: outcome.error }).toEqual({ code: undefined, message: undefined })
       expect(outcome.ok).toBe(true)
@@ -159,21 +146,20 @@ describe.skipIf(cases.length === 0)('real archive install', () => {
 
       // Every stage ran, in order, and none was skipped.
       expect(phases[0]).toBe('download')
-      for (const phase of ['verify', 'extract', 'layout', 'promote', 'done'] as const) {
+      for (const phase of ['verify', 'extract', 'promote', 'done'] as const) {
         expect(phases).toContain(phase)
       }
       expect(phases.at(-1)).toBe('done')
       // Nothing is left in the scratch areas once the tree is promoted.
       const staging = join(root, '.staging')
       if (existsSync(staging)) expect(await readdir(staging)).toEqual([])
-    }, 900_000)
+    }, 1_800_000)
   }
 
   it.skipIf(cases.length < 2)('installs both archives into one root', async () => {
     const root = await scratchRoot()
     for (const target of cases) {
-      const size = (await stat(target.path)).size
-      const { outcome } = await install(target, root, localFetch(target, size))
+      const { outcome } = await install(target, root)
       expect({ code: outcome.errorCode, message: outcome.error }).toEqual({ code: undefined, message: undefined })
       expect(outcome.ok).toBe(true)
     }
@@ -182,46 +168,28 @@ describe.skipIf(cases.length === 0)('real archive install', () => {
     }
   }, 1_800_000)
 
-  it.skipIf(sevenZip === '' || !existsSync(sevenZip))('installs every archive through the packaged 7za', async () => {
+  it('replaces an existing installation and keeps the old copy as a rollback', async () => {
     for (const target of cases) {
       const root = await scratchRoot()
-      const size = (await stat(target.path)).size
-      const started = Date.now()
-      const { outcome, phases } = await install(target, root, localFetch(target, size), sevenZip)
-      const elapsed = Date.now() - started
-      expect({ code: outcome.errorCode, message: outcome.error }).toEqual({ code: undefined, message: undefined })
-      expect(outcome.ok).toBe(true)
-      const executable = target.tool === 'kicad' ? join('bin', 'kicad-cli.exe') : 'solidcraft.exe'
-      expect(existsSync(join(outcome.installPath as string, executable))).toBe(true)
-      expect(phases).toContain('extract')
-      // Recorded so a slow extractor is visible, not merely passing.
-      console.log(`${target.tool} ${target.version}: ${(elapsed / 1000).toFixed(1)} s end to end via 7za`)
-    }
-  }, 1_800_000)
-
-  it('reuses a completed installation instead of replacing it', async () => {
-    for (const target of cases) {
-      const root = await scratchRoot()
-      const size = (await stat(target.path)).size
-      const first = await install(target, root, localFetch(target, size))
+      const first = await install(target, root)
       expect(first.outcome.ok).toBe(true)
       const installPath = first.outcome.installPath as string
       const before = await stat(installPath)
 
-      // A fetch that throws proves nothing was downloaded: the valid copy is
-      // reused before the transfer stage would have started.
-      const second = await install(target, root, (async () => {
-        throw new Error('the second installation must not download')
-      }) as unknown as typeof fetch)
+      // Promotion no longer adopts what is already there: it replaces it, because
+      // only the resolver can say whether the existing copy is usable.
+      const second = await install(target, root)
       expect({ code: second.outcome.errorCode, message: second.outcome.error })
         .toEqual({ code: undefined, message: undefined })
       expect(second.outcome.ok).toBe(true)
-      expect(second.outcome.reused).toBe(true)
-      expect(second.phases).toEqual(['done'])
+      expect(second.outcome.reused).toBe(false)
       expect(second.outcome.installPath).toBe(installPath)
-      // The directory was not replaced: same inode identity on disk.
       const after = await stat(installPath)
-      expect({ ino: after.ino, mtimeMs: after.mtimeMs }).toEqual({ ino: before.ino, mtimeMs: before.mtimeMs })
+      // A fresh directory, not the one that was there.
+      expect({ ino: after.ino, mtimeMs: after.mtimeMs }).not.toEqual({ ino: before.ino, mtimeMs: before.mtimeMs })
+      const previous = (await readdir(join(root, '.trash'), { withFileTypes: true }))
+        .filter(entry => entry.isDirectory() && entry.name.includes('previous'))
+      expect(previous.length).toBeGreaterThanOrEqual(1)
     }
   }, 1_800_000)
 })

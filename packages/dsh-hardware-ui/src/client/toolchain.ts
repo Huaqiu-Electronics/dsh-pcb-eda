@@ -33,8 +33,15 @@ export type ToolState = 'unconfigured' | 'validating' | 'configured' | 'invalid'
 
 export type ToolSource = 'manual' | 'browse' | 'download' | 'detected'
 
+/**
+ * Phase of one install run, as the Host reports it.
+ *
+ * No `layout`: extraction is 7-Zip's, so there is no separate step that counts
+ * what landed. `cancelled` is terminal and means the run stopped on request — the
+ * Host keeps that snapshot, so a poll can still explain it.
+ */
 export type InstallPhase =
-  | 'download' | 'verify' | 'extract' | 'layout' | 'promote' | 'done' | 'failed' | 'cancelled'
+  | 'download' | 'verify' | 'extract' | 'promote' | 'done' | 'failed' | 'cancelled'
 
 /** One directory discovery looked at, and what it found there. */
 export interface DiscoveryCandidate {
@@ -204,6 +211,15 @@ export interface ToolchainSnapshot {
   /** Saves the Host accepted recently; the card shows a badge, then it fades. */
   readonly confirmed: Readonly<Partial<Record<ToolchainId, SaveConfirmation>>>
   readonly toasts: readonly ToastItem[]
+  /**
+   * Jobs the user asked to stop, by id.
+   *
+   * A request is not a result: the Host keeps the job alive until aria2 or 7-Zip
+   * has actually exited, so the bar stays — labelled "Cancelling…" — until the
+   * Host reports a terminal phase. Dropping the job here would show a settled
+   * surface over a process that is still writing.
+   */
+  readonly cancelling: readonly string[]
   /** Open executable picker (Browse), if any. */
   readonly picker?: ToolchainPicker
 }
@@ -255,10 +271,25 @@ const CONFIRM_MS = 6000
 
 const EMPTY_DRAFTS: Readonly<Record<ToolchainId, string>> = { kicad: '', solidcraft: '' }
 
-/** Is this job still doing work? */
+/**
+ * Is this job still doing work? */
 export function jobRunning(job: InstallJob | undefined): boolean {
   if (job === undefined) return false
   return job.phase !== 'done' && job.phase !== 'failed' && job.phase !== 'cancelled'
+}
+
+/**
+ * Has the user asked this job to stop, without the Host having finished?
+ *
+ * Both halves matter: a request alone is not a result (the process may still be
+ * writing), and a job that already ended has nothing left to cancel.
+ * @param snapshot - controller state.
+ * @param job - the job a surface is drawing.
+ * @returns true while the row should read "Cancelling…".
+ */
+export function jobCancelling(snapshot: ToolchainSnapshot, job: InstallJob | undefined): boolean {
+  if (job === undefined || !jobRunning(job)) return false
+  return snapshot.cancelling.includes(job.id)
 }
 
 /**
@@ -377,7 +408,7 @@ type Listener = () => void
  */
 export class ToolchainController {
   private snapshot: ToolchainSnapshot = {
-    loading: true, jobs: {}, drafts: EMPTY_DRAFTS, checks: {}, confirmed: {}, toasts: [],
+    loading: true, jobs: {}, drafts: EMPTY_DRAFTS, checks: {}, confirmed: {}, toasts: [], cancelling: [],
   }
   private readonly listeners = new Set<Listener>()
   /** Listeners that only care about the stored configuration, not UI churn. */
@@ -549,6 +580,10 @@ export class ToolchainController {
         this.watched.delete(tool)
       }
       this.scheduleIfBusy()
+      // A cancel request stops describing anything once its job is over: the bar
+      // is gone, and the terminal phase is what the surface should read.
+      const cancelling = this.snapshot.cancelling.filter(id => Object.values(jobs).some(job => job?.id === id && jobRunning(job)))
+      if (cancelling.length !== this.snapshot.cancelling.length) this.set({ cancelling })
     } catch (error) {
       if (this.stopped) return
       this.set({ loading: false, error: messageOf(error) })
@@ -630,8 +665,8 @@ export class ToolchainController {
     this.phases.set(job.tool, job.phase)
     const name = job.tool === 'kicad' ? 'KiCad' : 'SolidCraft'
     if (job.phase === 'verify') this.toast('info', COPY.toolchain.toastDownloaded(name, job.version))
-    else if (job.phase === 'extract' || job.phase === 'layout' || job.phase === 'promote') {
-      if (previous !== 'extract' && previous !== 'layout' && previous !== 'promote') {
+    else if (job.phase === 'extract' || job.phase === 'promote') {
+      if (previous !== 'extract' && previous !== 'promote') {
         this.toast('info', COPY.toolchain.toastExtracting(name))
       }
     } else if (job.phase === 'done') {
@@ -693,16 +728,36 @@ export class ToolchainController {
     }
   }
 
-  /** Stop a running download or extraction. */
-  async cancel(id: string): Promise<void> {    try {
-      await this.transport.cancel(id)
+  /**
+   * Ask the Host to stop a running job, and keep watching it until it has.
+   *
+   * The Host answers whether the request reached a *running* job. When it did, the
+   * job is not over — aria2 and 7-Zip may still be finishing — so the job stays
+   * watched and its bar stays on screen, relabelled `Cancelling…`. The poll then
+   * reports the real terminal phase, which is the only thing that ends the bar.
+   *
+   * When the answer is `false` the job was already over (or was never this
+   * window's): nothing is relabelled, and the next poll tells the truth.
+   * @param id - the Host job id.
+   */
+  async cancel(id: string): Promise<void> {
+    this.set({ cancelling: this.snapshot.cancelling.includes(id) ? this.snapshot.cancelling : [...this.snapshot.cancelling, id] })
+    let accepted = false
+    try {
+      accepted = await this.transport.cancel(id)
     } catch (error) {
       this.toast('error', messageOf(error))
     }
-    for (const [tool, jobId] of this.watched) {
-      if (jobId === id) this.watched.delete(tool)
+    if (!accepted) {
+      // Not a running job any more: stop claiming it is being cancelled, and ask
+      // once more so the surface learns the phase it actually ended in.
+      this.set({ cancelling: this.snapshot.cancelling.filter(item => item !== id) })
+      await this.refresh([id])
+      return
     }
-    await this.refresh()
+    // Accepted: the job remains watched. Keep polling even though the user has
+    // stopped caring, because the cleanup has not finished caring.
+    await this.refresh([...new Set([...this.watched.values(), id])])
   }
 
   /** Native chooser; a picked path lands in that card's input, not in config. */

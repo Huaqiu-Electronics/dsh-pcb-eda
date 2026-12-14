@@ -18,8 +18,8 @@
 import { createElement, Fragment, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react'
 import { COPY } from './copy.js'
 import {
-  jobPercent, jobRunning, setupIncomplete, setupSummary,
-  type DraftCheck, type InstallJob, type ToolStatus, type ToolchainController, type ToolchainId,
+  jobCancelling, jobPercent, jobRunning, setupIncomplete, setupSummary,
+  type DraftCheck, type InstallJob, type InstallPhase, type ToolStatus, type ToolchainController, type ToolchainId,
   type ToolchainSnapshot,
 } from './toolchain.js'
 import {
@@ -110,6 +110,38 @@ function Chip(props: { readonly text: string }): ReactNode {
 }
 
 /**
+ * What a running job's pill says, by stage (§9).
+ *
+ * The stage decides the word, not the presence of a number: `verify` and
+ * `promote` are deliberately indeterminate, so they name themselves rather than
+ * borrowing the extractor's label just because they have no percentage. A number
+ * appears only where a helper actually printed one.
+ * @param phase - the job's stage.
+ * @param percent - whole percent when the stage reports one.
+ * @returns the pill text and its tone.
+ */
+export function runningPill(
+  phase: InstallPhase,
+  percent: number | undefined,
+): { readonly text: string; readonly tone: 'info' } {
+  switch (phase) {
+    case 'download':
+      return { text: COPY.toolchain.statusDownloading(`${percent ?? 0}%`), tone: 'info' }
+    case 'extract':
+      return {
+        text: percent === undefined ? COPY.toolchain.statusExtracting : COPY.toolchain.statusExtractingPercent(`${percent}%`),
+        tone: 'info',
+      }
+    case 'verify':
+      return { text: COPY.toolchain.statusVerifying, tone: 'info' }
+    case 'promote':
+      return { text: COPY.toolchain.statusPromoting, tone: 'info' }
+    default:
+      return { text: COPY.toolchain.statusDone, tone: 'info' }
+  }
+}
+
+/**
  * Tone of the status pill for one tool, from its authoritative state (§10.3).
  *
  * Green only ever follows a successful validation; a running job reports
@@ -120,11 +152,7 @@ export function statusPill(
   job: InstallJob | undefined,
 ): { readonly text: string; readonly tone: 'ok' | 'warn' | 'info' | 'muted' | 'accent' } {
   if (job !== undefined && job.tool === tool.tool && jobRunning(job)) {
-    const percent = jobPercent(job)
-    if (job.phase === 'download') {
-      return { text: COPY.toolchain.statusDownloading(`${percent ?? 0}%`), tone: 'info' }
-    }
-    return { text: COPY.toolchain.statusExtracting, tone: 'info' }
+    return runningPill(job.phase, jobPercent(job))
   }
   if (job !== undefined && job.tool === tool.tool && job.phase === 'failed') {
     return { text: COPY.toolchain.statusFailed, tone: 'accent' }
@@ -209,25 +237,45 @@ const PROGRESS_TRACK: CSSProperties = {
   background: C.track, overflow: 'hidden',
 }
 
-/** Inline download progress: label + percent on one line, bar underneath (§7.4). */
-function Progress(props: { readonly job: InstallJob; readonly color: string }): ReactNode {
-  const percent = jobPercent(props.job) ?? 0
+/**
+ * Inline download progress: label + percent on one line, bar underneath (§7.4).
+ *
+ * `cancelling` replaces the job's own line rather than the whole bar: the run has
+ * been asked to stop but the Host has not finished with it, so the honest thing
+ * on screen is a bar that is still there, saying what is happening to it.
+ *
+ * `verify` and `promote` have no number to show — neither helper reports one — so
+ * the readout degrades to `…` and the bar keeps its track without a fill, rather
+ * than printing a `0%` that would look like a stalled download (§9).
+ */
+function Progress(props: { readonly job: InstallJob; readonly color: string; readonly cancelling?: boolean }): ReactNode {
+  const percent = jobPercent(props.job)
+  const label = props.cancelling === true
+    ? COPY.toolchain.statusCancelling
+    : props.job.message === '' ? COPY.toolchain.downloading : props.job.message
   return createElement(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 8, borderTop: `1px solid ${C.borderSoft}` } },
     createElement(
       'div',
       { style: { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, fontFamily: MONO, color: props.color } },
-      createElement('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-        props.job.message === '' ? COPY.toolchain.downloading : props.job.message),
-      createElement('span', { style: { flex: '0 0 auto' } }, `${percent}%`),
+      createElement('span', { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, label),
+      createElement('span', { style: { flex: '0 0 auto' } }, percent === undefined ? '…' : `${percent}%`),
     ),
     createElement(
       'div',
-      { style: PROGRESS_TRACK, role: 'progressbar', 'aria-valuenow': percent, 'aria-valuemin': 0, 'aria-valuemax': 100 },
-      createElement('div', {
-        style: { position: 'absolute', inset: 0, width: `${percent}%`, background: props.color, transition: 'width 150ms ease' },
-      }),
+      {
+        style: PROGRESS_TRACK,
+        role: 'progressbar',
+        ...(percent === undefined
+          ? {}
+          : { 'aria-valuenow': percent, 'aria-valuemin': 0, 'aria-valuemax': 100 }),
+      },
+      percent === undefined
+        ? null
+        : createElement('div', {
+          style: { position: 'absolute', inset: 0, width: `${percent}%`, background: props.color, transition: 'width 150ms ease' },
+        }),
     ),
   )
 }
@@ -452,7 +500,9 @@ export function ToolchainCard(props: {
     pathRow,
     ...(actionRow === null ? [] : [actionRow]),
     ...(downloadBar === null ? [] : [downloadBar]),
-    ...(running && job !== undefined ? [Progress({ job, color: meta.bar })] : []),
+    ...(running && job !== undefined
+      ? [Progress({ job, color: meta.bar, ...(jobCancelling(snapshot, job) ? { cancelling: true } : {}) })]
+      : []),
   )
 
   const picker = snapshot.picker === undefined || snapshot.picker.tool !== id
@@ -475,34 +525,43 @@ export function ToolchainCard(props: {
 export function ToolSetupRow(props: { readonly row: ToolSetupRowModel; readonly controller: ToolchainController }): ReactNode {
   const { row, controller } = props
   const meta = TOOL_META[row.id]
-  const pill = row.state === 'running'
-    ? (row.percent === undefined
-        ? { text: COPY.toolchain.statusExtracting, tone: 'info' as const }
-        : { text: COPY.toolchain.statusDownloading(`${row.percent}%`), tone: 'info' as const })
-    : row.state === 'installed'
-      ? { text: COPY.setup.installed, tone: 'ok' as const }
-      : row.state === 'failed'
-        ? { text: COPY.toolchain.statusFailed, tone: 'accent' as const }
-        : { text: COPY.setup.queued, tone: 'muted' as const }
+  const pill = row.cancelling === true
+    ? { text: COPY.toolchain.statusCancelling, tone: 'warn' as const }
+    : row.state === 'running'
+      // The stage names itself: a verify pass has no percentage and must not be
+      // called extracting just because the extractor is the only stage that does.
+      ? runningPill(row.phase ?? 'download', row.percent)
+      : row.state === 'installed'
+        ? { text: COPY.setup.installed, tone: 'ok' as const }
+        : row.state === 'failed'
+          ? { text: COPY.toolchain.statusFailed, tone: 'accent' as const }
+          : row.state === 'cancelled'
+            // Stopped on request: neither broken nor installed, so the pill says
+            // what happened and the row still offers the retry.
+            ? { text: COPY.setup.cancelled, tone: 'muted' as const }
+            : { text: COPY.setup.queued, tone: 'muted' as const }
 
-  // What the row says under its name: the job's own line while it runs, the
-  // Host's reason when it failed, the resolved version once it is there.
+  // What the row says under its name: the job's own line while it runs (or the
+  // pending cancel), the Host's reason when it failed, the resolved version once
+  // it is there.
   const line = row.state === 'failed'
     ? row.error
     : row.state === 'installed'
       ? (row.version === undefined ? COPY.setup.installedPlain : COPY.setup.installedVersion(row.version))
       : row.state === 'running'
-        ? (row.detail ?? COPY.toolchain.downloading)
-        : COPY.setup.queuedLead
+        ? (row.cancelling === true ? COPY.toolchain.statusCancelling : row.detail ?? COPY.toolchain.downloading)
+        : row.state === 'cancelled' ? COPY.setup.cancelled : COPY.setup.queuedLead
 
   const runningJob = row.state === 'running' ? row.jobId : undefined
   const action = runningJob !== undefined
     ? createElement('button', {
         type: 'button',
-        style: buttonStyle('quiet', { fontSize: 11 }),
+        // A second cancel is not a new instruction: the first one has not finished.
+        style: { ...buttonStyle('quiet', { fontSize: 11 }), ...disabled(row.cancelling === true) },
+        disabled: row.cancelling === true,
         onClick: () => { void controller.cancel(runningJob) },
       }, COPY.setup.cancel)
-    : row.state === 'failed'
+    : row.state === 'failed' || row.state === 'cancelled'
       ? createElement('button', {
           type: 'button',
           style: buttonStyle('secondary', { fontSize: 11 }),

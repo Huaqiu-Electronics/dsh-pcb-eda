@@ -1,21 +1,25 @@
 /**
- * Which extractor the installer picks, and what happens when the fast one fails.
+ * How the installer obtains its archive and its extractor, and what a failure
+ * of either means.
  *
- * Windows is what this product supports, and the Desktop package ships `7za.exe`,
- * so the archive is normally unpacked by 7-Zip. The built-in reader
- * (`toolchain/zip.ts`) is the fallback, not the default: these cases pin that the
- * fast path is actually preferred, that its failure is reported instead of fatal,
- * and that the fallback still produces the same installation.
+ * Windows is what this product supports, and the Desktop package ships both
+ * `aria2c.exe` and `7za.exe`, so the archive is normally fetched by aria2 and
+ * unpacked by 7-Zip. Neither has a private fallback any more: these cases pin
+ * that the packaged helpers are the only route, that a missing one is reported
+ * as a packaging fault the user can act on, and that a cancelled job keeps the
+ * bytes a retry can resume from.
  */
 import { createHash } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zipSync } from 'fflate'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ToolchainInstaller } from '../../src/toolchain/install.js'
 import type { ManifestEntry } from '../../src/toolchain/manifest.js'
 import type { SevenZipExtractOptions } from '../../src/toolchain/sevenzip.js'
+import type { Aria2DownloadOptions } from '../../src/toolchain/aria2.js'
 
 let scratch = ''
 let archive = ''
@@ -46,86 +50,151 @@ afterAll(async () => {
   await rm(scratch, { recursive: true, force: true })
 })
 
-/** Serve the fixture archive for any `.zip` request. */
-const fetchImpl = (async (_input: string | URL | Request) => {
-  return new Response(await readFile(archive), { status: 200 })
-}) as unknown as typeof fetch
-
-/** Layout check the manager would supply: the CLI has to exist where it belongs. */
-async function validate(installPath: string): Promise<{ ok: boolean, error?: string }> {
-  try {
-    await readFile(join(installPath, 'bin', 'kicad-cli.exe'))
-    return { ok: true }
-  } catch {
-    return { ok: false, error: 'bin/kicad-cli.exe is missing' }
+/**
+ * A stand-in aria2 that stores the fixture archive at the requested path.
+ * @param calls - receives every invocation, so a case can assert what ran.
+ * @returns the downloader implementation.
+ */
+function fakeDownloader(calls: Aria2DownloadOptions[] = []) {
+  return async (options: Aria2DownloadOptions) => {
+    calls.push(options)
+    await writeFile(options.destination, await readFile(archive))
+    options.onProgress?.(100)
+    return options.destination
   }
 }
 
-describe('extractor preference', () => {
-  it('unpacks with the packaged 7za when it is available', async () => {
-    const root = join(scratch, 'fast-root')
-    const used: SevenZipExtractOptions[] = []
+/** A stand-in for the packaged extractor producing the true payload. */
+function fakeExtractor(calls: SevenZipExtractOptions[] = []) {
+  return async (options: SevenZipExtractOptions) => {
+    calls.push(options)
+    await mkdir(join(options.targetDir, 'bin'), { recursive: true })
+    await writeFile(join(options.targetDir, 'bin', 'kicad-cli.exe'), new Uint8Array(2048).fill(77))
+  }
+}
+
+describe('the packaged helpers are the only route', () => {
+  it('downloads with aria2, verifies, unpacks with 7za, and promotes', async () => {
+    const root = join(scratch, 'packaged-root')
+    const downloads: Aria2DownloadOptions[] = []
+    const extracts: SevenZipExtractOptions[] = []
     const installer = new ToolchainInstaller({
       root,
-      fetchImpl,
+      resolveDownloader: async () => join(scratch, 'aria2c.exe'),
       resolveExtractor: async () => join(scratch, '7za.exe'),
-      // The stub writes what 7-Zip would have written, so the rest of the
-      // pipeline (layout, promote, validate) runs unchanged.
-      extractWith7za: async (options) => {
-        used.push(options)
-        const { mkdir, writeFile } = await import('node:fs/promises')
-        await mkdir(join(options.targetDir, 'bin'), { recursive: true })
-        await writeFile(join(options.targetDir, 'bin', 'kicad-cli.exe'), new Uint8Array(2048).fill(77))
-        return { files: 1, directories: 1, bytes: 2048 }
-      },
+      downloadWith: fakeDownloader(downloads),
+      extractWith7za: fakeExtractor(extracts),
       warn: () => {},
     })
-    const { done } = installer.start('kicad', entry, { validate })
+    const { done } = installer.start('kicad', entry, {})
     const outcome = await done
     expect(outcome.ok).toBe(true)
-    expect(used).toHaveLength(1)
+    expect(outcome.installPath).toBe(join(root, 'kicad', '1.0.0'))
+    expect(downloads).toHaveLength(1)
+    // aria2 fills a partial file whose name carries the digest it will be
+    // checked against, so a changed release can never resume onto stale bytes.
+    expect(downloads[0]?.destination.endsWith('.zip.part')).toBe(true)
+    expect(downloads[0]?.destination).toContain(entry.sha256.slice(0, 12))
+    expect(downloads[0]?.url).toBe(entry.url)
+    expect(extracts).toHaveLength(1)
     // The wrapper directory is handed over as the prefix to strip, and the
     // staging directory is the final target.
-    expect(used[0]?.stripPrefix).toBe('kicad-huaqiu-1.0.0/')
-    expect(used[0]?.executable.endsWith('7za.exe')).toBe(true)
-    expect(await readFile(join(String(outcome.installPath), 'bin', 'kicad-cli.exe'))).toHaveLength(2048)
+    expect(extracts[0]?.stripPrefix).toBe('kicad-huaqiu-1.0.0/')
+    expect(extracts[0]?.executable.endsWith('7za.exe')).toBe(true)
+    const installed = join(String(outcome.installPath), 'bin', 'kicad-cli.exe')
+    expect(await readFile(installed)).toHaveLength(2048)
+    // The temporary archive and staging tree do not survive a success.
+    expect(existsSync(join(root, '.staging', 'kicad-1.0.0'))).toBe(false)
+    expect((await readdir(join(root, '.tmp'))).filter(name => name.includes('kicad'))).toEqual([])
   })
 
-  it('falls back to the built-in reader when 7za fails, and says so', async () => {
-    const root = join(scratch, 'fallback-root')
-    const warn = vi.fn()
+  it('reports a missing downloader as a packaging fault, not a network error', async () => {
+    const root = join(scratch, 'no-downloader-root')
     const installer = new ToolchainInstaller({
       root,
-      fetchImpl,
+      // DSH Server / a test host: the registry is absent, which is a normal state.
+      resolveDownloader: async () => undefined,
       resolveExtractor: async () => join(scratch, '7za.exe'),
-      extractWith7za: async () => { throw new Error('7za exited 2: Data Error') },
-      warn,
+      extractWith7za: fakeExtractor(),
+      warn: () => {},
     })
-    const { done } = installer.start('kicad', entry, { validate })
+    const { done } = installer.start('kicad', entry, {})
     const outcome = await done
-    expect(outcome.ok).toBe(true)
-    // The warning names the reason, so a support log says why the slow path ran.
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('7za could not unpack KiCad 1.0.0'))
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('Data Error'))
-    expect(await readFile(join(String(outcome.installPath), 'bin', 'kicad-cli.exe'))).toHaveLength(2048)
+    expect(outcome.ok).toBe(false)
+    expect(outcome.errorCode).toBe('downloader-unavailable')
+    expect(outcome.error).toMatch(/aria2c/u)
+    expect(existsSync(join(root, 'kicad', '1.0.0'))).toBe(false)
   })
 
-  it('uses the built-in reader directly when the deployment has no extractor', async () => {
-    const root = join(scratch, 'plain-root')
-    const warn = vi.fn()
-    let asked = 0
+  it('reports a missing extractor as a packaging fault after a verified download', async () => {
+    const root = join(scratch, 'no-extractor-root')
     const installer = new ToolchainInstaller({
       root,
-      fetchImpl,
-      // DSH Server / a test host: the service is absent, which is not an error.
-      resolveExtractor: async () => { asked += 1; return undefined },
-      extractWith7za: async () => { throw new Error('the fast path must not run') },
-      warn,
+      resolveDownloader: async () => join(scratch, 'aria2c.exe'),
+      resolveExtractor: async () => undefined,
+      downloadWith: fakeDownloader(),
+      extractWith7za: fakeExtractor(),
+      warn: () => {},
     })
-    const { done } = installer.start('kicad', entry, { validate })
-    expect((await done).ok).toBe(true)
-    expect(asked).toBe(1)
-    expect(warn).not.toHaveBeenCalled()
-    expect(await readdir(root)).toContain('kicad')
+    const { done } = installer.start('kicad', entry, {})
+    const outcome = await done
+    expect(outcome.ok).toBe(false)
+    expect(outcome.errorCode).toBe('extractor-unavailable')
+    expect(outcome.error).toMatch(/7za\.exe/u)
+    // The verified archive is kept: the next attempt only needs the extractor.
+    expect((await stat(join(root, '.tmp', 'kicad-1.0.0.zip'))).size).toBeGreaterThan(0)
+    expect(existsSync(join(root, 'kicad', '1.0.0'))).toBe(false)
+  })
+
+  it('reuses a verified archive instead of downloading it again', async () => {
+    const root = join(scratch, 'reuse-root')
+    const downloads: Aria2DownloadOptions[] = []
+    const installer = new ToolchainInstaller({
+      root,
+      resolveDownloader: async () => join(scratch, 'aria2c.exe'),
+      resolveExtractor: async () => join(scratch, '7za.exe'),
+      downloadWith: fakeDownloader(downloads),
+      // Fail the first extraction, so the run keeps its verified archive.
+      extractWith7za: async () => { throw new Error('7z exited 2: Data Error') },
+      warn: () => {},
+    })
+    const first = await installer.start('kicad', entry, {}).done
+    expect(first.ok).toBe(false)
+    expect(downloads).toHaveLength(1)
+
+    const second = new ToolchainInstaller({
+      root,
+      resolveDownloader: async () => join(scratch, 'aria2c.exe'),
+      resolveExtractor: async () => join(scratch, '7za.exe'),
+      downloadWith: fakeDownloader(downloads),
+      extractWith7za: fakeExtractor(),
+      warn: () => {},
+    })
+    const retried = await second.start('kicad', entry, {}).done
+    expect(retried.ok).toBe(true)
+    // Still one download: the retry verified the archive already on disk.
+    expect(downloads).toHaveLength(1)
+  })
+
+  it('rejects a download whose digest is not the published one', async () => {
+    const root = join(scratch, 'bad-digest-root')
+    const installer = new ToolchainInstaller({
+      root,
+      resolveDownloader: async () => join(scratch, 'aria2c.exe'),
+      resolveExtractor: async () => join(scratch, '7za.exe'),
+      downloadWith: async (options) => {
+        await writeFile(options.destination, 'not the archive the manifest published')
+        return options.destination
+      },
+      extractWith7za: fakeExtractor(),
+      warn: () => {},
+    })
+    const outcome = await installer.start('kicad', entry, {}).done
+    expect(outcome.ok).toBe(false)
+    expect(outcome.errorCode).toBe('checksum-mismatch')
+    // Wrong bytes are not resumable and never become the verified name.
+    expect(existsSync(join(root, '.tmp', 'kicad-1.0.0.zip'))).toBe(false)
+    expect((await readdir(join(root, '.tmp'))).filter(name => name.includes('kicad'))).toEqual([])
+    expect(existsSync(join(root, 'kicad', '1.0.0'))).toBe(false)
   })
 })

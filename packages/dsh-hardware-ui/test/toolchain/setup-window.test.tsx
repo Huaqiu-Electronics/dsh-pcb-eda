@@ -41,6 +41,7 @@ function snapshot(patch: Partial<ToolchainSnapshot> = {}): ToolchainSnapshot {
     checks: {},
     confirmed: {},
     toasts: [],
+    cancelling: [],
     status: {
       kicad: tool('kicad', 'configured', { version: '10.0.7', installPath: 'C:\\KiCad\\10.0' }),
       solidcraft: tool('solidcraft', 'unconfigured'),
@@ -187,6 +188,44 @@ describe('the setup window', () => {
       .map(row => row.getAttribute('data-hardware-setup-row'))).toEqual(['kicad'])
     expect(container.textContent).toContain('工具链已就绪')
     expect(container.textContent).not.toContain('部分组件未完成')
+    await act(async () => { root.unmount() })
+  })
+
+  it('keeps the card and disables the button while a cancel is in flight', async () => {
+    // The Host has only been *asked* to stop; aria2 may still be writing. So the
+    // row stays, the bar stays, and a second click is not a new instruction (§8.2).
+    const controller = fakeController(snapshot({
+      jobs: { kicad: job('download') },
+      cancelling: ['job-1'],
+    }))
+    const { container, root } = await render(controller)
+    const row = container.querySelector('[data-hardware-setup-row="kicad"]') as HTMLElement
+    expect(row.textContent).toMatch(/正在取消…|Cancelling…/)
+    expect(row.querySelector('[role="progressbar"]')).not.toBeNull()
+    expect(row.querySelector('[data-hardware-setup-pill="kicad"]')?.textContent).toMatch(/正在取消…|Cancelling…/)
+    const cancel = [...row.querySelectorAll('button')].find(button => button.textContent === '取消安装')
+    expect(cancel?.disabled).toBe(true)
+    await act(async () => { cancel?.click() })
+    expect(controller.calls.filter(call => call.startsWith('cancel'))).toEqual([])
+    await act(async () => { root.unmount() })
+  })
+
+  it('turns a cancelled job into a retryable row, not a stuck bar', async () => {
+    const controller = fakeController(snapshot({
+      jobs: { kicad: job('cancelled', { received: 40, total: 100, percent: 40 }) },
+    }))
+    const { container, root } = await render(controller)
+    const row = container.querySelector('[data-hardware-setup-row="kicad"]') as HTMLElement
+    expect(row.getAttribute('data-state')).toBe('cancelled')
+    expect(row.querySelector('[data-hardware-setup-pill="kicad"]')!.textContent).toMatch(/已取消|Cancelled/)
+    // No bar: the run is over, so there is no progress left to draw.
+    expect(row.querySelector('[role="progressbar"]')).toBeNull()
+    const retry = [...row.querySelectorAll('button')].find(button => button.textContent === '重试')
+    expect(retry).toBeDefined()
+    await act(async () => { retry?.click() })
+    expect(controller.calls).toContain('install:kicad')
+    // A cancelled run is terminal, so the page offers a way forward.
+    expect(container.textContent).toMatch(/重试|Retry/)
     await act(async () => { root.unmount() })
   })
 

@@ -16,14 +16,24 @@
  *
  *   1. takes a **cross-process lock** for one `tool@version` before touching the
  *      destination, so two owners cannot interleave a check and a rename;
- *   2. **re-reads** the destination under that lock — a copy that appeared while
- *      we extracted is reused when valid, preserved when not;
- *   3. retries the rename with bounded backoff for the transient codes;
- *   4. keeps the previous copy as a **rollback candidate** and puts it back when
+ *   2. retries the rename with bounded backoff for the transient codes;
+ *   3. keeps the previous copy as a **rollback candidate** and puts it back when
  *      the replacement cannot be completed;
- *   5. never removes a destination it did not create;
- *   6. describes both directories when it gives up, so the error says what to do
+ *   4. never removes a destination it did not create;
+ *   5. describes both directories when it gives up, so the error says what to do
  *      ("close the running application and retry") instead of "EPERM".
+ *
+ * What this module deliberately does **not** do is judge the tree it promoted.
+ * It used to call back into the resolver (`validate`) before and after the
+ * rename, which meant a version probe, a process start, and a recursive walk of
+ * 90 000 files on the install path — and made a working installation depend on a
+ * probe that the *reader* runs when someone asks whether the tool is available.
+ * Promotion is a filesystem operation; whether the promoted KiCad can start is
+ * the resolver's question, asked when it is asked.
+ *
+ * The commit boundary is the rename. Before it, a cancel changes nothing and the
+ * extracted tree stays for a retry. After it, the installation exists: a late
+ * cancel is not allowed to unpick a directory that is already in place.
  *
  * @module @huaqiu/hardware-artifacts/toolchain/promote
  */
@@ -38,7 +48,6 @@ export type PromotionFailureCode =
   | 'promotion-conflict'
   | 'promotion-locked'
   | 'promotion-failed'
-  | 'validation'
   | 'cancelled'
 
 /** What one path looked like when the step gave up. */
@@ -267,7 +276,6 @@ export interface PromoteRequest {
   readonly trashRoot: string
   /** Distinguishes a job's rollback candidate from an older one. */
   readonly jobId: string
-  readonly validate: (installPath: string) => Promise<{ readonly ok: boolean; readonly error?: string }>
   readonly signal?: AbortSignal
   readonly fs?: PromotionFileSystem
   readonly now?: () => number
@@ -282,7 +290,11 @@ export interface PromoteRequest {
 /** What a successful promotion did. */
 export interface PromoteResult {
   readonly installPath: string
-  /** True when an already-valid copy was left in place instead of replaced. */
+  /**
+   * Always false. The step replaces what is there rather than adopting it: only
+   * the resolver can say whether an existing copy is usable, and asking it here
+   * would put a version probe on the install path.
+   */
   readonly reused: boolean
   /** The previous copy, when one was replaced and kept for a rollback. */
   readonly previous?: string
@@ -290,8 +302,7 @@ export interface PromoteResult {
 
 /**
  * Put `stagingPath` at `finalPath`, safely, once.
- *
- * @returns the installation root and whether an existing copy was reused.
+ * @returns the installation root and the previous copy, when one was kept.
  * @throws PromotionError with diagnostics for every failure, including replay of
  *   the previous installation when that is safe.
  */
@@ -358,16 +369,16 @@ export async function promoteInstallation(request: PromoteRequest): Promise<Prom
 
   let previous: string | undefined
   try {
-    // Under the lock, the destination's state is the truth: a copy may have been
-    // promoted by another process while this job was extracting.
-    const before = await describePath(finalPath, fs)
-    if (before.exists) {
-      const validation = await request.validate(finalPath)
-      if (validation.ok) {
-        return { installPath: finalPath, reused: true }
-      }
-      previous = await preserve()
+    // A cancel that arrives while another process holds the lock still changes
+    // nothing on disk: stop before the first destructive rename.
+    if (request.signal?.aborted === true) {
+      await fail('cancelled', 'installation cancelled', { keepStaging: false })
     }
+    // Under the lock, the destination's state is the truth: a copy may have been
+    // promoted by another process while this job was extracting. It is preserved,
+    // not adopted — whether it works is the resolver's question, not ours.
+    const before = await describePath(finalPath, fs)
+    if (before.exists) previous = await preserve()
 
     const promotion = await renameWithRetry(stagingPath, finalPath, { fs, ...(request.delays === undefined ? {} : { delays: request.delays }), sleep })
     if (!promotion.ok) {
@@ -386,24 +397,10 @@ export async function promoteInstallation(request: PromoteRequest): Promise<Prom
       )
     }
 
-    const validation = await request.validate(finalPath)
-    if (!validation.ok) {
-      // The copy is not usable: take it out of the way, then restore the previous
-      // installation — unless the destination was already gone, which means the
-      // user or another process is editing it and a restore would collide.
-      await fs.mkdir(trashRoot)
-      const rejected = join(trashRoot, `${tool}-${version}-${jobId}-rejected`)
-      const removed = await renameWithRetry(finalPath, rejected, { fs, sleep })
-      if (removed.ok && previous !== undefined) {
-        const restored = await renameWithRetry(previous, finalPath, { fs, sleep })
-        if (restored.ok) previous = undefined
-      }
-      await fail(
-        'validation',
-        validation.error ?? `${request.displayName} ${version} did not validate after installation`,
-        { previous, keepStaging: false },
-      )
-    }
+    // Past this line the installation exists. A cancel that arrives now is late,
+    // and unpicking a directory that is already in place would be worse than
+    // finishing: the caller reports success and the UI stops watching a job that
+    // is, in fact, done.
     return { installPath: finalPath, reused: false, ...(previous === undefined ? {} : { previous }) }
   } finally {
     await lock.release()

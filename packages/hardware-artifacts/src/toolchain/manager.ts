@@ -20,7 +20,7 @@ import {
   type DiscoveryInternals, type ToolDiscovery,
 } from './discovery.js'
 import type { NativeToolRegistry } from '@huaqiu/dsh-plugin-utils'
-import { ToolchainInstaller, type InstallJobSnapshot, type InstallOutcome } from './install.js'
+import { ToolchainInstaller, type InstallerOptions, type InstallJobSnapshot, type InstallOutcome } from './install.js'
 import { fetchManifest, MANIFEST_URL, type ManifestEntry, type ManifestFailure, type ToolchainManifest } from './manifest.js'
 import {
   remainingComponents, SetupRequestSource, setupRequestPath,
@@ -159,11 +159,20 @@ export interface ToolchainManagerOptions {
   /**
    * Native tools the Desktop package stages beside `app.asar`.
    *
-   * Used for exactly one thing here: the packaged `7za.exe` that unpacks the
-   * vendor archives (the built-in reader is the fallback). Absent on DSH Server
-   * and DSH Web, where nothing is packaged and nothing should be guessed.
+   * Used for exactly two things here: the packaged `aria2c.exe` that fetches a
+   * vendor archive, and the `7za.exe` that unpacks it. Neither has a fallback.
+   * Absent on DSH Server and DSH Web, where nothing is packaged, nothing is
+   * guessed, and an installation reports that it cannot run.
    */
   readonly nativeTools?: () => NativeToolRegistry | undefined
+  /**
+   * Installer stages the tests drive instead of starting a real helper process.
+   *
+   * Production never sets this — `nativeTools` is the only route to aria2 and
+   * 7-Zip — but a unit test needs a download it can hold open to observe a live
+   * job, and spawning `aria2c.exe` to get one would test the network instead.
+   */
+  readonly installerSeams?: Pick<InstallerOptions, 'downloadWith' | 'extractWith7za' | 'resolveDownloader' | 'resolveExtractor'>
   /** Report a degraded installation path; defaults to `console.warn`. */
   readonly warn?: (message: string) => void
 }
@@ -233,10 +242,18 @@ export class ToolchainManager {
     this.now = options.now ?? (() => Date.now())
     this.installer = new ToolchainInstaller({
       root: this.managedRoot,
-      ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
       now: this.now,
       ...(options.warn === undefined ? {} : { warn: options.warn }),
-      ...(options.nativeTools === undefined ? {} : { resolveExtractor: () => this.extractorPath() }),
+      // Both packaged helpers come from the same place, and neither is guessed:
+      // a deployment without them reports an actionable error instead of
+      // downloading or unpacking through some slower private path.
+      ...(options.nativeTools === undefined ? {} : {
+        resolveDownloader: () => this.nativeToolPath('aria2'),
+        resolveExtractor: () => this.nativeToolPath('7za'),
+      }),
+      // Tests only; production leaves this unset so the packaged helpers are the
+      // single route to the archive.
+      ...(options.installerSeams ?? {}),
     })
     this.setupRequests = new SetupRequestSource({
       path: options.setupRequestPath ?? setupRequestPath(this.env, this.home),
@@ -262,14 +279,15 @@ export class ToolchainManager {
   }
 
   /**
-   * Path of the packaged `7za.exe`, when this deployment has one.
+   * Path of one packaged native helper, when this deployment has one.
    *
-   * Resolved per extraction rather than at mount: the Desktop Host publishes the
+   * Resolved per stage rather than at mount: the Desktop Host publishes the
    * registry before this row, but a test host never does, and a missing tool must
    * stay a normal state instead of a startup failure.
-   * @returns the executable path, or `undefined` for the built-in reader.
+   * @param tool - `aria2` for the downloader, `7za` for the extractor.
+   * @returns the executable path, or `undefined` when this build does not carry it.
    */
-  private async extractorPath(): Promise<string | undefined> {
+  private async nativeToolPath(tool: 'aria2' | '7za'): Promise<string | undefined> {
     let registry: NativeToolRegistry | undefined
     try {
       registry = this.options.nativeTools?.()
@@ -277,7 +295,7 @@ export class ToolchainManager {
       return undefined
     }
     if (registry === undefined) return undefined
-    const descriptor = await registry.resolve('7za')
+    const descriptor = await registry.resolve(tool)
     const path = descriptor?.executablePath
     return typeof path === 'string' && path !== '' ? path : undefined
   }
@@ -631,14 +649,10 @@ export class ToolchainManager {
     if (entry === undefined) {
       return { error: { ok: false, code: 'no-entry', message: `the toolchain manifest offers no ${label(tool)} build for this platform` } }
     }
-    // The stage validates through the same resolver a manual save uses, so a
-    // freshly extracted tree is judged by exactly the rules §8.5 step 8 states.
+    // No validation callback: the promotion step only moves the tree into place,
+    // and a fresh installation is judged by the resolver when it is asked — not by
+    // a version probe on the install path (§6).
     const { snapshot, done } = this.installer.start(tool, entry, {
-      validate: async (installPath) => {
-        this.probeCache.clear()
-        const resolution = await this.resolve(tool, installPath)
-        return resolution.configured ? { ok: true } : { ok: false, error: resolution.error ?? 'the installation did not validate' }
-      },
       onProgress: () => {},
     })
     void done.then(async (outcome) => {
@@ -647,22 +661,28 @@ export class ToolchainManager {
     return { snapshot }
   }
 
-  /** Persist the completed installation and drop stale probes (§8.5). */
+  /**
+   * Persist the completed installation and drop stale probes.
+   *
+   * The patch records the manifest's version and the promoted path, and nothing
+   * else: a probe here would put a subprocess on the install path and would make
+   * a successful installation depend on it starting. Stale probes are dropped so
+   * the next `status` re-resolves the new root, which is where availability is
+   * actually decided.
+   */
   private async afterInstall(tool: ToolchainId, entry: ManifestEntry, outcome: InstallOutcome): Promise<void> {
     if (!outcome.ok || outcome.installPath === undefined) return
     this.probeCache.clear()
-    const probe = await this.resolve(tool, outcome.installPath)
-    if (!probe.configured) return
     const patch: ToolchainConfigPatch = tool === 'kicad'
       ? {
           kicadRoot: canonicalPath(outcome.installPath),
-          kicadVersion: probe.version ?? entry.version,
+          kicadVersion: entry.version,
           kicadSource: 'download',
           kicadValidatedAt: this.now(),
         }
       : {
           solidcraftRoot: canonicalPath(outcome.installPath),
-          solidcraftVersion: probe.version ?? entry.version,
+          solidcraftVersion: entry.version,
           solidcraftSource: 'download',
           solidcraftValidatedAt: this.now(),
         }

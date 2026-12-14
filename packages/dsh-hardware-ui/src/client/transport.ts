@@ -433,7 +433,14 @@ export async function installToolchain(tool: ToolchainId): Promise<InstallJob | 
   return body.job
 }
 
-/** Cancel one running job; the Host reports whether it was still cancellable. */
+/**
+ * Ask the Host to stop one running job.
+ *
+ * `true` means the request reached a job that was still running — **not** that it
+ * has stopped: aria2 or 7-Zip may still be finishing, and the terminal phase only
+ * arrives through the next status poll (`docs/tasks/simplify-hardware-toolchain.md`
+ * §8.1). `false` means there was nothing left to signal.
+ */
 export async function cancelToolchain(id: string): Promise<boolean> {
   const body = await request<{ readonly cancelled?: boolean }>('/toolchain/cancel', {
     method: 'POST',

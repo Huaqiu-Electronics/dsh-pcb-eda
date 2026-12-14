@@ -445,7 +445,7 @@ describe('wizard primary button readiness', () => {
     official: { kicad: 'https://www.kicad.org/download/', solidcraft: 'https://example.test/' },
   })
   const base = {
-    loading: false, jobs: {}, checks: {}, confirmed: {},
+    loading: false, jobs: {}, checks: {}, confirmed: {}, cancelling: [],
     drafts: { kicad: '', solidcraft: '' }, toasts: [],
   } as const
 
@@ -474,7 +474,7 @@ describe('wizard primary button readiness', () => {
   })
 
   it('stays disabled while either toolchain is downloading or extracting', () => {
-    for (const phase of ['download', 'verify', 'extract', 'layout', 'promote'] as const) {
+    for (const phase of ['download', 'verify', 'extract', 'promote'] as const) {
       expect(saveReady({
         ...base, status: status('configured'),
         jobs: { kicad: { id: 'j1', tool: 'kicad', version: '10.0.7', phase, received: 1, total: 2, message: '', startedAt: 1 } },

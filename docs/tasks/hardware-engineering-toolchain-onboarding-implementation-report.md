@@ -467,12 +467,118 @@ build carries `@huaqiu/hardware-artifacts` from the published npm 0.8 release, w
 release that contains this change (or a patched `app.asar`, as §4.5 did for the UI), plus one real
 install driven from the wizard.
 
+### 4.11 aria2 downloads, 7-Zip is the only extractor, cancellation is a lifecycle
+
+*Supersedes §4.10 and the "Cancellation" row of §5; the spec is
+[`simplify-hardware-toolchain.md`](./simplify-hardware-toolchain.md).*
+
+Four pieces of the old provisioning path were transcription work that a matured executable already
+does better: the Node stream downloader, the `Transform`-based percentage, the extraction inventory
+(`tally()`, file counts, uncompressed bytes) and the built-in ZIP reader as a silent fallback. All
+four are gone. The stage machine is now
+`download → verify → extract → promote → done`, with `cancelled` as the fourth terminal state and no
+`layout` phase at all.
+
+**Download: aria2, and only aria2.** `toolchain/aria2.ts` builds one argument array
+(`--dir`, `--out`, `--continue=true`, 8 connections, `--min-split-size=8M`, `--max-tries=5`,
+`--retry-wait=2`, `--connect-timeout=15`, `--timeout=30`, `--file-allocation=none`,
+`--auto-file-renaming=false`, `--allow-overwrite=true`) and spawns it through the shared
+`runToolProcess` (`shell: false`, argument arrays, a stall budget refreshed by output). A failure
+that is not a cancellation is retried once with `--max-connection-per-server=1 --split=1`: that is
+the conservative path for servers that do not honour ranges, and `--continue` makes the retry a
+continuation rather than a second transfer. The percentage the UI shows is the number aria2 printed —
+the reader keeps the unterminated tail of each chunk so `…(1` + `4%)…` still reads as 14%, and values
+only move forward. Nothing in Node counts bytes for progress any more.
+
+**Verify: one streaming hash, one verdict.** After aria2 exits, the completed `.part` file is hashed
+with `createReadStream` + `createHash('sha256')` and compared with `entry.sha256`; an empty file is
+rejected as `invalid-zip`, a mismatch deletes the archive, the `.part` and aria2's `.aria2` control
+file, and only a matching file is renamed to `<tool>-<version>.zip`. A verified archive is reused by
+later extraction or promotion retries, so a failed promotion does not download 800 MB again.
+
+**Extract: 7-Zip's exit code is the whole verdict.** `extractZipWith7za` returns `Promise<void>`;
+`exit 0` means the tree is there, anything else is a failure with the helper's own stderr. Removed
+with the counts: `tally()`, `ExtractionResult`, the per-file enumeration, the layout check and the
+built-in reader fallback. The archive's central directory is still read — only to learn the single
+wrapper directory that is stripped with one `rename`. A missing `7za.exe` is now
+`extractor-unavailable`, an actionable error, rather than a silent drop to a JavaScript inflate loop.
+Cancellation propagates immediately and never triggers another attempt.
+
+**Promote: commit or don't.** Promotion keeps its trash-based rollback and cross-process lock, and
+lost two jobs it should never have had: `validate` (the resolver is the authority on whether a
+configured tool works) and a version-probe subprocess. `hooks.validate` is gone from the installer's
+contract, and the version written to config is the manifest's. Cancellation is checked inside the
+lock, before the first destructive rename: past that rename the operation has committed, so a late
+abort reports success rather than rolling back a finished install.
+
+**Cancellation: a lifecycle, not a message.** `cancel(id)` only aborts; the entry stays in `running`
+until `run()` settles, and `finally` deletes it only when `running.get(tool).id === id`, so an older
+job can no longer evict a newer one. The terminal snapshot is published with
+`phase: 'cancelled'`, `message: 'Installation cancelled'`, `errorCode: 'cancelled'` and `finishedAt`,
+and stays readable afterwards. Cleanup follows the stage: a cancelled download keeps the `.part` and
+the `.aria2` control file (the retry resumes), a cancelled extraction deletes the half-written
+staging tree and keeps the verified archive, everything else removes both.
+
+On Windows the child is killed as a tree (`taskkill /pid <pid> /T /F`) as well as through
+`child.kill()`, and the promise settles on the child's `close` event, never on `kill()` returning.
+
+**UI: wait for the Host.** `ToolchainSnapshot.cancelling` records jobs the user asked to stop.
+`cancel()` adds the id, sends the request, and — this is the fix — keeps polling: an accepted request
+keeps the job watched and relabels its bar `Cancelling…` with the button disabled, while a refused one
+(`false`: nothing was running) drops the relabel and re-reads that job so the row shows the phase it
+actually ended in. `jobCancelling()` and the new `'cancelled'` setup state make a stopped run a
+retryable row (`已取消` + Retry) instead of a spinning card, and the page outcome counts it as
+terminal. Progress is by stage, not by the presence of a number: `runningPill()` labels
+`download 42%` / `extract 61%` where a helper printed a percentage and names `verify` and `promote`
+themselves, and the card's readout degrades to `…` with an empty track instead of a `0%` that reads
+like a stalled download.
+
+**Measured on this machine (Windows 11, 2026-12-14), with the real helpers and the real mirror.**
+
+| What ran | Result |
+|---|---|
+| `aria2c.exe` staged from the pinned 1.37.0 zip | 5 649 408 B, archive sha256 `67d01530…9b288` |
+| `7za.exe` staged from the pinned `7z2606-extra.7z` | 1 328 640 B, archive sha256 `396c180f…f5e104` |
+| real download, `solidcraft-0.49.1` (224 556 439 B) | **21.4 s**, monotonic percents to 100, digest `1bf84ea1…90f` matched |
+| interrupted at ≥3 %, then resumed | remainder in **21.5 s**, `.part` + `.aria2` kept in between, digest matched |
+| cancel during that download | aria2 gone in **≈1.2 s**, terminal `cancelled`, `.part` + `.aria2` kept, second `cancel()` `false`, nothing promoted |
+| full install, real KiCad archive (877 603 208 B) | **324.2 s**, `bin/kicad-cli.exe` promoted |
+| full install, real SolidCraft archive | **18.3 s** |
+| both archives into one root | **313.7 s** |
+| replace an existing install, old copy kept as rollback | **598.6 s** |
+
+**Evidence.** `aria2.test.ts` (11): fixed argument array, single-connection fallback arguments, the
+percentage reader across chunk boundaries, fallback after failure, no fallback after a cancel, stall
+→ `failed`, `unavailable` for a missing helper, `.part` naming per digest prefix. `cancel.test.ts`
+(7): the entry survives `cancel()` until it settles, a cancelled download keeps `.part`, a cancelled
+extraction keeps the verified archive and drops staging, snapshot-vs-disk agreement under a race,
+`false` for a finished job, an unknown id changes nothing. `sevenzip.test.ts` (6) and
+`extractor-preference.test.ts` (5) pin "the packaged helpers are the only route".
+`install-real.test.ts` and the new `aria2-real.test.ts` are opt-in
+(`HUAQIU_TOOLCHAIN_ZIP`, `HUAQIU_7ZA_EXE`, `HUAQIU_ARIA2_EXE`, `HUAQIU_ARIA2_URL`); the numbers above
+come from them, not from mocks.
+
+**Packaging.** `apps/desktop/scripts/native-tools.mjs` (in `deepseek-harness`) now pins aria2 the way
+it pins 7-Zip: URL, SHA-256, an archive cache outside the repo, a verified extraction that stages only
+`aria2c.exe`, and `manifest.json` carrying `{available, executable, version, source, sha256}`. aria2
+is **required** for a desktop build, like 7za — a missing archive fails the build with the expected
+cache path instead of shipping an installer that cannot download.
+
+**What is still not proven.** §12's packaged-app walk: these numbers come from the packages' own
+suites, not from a built installer driving the wizard. `install-real.test.ts` stubs the transfer with a
+local copy, because the segmented download is covered by `aria2-real.test.ts` and pointing both at an
+877 MB mirror in one run is redundant; the packaged build should still be walked once by hand.
+
 ---
 
 ## 5. Acceptance matrix (§16)
 
 Legend: **✅** verified in this pass (test or live route) · **🟡** implemented, needs a human
 visual pass · **⏸️** belongs to M9 (desktop packaging, user-run).
+
+> The rows below record the pass they were written for. Where §4.11 changed the answer —
+> the downloader, the extraction fallback, "promoted only after validation" and the cancellation
+> behaviour — §4.11 is the current description; this table is kept as the record of that pass.
 
 ### First launch
 | Criterion | State |
@@ -602,14 +708,23 @@ $env:PATH = "C:\code\deepseek-harness\node_modules\.bin;" + $env:PATH
 cd C:\code\dsh-pcb-eda
 
 # unit + integration
-pnpm --filter @huaqiu/hardware-artifacts exec vitest run     # 152 passed, 4 skipped
-pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run        # 298 passed
+pnpm --filter @huaqiu/hardware-artifacts exec vitest run     # 172 passed, 6 skipped
+pnpm --filter @huaqiu/dsh-hardware-ui exec vitest run        # 305 passed (one pre-existing failure, §4.11 note)
 
-# real archives (opt-in, minutes) — HUAQIU_7ZA_EXE switches the install test to the fast path
+# real archives (opt-in, minutes) — HUAQIU_7ZA_EXE is required, both tools need a real archive
 $env:HUAQIU_TOOLCHAIN_ZIP = "kicad=C:\hardware-toolchains\kicad-huaqiu-10.0.7-2-x86_64.zip,solidcraft=C:\hardware-toolchains\solidcraft-0.49.1-windows-x64-portable.zip"
-$env:HUAQIU_7ZA_EXE = "C:\code\deepseek-harness\.desktop-build\targets\win-x64\native-tools\win32-x64\7za.exe"
+$env:HUAQIU_7ZA_EXE = "<staged>\7za.exe"
+$env:HUAQIU_ARIA2_EXE = "<staged>\aria2c.exe"
 pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/install-real.test.ts
-# both extractors over the same archive, back to back
+
+# the downloader itself, against the real mirror: transfer, resume, and cancel-during-download
+$env:HUAQIU_ARIA2_URL = "https://down.eda.cn/data/solidcraft-release/solidcraft-0.49.1-windows-x64-portable.zip"
+$env:HUAQIU_ARIA2_SHA256 = "1bf84ea12c8e98949441b7aea2ce97305aeafb4b1b82795797bd4012bbd3b90f"
+pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/aria2-real.test.ts
+
+# where a staged helper comes from: the pinned archives in the desktop build cache
+C:\Users\<you>\AppData\Local\huaqiu-dsh-desktop\build-cache\native-tools\{7za\v26.06,aria2\v1.37.0}\win32-x64
+# the extraction stage alone, 7-Zip vs the built-in reader (still used by other features)
 pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/extract-speed.test.ts
 
 # web profile (dev loop)

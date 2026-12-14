@@ -13,6 +13,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { Aria2Error } from '../../src/toolchain/aria2.js'
 import { ToolchainManager } from '../../src/toolchain/manager.js'
 
 const manifest = JSON.stringify({
@@ -22,26 +23,19 @@ const manifest = JSON.stringify({
   ],
 })
 
-/** A body that sends one chunk and then nothing, until the download is cancelled. */
-function stalled(signal: AbortSignal | undefined): ReadableStream<Uint8Array> {
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      const abort = (): void => {
-        controller.error(Object.assign(new Error('aborted'), { code: 'ABORT_ERR' }))
-      }
-      // The run may already have been cancelled before the request was made
-      // (a window closing right after the start); `fetch` would have failed it.
-      if (signal?.aborted === true) {
-        abort()
-        return
-      }
-      // One chunk, then silence: the run stays in `download`, which is the state
-      // a second window has to be able to see.
-      controller.enqueue(new Uint8Array(64))
-      signal?.addEventListener('abort', abort)
-    },
-  })
-}
+/**
+ * A download that never finishes until it is cancelled.
+ *
+ * The transfer is stubbed rather than pointed at a host, because the state under
+ * test is "a job is mid-download", not "HTTP works": aria2 itself is covered by
+ * its own cases, and the real-archive suite sees its output.
+ */
+const stalledDownload = async (options: { signal?: AbortSignal }) => new Promise<string>((_resolve, reject) => {
+  const abort = (): void => { reject(new Aria2Error('cancelled', 'the download was cancelled')) }
+  // The run may already have been cancelled before it started; the signal says so.
+  if (options.signal?.aborted === true) abort()
+  else options.signal?.addEventListener('abort', abort, { once: true })
+})
 
 describe('status of a run this window did not start', () => {
   let scratch = ''
@@ -65,11 +59,12 @@ describe('status of a run this window did not start', () => {
       platform: 'win32',
       arch: 'x64',
       watchSetupRequest: false,
-      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-        if (!url.endsWith('.zip')) return new Response(manifest, { status: 200 })
-        return new Response(stalled(init?.signal ?? undefined), { status: 200 })
-      }) as typeof fetch,
+      installerSeams: {
+        resolveDownloader: async () => join(scratch, 'aria2c.exe'),
+        resolveExtractor: async () => join(scratch, '7za.exe'),
+        downloadWith: stalledDownload,
+      },
+      fetchImpl: (async () => new Response(manifest, { status: 200 })) as typeof fetch,
     })
   }
 
