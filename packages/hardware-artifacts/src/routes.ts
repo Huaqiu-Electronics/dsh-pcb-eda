@@ -1,6 +1,7 @@
 /** Read-only HTTP surface for the Hardware Engineering client. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import type { ArtifactKind, HardwareArtifactService, NativeApplication } from './service.js'
 import type { ToolchainId, ToolchainManager } from './toolchain/index.js'
 
@@ -65,6 +66,37 @@ function sessionOf(url: URL, body?: unknown): string | undefined {
     ? undefined
     : asString((body as Record<string, unknown>).session)
   return fromBody ?? asString(url.searchParams.get('session') ?? undefined)
+}
+
+/**
+ * Resolve the Host path a client named, before a route uses it as a file.
+ *
+ * The workbench discovers models through `workspaceFiles.list(session, ...)`,
+ * which returns paths relative to the session's workspace. The Host process's
+ * own cwd is unrelated to that workspace, so a relative path resolved there
+ * fails with `missing-artifact` even though the file is present. Absolute paths
+ * are passed through untouched — the service still canonicalizes and verifies
+ * them, and there is deliberately no workspace fence here (see `authorize`).
+ * @param artifactPath - an absolute path or one relative to the session workspace.
+ * @param sessionId - the DSH session naming that workspace, when the client sent one.
+ * @param resolveWorkspace - the Host's session → workspace resolver.
+ * @returns an absolute path for the service to verify and launch.
+ */
+async function hostPathOf(
+  artifactPath: string,
+  sessionId: string | undefined,
+  resolveWorkspace: WorkspaceResolver | undefined,
+): Promise<string> {
+  if (isAbsolute(artifactPath)) return artifactPath
+  let workspace: string | undefined
+  if (sessionId !== undefined && resolveWorkspace !== undefined) {
+    try {
+      workspace = await resolveWorkspace(sessionId)
+    } catch {
+      workspace = undefined
+    }
+  }
+  return resolve(workspace ?? process.cwd(), artifactPath)
 }
 
 /** Narrow one request field to a toolchain id. */
@@ -447,10 +479,13 @@ export function createHardwareHandler(
           try {
             // Which formats each application accepts is decided by the service,
             // from the same configuration everything else reads: this route is a
-            // transport, never a second policy.
+            // transport, never a second policy. A workbench model path is relative
+            // to the session's workspace, not the Host process, so resolve it with
+            // the same session authority the other routes use before launching.
+            const sessionId = sessionOf(url, body)
             const opened = await service.open({
               application: application as NativeApplication,
-              artifactPath,
+              artifactPath: await hostPathOf(artifactPath, sessionId, options.resolveWorkspace),
               kind: kind as ArtifactKind,
               ...(asString(body.projectPath) === undefined ? {} : { projectPath: asString(body.projectPath) as string }),
             })
