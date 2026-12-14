@@ -102,7 +102,7 @@ node <skill目录>/scripts/run-design.mjs <design.mjs绝对路径> <唯一候选
 
 调用脚本时传入唯一候选目录的绝对路径。候选目录存在时换一个 run-id，不删除或覆盖来源文件。候选预览通过后，将其中同名 `.kicad_sch` 和 `.kicad_pro` 复制到 正式工程根目录；正式文件已存在时只替换这两个由本设计生成的文件，不清空 正式工程根目录，不改本地符号库和其他工程文件。复制完成后对 `<name>.kicad_sch` 生成最终预览，再删除本轮 `.candidate/<run-id>/`。
 
-不要把 `.candidate/`、`history/` 或 `revN/` 中的工程作为交付链接，也不要提示用户在 KiCad 中打开这些目录。默认用 `scripts/design.mjs` 和现有版本控制保存设计历史；用户明确要求独立历史工程时再生成，并说明打开该工程会被 KiCad 集成识别为另一个工作区。
+不要把 `.candidate/`、`history/` 或 `revN/` 中的工程作为交付链接，也不要提示用户在 KiCad 中打开这些目录。按 `hardware-workspace` 的 Git 版本管理流程保存正式工程和 `scripts/design.mjs`，在调用最终交付预览前完成版本记录。用户明确要求独立历史工程时再生成，并说明打开该工程会被 KiCad 集成识别为另一个工作区。
 
 ## 先规划外框，再放置电路
 

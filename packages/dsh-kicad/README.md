@@ -76,6 +76,7 @@ the tools execute.
 
 **`skills/hardware-workspace/`** defines the workspace root for EDA files,
 `docs/` for documentation and `mechanical/` for structural parts and 3D models.
+It uses local Git commits to record verified design milestones at stable paths.
 
 **`skills/hardware-design-brief/`** — how to turn a market need into verifiable
 requirement documents: staged questioning, the `docs/01-MRD.md` →
