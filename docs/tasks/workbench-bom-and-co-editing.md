@@ -487,6 +487,26 @@ Example:
 
 This is preferable to silently overwriting the human's change. It does not prevent the agent from making the same operation against the latest revision.
 
+### 8.4 The panel follows the document
+
+An open panel must show the document as it is, whoever wrote it last. Two things make that true:
+
+- **One write point, one announcement.** Every mutation — panel or agent tool — commits through `ProjectBomStore.persist()`, which is also where the commit is announced (`subscribeCommits`). The announcement happens after the in-memory copy is authoritative, so a listener that refetches inside its callback reads exactly the revision it was told about.
+- **A stream, not a poll.** `GET /api/v1/engineering-workbench/bom/events` streams `event: bom-commit` with `{projectPath, revision}`. The panel opens it while mounted and reads the document when a commit names its project at a revision it does not show; another project's commits, and revisions it already has — including the one its own write adopted from the response — are ignored. The read is quiet: no spinner, no banner, because nothing the user did caused it. `EventSource` reconnects on its own, and one read on `visibilitychange` covers a laptop that slept through a commit.
+
+Without this the panel showed whatever it read at mount: a chat that said "revision 8" sat next to a grid still labelled revision 2 until the user pressed 刷新.
+
+### 8.5 Refusals an agent can act on
+
+A tool error is prompt text, so it has to answer the caller's next question: which operation, which field, what arrived, and what to send instead. The raw schema text does none of that — a live run produced `Invalid discriminator value. Expected 'setAssemblyQty' | …` (the agent had written `type` for `kind`), then `0.purchase.mpn: Invalid input, expected string, received undefined` (every field of its purchase was `null`, and the cleaner had already dropped them).
+
+`parseOperations` therefore translates the first issue into one sentence that names the operation index, quotes the value the caller actually sent, and includes the shape to copy. The rules:
+
+- A batch that spells the discriminator `type` is told the field is `kind`, and gets one literal example.
+- A `purchase` with no selectable `mpn` is told that a `null` field means "absent" and that an all-null purchase selects nothing.
+- `confirmPurchase` on an item with no purchase says which candidates it could pick instead, or that the item has none and ordering does not need one.
+- A missing item or component id says the id may be stale and points at `bom_read` for the current revision.
+
 ## 9. Matching behavior
 
 Reuse the current Huaqiu catalogue search and `hq-edge` matching capabilities.
@@ -701,9 +721,10 @@ Prioritize real hardware-engineering behavior over framework-level tests.
 ### Human–agent co-editing
 
 - Agent reads the same data shown in the Workbench.
-- Agent edits a note or selects a candidate; the UI updates.
+- Agent edits a note or selects a candidate; the open panel shows the new revision without being refreshed by hand.
 - Human changes a purchase; a stale agent write is rejected.
 - Agent rereads and can apply its intended change against the latest revision.
+- A refused batch names the operation, the field, the value that arrived, and the shape to send instead.
 - Neither actor has a BOM-operation permission advantage over the other.
 
 ### Ordering

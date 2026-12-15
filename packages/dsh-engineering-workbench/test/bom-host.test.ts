@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  bomApply, bomRead, bomStore, bomSync, closeBom, describeBom, registerBom, sessionOfExec,
+  BOM_EVENTS_ROUTE, bomApply, bomRead, bomStore, bomSync, closeBom, describeBom, registerBom, sessionOfExec,
 } from '../src/bom/host'
 import { projectKeyOf } from '../src/bom/store'
 import { SESSION_TABLE } from '../src/context/store'
@@ -40,7 +40,15 @@ function hostContext(options: {
       return () => { registered.delete(tool.name) }
     },
   }
-  const webServer = { register: () => () => {} }
+  /** Every route the plugin registers, so a test can call one as the Host would. */
+  const routes = new Map<string, { kind: string; path: string; handler(req: unknown, res: unknown): Promise<void> }>()
+  const webServer = {
+    register: (route: { path: string } & Record<string, unknown>) => {
+      const handler = route.handler as (req: unknown, res: unknown) => Promise<void>
+      routes.set(route.path, { kind: String(route.kind), path: route.path, handler })
+      return () => { routes.delete(route.path) }
+    },
+  }
   const ctx = {
     // Cordis exposes a service as a property: `registerTools` reads `ctx.tools`.
     tools,
@@ -90,7 +98,7 @@ function hostContext(options: {
       return dispose
     },
     inject: (_deps: string[], callback: (scope: unknown) => unknown) => callback({
-      webServer: { register: () => () => {} },
+      webServer,
       effect: (fn: () => unknown) => fn(),
     }),
     on: () => () => {},
@@ -115,7 +123,7 @@ function hostContext(options: {
       },
     })
   }
-  const host = { ctx, rows, registered, warnings, disposers }
+  const host = { ctx, rows, registered, routes, warnings, disposers }
   // The panel's store, used the way the panel uses it: a project that has been
   // synchronized once has components, and therefore procurement items.
   const seed = async (path = A): Promise<void> => {
@@ -383,6 +391,19 @@ describe('the agent-facing projection', () => {
     await closeBom(filled.ctx)
   })
 
+  it('tells the agent the id may be stale, not just that it is missing', async () => {
+    const host = hostContext()
+    await host.seed()
+    registerBom(host.ctx as never)
+    const read = await toolOf(host, 'bom_read').execute({}, { agent: { id: 'live' } }) as { revision: number }
+    // An id from before the design was re-read: the batch must name the way out.
+    await expect(toolOf(host, 'bom_apply').execute({
+      baseRevision: read.revision,
+      operations: [{ kind: 'setNote', procurementItemId: 'p_gone', note: 'x' }],
+    }, { agent: { id: 'live' } })).rejects.toThrow(/No procurement item p_gone at revision \d+\. Item ids change[^]*call bom_read/u)
+    await closeBom(host.ctx)
+  })
+
   it('applies a batch in order through one revision-checked write', async () => {
     const host = hostContext()
     await host.seed()
@@ -401,6 +422,93 @@ describe('the agent-facing projection', () => {
     expect(payload.document.assemblyQty).toBe(7)
     expect(payload.document.revision).toBe(before.document.revision + 1)
     expect(payload.document.procurementItems[0]?.note).toBe('checked')
+    await closeBom(host.ctx)
+  })
+})
+
+/**
+ * The panel follows the agent.
+ *
+ * A write by either actor commits through the one store, and the store announces it;
+ * the panel read only at mount, so an agent's edit stayed invisible until a manual
+ * refresh — the whole point of the stream below.
+ */
+describe('commits the panel can follow', () => {
+  /** A response that stays open, recorded the way `res` would deliver it. */
+  function openStream() {
+    const frames: string[] = []
+    const listeners = new Map<string, () => void>()
+    const headers: Record<string, string> = {}
+    const res = {
+      statusCode: 0,
+      destroyed: false,
+      setHeader(name: string, value: string) { headers[name] = value },
+      writeHead(status: number, extra?: Record<string, string>) {
+        this.statusCode = status
+        Object.assign(headers, extra ?? {})
+      },
+      write(chunk: string) { frames.push(chunk); return true },
+      end() {},
+      setTimeout() {},
+      on(event: string, listener: () => void) { listeners.set(event, listener) },
+    }
+    return { res, frames, headers, listeners }
+  }
+
+  it('announces each committed revision to a store subscriber', async () => {
+    const host = hostContext()
+    await host.seed()
+    const seen: { projectPath: string; revision: number }[] = []
+    const store = bomStore(host.ctx as never)
+    const stop = store.subscribeCommits(commit => { seen.push({ ...commit }) })
+
+    const before = await bomRead(host.ctx as never, { session: 'live' })
+    await bomApply(host.ctx as never, { session: 'live', baseRevision: before.document.revision, operations: [{ kind: 'setAssemblyQty', value: 9 }] })
+    expect(seen).toEqual([{ projectPath: A, revision: before.document.revision + 1 }])
+
+    // Unsubscribing is what a closed panel does; it must stop hearing commits.
+    stop()
+    await bomApply(host.ctx as never, { session: 'live', baseRevision: before.document.revision + 1, operations: [{ kind: 'setAssemblyQty', value: 11 }] })
+    expect(seen).toHaveLength(1)
+    await closeBom(host.ctx)
+  })
+
+  it('streams a commit as an event and stops when the panel closes', async () => {
+    const host = hostContext()
+    await host.seed()
+    registerBom(host.ctx as never)
+    const route = host.routes.get(BOM_EVENTS_ROUTE)
+    if (route === undefined) throw new Error('the events route was not registered')
+    const { res, frames, headers, listeners } = openStream()
+
+    await route.handler({ method: 'GET', headers: { host: 'localhost:5173' } }, res)
+    expect(res.statusCode).toBe(200)
+    expect(headers['Content-Type']).toContain('text/event-stream')
+    expect(frames.join('')).toContain(': ready')
+
+    const before = await bomRead(host.ctx as never, { session: 'live' })
+    await bomApply(host.ctx as never, { session: 'live', baseRevision: before.document.revision, operations: [{ kind: 'setAssemblyQty', value: 6 }] })
+    const streamed = frames.join('')
+    expect(streamed).toContain('event: bom-commit')
+    expect(streamed).toContain(`"revision":${String(before.document.revision + 1)}`)
+    expect(streamed).toContain(A)
+
+    // The panel closing the tab must not leave the store holding a dead listener.
+    listeners.get('close')?.()
+    const afterClose = frames.length
+    await bomApply(host.ctx as never, { session: 'live', baseRevision: before.document.revision + 1, operations: [{ kind: 'setAssemblyQty', value: 4 }] })
+    expect(frames).toHaveLength(afterClose)
+    await closeBom(host.ctx)
+  })
+
+  it('refuses the stream from another origin, like the write route', async () => {
+    const host = hostContext()
+    registerBom(host.ctx as never)
+    const route = host.routes.get(BOM_EVENTS_ROUTE)
+    if (route === undefined) throw new Error('the events route was not registered')
+    const { res } = openStream()
+    await route.handler({ method: 'GET', headers: { host: 'evil.example' } }, res)
+    expect(res.statusCode).toBe(403)
     await closeBom(host.ctx)
   })
 })

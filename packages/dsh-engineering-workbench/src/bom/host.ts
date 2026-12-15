@@ -24,7 +24,7 @@ import { UnavailableAdapter } from './adapters/fixture'
 import type { EdaAdapter } from './adapter'
 import { rebuildGroups, type BomGroup } from './grouping'
 import type { BomActor, BomDocument, CandidateRecord } from './model'
-import { BomError, parseOperations, type BomOperation } from './operations'
+import { BomError, BOM_OPERATION_KINDS, parseOperations, type BomOperation } from './operations'
 import { OrderBlockedError, type BoardPosition, type OrderSnapshot } from './order'
 import type { BomPayload } from './payload'
 import { searchCandidates, searchQueryOf } from './search'
@@ -33,6 +33,16 @@ import { toView } from './view'
 
 /** The single BOM endpoint; the operation is in the body, not the path. */
 export const BOM_ROUTE = '/api/v1/engineering-workbench/bom'
+
+/**
+ * The same document, announced rather than polled.
+ *
+ * A write by either actor — the panel or an agent tool — commits through one store,
+ * and this stream is that store's commit announcement. Without it the panel showed
+ * whatever it had read when it mounted, so an agent's edit only appeared after a
+ * manual refresh.
+ */
+export const BOM_EVENTS_ROUTE = `${BOM_ROUTE}/events`
 
 interface HostContext {
   get?: (name: string) => unknown
@@ -515,7 +525,56 @@ export function registerBom(ctx: HostContext & { inject: Function; effect: Funct
         }
       },
     }), 'engineering workbench bom'))
+  registerBomEvents(ctx)
   registerTools(ctx)
+}
+
+/**
+ * Announce commits as they happen, one event stream per open panel.
+ *
+ * Server-sent events rather than polling: the panel already knows the revision it
+ * shows, so one line per commit is enough to keep it current, and an idle project
+ * costs one keep-alive comment every 25 s instead of a request loop. The stream is
+ * loopback only for the same reason the POST route is.
+ */
+function registerBomEvents(ctx: HostContext & { inject: Function }): void {
+  ctx.inject(['webServer'], (scope: { webServer: { register(route: unknown): unknown }; effect: Function }) =>
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: BOM_EVENTS_ROUTE,
+      async handler(req: RequestLike, res: StreamLike) {
+        if (!trusted(req)) { res.writeHead(403); res.end(); return }
+        if ((req.method ?? 'GET') !== 'GET') { res.writeHead(405, { allow: 'GET' }); res.end(); return }
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store, no-transform',
+          Connection: 'keep-alive',
+          // A reverse proxy that buffers would hold every commit until the stream
+          // closed, which is the same as no stream at all.
+          'X-Accel-Buffering': 'no',
+        })
+        res.setTimeout?.(0)
+        res.write(': ready\n\n')
+        const stop = bomStore(ctx).subscribeCommits(commit => {
+          if (res.destroyed === true) return
+          res.write(`event: bom-commit\ndata: ${JSON.stringify(commit)}\n\n`)
+        })
+        const beat = setInterval(() => {
+          if (res.destroyed === true) return
+          res.write(': keep-alive\n\n')
+        }, 25_000)
+        beat.unref?.()
+        let closed = false
+        const close = (): void => {
+          if (closed) return
+          closed = true
+          clearInterval(beat)
+          stop()
+        }
+        res.on('close', close)
+        req.on?.('close', close)
+      },
+    }), 'engineering workbench bom events'))
 }
 
 interface RequestLike {
@@ -523,6 +582,7 @@ interface RequestLike {
   url?: string
   headers: Record<string, string | string[] | undefined>
   setEncoding(encoding: string): void
+  on?(event: string, listener: () => void): void
   [Symbol.asyncIterator](): AsyncIterator<string>
 }
 
@@ -533,6 +593,12 @@ interface ResponseLike {
   writeHead(status: number, headers?: Record<string, string>): void
   end(body?: string): void
   on(event: string, listener: () => void): void
+}
+
+/** A response that stays open: the commit stream writes after its headers. */
+interface StreamLike extends ResponseLike {
+  write(chunk: string): boolean
+  setTimeout?(milliseconds: number): void
 }
 
 /** Loopback only: a page on another origin must not write a purchasing decision. */
@@ -724,10 +790,22 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_apply',
-    description: 'Apply BOM operations: setAssemblyQty, setPurchase, clearPurchase, setCandidates, confirmPurchase, rejectCandidate, setNote, addManualComponent, editManualComponent, archiveComponent, resolveComponent. The same operations the Workbench panel uses. Send the revision from bom_read; a stale revision is refused with the current one.',
+    description: 'Apply BOM operations to the Workbench BOM — the same operations the panel uses. Every operation is an object whose discriminator is "kind" (not "type"), one operation per decision. Shapes: '
+      + '{"kind":"setAssemblyQty","value":5} · '
+      + '{"kind":"setPurchase","procurementItemId":"p_…","purchase":{"mpn":"…","manufacturer":"…","hqpn":"…"}} (choosing is not confirming) · '
+      + '{"kind":"confirmPurchase","procurementItemId":"p_…"} (needs a purchase first) · '
+      + '{"kind":"clearPurchase","procurementItemId":"p_…"} · '
+      + '{"kind":"setCandidates","procurementItemId":"p_…","candidates":[{"mpn":"…","manufacturer":"…"}]} · '
+      + '{"kind":"rejectCandidate","procurementItemId":"p_…","candidateId":"…"} · '
+      + '{"kind":"setNote","procurementItemId":"p_…","note":"…"} · '
+      + '{"kind":"addManualComponent","attributes":{"designator":"TP1","value":"…"}} · '
+      + '{"kind":"editManualComponent","componentId":"c_…","attributes":{"designator":"TP1"}} · '
+      + '{"kind":"archiveComponent","componentId":"c_…"} · '
+      + '{"kind":"resolveComponent","extractedKey":"…"}. '
+      + 'Send the revision from bom_read; a stale revision is refused with the current one. Leaving items unselected is allowed — a missing purchase does not block an order.',
     parameters: { type: 'object', additionalProperties: false, required: ['baseRevision', 'operations'], properties: {
       baseRevision: { type: 'number', description: 'Document revision this batch is based on.' },
-      operations: { type: 'array', items: { type: 'object' }, description: 'BOM operations, in order.' },
+      operations: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...BOM_OPERATION_KINDS] } } }, description: 'BOM operations, in order; each carries its own "kind".' },
       project: { type: 'string' },
     } },
     output: { schema: {}, render: text },

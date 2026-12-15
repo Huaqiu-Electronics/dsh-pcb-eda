@@ -115,10 +115,19 @@ export interface PrepareOrderDeps {
   readonly signal?: AbortSignal
 }
 
+/** A committed document revision, announced to whoever is watching the project. */
+export interface BomCommit {
+  readonly projectPath: string
+  readonly revision: number
+}
+
+export type BomCommitListener = (commit: BomCommit) => void
+
 export class ProjectBomStore {
   private readonly cache = new Map<string, BomDocument>()
   private readonly queues = new Map<string, Promise<unknown>>()
   private readonly snapshots = new Map<string, OrderSnapshot>()
+  private readonly commits = new Set<BomCommitListener>()
   private opening: Promise<BomDomain | undefined> | undefined
   private opened: BomDomain | undefined
   private warned = false
@@ -198,12 +207,41 @@ export class ProjectBomStore {
     const domain = await this.open()
     // A degraded host (unit tests, a profile with no backend) keeps the document in
     // memory: the session stays usable and the next read is consistent.
-    if (domain === undefined) return
+    if (domain === undefined) {
+      this.announce(ref, next)
+      return
+    }
     try {
       await domain.table(BOM_TABLE).put(key, { projectPath: ref.projectPath, savedAt: this.now(), document: next })
     } catch (error) {
       this.options.warn(`BOM document for ${ref.projectPath} was not written: ${error instanceof Error ? error.message : String(error)}`)
       throw new BomError('unavailable', 'The BOM could not be saved.')
+    }
+    this.announce(ref, next)
+  }
+
+  /**
+   * Watch commits, which is how the panel learns that the agent edited the BOM.
+   *
+   * Announced only after the document is the one a reader would get back — the
+   * in-memory copy is updated first, then the medium — so a listener that refetches
+   * inside its callback reads exactly the revision it was told about. A failing
+   * listener is not allowed to fail the write: the write already happened.
+   */
+  subscribeCommits(listener: BomCommitListener): () => void {
+    this.commits.add(listener)
+    return () => { this.commits.delete(listener) }
+  }
+
+  private announce(ref: ProjectRef, document: BomDocument): void {
+    if (this.commits.size === 0) return
+    const commit: BomCommit = { projectPath: ref.projectPath, revision: document.revision }
+    for (const listener of [...this.commits]) {
+      try {
+        listener(commit)
+      } catch (error) {
+        this.options.warn(`a BOM commit listener failed: ${error instanceof Error ? error.message : String(error)}`)
+      }
     }
   }
 

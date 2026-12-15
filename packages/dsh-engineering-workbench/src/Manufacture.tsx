@@ -8,7 +8,7 @@ import { boardReferences, originalMpn, referencesLabel, rowKey, type BomLine } f
 import { basket, bestOffer, manufacturingRequest, type Candidate, type MatchTable } from './procurement'
 import type { BomPayload } from './bom/payload'
 import { toView, type BomViewRow } from './bom/view'
-import { applyBom, BomRequestError, readBom, searchBomItem, syncBom } from './bom/client'
+import { applyBom, BomRequestError, readBom, searchBomItem, subscribeBomCommits, syncBom } from './bom/client'
 import type { BomOperationInput } from './bom/operations'
 
 export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
@@ -61,8 +61,11 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
    * base would be refused as a conflict even though the click was perfectly valid.
    */
   const latestRevision = useRef(0)
+  /** The project the panel is showing, so a commit for another one is ignored. */
+  const latestProject = useRef('')
   const adopt = useCallback((next:BomPayload) => {
     latestRevision.current = next.document.revision
+    latestProject.current = next.document.projectPath
     setPayload(next)
   },[])
 
@@ -96,6 +99,36 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     load(controller.signal,true)
     return () => controller.abort()
   },[path,load])
+
+  /**
+   * Follow the document while the panel is open.
+   *
+   * The agent edits the same BOM through the same store as the grid, and the Host
+   * announces every commit; this reads the revision the panel is missing instead of
+   * showing whatever it happened to read at mount. Three cases are deliberately not
+   * a reload: another project's commit, this panel's own write (already adopted from
+   * the response), and a revision the panel has already seen. The read is quiet — no
+   * spinner, no message — because nothing the user did caused it.
+   */
+  useEffect(() => {
+    if (!path) return
+    const controller = new AbortController()
+    const reread = () => {
+      readBom({session,cwd},controller.signal).then(next => {
+        if (!controller.signal.aborted && next?.document!==undefined) adopt(next)
+      }).catch(() => { /* the next commit, or the read on focus, catches up */ })
+    }
+    const stop = subscribeBomCommits(commit => {
+      if (commit.projectPath!==latestProject.current) return
+      if (commit.revision<=latestRevision.current) return
+      reread()
+    })
+    // A dropped stream (Host restart, laptop asleep) is cheap to resynchronize on
+    // the one event that says the panel is visible again.
+    const onVisible = () => { if (globalThis.document?.visibilityState==='visible') reread() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { controller.abort(); stop(); document.removeEventListener('visibilitychange', onVisible) }
+  },[path,session,cwd,adopt])
 
   useEffect(() => {
     if (!queried) return

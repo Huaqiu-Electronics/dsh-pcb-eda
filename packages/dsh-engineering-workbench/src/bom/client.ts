@@ -16,6 +16,15 @@ import type { OrderSnapshot } from './order'
 
 export const BOM_ENDPOINT = '/api/v1/engineering-workbench/bom'
 
+/** The Host's commit stream for the same document. */
+export const BOM_EVENTS_ENDPOINT = `${BOM_ENDPOINT}/events`
+
+/** One revision the Host has committed. */
+export interface BomCommit {
+  projectPath: string
+  revision: number
+}
+
 /** A refusal the panel can act on, rather than a bare string. */
 export class BomRequestError extends Error {
   constructor(
@@ -76,6 +85,28 @@ export async function bomRequest<T>(
     )
   }
   return body as T
+}
+
+/**
+ * Follow the document's commits until the returned function is called.
+ *
+ * `EventSource` reconnects on its own, which is what makes this safe across a Host
+ * restart or a laptop waking up: the panel does not have to decide whether the
+ * socket is alive, it only has to react to what arrives.
+ */
+export function subscribeBomCommits(onCommit: (commit: BomCommit) => void): () => void {
+  if (typeof EventSource === 'undefined') return () => {}
+  const source = new EventSource(BOM_EVENTS_ENDPOINT)
+  source.addEventListener('bom-commit', (event) => {
+    try {
+      const commit = JSON.parse((event as MessageEvent<string>).data) as BomCommit
+      if (typeof commit?.projectPath === 'string' && typeof commit.revision === 'number') onCommit(commit)
+    } catch {
+      // A malformed frame is not worth breaking the panel over: the next commit,
+      // or the read on focus, brings it back in line.
+    }
+  })
+  return () => { source.close() }
 }
 
 /** Read the stored document without re-reading the design. */
