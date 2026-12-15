@@ -1,31 +1,22 @@
 export const reviewStyles = `
   .hq-erc-review {
-    --erc-surface: var(--dsw-alias-bg-layer-1, #fff);
+    --erc-surface: color-mix(in srgb, var(--dsw-alias-bg-layer-1, #fff) 97%, var(--erc-accent));
     --erc-line: var(--dsw-alias-border-l2, #d9e2dd);
     --erc-muted: var(--dsw-alias-label-secondary, #52655b);
     --erc-accent: var(--dsw-alias-link, #25664e);
-    --erc-frame: color-mix(in srgb, var(--erc-accent) 28%, var(--erc-line));
-    --erc-header-bg: color-mix(in srgb, var(--erc-accent) 11%, var(--erc-surface));
     --erc-hover: color-mix(in srgb, var(--erc-accent) 6%, var(--erc-surface));
     --erc-selected: color-mix(in srgb, var(--erc-accent) 8%, var(--erc-surface));
     margin: 28px 0 20px;
     overflow: hidden;
-    border: 1px solid var(--erc-frame);
-    border-top: 3px solid var(--erc-accent);
     border-radius: 12px;
     background: var(--erc-surface);
-    box-shadow: 0 4px 16px rgb(21 47 37 / 9%);
     color: var(--dsw-alias-label-primary, #20352a);
     font-size: 13px;
     line-height: 1.55;
   }
   .hq-erc-review button { color: inherit; font: inherit; cursor: pointer; }
   .hq-erc-review button:focus-visible { outline: 2px solid var(--erc-accent); outline-offset: -2px; }
-  .hq-erc-review .erc-header {
-    padding: 15px 18px 13px;
-    background: var(--erc-header-bg);
-    border-bottom: 1px solid var(--erc-frame);
-  }
+  .hq-erc-review .erc-header { padding: 16px 18px 8px; }
   .hq-erc-review .erc-heading {
     display: flex;
     flex-wrap: wrap;
