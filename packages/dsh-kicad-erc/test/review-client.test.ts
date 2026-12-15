@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { openFinding } from '../src/client/index.js'
+import { apply, inject, openFinding, ReviewCard } from '../src/client/index.js'
 import { reviewForTurn, type ReviewChat } from '../src/client/turn-review.js'
+import type { ReactElement } from 'react'
 import type { ReviewResult } from '../src/review-result.js'
 
 const location = {
@@ -30,6 +31,25 @@ describe('review card', () => {
     expect(reviewForTurn(finished, chat(publish, {
       ...publish, seq: 11, content: [{ type: 'text', text: '{"ok":false}' }],
     }))).toBeUndefined()
+  })
+
+  it('passes the injected right sidebar to the rendered turn card', () => {
+    const openTab = vi.fn()
+    const register = vi.fn<Parameters<typeof apply>[0]['slots']['register']>(() => () => {})
+    apply({
+      effect: callback => { callback() },
+      slots: { inject: (_name, callback) => callback(), register },
+      sidebarRight: { mounted: { getSnapshot: () => 'session-1' }, openTab },
+    })
+    expect(inject).toContain('sidebarRight')
+    const component = register.mock.calls[0]?.[1] as
+      (props: { sessionId: string; turn: typeof finished; useChat: <T>(read: (state: ReviewChat) => T) => T }) =>
+        ReactElement<Parameters<typeof ReviewCard>[0]>
+    const card = component({ sessionId: 'session-1', turn: finished, useChat: read => read(chat(publish)) })
+    expect(card.type).toBe(ReviewCard)
+    expect(card.props.onLocate(location)).toBe(true)
+    expect(openTab).toHaveBeenCalledOnce()
+    expect(openTab.mock.calls[0]?.[1].params.schematicFocus.pin).toBe(location.pin)
   })
 
   it('opens an exact sheet and pin only in the mounted session', () => {
