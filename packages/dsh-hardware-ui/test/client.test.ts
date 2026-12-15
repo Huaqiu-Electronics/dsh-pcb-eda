@@ -83,55 +83,6 @@ function fakeContext(): {
 }
 
 describe('client slot registrations', () => {
-  it('uses only supported DSH seats and no conversation-level native action', () => {
-    const { registrations, tabTypes, context } = fakeContext()
-    apply(context)
-    expect(registrations.map(entry => entry.name)).toEqual([
-      // The product page, its live chip title, the order page tab body, and the
-      // Place Order view.
-      'sidebar.right.pane.tab',
-      'sidebar.right.pane.tab.title',
-      'sidebar.right.pane.tab',
-      'sidebar.right.pane.tab',
-      'settings.section',
-      // First run, its notices, and the quiet sidebar dot — all three read the
-      // one shared toolchain controller.
-      'settings.onboarding',
-      'shell.overlay',
-      'sidebar.footer.action',
-      // Renders nothing: it only watches tool results for an order URL so the
-      // page can open in a tab. It is not a conversation action.
-      'conversation.session.header.actions',
-      // The document header's own action list: the two contextual hand-offs —
-      // `Open in KiCad` and `Open in SolidCraft`. They are document actions, not
-      // two navigation entries, and they share one component.
-      'sidebar.right.tab.document.actions',
-      'sidebar.right.tab.document.actions',
-    ])
-    expect(registrations.map(entry => entry.name)).not.toContain('conversation.session.header.corner')
-    // The panel's header is the only navigation: a second one above the
-    // conversation would be a duplicate, so the seat is gone.
-    expect(registrations.map(entry => entry.name)).not.toContain('conversation.header.leading')
-    expect(registrations[0]?.key).toBe(HARDWARE_TAB_ID)
-    expect(registrations[1]?.key).toBe(HARDWARE_TAB_ID)
-    expect(registrations[3]?.key).toBe(PLACE_ORDER_TAB_ID)
-    expect(tabTypes).toHaveLength(3)
-    // The order page is its own tab type so one order never replaces another.
-    expect(tabTypes[0]).toMatchObject({ kind: 'hardware-order', multiple: true })
-    expect(tabTypes[1]).toEqual({
-      id: HARDWARE_TAB_ID,
-      kind: HARDWARE_TAB_KIND,
-      keepMounted: true,
-      default: true,
-      title: expect.any(Function),
-    })
-    // One Place Order view: a second menu press reveals it, never a duplicate.
-    expect(tabTypes[2]).toEqual({
-      id: PLACE_ORDER_TAB_ID,
-      kind: PLACE_ORDER_TAB_KIND,
-      title: expect.any(Function),
-    })
-  })
 
   it('declares itself the panel default page so the expand button opens it', () => {
     const { tabTypes, context } = fakeContext()

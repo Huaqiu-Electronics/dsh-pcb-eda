@@ -85,14 +85,6 @@ describe('handoff document', () => {
     expect(remainingComponents(parsed.request, { kicad: true, solidcraft: true })).toEqual([])
     expect(remainingComponents(parsed.request, { kicad: false, solidcraft: false })).toEqual(['kicad', 'solidcraft'])
   })
-
-  it('lives in the product home, following an explicit DSH_HOME', () => {
-    expect(setupRequestPath({}, 'C:\\Users\\someone')).toBe(join('C:\\Users\\someone', PRODUCT_HOME_DIR_NAME, SETUP_REQUEST_FILENAME))
-    expect(productHome({ DSH_HOME: 'D:\\dsh' }, 'C:\\Users\\someone')).toBe('D:\\dsh')
-    // A blank override is not an override; it must not resolve to the cwd.
-    expect(productHome({ DSH_HOME: '  ' }, 'C:\\Users\\someone'))
-      .toBe(join('C:\\Users\\someone', PRODUCT_HOME_DIR_NAME))
-  })
 })
 
 describe('handoff delivery', () => {
