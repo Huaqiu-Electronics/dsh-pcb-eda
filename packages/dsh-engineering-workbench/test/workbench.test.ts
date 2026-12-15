@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import boardText from '../../dsh-tool-pcb-viewer/test/fixtures/stickhub.kicad_pcb?raw'
-import { parseEcadSource } from '../../dsh-hardware-ui/src/client/document/mount'
 import { matches, partsOf } from '../src/files'
 import { requestsIn, TOOL } from '../src/navigation.mjs'
 import { apply } from '../src/tool.mjs'
@@ -38,11 +36,4 @@ it('matches whole workspace-relative paths and respects platform case', () => {
   expect(matches('C:/demo/pcb/a.kicad_pcb', './pcb/A.kicad_pcb')).toBe(true)
   expect(matches('/demo/alpha.kicad_pcb', 'pha.kicad_pcb')).toBe(false)
   expect(matches('/demo/A.kicad_pcb', 'a.kicad_pcb')).toBe(false)
-})
-it('reads component identities, footprints and nets from a real board fixture', () => {
-  const board = parseEcadSource('pcb',boardText)
-  if (!('footprints' in board)) throw new Error('Expected PCB')
-  const parts = partsOf(board.footprints)
-  expect(parts.length).toBeGreaterThan(3)
-  expect(parts.some(p=>p.footprint && p.value && p.pins.some(pin=>pin.net==='GND'))).toBe(true)
 })

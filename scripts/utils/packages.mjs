@@ -74,7 +74,6 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-pcb-initial-placement',
   '@huaqiu/dsh-tool-kicad-schematic-gen',
   '@huaqiu/dsh-tool-part-search',
-  '@huaqiu/dsh-tool-pcb-viewer',
   '@huaqiu/dsh-tool-plugin-update',
   '@huaqiu/dsh-tool-quote',
   '@huaqiu/dsh-tool-symbol-footprint',

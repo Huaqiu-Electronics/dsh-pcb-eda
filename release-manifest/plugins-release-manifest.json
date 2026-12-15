@@ -211,22 +211,6 @@
         "搜索结果排序优化"
       ]
     },
-    "@huaqiu/dsh-tool-pcb-viewer": {
-      "version": "0.8.13",
-      "hosts": [
-        "all"
-      ],
-      "requiresHqEdge": false,
-      "minHqEdge": null,
-      "maxHqEdge": null,
-      "minDsh": null,
-      "displayName": "PCB 预览",
-      "description": "PCB 3D 与布局预览",
-      "sizeBytes": 872115,
-      "changes": [
-        "大文件预览内存占用优化"
-      ]
-    },
     "@huaqiu/dsh-tool-plugin-update": {
       "version": "0.8.13",
       "hosts": [

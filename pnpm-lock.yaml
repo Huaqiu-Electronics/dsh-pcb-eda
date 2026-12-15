@@ -517,34 +517,6 @@ importers:
         specifier: ^0.2.0
         version: 0.2.6
 
-  packages/dsh-tool-pcb-viewer:
-    dependencies:
-      '@deepseek-ai/cordis':
-        specifier: ^4.0.1
-        version: 4.0.2(@deepseek-ai/cordis-plugin-include@1.0.9)(@deepseek-ai/cordis-plugin-loader@1.0.5)
-      '@deepseek-ai/dsh-host-webserver':
-        specifier: ^0.2.1-rc.2
-        version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.2)
-      '@deepseek-ai/dsh-tools':
-        specifier: ^0.2.1-rc.2
-        version: 0.2.1-rc.2(c302a35d17c3cc40c546c9d43e2dec54)
-      '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
-      three:
-        specifier: ^0.185.1
-        version: 0.185.1
-    devDependencies:
-      '@types/react':
-        specifier: ^18.3.31
-        version: 18.3.31
-      '@types/three':
-        specifier: ^0.185.4
-        version: 0.185.4
-      react:
-        specifier: ^18.3.1
-        version: 18.3.1
-
   packages/dsh-tool-plugin-update:
     dependencies:
       '@deepseek-ai/cordis':
