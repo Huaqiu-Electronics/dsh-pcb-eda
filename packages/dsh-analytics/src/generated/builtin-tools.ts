@@ -55,7 +55,6 @@ export const BUILTIN_TOOLS = [
   "match_bom",
   "pcb_cancel_route",
   "pcb_confirm_board_checked",
-  "pcb_preview",
   "pcb_repair_route",
   "pcb_route",
   "pcb_route_nets",
