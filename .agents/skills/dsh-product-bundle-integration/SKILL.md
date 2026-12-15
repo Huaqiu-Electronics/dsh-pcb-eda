@@ -80,6 +80,9 @@ and you only go there when a harness-side fix or a release pin is involved — o
    - `packages/hardware-engineering/cordis.patch.yml` → `insert:` entry
    - `packages/hardware-engineering/src/index.ts` → `HARDWARE_ENGINEERING_PLUGINS`
    - `packages/hardware-engineering/package.json` → `dependencies: { "@huaqiu/…": "workspace:*" }`
+   Plugins maintained outside this repo are the exception: `@huaqiu/dsh-tool-ecad-selection`
+   and `@huaqiu/dsh-hqpcb-lite` are pinned to exact registry versions, and their
+   row `id`/`inject` must mirror the installed plugin's own `cordis.patch.yml`.
 4. **Run the contract test** — it parses the patch and compares it to the ledger:
    `pnpm --filter @huaqiu/hardware-engineering test`.
 5. **Boot the web profile** (see the `dsh-web-profile-dev-loop` skill) and check

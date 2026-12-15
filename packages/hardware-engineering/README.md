@@ -8,7 +8,17 @@ without HQ Edge. The green and engineering workbench plugins and the Xiaoqiu
 desktop companion are bundled here too; `@huaqiu/dsh-ui-theme-huaqiu` stays an
 independent catalog plugin and is no longer mounted by this bundle.
 
-Install `@huaqiu/dsh-tool-ecad-selection` as a separate profile bundle when PCB selection is needed.
+Two bundled plugins are maintained outside this repository and consumed from
+the registry at exact versions:
+
+| Package | Pinned version | Mounted row |
+|---|---|---|
+| `@huaqiu/dsh-tool-ecad-selection` | `0.2.0` | `ecad-selection` |
+| `@huaqiu/dsh-hqpcb-lite` | `0.1.0-20261215.3` | `huaqiu-dsh-hqpcb-lite` |
+
+Every other bundled plugin is a workspace package. When bumping one of the
+externally maintained plugins, update the dependency, its patch row (if its
+`inject` changed) and the ledger together.
 
 ```jsonc
 // $DSH_HOME/profiles/<profile>/package.json

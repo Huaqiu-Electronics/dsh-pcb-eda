@@ -84,6 +84,7 @@
       name: '@huaqiu/dsh-tool-symbol-footprint'
       inject: ['tools', 'huaqiuAuth', 'huaqiuArtifacts', 'webServer']
 
+    # Maintained outside this repository; pinned to 0.2.0 in package.json.
     - id: ecad-selection
       name: '@huaqiu/dsh-tool-ecad-selection'
       inject: ['webServer', 'tools']
@@ -99,7 +100,7 @@
       name: '@huaqiu/dsh-engineering-workbench'
       inject: ['tools']
 
-    # Registry-published PCB Lite plugin (pinned in package.json).
+    # Maintained outside this repository; pinned to 0.1.0-20261215.3 in package.json.
     - id: huaqiu-dsh-hqpcb-lite
       name: '@huaqiu/dsh-hqpcb-lite'
       inject: ['skills', 'tools', 'sessions']
