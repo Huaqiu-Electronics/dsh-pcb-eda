@@ -50,7 +50,7 @@ export function openFinding(sidebar: Sidebar | undefined, sessionId: string | un
 
 export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocate: (target: ReviewLocation) => boolean }) {
   const [filter, setFilter] = useState<Filter>('all')
-  const [expanded, setExpanded] = useState<number | undefined>(0)
+  const [expanded, setExpanded] = useState<number>()
   const [selected, setSelected] = useState<{ index: number; target: string }>()
   const [failure, setFailure] = useState<{ index: number; message: string }>()
   const filename = review.schematicPath.split(/[\\/]/).pop()
@@ -71,6 +71,10 @@ export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocat
   }
 
   function toggleFinding(index: number, finding: ReviewFinding) {
+    if (expanded === index) {
+      setExpanded(undefined)
+      return
+    }
     setExpanded(index)
     const first = review.projectPath ? finding.locations[0] : undefined
     if (first) locate(index, first)
@@ -79,11 +83,8 @@ export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocat
   return <section className="hq-erc-review" aria-label="原理图检查结果">
     <style>{reviewStyles}</style>
     <header className="erc-header">
-      <div>
-        <h3>原理图检查结果</h3>
-        <p title={review.schematicPath}>{filename}</p>
-      </div>
-      <span className="erc-total">{counts.all} 项</span>
+      <h3>原理图检查结果</h3>
+      <p title={review.schematicPath}>{filename}</p>
     </header>
     {counts.all === 0 ? <p className="erc-empty">本次检查未发现需报告的问题。</p> : <>
       <div className="erc-filters" role="group" aria-label="按检查状态筛选">
@@ -101,30 +102,27 @@ export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocat
           const unresolved = finding.targets.filter(target => !locations.some(location =>
             location.reference === target.reference && location.pin === target.pin))
           return <li key={index} className="erc-finding" data-selected={isSelected}>
-            <div className="erc-row">
-              <button type="button" className="erc-finding-button" aria-pressed={locations.length > 0 ? isSelected : undefined} onClick={() => toggleFinding(index, finding)}>
-                <span className="erc-row-labels">
-                  <span className="erc-severity" data-level={finding.severity}>{severityLabel[finding.severity]}</span>
-                  <span className="erc-status" data-status={finding.status}>{statusLabel[finding.status]}</span>
-                </span>
+            <button type="button" className="erc-finding-button" aria-expanded={isExpanded}
+              onClick={() => toggleFinding(index, finding)}>
+              <span className="erc-severity-dot" data-level={finding.severity} aria-hidden="true" />
+              <span className="erc-finding-body">
                 <span className="erc-finding-title">{finding.title}</span>
-                {locations.length > 0 && <span className="erc-locate-label">定位 <span aria-hidden="true">↗</span></span>}
-              </button>
-              <button type="button" className="erc-details-toggle" aria-expanded={isExpanded}
-                aria-label={isExpanded ? `收起详情：${finding.title}` : `展开详情：${finding.title}`}
-                onClick={() => setExpanded(isExpanded ? undefined : index)}>
-                <span aria-hidden="true" />
-              </button>
-            </div>
+                <span className="erc-metadata">
+                  {severityLabel[finding.severity]} <span aria-hidden="true">·</span> {statusLabel[finding.status]}
+                </span>
+              </span>
+            </button>
             {isExpanded && <div className="erc-details">
-              {finding.evidence && <p><strong>依据</strong> {finding.evidence}</p>}
-              {finding.recommendation && <p><strong>建议</strong> {finding.recommendation}</p>}
+              {(finding.evidence || finding.recommendation) && <dl className="erc-explanation">
+                {finding.evidence && <><dt>依据</dt><dd>{finding.evidence}</dd></>}
+                {finding.recommendation && <><dt>建议</dt><dd>{finding.recommendation}</dd></>}
+              </dl>}
               {locations.length > 0 && <div className="erc-targets" role="group" aria-label="原理图定位">
                 {locations.map(target => {
                   const key = locationKey(target)
                   return <button key={key} type="button" aria-label={`定位 ${label(target)}`}
                     aria-pressed={isSelected && selected.target === key} onClick={() => locate(index, target)}>
-                    {label(target)} <span aria-hidden="true">↗</span>
+                    {label(target)}
                   </button>
                 })}
               </div>}
