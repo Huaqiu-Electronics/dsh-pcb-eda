@@ -145,6 +145,35 @@ function toolOf(host: Host, name: string) {
   return tool
 }
 
+/**
+ * The Host's own rule for a tool result, as `@deepseek-ai/dsh-util-values`
+ * enforces it: null, boolean, string, finite numbers (and not `-0`), plain
+ * arrays, and plain objects — nothing else, at any depth. Returns a description
+ * of the first violation, so the assertion reads as the failure the harness
+ * would have raised.
+ */
+function losslessViolation(value: unknown, path = 'output'): string | undefined {
+  if (value === null) return undefined
+  if (typeof value === 'boolean' || typeof value === 'string') return undefined
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && !Object.is(value, -0) ? undefined : `${path} is not a finite number`
+  }
+  if (typeof value !== 'object') return `${path} is ${typeof value}`
+  if (Array.isArray(value)) {
+    for (const [index, entry] of value.entries()) {
+      const found = losslessViolation(entry, `${path}[${String(index)}]`)
+      if (found !== undefined) return found
+    }
+    return undefined
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) return `${path} is not a plain object`
+  for (const [key, entry] of Object.entries(value)) {
+    const found = losslessViolation(entry, `${path}.${key}`)
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 describe('the tool execution Session (§3.3)', () => {
   it('reads the Session from the Host’s own contract, exec.agent.id', () => {
     // `ToolExecutionInput.agent: Agent` and `Agent.id: SessionId`: the identity is
@@ -220,6 +249,9 @@ describe('the agent tools', () => {
     ) as { candidates: { mpn: string }[], revision: number }
     expect(answer.candidates.map(candidate => candidate.mpn)).toEqual(['RC0603-10K'])
     expect(answer.revision).toBe(before.document.revision + 1)
+    // An offer carries optional vendor fields and price breaks: the whole answer
+    // still has to survive the Host's JSON check.
+    expect(losslessViolation(answer)).toBeUndefined()
     const after = await bomRead(host.ctx as never, { session: 'live' })
     expect(after.document.procurementItems[0]?.updatedBy).toBe('agent')
     expect(after.document.procurementItems[0]?.candidates.map(candidate => candidate.mpn)).toEqual(['RC0603-10K'])
@@ -309,6 +341,46 @@ describe('the agent-facing projection', () => {
       expect(row.status).toBe('Unquoted')
     }
     await closeBom(host.ctx)
+  })
+
+  it('returns lossless JSON from every reading tool, empty BOM or not', async () => {
+    // `dsh-tools` re-serializes a tool result before it reaches the transcript and
+    // refuses anything JSON cannot carry losslessly — an object property whose
+    // value is `undefined` is the failure a fresh, never-synced project produced
+    // ("value is not lossless JSON"), and the agent saw nothing at all.
+    const empty = hostContext()
+    registerBom(empty.ctx as never)
+    const bare = await toolOf(empty, 'bom_read').execute({}, { agent: { id: 'live' } })
+    expect(losslessViolation(bare)).toBeUndefined()
+    // The same holds once the optional fields have values: a synchronized project
+    // with a note and a confirmed purchase.
+    const filled = hostContext()
+    await filled.seed()
+    registerBom(filled.ctx as never)
+    const read = await toolOf(filled, 'bom_read').execute({}, { agent: { id: 'live' } }) as {
+      revision: number
+      rows: { procurementItemId: string }[]
+    }
+    const item = read.rows[0]
+    if (item === undefined) throw new Error('the project has no BOM row')
+    await toolOf(filled, 'bom_apply').execute({
+      baseRevision: read.revision,
+      operations: [
+        { kind: 'setNote', procurementItemId: item.procurementItemId, note: 'checked' },
+        {
+          kind: 'setPurchase',
+          procurementItemId: item.procurementItemId,
+          purchase: { mpn: 'RC0603-10K', manufacturer: 'Yageo', manufacturerId: 'm1', unitPrice: 0.01 },
+        },
+      ],
+    }, { agent: { id: 'live' } })
+    const applied = await toolOf(filled, 'bom_apply').execute({
+      baseRevision: read.revision + 1,
+      operations: [{ kind: 'setNote', procurementItemId: item.procurementItemId, note: 'checked again' }],
+    }, { agent: { id: 'live' } })
+    expect(losslessViolation(applied)).toBeUndefined()
+    await closeBom(empty.ctx)
+    await closeBom(filled.ctx)
   })
 
   it('applies a batch in order through one revision-checked write', async () => {

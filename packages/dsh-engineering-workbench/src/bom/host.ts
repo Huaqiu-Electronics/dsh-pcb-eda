@@ -416,7 +416,10 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
     projectPath: document.projectPath,
     revision: document.revision,
     assemblyQty: document.assemblyQty,
-    designUpdatedAt: document.designUpdatedAt,
+    // Every optional field below is emitted only when it has a value: a tool result
+    // must be lossless JSON (`dsh-tools` re-serializes it and refuses an `undefined`
+    // property), and an absent key and a `null` mean different things to the agent.
+    ...(document.designUpdatedAt === undefined ? {} : { designUpdatedAt: document.designUpdatedAt }),
     unresolved: document.unresolved.map(change => ({
       extractedKey: change.extractedKey,
       designator: change.designator,
@@ -451,7 +454,7 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
           ...(candidate.huaqiuPn === undefined ? {} : { huaqiuPn: candidate.huaqiuPn }),
           offers: candidate.offers.length,
         })),
-        note: item?.note,
+        ...(item?.note === undefined ? {} : { note: item.note }),
       }
     }),
   }
