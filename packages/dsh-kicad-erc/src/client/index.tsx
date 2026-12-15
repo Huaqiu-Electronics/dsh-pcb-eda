@@ -56,6 +56,7 @@ export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocat
   const filename = review.schematicPath.split(/[\\/]/).pop()
   const confirmed = review.findings.filter(finding => finding.status === 'confirmed').length
   const counts = { all: review.findings.length, confirmed, unverified: review.findings.length - confirmed }
+  const hasLocations = review.projectPath !== undefined && review.findings.some(finding => finding.locations.length > 0)
 
   function locate(index: number, target: ReviewLocation) {
     try {
@@ -83,8 +84,13 @@ export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocat
   return <section className="hq-erc-review" aria-label="原理图检查结果">
     <style>{reviewStyles}</style>
     <header className="erc-header">
-      <h3>原理图检查结果</h3>
-      <p title={review.schematicPath}>{filename}</p>
+      <div className="erc-heading">
+        <h3>原理图检查结果</h3>
+        <p className="erc-filename" title={review.schematicPath}>{filename}</p>
+      </div>
+      {counts.all > 0 && <p className="erc-instruction">
+        {hasLocations ? '点击问题查看详情，右侧原理图会高亮可定位的器件。' : '点击问题查看详情。'}
+      </p>}
     </header>
     {counts.all === 0 ? <p className="erc-empty">本次检查未发现需报告的问题。</p> : <>
       <div className="erc-filters" role="group" aria-label="按检查状态筛选">
