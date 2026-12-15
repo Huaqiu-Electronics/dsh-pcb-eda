@@ -99,6 +99,11 @@
       name: '@huaqiu/dsh-engineering-workbench'
       inject: ['tools']
 
+    # Registry-published PCB Lite plugin (pinned in package.json).
+    - id: huaqiu-dsh-hqpcb-lite
+      name: '@huaqiu/dsh-hqpcb-lite'
+      inject: ['skills', 'tools', 'sessions']
+
     # ── Presentation ────────────────────────────────────────────────────────
     # The green workbench hosts the in-window companion; dsh-xiaoqiu runs the
     # desktop companion. dsh-ui-theme-huaqiu remains an independent catalog

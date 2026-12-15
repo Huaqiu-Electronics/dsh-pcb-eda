@@ -96,6 +96,15 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     role: 'capability',
   }),
 
+  // Registry-published PCB Lite plugin (pinned in package.json).
+  Object.freeze({
+    id: 'huaqiu-dsh-hqpcb-lite',
+    name: '@huaqiu/dsh-hqpcb-lite',
+    inject: ['skills', 'tools', 'sessions'],
+    provides: [],
+    role: 'capability',
+  }),
+
   // The green workbench hosts the in-window companion; dsh-xiaoqiu runs the
   // desktop companion. dsh-ui-theme-huaqiu stays an independent catalog plugin
   // and is deliberately not mounted by this bundle.
