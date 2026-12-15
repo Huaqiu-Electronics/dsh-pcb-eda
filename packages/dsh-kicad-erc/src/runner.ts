@@ -12,6 +12,8 @@ export interface Runtime {
   timeoutMs: number
 }
 
+export class KiCadCliStartError extends Error {}
+
 type JsonObject = Record<string, unknown>
 const MAX_ARTIFACT_BYTES = 24 * 1024 * 1024
 
@@ -44,7 +46,7 @@ export function runCommand(
         const name = basename(file)
         const detail = error.killed ? 'timed out or was cancelled'
           : (stderr.trim() || (typeof error.code === 'string' ? error.code : stdout.trim())).slice(-1200)
-        reject(new Error(`${name} failed${code >= 0 ? ` (exit ${code})` : ''}${detail ? `: ${detail}` : ''}`))
+        reject(new Error(`${name} failed${code >= 0 ? ` (exit ${code})` : ''}${detail ? `: ${detail}` : ''}`, { cause: error }))
         return
       }
       resolve({ code, stdout })
@@ -78,7 +80,15 @@ export async function exportNativeNetlist(
   const netlistPath = join(temporary, netlistFile)
 
   try {
-    await run(runtime.kicadCli, ['sch', 'export', 'netlist', '--format', 'kicadxml', '--output', netlistPath, schematic])
+    try {
+      await run(runtime.kicadCli, ['sch', 'export', 'netlist', '--format', 'kicadxml', '--output', netlistPath, schematic])
+    } catch (error) {
+      const cause = error instanceof Error ? error.cause as NodeJS.ErrnoException | undefined : undefined
+      if (typeof cause?.code === 'string' && ['ENOENT', 'EACCES', 'EPERM', 'ENOEXEC', 'EINVAL'].includes(cause.code)) {
+        throw new KiCadCliStartError(message(error), { cause: error })
+      }
+      throw error
+    }
     const contents = await readArtifact(netlistPath)
     if (!contents.trim()) throw new Error(`KiCad produced an empty ${netlistFile}`)
     const { stdout: after } = await snapshot()

@@ -91,6 +91,47 @@ describe('local ERC plugin', () => {
     expect(ctx.fs.writeText).toHaveBeenCalledTimes(2)
   })
 
+  it('retries export with the host CLI path for one invocation', async () => {
+    const { ctx, tools, exec, registerSkill } = fixture()
+    const native = vi.spyOn(runner, 'exportNativeNetlist')
+      .mockRejectedValueOnce(new runner.KiCadCliStartError('kicad-cli failed: ENOENT'))
+      .mockResolvedValue({ ok: true, schematicPath: 'saved.kicad_sch', files: {
+        netlist: 'netlist.xml', reviewInput: 'review-input.json',
+      } })
+    apply(ctx, { kicadCliPath: 'configured-kicad-cli' })
+    const { execute } = tools.get('kicad_export_netlist')!
+    const input = { schematicPath: 'saved.kicad_sch' }
+    const kicadCliPath = resolve('KiCad install', 'bin', process.platform === 'win32' ? 'kicad-cli.exe' : 'kicad-cli')
+
+    await expect(execute(input, exec)).resolves.toMatchObject({ ok: false, code: 'CLI_START_FAILED' })
+    await expect(execute({ ...input, kicadCliPath }, exec)).resolves.toMatchObject({
+      ok: true, files: { reviewInput: 'review-input.json' },
+    })
+    await execute(input, exec)
+    expect(native.mock.calls.map(([runtime]) => runtime.kicadCli)).toEqual([
+      'configured-kicad-cli', kicadCliPath, 'configured-kicad-cli',
+    ])
+    expect(registerSkill).toHaveBeenCalledWith(expect.objectContaining({
+      content: expect.stringContaining('get_eda_host_info'),
+    }))
+  })
+
+  it.each(['', 'bin/kicad-cli', resolve('bin', 'python')])(
+    'rejects an invalid CLI override (%s) before export',
+    async (kicadCliPath) => {
+      const { ctx, tools, exec } = fixture()
+      const native = vi.spyOn(runner, 'exportNativeNetlist')
+      apply(ctx)
+      await expect(tools.get('kicad_export_netlist')!.execute({
+        schematicPath: 'saved.kicad_sch', kicadCliPath,
+      }, exec)).resolves.toMatchObject({
+        ok: false, error: expect.stringContaining('absolute local path to kicad-cli'),
+      })
+      expect(native).not.toHaveBeenCalled()
+      expect(ctx.fs.writeText).not.toHaveBeenCalled()
+    },
+  )
+
   it('runs selected circuit rules on the existing XML and publishes their own report', async () => {
     const { ctx, tools, exec } = fixture()
     const netlistPath = resolve('review-workspace', 'netlist.xml')

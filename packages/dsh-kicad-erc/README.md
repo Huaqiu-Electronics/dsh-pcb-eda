@@ -4,7 +4,7 @@
 
 | 工具 | 输入 | 输出 |
 |---|---|---|
-| `kicad_export_netlist` | `schematicPath`，当前 DSH 工作区中已保存的根原理图 | `ok`、原生 XML 路径 `files.netlist`、用于提交检查结果的 `files.reviewInput` 和 `sourceHashes`。 |
+| `kicad_export_netlist` | `schematicPath`，当前 DSH 工作区中已保存的根原理图。可选 `kicadCliPath`，用于按本机 CLI 路径重试 | `ok`、原生 XML 路径 `files.netlist`、用于提交检查结果的 `files.reviewInput` 和 `sourceHashes`。 |
 | `kicad_check_circuit_rules` | `netlistPath`，原生网表路径。可选 `rules`，默认 `SP-001` 和 `PR-001` | `ok`、规则计数、网表 SHA-256 和 `files.circuitRules`。 |
 | `kicad_erc_lookup_datasheet` | 必填 `mpn`，可选 `manufacturer_id` 和 `contentTypes`，默认 `[4,5,6]` | `status`、章节块数及完整 JSON 路径。 |
 | `kicad_publish_review` | `schematicPath`、`findings`、可选 `reviewInputPath` | `review.json`、检查项及核实后的定位信息。 |
@@ -25,7 +25,7 @@ The final `kicad_publish_review` result becomes a card below the completed chat 
 
 ## 配置
 
-- `kicadCliPath` 可显式指向 KiCad CLI。未设置时读取 `KICAD_CLI_PATH`，否则按 PATH 查找。
+- 插件配置 `kicadCliPath` 可指定默认 KiCad CLI。未设置时读取 `KICAD_CLI_PATH`，否则按 PATH 查找。导出返回 `CLI_START_FAILED` 时，skill 复用或调用 `get_eda_host_info`，将宿主返回的本机 CLI 路径作为工具的 `kicadCliPath` 重试。这个入参只影响当前调用。
 - `pythonPath` 可指向用于工程快照和电路规则检查的本机 Python 3.10 或以上版本。未设置时读取 `DSH_KICAD_PYTHON`，否则使用 `python`。
 - `uvPath` 可指定 `uv`。手册查询通过 `uv run --script` 安装脚本依赖，需要 Python 3.11 或以上版本。
 - `timeoutMs` 适用于每个子进程，以及器件目录查询和手册 URL 解析阶段，单位是毫秒，默认 60000。
