@@ -24,8 +24,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
-import type { ReviewProbe } from './useReviewProbe'
-import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
+import { renderPcb, renderSchematic, type CrossProbeMediator } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
 import { installNetDblclickGuard } from './net-filter'
@@ -55,14 +54,15 @@ export interface KicadCanvasProps {
   kind: EcadCanvasKind
   /** 已解析好的 proto；同一份文档请保持引用稳定，引用变了就会整块重画 */
   data: schematicProto.I_KicadSch | boardProto.I_KicadPCB
-  crossProbe?: ReviewProbe | undefined
+  crossProbe?: CrossProbeMediator | undefined
   filePath?: string
   /** 层次原理图当前页的 sheet_path（仅 schematic 有效） */
   sheetPath?: string
   /** 选中变化；空白点击会收到 null */
   onSelect?: (item: unknown) => void
-  /** 双击 sheet 符号进入子图 */
+  /** 各原理图页面命中的封装数。 */
   onProbeSheets?: (counts: ReadonlyMap<string, number>) => void
+  /** 进入子图或定位到联动目标页。 */
   onSheetChange?: (sheetfile: string, sheetPath: string) => void
   /** viewer 就绪 / 卸载（传 null），供面板直接操作 viewer */
   onReady?: (viewer: unknown | null) => void

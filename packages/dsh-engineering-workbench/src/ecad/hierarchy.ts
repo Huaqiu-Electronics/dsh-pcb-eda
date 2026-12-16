@@ -4,12 +4,8 @@
  * 层次关系来自 KiCad 的 sheet_path（形如 `/{rootUuid}/{sheetUuid}`），
  * 同一个 .kicad_sch 被多处引用时也能区分成不同节点。
  *
- * 与 lite 版（`utils/hierarchy.ts`）的差别只有一处，但很关键：
- * lite 的 schematics 键是 API URL，`rootDir + '/'` 前缀能直接剥出相对路径；
- * 这里键是**绝对路径**，剥相对路径必须先按分隔符对齐，再做忽略大小写的比较
- * （Windows 上 `E:\Proj\a.kicad_sch` 和 `sheetfile "a.kicad_sch"` 的目录部分未必同形）。
- * 匹配仍然按「相对根图目录的路径优先，basename 兜底」两级来，
- * 因为同一工程里不同子目录出现同名 sheet 文件是常见的。
+ * 子页按所在图纸的目录解析。仅当引用是裸文件名且工程中只有一个候选时，
+ * 才能使用其他目录的同名文件。
  */
 
 import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
@@ -118,7 +114,11 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
     if (exact) {
       return exact
     }
-    const matches = byBasename.get(basename(reference).toLowerCase())
+    const name = basename(reference)
+    if (name !== reference) {
+      return
+    }
+    const matches = byBasename.get(name.toLowerCase())
     return matches?.length === 1 ? matches[0] : undefined
   }
 
@@ -174,6 +174,16 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
   return [root]
 }
 
+// Navigation falls back to the first matching sheet in hierarchy order.
+export function* walkSheets(nodes: readonly HierarchyNode[]): Generator<HierarchyNode> {
+  for (const node of nodes) {
+    yield node
+    if (node.document && !node.missing) {
+      yield* walkSheets(node.children)
+    }
+  }
+}
+
 /**
  * 层次树里所有「可以打开」的页：有文档、不是缺失节点。
  *
@@ -181,13 +191,5 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
  * 挑一个默认页——根页未必是用户想看的那个。
  */
 export function selectableNodes(nodes: readonly HierarchyNode[]): HierarchyNode[] {
-  const out: HierarchyNode[] = []
-  const walk = (list: readonly HierarchyNode[]): void => {
-    for (const node of list) {
-      if (!node.missing && node.document !== undefined) out.push(node)
-      walk(node.children)
-    }
-  }
-  walk(nodes)
-  return out
+  return Array.from(walkSheets(nodes)).filter(node => !node.missing && node.document !== undefined)
 }
