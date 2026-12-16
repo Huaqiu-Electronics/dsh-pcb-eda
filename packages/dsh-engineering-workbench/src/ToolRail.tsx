@@ -55,7 +55,7 @@ export function ToolRail({mounted,activate,reservation,nativeEmbedding}:{
   function button(tool:RailTool) {
     const {label,path}=tools[tool]
     const full=tool==='3d'?t('rail.board3d'):t(label)
-    return <button type="button" key={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
+    return <button type="button" key={tool} data-rail-tool={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}</button>
   }
   return <nav className="ew-rail" style={{width}} aria-label={t('rail.engineeringToolbar')}><style>{railStyles}</style>

@@ -101,10 +101,6 @@ export function FootprintGenPage({ ports, t, reopen = null }: FootprintGenPagePr
     })
   }, [runner, hint, imageDataUrl])
 
-  const cancelConfirm = useCallback((): void => {
-    runner.clear()
-  }, [runner])
-
   const resultKey = useMemo(() => `${runner.jobId ?? 'none'}:${runner.phase}`, [runner.jobId, runner.phase])
 
   return (
@@ -150,35 +146,32 @@ export function FootprintGenPage({ ports, t, reopen = null }: FootprintGenPagePr
                   file={file}
                   onFile={(f, url) => { setFile(f); setImageDataUrl(url) }}
                 />
-                <div className="cga-extract__side">
-                  <p className="cga-extract__tip">{t('footprint.hintTip')}</p>
-                  <div className="cga-field">
-                    <label className="cga-field__label">{t('footprint.hintPlaceholder')}</label>
-                    <select
-                      className="cga-field__select"
-                      value={hint}
-                      disabled={!authed || busy}
-                      onChange={(ev) => setHint(ev.target.value)}
-                    >
-                      <option value="">{t('footprint.pkgAuto')}</option>
-                      {PKG_TYPE_OPTIONS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>{opt.label}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="cga-actions">
-                    <button
-                      type="button"
-                      className="cga-btn cga-btn--primary cga-btn--block"
-                      disabled={!authed || !imageDataUrl || busy}
-                      onClick={extract}
-                    >
-                      {t('footprint.extract')}
-                    </button>
-                    {busy
-                      ? <button type="button" className="cga-btn cga-btn--outline cga-btn--block" onClick={() => void runner.cancel()}>{t('editor.cancelLabel')}</button>
-                      : null}
-                  </div>
+                <p className="cga-extract__tip">{t('footprint.hintTip')}</p>
+                <div className="cga-extract__row">
+                  <label className="cga-field__label" htmlFor="cga-footprint-package-type">{t('footprint.hintPlaceholder')}</label>
+                  <select
+                    id="cga-footprint-package-type"
+                    className="cga-field__select cga-field__select--grow"
+                    value={hint}
+                    disabled={!authed || busy}
+                    onChange={(ev) => setHint(ev.target.value)}
+                  >
+                    <option value="">{t('footprint.pkgAuto')}</option>
+                    {PKG_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="cga-btn cga-btn--primary"
+                    disabled={!authed || !imageDataUrl || busy}
+                    onClick={extract}
+                  >
+                    {t('footprint.extract')}
+                  </button>
+                  {busy
+                    ? <button type="button" className="cga-btn cga-btn--outline" onClick={() => void runner.cancel()}>{t('editor.cancelLabel')}</button>
+                    : null}
                 </div>
               </div>
             )
@@ -203,7 +196,6 @@ export function FootprintGenPage({ ports, t, reopen = null }: FootprintGenPagePr
                   canEdit={!busy}
                   t={t}
                   onConfirm={confirmDimensions}
-                  onCancel={cancelConfirm}
                   onExtract={extractAs}
                 />
               </>

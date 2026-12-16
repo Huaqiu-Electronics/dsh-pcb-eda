@@ -4,6 +4,14 @@
  * Upload an image (required by the symbol-from-image generator) + optional
  * instruction → `runGenerateSymbol` via the component-gen server → live
  * progress → preview + download + history.
+ *
+ * Two layouts (prototype `dsh_pcb_eda_desktop_web_profile_ui_prototype`):
+ * 1. No input / no output — a single card with the dropzone above the
+ *    optional-instruction row (input + Generate Symbol).
+ * 2. With input + generated output — a compact 2-column summary bar
+ *    (uploaded image / replace on the left, instruction + Regenerate on the
+ *    right) above the output card, so the preview canvas fits without
+ *    scrolling in the narrower workspace.
  */
 import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
 import type { ComponentGenConfig, ComponentGenPorts, ReopenRequest } from '../ports.js'
@@ -30,6 +38,10 @@ export function SymbolGenPage({ ports, t, reopen = null }: SymbolGenPageProps): 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [instruction, setInstruction] = useState('')
+  // True once a result has been shown in this page session: while a
+  // regeneration runs the compact summary stays in place instead of flashing
+  // back to the empty dropzone.
+  const hadResult = useRef(false)
 
   // Stable refs so the reopen effect only re-runs when the request changes.
   const runnerRef = useRef(runner)
@@ -70,9 +82,17 @@ export function SymbolGenPage({ ports, t, reopen = null }: SymbolGenPageProps): 
     }
   }, [runner.phase])
 
+  useEffect(() => {
+    if (runner.phase === 'completed') hadResult.current = true
+    else if (runner.phase === 'idle' || runner.phase === 'cancelled' || runner.phase === 'failed') hadResult.current = false
+  }, [runner.phase])
+
   const maxBytes = config?.limits.imageBytes ?? 4 * 1024 * 1024
   const authed = auth.phase === 'authenticated'
-  const canGenerate = authed && !!imageDataUrl && runner.phase !== 'running'
+  const busy = runner.phase === 'running'
+  const canGenerate = authed && !!imageDataUrl && !busy
+  // The result layout is kept while a regeneration is in flight.
+  const showSummary = runner.phase === 'completed' || (busy && hadResult.current)
 
   const generate = (): void => {
     if (!imageDataUrl) return
@@ -84,69 +104,121 @@ export function SymbolGenPage({ ports, t, reopen = null }: SymbolGenPageProps): 
 
   const resultKey = useMemo(() => `${runner.jobId ?? 'none'}:${runner.phase}`, [runner.jobId, runner.phase])
 
+  const authLead = (
+    <>
+      {auth.phase === 'unknown' ? <div className="cga-progress"><span className="cga-spinner" />{t('app.loading')}</div> : null}
+      {auth.phase === 'unauthenticated'
+        ? (
+          <div className="cga-auth">
+            <span>{t('auth.loginRequired')}</span>
+            <button type="button" className="cga-btn" onClick={auth.login}>{t('auth.login')}</button>
+          </div>
+        )
+        : null}
+    </>
+  )
+
+  const progressAndError = (
+    <>
+      {busy ? <div className="cga-progress"><span className="cga-spinner" />{runner.progress || t('symbol.progress')}</div> : null}
+      {runner.phase === 'failed'
+        ? (
+          <div className="cga-banner cga-banner--error">
+            {t('symbol.failed')}: {runner.error}
+            {runner.result?.status === 'needs_auth' ? ` (${t('auth.loginRequired')})` : ''}
+          </div>
+        )
+        : null}
+    </>
+  )
+
+  const instructionField = (
+    <label className="cga-symbol-input">
+      <span className="cga-field__label">{t('symbol.instructionPlaceholder')}</span>
+      <input
+        className="cga-field__input cga-field__input--grow"
+        type="text"
+        value={instruction}
+        disabled={!authed || busy}
+        onChange={(ev) => setInstruction(ev.target.value)}
+      />
+    </label>
+  )
+
   return (
     <div className="cga-app">
-      <div className="cga-panel">
-        <div className="cga-panel__body">
-          {auth.phase === 'unknown' ? <div className="cga-progress"><span className="cga-spinner" />{t('app.loading')}</div> : null}
-          {auth.phase === 'unauthenticated'
-            ? (
-              <div className="cga-auth">
-                <span>{t('auth.loginRequired')}</span>
-                <button type="button" className="cga-btn" onClick={auth.login}>{t('auth.login')}</button>
+      {showSummary
+        ? (
+          <>
+            <div className="cga-panel">
+              <div className="cga-panel__body">
+                {authLead}
+                <div className="cga-input-summary">
+                  <UploadInput
+                    variant="compact"
+                    className="cga-input-summary__source"
+                    maxBytes={maxBytes}
+                    t={t}
+                    disabled={!authed || busy}
+                    imageDataUrl={imageDataUrl}
+                    file={file}
+                    onFile={(f, url) => { setFile(f); setImageDataUrl(url) }}
+                  />
+                  <div className="cga-symbol-input__side">
+                    {instructionField}
+                    <div className="cga-symbol-input__actions">
+                      <button
+                        type="button"
+                        className="cga-btn cga-btn--primary"
+                        disabled={!canGenerate}
+                        onClick={generate}
+                      >
+                        {busy ? t('symbol.progress') : t('symbol.regenerate')}
+                      </button>
+                      {busy
+                        ? <button type="button" className="cga-btn" onClick={() => void runner.cancel()}>{t('editor.cancelLabel')}</button>
+                        : null}
+                    </div>
+                  </div>
+                </div>
+                {progressAndError}
               </div>
-            )
-            : null}
-
-          <UploadInput
-            maxBytes={maxBytes}
-            t={t}
-            disabled={!authed || runner.phase === 'running'}
-            imageDataUrl={imageDataUrl}
-            file={file}
-            onFile={(f, url) => { setFile(f); setImageDataUrl(url) }}
-          />
-
-          <div className="cga-field">
-            <label className="cga-field__label">{t('symbol.instructionPlaceholder')}</label>
-            <input
-              className="cga-field__input"
-              type="text"
-              value={instruction}
-              disabled={!authed || runner.phase === 'running'}
-              onChange={(ev) => setInstruction(ev.target.value)}
-            />
-          </div>
-
-          <div className="cga-actions">
-            <button
-              type="button"
-              className="cga-btn cga-btn--primary"
-              disabled={!canGenerate}
-              onClick={generate}
-            >
-              {runner.phase === 'running' ? t('symbol.progress') : (runner.phase === 'completed' ? t('symbol.regenerate') : t('symbol.generate'))}
-            </button>
-            {runner.phase === 'running'
-              ? <button type="button" className="cga-btn" onClick={() => void runner.cancel()}>{t('editor.cancelLabel')}</button>
+            </div>
+            {runner.phase === 'completed'
+              ? <ResultStage ports={ports} kind="symbol" result={runner.result} t={t} srcKey={resultKey} />
               : null}
-          </div>
-
-          {runner.phase === 'running' ? <div className="cga-progress"><span className="cga-spinner" />{runner.progress || t('symbol.progress')}</div> : null}
-          {runner.phase === 'failed'
-            ? (
-              <div className="cga-banner cga-banner--error">
-                {t('symbol.failed')}: {runner.error}
-                {runner.result?.status === 'needs_auth' ? ` (${t('auth.loginRequired')})` : ''}
+          </>
+        )
+        : (
+          <div className="cga-panel">
+            <div className="cga-panel__body">
+              {authLead}
+              <UploadInput
+                maxBytes={maxBytes}
+                t={t}
+                disabled={!authed || busy}
+                imageDataUrl={imageDataUrl}
+                file={file}
+                onFile={(f, url) => { setFile(f); setImageDataUrl(url) }}
+              />
+              <div className="cga-symbol-input__row">
+                {instructionField}
+                <button
+                  type="button"
+                  className="cga-btn cga-btn--primary"
+                  disabled={!canGenerate}
+                  onClick={generate}
+                >
+                  {busy ? t('symbol.progress') : (runner.phase === 'completed' ? t('symbol.regenerate') : t('symbol.generate'))}
+                </button>
+                {busy
+                  ? <button type="button" className="cga-btn" onClick={() => void runner.cancel()}>{t('editor.cancelLabel')}</button>
+                  : null}
               </div>
-            )
-            : null}
-        </div>
-      </div>
-
-      {runner.phase === 'completed'
-        ? <ResultStage ports={ports} kind="symbol" result={runner.result} t={t} srcKey={resultKey} />
-        : null}
+              {progressAndError}
+            </div>
+          </div>
+        )}
     </div>
   )
 }

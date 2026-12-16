@@ -23,6 +23,12 @@ export interface UploadInputProps {
   imageDataUrl?: string | null
   /** original file, for the server to store into history. */
   file?: File | null
+  /**
+   * `dropzone` (default) is the empty-state upload card; `compact` is the
+   * post-generation summary card with just the thumbnail and a replace
+   * affordance (same drop / paste / pick behaviour).
+   */
+  variant?: 'dropzone' | 'compact'
   /** optional extra className to attach to the zone. */
   className?: string
   onFile: (file: File | null, dataUrl: string | null) => void
@@ -64,7 +70,7 @@ export function fileToDataUrl(file: File, maxBytes: number): Promise<string> {
 }
 
 export function UploadInput(props: UploadInputProps): ReactElement {
-  const { maxBytes, t, disabled = false, imageDataUrl = null, file = null, className = '', onFile } = props
+  const { maxBytes, t, disabled = false, imageDataUrl = null, file = null, variant = 'dropzone', className = '', onFile } = props
   const inputRef = useRef<HTMLInputElement | null>(null)
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -100,7 +106,7 @@ export function UploadInput(props: UploadInputProps): ReactElement {
 
   return (
     <div
-      className={`cga-upload${className ? ` ${className}` : ''}${dragging ? ' cga-upload--dragging' : ''}`}
+      className={`cga-upload${variant === 'compact' ? ' cga-upload--compact' : ''}${className ? ` ${className}` : ''}${dragging ? ' cga-upload--dragging' : ''}`}
       onClick={() => { if (!disabled) inputRef.current?.click() }}
       onDragEnter={(ev) => {
         ev.preventDefault()
@@ -163,10 +169,18 @@ export function UploadInput(props: UploadInputProps): ReactElement {
           </>
         )
         : null}
-      <div className="cga-upload__text">
-        {imageDataUrl ? t('upload.replace') : t('upload.drop')}
-        <br />{t('upload.paste')}
-      </div>
+      {variant === 'compact'
+        ? (
+          <div className="cga-upload__text cga-upload__compact-hint">
+            {imageDataUrl ? t('upload.replacePaste') : t('upload.drop')}
+          </div>
+        )
+        : (
+          <div className="cga-upload__text">
+            {imageDataUrl ? t('upload.replace') : t('upload.drop')}
+            <br />{t('upload.paste')}
+          </div>
+        )}
       {error ? <div className="cga-upload__text" style={{ color: 'var(--dsw-alias-state-error-primary, red)' }}>{error}</div> : null}
       {!imageDataUrl ? <button type="button" className="cga-upload__browse">{t('upload.browse')}</button> : null}
     </div>
