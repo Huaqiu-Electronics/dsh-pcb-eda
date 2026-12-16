@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
+import { placeOrder } from '../../dsh-hardware-ui/src/client/transport'
 import { emptyDocument } from '../src/bom/model'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
@@ -12,9 +13,22 @@ vi.mock('../src/ecad/EcadWorkspace', () => ({
   EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
-  messageOf: String,
+  messageOf: (error: unknown) => error instanceof Error ? error.message : String(error),
   // `useProjectModel` 会用它拉工程文件；挂起即可，画布已经被上面的桩替换
   loadArtifactSource: vi.fn(() => new Promise(() => {})),
+  loadOrderConfig: vi.fn(async () => ({ configured: true, hasToken: true, baseUrl: 'https://order.example', provider: 'huaqiu' })),
+  prepareFabrication: vi.fn(async () => ({
+    boardPath: '/lab/main.kicad_pcb', revision: 'r1', generatedAt: '2026-12-15T00:00:00Z',
+    facts: { layers: 2, widthMm: 100, heightMm: 80, thicknessMm: 1.6 },
+    archive: { zipName: 'main.zip', zipBytes: 1024, files: [] },
+  })),
+  placeOrder: vi.fn(async () => ({
+    kind: 'pcb', orderUrl: 'https://order.example/pcb/1', responseUrl: 'https://order.example/pcb/1',
+    launched: false, status: 'ready', message: 'Prepared', endpoint: 'https://order.example',
+    archive: { zipName: 'main.zip', zipBytes: 1024, files: [] },
+  })),
+  placeSmtOrder: vi.fn(),
+  openOrderUrl: vi.fn(async () => ({ launched: false, command: '' })),
 }))
 // 工程上下文来自宿主（会话事件 + 工作区偏好），这里只桩掉网络层：面板拿到什么
 // 就渲染什么，不自己决定哪个工程是当前的。
@@ -52,11 +66,12 @@ it('waits for the chosen board when a rail 3D request has no default board', asy
   })
 })
 
-it('carries the Workbench BOM assembly quantity to the order page', async () => {
+it('submits the Workbench BOM assembly quantity when ordering directly from the FAB tab', async () => {
   const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
   const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
   const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
+  vi.mocked(placeOrder).mockClear()
   // The panel's only read on mount: the persisted BOM document, at 生产套数 12.
   const document={...emptyDocument('p1',project.path,'2026-12-15T00:00:00Z'),assemblyQty:12,revision:3}
   vi.stubGlobal('fetch',vi.fn(async () => Response.json({
@@ -64,9 +79,18 @@ it('carries the Workbench BOM assembly quantity to the order page', async () => 
   })))
   const open=vi.fn()
   render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open} draft={vi.fn()}/>)
-  const button=await screen.findByRole('button',{name:'报价与下单 ↗'})
+  const button=await screen.findByRole('button',{name:'下单裸板 PCB'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
+  // The drawer opens inside the FAB tab and the order uses the BOM's batch (12),
+  // not the order page's own default.
+  fireEvent.click(await screen.findByRole('button',{name:/提交裸板 PCB 订单/}))
+  await waitFor(()=>expect(placeOrder).toHaveBeenCalledExactlyOnceWith('pcb',{
+    path:board.path,schematic:sheet.path,cwd:'/lab',session:'s',quantity:12,
+  },undefined))
+  expect(open).not.toHaveBeenCalled()
+  // Details of the placed order still open the Orders page at the same batch.
+  fireEvent.click(await screen.findByRole('button',{name:'查看订单详情'}))
   expect(open).toHaveBeenCalledExactlyOnceWith('s','hardware-engineering',{
     destination:'order',path:board.path,projectPath:project.path,schematicPath:sheet.path,assemblyQty:12,
   })

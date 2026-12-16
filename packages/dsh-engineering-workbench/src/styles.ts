@@ -90,8 +90,65 @@ export const styles = `
 .ew[data-view=manufacture] .ew-drawings{flex:0 1 26%;min-height:140px}
 .ew-manufacture{flex:1 1 300px;min-height:220px;overflow:auto}
 .ew-pricing input{width:6em}.ew-manufacture .ew-pricing{justify-content:flex-start}
+.ew-quote-status{margin-inline-start:auto;font-size:11.5px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-quote-status[data-state=stale]{color:#8a5a1c}.ew-quote-status[data-state=fresh]{color:#1c6b3f}
+/* Direct FAB checkout: three summary cards over the BOM tabs. Each card carries
+   its own quote/eligibility state, blocker reason and order action so a quote is
+   never a gate on ordering. Layout follows the desktop and narrow dock widths. */
 .ew-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px;margin:0;border-block:1px solid var(--dsw-alias-border-l2,#bac8bc)}
-.ew-prices dt,.ew-manufacture td small{font-size:12px}.ew-prices dd{margin:2px 0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ew-price-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px;background:var(--dsw-alias-bg-layer-2,#eef1ea)}
+.ew-price-card[data-card=pcba]{border-color:#7fae92}
+.ew-price-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:12px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-quote-badge{display:inline-block;border:1px solid var(--dsw-alias-border-l2,#abbcac);border-radius:999px;padding:0 7px;font-size:11px;line-height:1.6;white-space:nowrap}
+.ew-quote-badge[data-state=fresh]{color:#1c6b3f;border-color:#7fae92;background:#e7f2e9}
+.ew-quote-badge[data-state=stale]{color:#8a5a1c;border-color:#c4a273;background:#f7efdf}
+.ew-quote-badge[data-state=ineligible],.ew-quote-badge[data-state=failed]{color:#9b2c1e;border-color:#d3a09a;background:#f8e9e6}
+.ew-price-total{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ew-price-note{margin:0;font-size:11.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6f63);overflow-wrap:anywhere}
+.ew-price-card .ew-blocker{margin:2px 0 0;padding:5px 7px;border:1px solid #d3a09a;border-radius:4px;background:#f8e9e6;color:#8c2f22;font-size:11.5px;line-height:1.45}
+.ew-price-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:6px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.ew-order-btn{display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.ew-order-btn-primary{background:#235642;border-color:#386c53;color:#fff8e9;font-weight:600}
+.ew-order-btn-price{font-variant-numeric:tabular-nums;font-size:11px;opacity:.85}
+/* Inline order drawer opened from a card, inside the Manufacture tab. */
+.ew-order-drawer{display:flex;flex-direction:column;gap:10px;margin:8px 12px;padding:10px 12px;border:1px solid var(--dsw-alias-border-l2,#9db4a6);border-radius:8px;background:var(--dsw-alias-bg-layer-2,#eef1ea)}
+.ew-drawer-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.ew-drawer-head>strong{font-size:13px}
+.ew-order-mode{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2,#abbcac);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#faf8f1)}
+.ew-order-mode button{border-color:transparent;font-size:12px}
+.ew-order-mode button[aria-pressed=true]{background:#235642;border-color:#386c53;color:#fff8e9}
+.ew-drawer-close{margin-inline-start:auto;font-size:12px}
+.ew-order-banner{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 9px;border:1px solid #a9c4d6;border-radius:6px;background:#eaf2f7;color:#214a63;font-size:12px}
+.ew-order-message{margin:0;font-size:12px;color:#8c2f22}
+.ew-order-body{display:grid;grid-template-columns:minmax(0,2fr) minmax(190px,1fr);gap:10px}
+.ew-order-config{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ew-order-panel{display:flex;flex-direction:column;gap:6px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#faf8f1)}
+.ew-order-panel>strong{font-size:12px}
+.ew-spec-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin:0}
+.ew-spec-grid>div{display:flex;flex-direction:column;gap:1px;padding:5px 7px;min-width:0;border:1px solid var(--dsw-alias-border-l2,#cad4cd);border-radius:4px;background:var(--dsw-alias-bg-base,#fff)}
+.ew-spec-grid dt{font-size:10.5px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-spec-grid dd{margin:0;font-size:11.5px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ew-qty{display:inline-flex;align-items:center;gap:4px}
+.ew-qty input{width:4.5em;text-align:center}
+.ew-order-panel .ew-order-note{margin:0;font-size:11.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-order-panel .ew-order-note[data-state=warn]{color:#8a5a1c}
+.ew-order-summary{display:flex;flex-direction:column;gap:8px;padding:9px 10px;border:1px solid var(--dsw-alias-border-l2,#9db4a6);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#faf8f1)}
+.ew-order-summary>strong{font-size:12px}
+.ew-cost-lines{display:flex;flex-direction:column;gap:4px;margin:0;font-size:12px}
+.ew-cost-lines>div{display:flex;justify-content:space-between;gap:8px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-cost-lines dd{margin:0;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ew-cost-total{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l2,#bac8bc);font-size:12px}
+.ew-cost-total strong{font-size:14px;font-variant-numeric:tabular-nums}
+.ew-cost-total strong[data-state=unquoted]{color:#8a5a1c}
+.ew-submit-order{width:100%;background:#235642;border-color:#386c53;color:#fff8e9;font-weight:600}
+.ew-order-summary .ew-order-note{margin:0;font-size:11px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6f63)}
+/* Inline confirmation after a direct order is submitted from the FAB tab. */
+.ew-order-confirm{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:8px 12px;padding:9px 10px;border:1px solid #7fae92;border-radius:8px;background:#e7f2e9;color:#173b2b}
+.ew-order-confirm-body{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:12px}
+.ew-order-confirm-body a{color:inherit;font-size:11.5px;overflow-wrap:anywhere}
+.ew-order-confirm-actions{display:flex;gap:6px;flex-wrap:wrap}
+.ew-manufacture td small{font-size:12px}
+@container(max-width:640px){.ew-prices{grid-template-columns:1fr}.ew-order-body{grid-template-columns:1fr}}
 .ew-manufacture td{vertical-align:top}.ew-manufacture td small{display:block;margin-top:3px}.ew-manufacture td select{max-width:18em}
 .ew-fab-file{display:flex;flex:1;min-height:160px;flex-direction:column}.ew-fab-file select{max-width:65cqw}
 .ew-fab-file header{justify-content:flex-start}.ew-gerber{display:grid;flex:1;min-height:160px;place-items:center;background:#15332c}.ew-gerber img{width:100%;height:100%;max-height:65vh;min-height:140px;object-fit:contain}
