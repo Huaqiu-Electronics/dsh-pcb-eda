@@ -28,7 +28,7 @@ test('50 mil default snaps decimal, integer, negative and region coordinates, pr
  assert.equal(snapGrid(1.27+1e-10),1.27)
  const {root,library,build}=fixture(),sch=build()
  const region=sch.region({name:'core',description:'grid',origin:[30,30],size:[100,60]})
- region.addSymbol({libraryPath:library,libId:'Grid:Pair',reference:'U1',at:[20,20]})
+ region.addSymbol({libraryPath:library,libId:'Grid:Pair',reference:'U1',at:[20,20],properties:{'Huaqiu PN':'G3337980'}})
  region.addSymbol({libraryPath:library,libId:'Grid:Pair',reference:'U2',at:[60,20]})
  region.wire({reference:'U1',pin:'2'},{reference:'U2',pin:'1'})
  region.label('NET',{reference:'U1',pin:'2'})
@@ -36,6 +36,7 @@ test('50 mil default snaps decimal, integer, negative and region coordinates, pr
  region.marker('no_connect',{reference:'U1',pin:'1'})
  const result=sch.save(join(root,'candidate')),source=readFileSync(result.schematicPath,'utf8')
  assertSchematicGrid(source)
+ assert.ok(source.includes('(property "Huaqiu PN" "G3337980"'))
  const objects=listFlatObjects(source),wire=objects.find(o=>o.type==='wire')!
  assert.deepEqual(wire.from,sch.pin('U1','2'));assert.deepEqual(wire.to,sch.pin('U2','1'))
  assert.ok(objects.filter(o=>o.type==='symbol').every(o=>o.at!.every(onGrid)&&o.pins!.every(p=>p.at.every(onGrid))))
