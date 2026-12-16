@@ -34,13 +34,13 @@ const locationKey = (target: ReviewLocation) => JSON.stringify([target.sheetPath
 
 export function openFinding(sidebar: Sidebar | undefined, sessionId: string | undefined, project: string, target: ReviewLocation) {
   if (!sessionId || sidebar?.mounted?.getSnapshot() !== sessionId) return false
-  sidebar.openTab('huaqiu-engineering-workbench', {
+  sidebar.openTab('huaqiu-engineering-workbench-review', {
     revealIfOpened: true,
     params: {
-      view: 'design', designTool: 'schematic', project, path: target.path,
+      view: 'review', project, path: target.path,
       reference: target.reference, requestId: globalThis.crypto.randomUUID(),
       schematicFocus: {
-        sheetPath: target.sheetPath, uuid: target.uuid, revision: target.revision,
+        sheetPath: target.sheetPath, uuid: target.uuid, revision: target.revision, switchProject: true,
         ...(target.pin === undefined ? {} : { pin: target.pin }),
       },
     },

@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import boardText from '../../dsh-tool-pcb-viewer/test/fixtures/stickhub.kicad_pcb?raw'
 import { parseEcadSource } from '../../dsh-hardware-ui/src/client/document/mount'
 import { matches, partsOf } from '../src/files'
-import { requestsIn, TOOL } from '../src/navigation.mjs'
+import { requestsIn, TOOL, validRequest } from '../src/navigation.mjs'
 import { apply } from '../src/tool.mjs'
 
 function registeredTool() {
@@ -25,6 +25,21 @@ it('rejects unsupported workbench views and artifacts', async () => {
   await expect(tool.execute({view:'order'})).rejects.toThrow()
   await expect(tool.execute({view:'design',path:'file.txt'})).rejects.toThrow()
   expect((await tool.execute({view:'manufacture',action:'suggest'})).action).toBe('suggest')
+})
+it('keeps automatic project selection out of model navigation requests and history', async () => {
+  const uuid = '11111111-2222-3333-4444-555555555555'
+  const args = {
+    view:'review', project:'/demo/target.kicad_pro', path:'/demo/target.kicad_sch',
+    schematicFocus:{ uuid, sheetPath:`/${uuid}`, revision:'a'.repeat(64), switchProject:true },
+  }
+  expect(validRequest(args)).toBe(true)
+  expect(validRequest({...args,path:'/demo/target.kicad_pcb'})).toBe(false)
+  await expect(registeredTool().execute(args)).rejects.toThrow()
+  const event = {
+    kind:'tool-result', call:{name:TOOL},
+    content:[{type:'text',text:JSON.stringify({...args,requestId:'focus',issuedAt:Date.now()})}],
+  }
+  expect(requestsIn([event])).toEqual([])
 })
 it('accepts the order list as a view of its own, with no design file', async () => {
   const tool = registeredTool()

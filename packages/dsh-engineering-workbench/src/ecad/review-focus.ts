@@ -5,6 +5,7 @@ export interface SchematicFocus {
   pin?: string
   sheetPath: string
   revision: string
+  switchProject?: true
 }
 
 export interface SchematicFocusRequest extends SchematicFocus {

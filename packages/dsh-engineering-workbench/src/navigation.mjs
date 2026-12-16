@@ -8,10 +8,12 @@ const instancePath = new RegExp('^(?:/'+uuid+')+$', 'i')
 function validSchematicFocus(value) {
   const focus = value.schematicFocus
   return focus !== null && typeof focus === 'object'
-    && value.view === 'design' && value.designTool === 'schematic' && !!value.project && /\.kicad_sch$/i.test(value.path ?? '')
+    && (value.view === 'review' || (value.view === 'design' && value.designTool === 'schematic'))
+    && !!value.project && /\.kicad_sch$/i.test(value.path ?? '')
     && typeof focus.uuid === 'string' && symbolId.test(focus.uuid)
     && typeof focus.sheetPath === 'string' && focus.sheetPath.length <= 4096 && instancePath.test(focus.sheetPath)
     && typeof focus.revision === 'string' && /^[0-9a-f]{64}$/i.test(focus.revision)
+    && (focus.switchProject === undefined || focus.switchProject === true)
     && (focus.pin === undefined || (typeof focus.pin === 'string' && !!focus.pin.trim() && focus.pin.length <= 40))
 }
 
@@ -37,7 +39,7 @@ export function requestsIn(nodes) {
         if (block.type !== 'text') continue
         try {
           const value = JSON.parse(block.text)
-          if (validRequest(value) && typeof value.requestId === 'string' && Number.isFinite(value.issuedAt)) requests.set(value.requestId, value)
+          if (value?.schematicFocus === undefined && validRequest(value) && typeof value.requestId === 'string' && Number.isFinite(value.issuedAt)) requests.set(value.requestId, value)
         } catch { /* Other presentation blocks carry no navigation. */ }
       }
     }

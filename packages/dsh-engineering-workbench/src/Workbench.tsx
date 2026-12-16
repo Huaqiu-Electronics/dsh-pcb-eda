@@ -27,8 +27,9 @@ export interface Nav {view:View; path?:string;project?:string;reference?:string;
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
   draft:(session:string,text:string)=>void
+  sendReview?:(session:string,schematicPath:string)=>Promise<void>
 }
-export interface Selection { project?:string; board?:string; sheet?:string; reference?:string; kind?:Kind }
+export interface Selection { project?:string; board?:string; sheet?:string; reference?:string; kind?:Kind; reviewSwitchRequest?:string }
 interface Props extends Face {
   view:View
   selectionFor:(session:string)=>Selection
@@ -41,18 +42,19 @@ export function Workbench(props:Props) {
   const cwd=props.useSessions(s=>s.byId[props.sessionId]?.cwd)
   const nav=props.useTabInfo().tab.navigation
   return <Workspace key={props.sessionId+(cwd??'')} cwd={cwd??''} session={props.sessionId} view={props.view} selection={props.selectionFor(props.sessionId)} nav={nav.params}
-    open={props.open} draft={props.draft}/>
+    open={props.open} draft={props.draft} sendReview={props.sendReview}/>
 }
 
 interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav}
-export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceProps) {
+export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}:WorkspaceProps) {
   useLocale()
   const [context,setContext]=useState<ProjectContextView>()
   const [reload,setReload]=useState(0)
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const [request,setRequest]=useState<Nav>()
-  const lastNav=useRef('')
+  const [lastNav,setLastNav]=useState('')
+  const [submission,setSubmission]=useState<{status:'sending'|'sent'}|{status:'failed';error:string}>()
   /**
    * Initial load, session restoration and Refresh are the same call.
    *
@@ -71,9 +73,18 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
   // Only a ready context names a project. `missing`/`moved` keep the remembered
   // path and are never replaced by another project, not even a same-named one.
   const active=context?.status==='ready'?(context.project ?? projects.find(p=>p.path===context.projectPath)):undefined
+  const reviewRoot=(active?.rootSheet ?? active?.schematic)?.path
   const remembered=context?.rememberedPath??''
   const lost=context?.status==='missing'||context?.status==='moved'
   const warnings=projectContextWarnings(context)
+  const navigation=nav?.view===view && nav.requestId && nav.requestId!==lastNav && validRequest(nav) ? nav : undefined
+  const reviewPath=navigation?.schematicFocus ? navigation.project : undefined
+  const reviewSheet=navigation?.schematicFocus ? navigation.path : undefined
+  const autoSwitchId=navigation?.schematicFocus?.switchProject ? navigation.requestId : undefined
+  const reviewProject=reviewPath && reviewSheet && (!active || canonicalPath(active.path)!==canonicalPath(reviewPath))
+    ? projects.find(project=>canonicalPath(project.path)===canonicalPath(reviewPath)
+      && filesOf(project).sheets.some(sheet=>canonicalPath(sheet.path)===canonicalPath(reviewSheet)))
+    : undefined
   /**
    * Change the project through the Host, then reset what belonged to the old one.
    *
@@ -93,6 +104,12 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     }catch(e){setError(messageOf(e))}
     finally{setBusy(false)}
   },[selection,active,request])
+  useEffect(()=>{
+    if(busy || !autoSwitchId || !reviewProject || selection.reviewSwitchRequest===autoSwitchId)return
+    // Consume the card click once for this session, even if the tab remounts.
+    selection.reviewSwitchRequest=autoSwitchId
+    void change(()=>selectProject(session,reviewProject.path,cwd))
+  },[autoSwitchId,busy,change,cwd,reviewProject,selection,session])
   // A restored or switched binding still owns the transient cache: a board path
   // from the previous project must not travel with the new one (§4.2).
   useEffect(()=>{
@@ -100,34 +117,61 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     Object.assign(selection,{project:active.path,board:undefined,sheet:undefined,reference:undefined,kind:undefined})
   },[active?.path,selection])
   useEffect(()=>{
-    if(!active || !nav || nav.view!==view || !validRequest(nav) || !nav.requestId || lastNav.current===nav.requestId)return
-    // A request naming another project cannot switch it: only the selector does
-    // that (§7). Until a project is ready the request stays pending, so a user
-    // selection right after it still lands.
-    if(nav.project && !(nav.schematicFocus
-      ? canonicalPath(active.path) === canonicalPath(nav.project) : matches(active.path,nav.project))){
-      lastNav.current=nav.requestId;setError(t('workbench.thatRequestBelongsToAnotherProject'));return
+    if(!active || !navigation?.requestId || busy || reviewProject)return
+    // Only the latest tab request can resume after the Host confirms the project.
+    if(navigation.project && !(navigation.schematicFocus
+      ? canonicalPath(active.path)===canonicalPath(navigation.project) : matches(active.path,navigation.project))){
+      if(!navigation.schematicFocus)setLastNav(navigation.requestId)
+      setError(t('workbench.thatRequestBelongsToAnotherProject'));return
     }
-    lastNav.current=nav.requestId
-    if(nav.path){
+    if(autoSwitchId)selection.reviewSwitchRequest=autoSwitchId
+    setLastNav(navigation.requestId)
+    if(navigation.path){
       const {boards,sheets}=filesOf(active)
-      const candidates=[...boards,...sheets].filter(f=>nav.schematicFocus
-        ? canonicalPath(f.path)===canonicalPath(nav.path!) : matches(f.path,nav.path!))
+      const candidates=[...boards,...sheets].filter(f=>navigation.schematicFocus
+        ? canonicalPath(f.path)===canonicalPath(navigation.path!) : matches(f.path,navigation.path!))
       if(candidates.length!==1){
         setError(t(candidates.length?'common.multipleProjectsMatchSpecifyThe':'common.theSpecifiedFileOrProject'));return
       }
     }
-    setError('');setRequest(nav)
-  },[active,nav,view])
+    setError('');setRequest(navigation)
+  },[active,autoSwitchId,busy,navigation,reviewProject,selection])
+  const switchingReview=autoSwitchId && (busy || selection.reviewSwitchRequest!==autoSwitchId)
   const status=context?.status
   const notice=active===undefined?bodyText(status,!!context,error,remembered):undefined
+  const canStartReview = !!reviewRoot && !busy && !reviewProject && submission?.status !== 'sending'
+  async function startReview() {
+    if (!canStartReview || !reviewRoot || !sendReview) return
+    setSubmission({status:'sending'})
+    try {
+      await sendReview(session, reviewRoot)
+      setSubmission({status:'sent'})
+    } catch (error) {
+      setSubmission({status:'failed', error:translateMessage(messageOf(error))})
+    }
+  }
   return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}><style>{styles}</style><header className="ew-head">
     {lost ? <span data-state={status} title={remembered}>{basenameOf(remembered)||t('workbench.currentProject')}</span>
       : <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
         onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
         onRefresh={()=>setReload(n=>n+1)}/>}
     {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
-    {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}</header>
+    {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}
+    {view==='review' && sendReview && <button type="button" className="ew-review-launch" disabled={!canStartReview}
+      title={reviewRoot ?? t('workbench.reviewNeedsSchematic')} onClick={()=>{void startReview()}}>
+      {t(submission?.status==='sending'?'workbench.sendingReviewRequest':'workbench.startAiReview')}
+    </button>}</header>
+    {submission?.status==='sent' && <p className="ew-review-feedback" role="status">{t('workbench.reviewRequestSent')}</p>}
+    {submission?.status==='failed' && <p className="ew-review-feedback" role="alert">{t('workbench.reviewRequestFailed',{error:submission.error})}</p>}
+    {reviewProject && <div className="ew-review-switch">
+      {switchingReview ? <p role="status">{t('workbench.switchingProjectAndLocating',{project:reviewProject.name})}</p> : <>
+        <p role="status">{t('workbench.reviewTargetInAnotherProject')}</p>
+        <button type="button" title={reviewProject.path} disabled={busy}
+          onClick={()=>{void change(()=>selectProject(session,reviewProject.path,cwd))}}>
+          {t('workbench.switchProjectAndLocate',{project:reviewProject.name})}
+        </button>
+      </>}
+    </div>}
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
     {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :

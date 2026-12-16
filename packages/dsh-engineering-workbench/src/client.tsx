@@ -56,6 +56,14 @@ interface LayoutFace {
   reserve?: (reservation: { owner: string; edge: 'left' | 'right' | 'top' | 'bottom'; size: number }) => () => void
   reservations?: { getSnapshot(): readonly { owner: string; edge: string; size: number }[]; subscribe(fn: () => void): () => void }
 }
+interface SessionBinding {
+  sessionId?: string
+  session?: {
+    prompt(content: { type: 'text'; text: string }[], mode: 'queue'): Promise<
+      { ok: true } | { ok: false; error: { message: string } }
+    >
+  }
+}
 interface Client {
   effect:(fn:()=>void|(()=>void),label:string)=>void
   /** Older hosts may provide layout without the reservation API. */
@@ -66,7 +74,7 @@ interface Client {
   remote?:{workspaceFiles:WorkspaceModels}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
-  sessions:{binding:(id:string)=>object}
+  sessions:{binding:(id:string)=>SessionBinding|undefined}
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
 export function apply(ctx:Client) {
@@ -77,6 +85,14 @@ export function apply(ctx:Client) {
   const draft:Face['draft']=(session,text)=>{
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
     if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
+  }
+  async function sendReview(sessionId: string, schematicPath: string) {
+    if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) throw new Error(t('client.openThatSessionFirst'))
+    const session = ctx.sessions.binding(sessionId)?.session
+    if (!session?.prompt) throw new Error(t('client.theInputIsNotAvailable'))
+    const text = t('workbench.schematicReviewPrompt', { path: schematicPath })
+    const result = await session.prompt([{ type: 'text', text }], 'queue')
+    if (!result.ok) throw new Error(result.error.message)
   }
   /**
    * Runtime cache of what each Session is currently *viewing* — board, sheet,
@@ -91,6 +107,7 @@ export function apply(ctx:Client) {
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
     const binding = ctx.sessions.binding(session)
+    if (!binding) return {}
     let selection = selections.get(binding)
     if (!selection) { selection = {}; selections.set(binding, selection) }
     return selection
@@ -144,7 +161,9 @@ export function apply(ctx:Client) {
     const body = view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
-      inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{open,draft,view,selectionFor},
+      inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{
+        open,draft,view,selectionFor,...(view==='review'?{sendReview}:{})
+      },
     }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer

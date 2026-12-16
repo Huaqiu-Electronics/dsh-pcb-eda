@@ -52,16 +52,16 @@ describe('review card', () => {
     expect(openTab.mock.calls[0]?.[1].params.schematicFocus.pin).toBe(location.pin)
   })
 
-  it('opens an exact sheet and pin only in the mounted session', () => {
+  it('opens an exact sheet and pin in the Review tab of the mounted session', () => {
     const sidebar = { mounted: { getSnapshot: () => 'session-1' }, openTab: vi.fn() }
     expect(openFinding(sidebar, 'other-session', result.projectPath!, location)).toBe(false)
     expect(openFinding(sidebar, 'session-1', result.projectPath!, location)).toBe(true)
-    expect(sidebar.openTab).toHaveBeenCalledExactlyOnceWith('huaqiu-engineering-workbench', {
+    expect(sidebar.openTab).toHaveBeenCalledExactlyOnceWith('huaqiu-engineering-workbench-review', {
       revealIfOpened: true,
       params: {
-        view: 'design', designTool: 'schematic', project: result.projectPath, path: location.path,
+        view: 'review', project: result.projectPath, path: location.path,
         reference: 'U2', requestId: expect.any(String),
-        schematicFocus: { uuid: 'symbol', pin: '37', sheetPath: '/root/child', revision: location.revision },
+        schematicFocus: { uuid: 'symbol', pin: '37', sheetPath: '/root/child', revision: location.revision, switchProject: true },
       },
     })
   })

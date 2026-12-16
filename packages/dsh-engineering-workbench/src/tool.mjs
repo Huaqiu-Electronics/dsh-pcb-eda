@@ -18,7 +18,7 @@ export function apply(ctx) {
     }},
     output: { schema: {}, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
     async execute(args) {
-      if (!validRequest(args)) throw new Error(t('tool.selectAValidViewAnd'))
+      if (args?.schematicFocus !== undefined || !validRequest(args)) throw new Error(t('tool.selectAValidViewAnd'))
       return { ...args, requestId: randomUUID(), issuedAt: Date.now() }
     },
   }), 'workbench navigation tool')

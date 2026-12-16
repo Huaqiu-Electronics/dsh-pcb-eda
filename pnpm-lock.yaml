@@ -371,7 +371,7 @@ importers:
         specifier: workspace:*
         version: link:../dsh-plugin-log
 
-  packages/dsh-kicad-erc:
+  packages/dsh-kicad-schematic-review:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: ^4.0.1

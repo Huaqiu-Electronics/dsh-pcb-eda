@@ -6,6 +6,8 @@
 
 评审视图并排显示所选原理图和 PCB，窄栏上下排列。复核标记关联当前组件、文件对及文件版次，在该工程面板打开期间有效。制造页需要在「设置 → 硬件工程」配置 KiCad。三个标签使用当前选择的工程文件。
 
+**Start AI review** in the Review tab sends the active project's root schematic to the current conversation as a `kicad-erc-review` request. The session queues it behind any running turn. The action requires the ERC plugin for the review skill and result card.
+
 - **BOM** 按已选型、待匹配和不装配分组，在一行内查看位号、需求物料、匹配物料、用量、库存和报价。需求型号优先显示原理图 Value，缺失时显示 MPN。长字段可悬停查看全文。点击位号或需求物料旁的编辑按钮可修改 BOM 记录。用量按每套用量乘生产套数计算，每套对应一块板。不装配器件的采购用量为 0。「新增器件」可补充采购物料，位号留空时自动编号。
   「查询华秋价格」可批量匹配和估价。也可从匹配物料单元格打开搜索框，按型号或华秋料号查找并设为候选。待确认的物料在「选型结果」中确认后计入采购，相同物料合并计量。
   点击「保存 BOM」，会在原理图旁写入同名的 `.kicad_sch.hq-bom.json` 文件。再次打开可恢复套数、手动新增器件、适用于当前原理图的编辑、候选、采购选择和上次报价。「导出 CSV」导出所有 BOM 行，同一型号的合购金额仅列在首行。

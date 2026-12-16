@@ -67,3 +67,34 @@ it('routes new tool results to their active session and leaves suggestions for t
   app.rerender(header(active,[nav]))
   expect(openTab).toHaveBeenCalledTimes(2)
 })
+
+it('queues the review prompt in the mounted session without changing the draft', async () => {
+  const prompt = vi.fn().mockResolvedValueOnce({ok:true})
+    .mockResolvedValueOnce({ok:false,error:{message:'Host rejected the request'}})
+  const requestDraftInitialization = vi.fn(()=>'applied')
+  const binding = vi.fn(sessionId=>({sessionId,session:{prompt}}))
+  let sendReview: ((session:string,path:string)=>Promise<void>)|undefined
+  apply({
+    effect:fn=>{fn()}, get:()=>undefined, provide:()=>{},
+    slots:{inject:(_key,fn)=>fn(),register:spec=>{
+      if(spec.name==='sidebar.right.pane.tab' && spec.key===pages.review.id) {
+        sendReview=(spec.inject as ()=>{sendReview:NonNullable<typeof sendReview>})().sendReview
+      }
+      return ()=>{}
+    }},
+    sidebarRightTabs:{register:()=>()=>{}},
+    sidebarRight:{mounted:{getSnapshot:()=>'editor',subscribe:()=>()=>{}},openTab:vi.fn()},
+    sessions:{binding}, conversation:{input:{requestDraftInitialization}},
+  })
+  expect(sendReview).toBeTypeOf('function')
+  const path='C:/lab/11233/11233.kicad_sch'
+  await expect(sendReview!('other-session',path)).rejects.toThrow('请先打开该会话。')
+  expect(binding).not.toHaveBeenCalled()
+  await sendReview!('editor',path)
+  expect(binding).toHaveBeenCalledExactlyOnceWith('editor')
+  expect(prompt).toHaveBeenCalledExactlyOnceWith([{
+    type:'text',text:expect.stringMatching(/kicad-erc-review[\s\S]*C:\/lab\/11233\/11233\.kicad_sch$/),
+  }],'queue')
+  await expect(sendReview!('editor',path)).rejects.toThrow('Host rejected the request')
+  expect(requestDraftInitialization).not.toHaveBeenCalled()
+})

@@ -21,7 +21,7 @@
 
 [`kicad-erc-review`](skills/kicad-erc-review/SKILL.md) 先按[通用检查项](skills/kicad-erc-review/references/common-checks.md)复核，再根据实际电路读取专项。Skill 显式传入本次选中的 `rules`，通用检查选择 `SP-001`，识别 I²C 时追加 `PR-001`。
 
-The final `kicad_publish_review` result becomes a card below the completed chat turn. With the matching KiCad project selected in the engineering workbench, click a verified reference or pin to open its sheet and highlight it. The workbench checks the saved sheet revision before applying the highlight.
+The final `kicad_publish_review` result becomes a card below the completed chat turn. Clicking a verified reference or pin opens the engineering workbench's Review tab. The workbench selects the matching project and checks the saved sheet revision before highlighting the target.
 
 ## 配置
 

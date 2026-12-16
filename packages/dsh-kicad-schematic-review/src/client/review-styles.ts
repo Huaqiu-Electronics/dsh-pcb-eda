@@ -8,6 +8,7 @@ export const reviewStyles = `
     --erc-selected: color-mix(in srgb, var(--erc-accent) 8%, var(--erc-surface));
     margin: 28px 0 20px;
     overflow: hidden;
+    border: 2px solid var(--erc-line);
     border-radius: 12px;
     background: var(--erc-surface);
     color: var(--dsw-alias-label-primary, #20352a);
@@ -126,9 +127,11 @@ export const reviewStyles = `
     font: 12px/1.4 ui-monospace, Consolas, monospace;
     overflow-wrap: anywhere;
   }
-  .hq-erc-review .erc-targets button:hover, .hq-erc-review .erc-targets button[aria-pressed=true] {
+  .hq-erc-review .erc-targets button:hover { border-color: var(--erc-accent); }
+  .hq-erc-review .erc-targets button[aria-pressed=true] {
     border-color: var(--erc-accent);
-    color: var(--erc-accent);
+    background: color-mix(in srgb, var(--erc-accent) 26%, var(--erc-surface));
+    font-weight: 700;
   }
   .hq-erc-review .erc-unresolved, .hq-erc-review .erc-feedback, .hq-erc-review .erc-empty {
     margin: 0;

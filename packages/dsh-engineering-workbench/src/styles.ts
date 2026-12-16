@@ -18,6 +18,11 @@ export const styles = `
 .ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none;position:relative;z-index:90}
 .ew-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}.ew-head select,.ew-head button{background:#204d40;border-color:#739181;color:#fff5e2}.ew-head select{max-width:48%}
 .ew-head [data-state=missing],.ew-head [data-state=moved]{color:#ffd9a8}
+.ew .ew-head .ew-review-launch{flex:none;white-space:nowrap;background:#eef6ed;color:#153f35;border-color:#adc6b5;font-weight:600}
+.ew .ew-head .ew-review-launch:hover:not(:disabled){background:#dceedd}
+.ew p.ew-review-feedback{margin:0;padding:6px 12px;font-size:12px;background:var(--dsw-alias-bg-layer-2,#eef2eb)}
+.ew-review-switch{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;background:var(--dsw-alias-bg-layer-2,#eef2eb);border-bottom:1px solid var(--dsw-alias-border-l2,#c9d0c5)}
+.ew .ew-review-switch p{margin:0}.ew-review-switch button{overflow-wrap:anywhere}
 .ew-head .ew-project{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;max-width:none;overflow:visible;white-space:normal}
 /* One outline around the text and the arrow. The .ew-head span rule clips every
    span and caps it at 40%, so these selectors have to out-specify it: otherwise
