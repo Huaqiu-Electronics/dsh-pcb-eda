@@ -8,6 +8,7 @@ import type { ProjectContextView } from './context/contract'
 import { basenameOf } from './context/paths'
 import { ProjectField } from './ProjectSwitcher'
 import { EcadWorkspace } from './ecad/EcadWorkspace'
+import { useReviewProbe } from './ecad/useReviewProbe'
 import { useProjectModel } from './ecad/useProjectModel'
 import { validRequest } from './navigation.mjs'
 import { styles } from './styles'
@@ -175,6 +176,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   // 位号表也从这里出，替代原来每个 Drawing 各自 parse 一遍的做法。
   const ecad=useProjectModel(project,session,cwd)
   const ecadModel=ecad.model
+  const { drawings, hierarchy, crossProbe, pending } = useReviewProbe(ecadModel, view === 'review', sheetPath, boardPath)
   useEffect(()=>{
     if(!ecadModel) return
     const board=ecadModel.pcbs.get(boardPath) ?? [...ecadModel.pcbs.values()][0]
@@ -281,14 +283,17 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     })}</div>
     {message&&<p role="status">{message}</p>}
     <div className="ew-content" data-preview={hasPreview}><div className="ew-main" data-manufacture={view==='manufacture'} hidden={!hasPreview&&view!=='manufacture'}>
-    <div className="ew-drawings" hidden={!hasPreview} data-review={showPcb&&showSch}>
+    <div ref={drawings} className="ew-drawings" hidden={!hasPreview} data-review={showPcb&&showSch}>
       {(['schematic','pcb'] as Kind[]).map(type=>{
         const visible=type==='pcb'?showPcb:showSch
         const file=type==='pcb'?board:sheet
-        if (!file || closed[type] || (!visible && !visited[type])) return null
+        if (pending || !file || closed[type] || (!visible && !visited[type])) {
+          return null
+        }
         return <section className="ew-pane" hidden={!visible} key={type}>
           {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
-          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}/>
+          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error}
+            hierarchy={hierarchy} crossProbe={crossProbe} kind={type} path={file.path}/>
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}

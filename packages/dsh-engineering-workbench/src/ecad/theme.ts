@@ -158,6 +158,35 @@ ${S} .panel-ball:focus-visible { opacity: 1; outline: 2px solid var(--panel-acce
 /* ===== 返回按钮（浮在画布左上角） ===== */
 
 /* 同样从 fixed 改 absolute；z-index 10 是给 PcbPage 的重叠候选弹窗（20/21）留位 */
+${S} .ecad-probe-pages {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+  z-index: 10;
+  display: flex;
+  max-width: calc(100% - 20px);
+  overflow-x: auto;
+  background: var(--panel-popover-bg);
+  border: 1px solid var(--panel-line-strong);
+  border-radius: 8px;
+}
+${S} .ecad-probe-pages button {
+  flex: none;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--panel-text);
+  font: 12px var(--panel-font-family);
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+${S} .ecad-probe-pages button[aria-current] {
+  color: var(--panel-accent);
+  box-shadow: inset 0 -2px currentColor;
+}
+${S} .ecad-probe-pages button:hover { background: var(--panel-base); }
+${S} .ecad-probe-pages button:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: -2px; }
+
 ${S} .home-button {
   position: absolute;
   top: 10px;
