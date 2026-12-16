@@ -18,6 +18,8 @@ export type { PowerPlanningOptions, PowerPlacementPlan } from './power-layout.ts
 export interface SymbolPlacement {
   libraryPath: string; libId: string; reference: string; at: FlatPoint
   value?: string; angle?: 0 | 90 | 180 | 270; mirror?: 'x' | 'y'; unit?: number; footprint?: string
+  /** Additional hidden instance properties, preserved in the saved schematic and BOM. */
+  properties?: Record<string, string>
   referenceAt?: FlatPoint; valueAt?: FlatPoint; fieldAngle?: number
   hideReference?: boolean; hideValue?: boolean
 }
@@ -367,12 +369,18 @@ export class Schematic {
     const valueAt = point(spec.valueAt ?? (anchors ? anchors[1] : [at[0], at[1] - 2.54]))
     const fieldAngle = spec.fieldAngle ?? ([90, 270].includes(angle) ? 90 : 0)
     const property = (name: string, text: string, p: FlatPoint, hide = false) => `(property ${quote(name)} ${quote(text)} (at ${p[0]} ${p[1]} ${fieldAngle}) (effects (font (size 1.27 1.27))${hide ? ' (hide yes)' : ''}))`
+    const customProperties = Object.entries(spec.properties ?? {}).map(([name, text]) => {
+      if (!name.trim() || ['Reference', 'Value', 'Footprint', 'Datasheet'].includes(name)) {
+        throw new Error(`invalid custom property name for ${spec.reference}: ${name}`)
+      }
+      return property(name, text, at, true)
+    }).join(' ')
     this.definitions.set(spec.libId, cached)
     this.references.set(key, spec.libId)
     this.instances.push(`(symbol (lib_id ${quote(spec.libId)}) (at ${at[0]} ${at[1]} ${angle}) (unit ${unit}) ${spec.mirror ? `(mirror ${spec.mirror})` : ''}
       (in_bom yes) (on_board yes) (dnp no) (uuid ${quote(uuid)})
       ${property('Reference', spec.reference, referenceAt, spec.hideReference ?? hiddenProperty('Reference'))} ${property('Value', val, valueAt, spec.hideValue ?? hiddenProperty('Value'))}
-      ${property('Footprint', footprint, at, true)} ${property('Datasheet', defaultProperty('Datasheet') ? value(defaultProperty('Datasheet')!, 2) : '', at, true)}
+      ${property('Footprint', footprint, at, true)} ${property('Datasheet', defaultProperty('Datasheet') ? value(defaultProperty('Datasheet')!, 2) : '', at, true)} ${customProperties}
       (instances (project ${quote(this.options.projectName)} (path ${quote(`/${this.rootId}`)} (reference ${quote(spec.reference)}) (unit ${unit})))))`)
     return uuid
   }
