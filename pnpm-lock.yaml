@@ -712,8 +712,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-hardware-ui
       '@huaqiu/dsh-hqpcb-lite':
-        specifier: 0.1.0-20261215.3
-        version: 0.1.0-20261215.3(@deepseek-ai/cordis@4.0.5)(react@18.3.1)
+        specifier: 0.1.0-20261216.2
+        version: 0.1.0-20261216.2(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)
       '@huaqiu/dsh-huaqiu-about':
         specifier: workspace:*
         version: link:../dsh-huaqiu-about
@@ -740,6 +740,20 @@ importers:
         version: link:../hardware-artifacts
 
 packages:
+
+  '@angular/common@15.2.10':
+    resolution: {integrity: sha512-jdBn3fctkqoNrJn9VLsUHpcCEhCxWSczdsR+BBbD6T0oLl6vMrAVNjPwfBejnlgfWN1KoRU9kgOYsMxa5apIWQ==}
+    engines: {node: ^14.20.0 || ^16.13.0 || >=18.10.0}
+    peerDependencies:
+      '@angular/core': 15.2.10
+      rxjs: ^6.5.3 || ^7.4.0
+
+  '@angular/core@15.2.10':
+    resolution: {integrity: sha512-meGGidnitQJGDxYd9/LrqYiVlId+vGaLoiLgJdKBz+o2ZO6OmXQGuNw2VBqf17/Cc0/UjzrOY7+kILNFKkk/WQ==}
+    engines: {node: ^14.20.0 || ^16.13.0 || >=18.10.0}
+    peerDependencies:
+      rxjs: ^6.5.3 || ^7.4.0
+      zone.js: ~0.11.4 || ~0.12.0 || ~0.13.0
 
   '@asamuzakjp/css-color@3.2.0':
     resolution: {integrity: sha512-K1A6z8tS3XsmCMM86xoWdn7Fkdn9m6RSVtocUrJYIwZnFVkng/PvkEoWtOWmP+Scc6saYWHWZYbndEEXxl24jw==}
@@ -1262,8 +1276,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261215.3':
-    resolution: {integrity: sha512-UVd36GHkmA1fGQFxEursELrdQWPs8sI0V+ysHWNN85Ibdc54H7F7iXY14X8nxzdY5CWQwXmbwoZ04Ig1zYHG6A==}
+  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261216.2':
+    resolution: {integrity: sha512-IRkMB8fDffyq5nXEsi8oMNhPrmtSpfMu/iU1LNHRDcl8k3oxbMOdW8g3CupEmNeYB49/N0WFHFOYqic9i+40DQ==}
     engines: {node: ^22.13.0 || >=23.4.0}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
@@ -2508,6 +2522,12 @@ packages:
     resolution: {integrity: sha512-NUPRluOfOiTKBKvWPtSD4PhFvWCqOi0BGStNWs57X9js7XGTprSmFoz5F0tWhR4WPjNeR9jXqdC7/UpSJTnlRg==}
     engines: {node: '>=18'}
 
+  clipper2-js@1.2.4:
+    resolution: {integrity: sha512-xD6ETXBuFYRI0IDWfSbkmMYB+M+nPoZQVVLi1GGlVhUVKV8rC//YYP6YHJX0ciyPsWYUCMxcv1QaIGLfnQo18Q==}
+    peerDependencies:
+      '@angular/common': ^15.1.0
+      '@angular/core': ^15.1.0
+
   clipper2-wasm@0.4.0:
     resolution: {integrity: sha512-oYM/F8m7ogBmBXGxARJt9SEcjWPQg6+8zdfYw4Cmb5Ii5AOUjRgdQwQ9i5UW3BCJ4CFWG2CQWwm5HvekyvIdUA==}
 
@@ -3037,6 +3057,9 @@ packages:
   rrweb-cssom@0.8.0:
     resolution: {integrity: sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw==}
 
+  rxjs@7.8.2:
+    resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
+
   sa-sdk-javascript@1.16.16:
     resolution: {integrity: sha512-71PlyYLao1bdsiieoxWjz7/lZ2+GTe+nRkieuZaqX6WhrBSsyI/JuG6z/sEacCDYkMxuukhLPDOA1sHO5nnjVQ==}
 
@@ -3374,7 +3397,22 @@ packages:
   zod@4.4.3:
     resolution: {integrity: sha512-ytENFjIJFl2UwYglde2jchW2Hwm4GJFLDiSXWdTrJQBIN9Fcyp7n4DhxJEiWNAJMV1/BqWfW/kkg71UDcHJyTQ==}
 
+  zone.js@0.13.3:
+    resolution: {integrity: sha512-MKPbmZie6fASC/ps4dkmIhaT5eonHkEt6eAy80K42tAm0G2W+AahLJjbfi6X9NPdciOE9GRFTTM8u2IiF6O3ww==}
+
 snapshots:
+
+  '@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2)':
+    dependencies:
+      '@angular/core': 15.2.10(rxjs@7.8.2)(zone.js@0.13.3)
+      rxjs: 7.8.2
+      tslib: 2.8.1
+
+  '@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3)':
+    dependencies:
+      rxjs: 7.8.2
+      tslib: 2.8.1
+      zone.js: 0.13.3
 
   '@asamuzakjp/css-color@3.2.0':
     dependencies:
@@ -4200,17 +4238,21 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261215.3(@deepseek-ai/cordis@4.0.5)(react@18.3.1)':
+  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261216.2(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
       '@huaqiu/js-gerbv': 0.2.18
       '@turf/turf': 7.5.1
       '@xmldom/xmldom': 0.9.12
+      clipper2-js: 1.2.4(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))
       clipper2-wasm: 0.4.0
       jszip: 3.10.2
       pngjs: 7.0.0
       polygon-clipping: 0.15.7
       react: 18.3.1
+    transitivePeerDependencies:
+      - '@angular/common'
+      - '@angular/core'
 
   '@huaqiu/dsh-tool-ecad-selection@0.3.0(@deepseek-ai/cordis@4.0.5)':
     dependencies:
@@ -5925,6 +5967,12 @@ snapshots:
 
   chai@6.2.2: {}
 
+  clipper2-js@1.2.4(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3)):
+    dependencies:
+      '@angular/common': 15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2)
+      '@angular/core': 15.2.10(rxjs@7.8.2)(zone.js@0.13.3)
+      tslib: 2.8.1
+
   clipper2-wasm@0.4.0:
     dependencies:
       '@types/emscripten': 1.41.6
@@ -6483,6 +6531,10 @@ snapshots:
 
   rrweb-cssom@0.8.0: {}
 
+  rxjs@7.8.2:
+    dependencies:
+      tslib: 2.8.1
+
   sa-sdk-javascript@1.16.16: {}
 
   safe-buffer@5.1.2: {}
@@ -6766,3 +6818,7 @@ snapshots:
       '@yuku-parser/binding-win32-x64': 0.8.7
 
   zod@4.4.3: {}
+
+  zone.js@0.13.3:
+    dependencies:
+      tslib: 2.8.1
