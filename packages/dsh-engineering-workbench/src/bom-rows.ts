@@ -16,6 +16,7 @@ function field(row: Pick<BomRecord, 'fields'>, names: readonly string[]) {
 export const originalMpn = (row: Pick<BomRecord, 'fields'>) => field(row, mpnFields)
 export const manufacturerOf = (row: BomRecord) => field(row, manufacturerFields)
 export const descriptionOf = (row: BomRecord) => field(row, descriptionFields)
+export const huaqiuPnOf = (row: Pick<BomRecord, 'fields'>) => field(row, ['Huaqiu PN', 'HQPN', '华秋料号'])
 export const modelOf = (row: Pick<BomRecord, 'fields' | 'value'>) => row.value.trim() || originalMpn(row)
 
 export function referencesLabel(row: BomLine) {
