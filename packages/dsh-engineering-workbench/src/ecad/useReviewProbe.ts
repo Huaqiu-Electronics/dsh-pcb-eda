@@ -1,72 +1,60 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import * as renderer from '@huaqiu/ecad-renderer'
-import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
+import {
+  createCrossProbeMediator,
+  type CrossProbeMediator,
+  type CrossProbeProject,
+  type CrossProbeSheet,
+} from '@huaqiu/ecad-renderer'
 import type { ProjectModel } from './adapters/project-model'
-import { buildHierarchy, type HierarchyNode } from './hierarchy'
+import { buildHierarchy, walkSheets, type HierarchyNode } from './hierarchy'
 
-interface ProbeSheet {
-  readonly sheetPath: string
-  readonly document: schematicProto.I_KicadSch
-}
-
-export interface ReviewProbe {
-  clear(): void
-  dispose(): void
-}
-
-// Published renderer 0.2.9 has no factory. Keep its existing single-view interactions.
-const api: typeof renderer & {
-  createCrossProbeMediator?: (project: {
-    rootUuid: string
-    sheets: ProbeSheet[]
-    complete: boolean
-  }) => ReviewProbe
-} = renderer
-
-function projectForProbe(model: ProjectModel, hierarchy: HierarchyNode[], sheetPath: string) {
+function projectForProbe(
+  model: ProjectModel,
+  hierarchy: readonly HierarchyNode[],
+  schematicPath: string,
+): CrossProbeProject | undefined {
   const rootUuid = hierarchy[0]?.document?.uuid
-  const selected = model.schematics.get(sheetPath)
+  const selected = model.schematics.get(schematicPath)
   if (!rootUuid || !selected) {
     return
   }
 
-  const sheets: ProbeSheet[] = []
+  const sheets: CrossProbeSheet[] = []
   let complete = model.failures.length === 0
-  function visit(node: HierarchyNode) {
+  for (const node of walkSheets(hierarchy)) {
     if (!node.document || node.missing) {
       complete = false
-      return
+      continue
     }
     sheets.push({ sheetPath: node.sheetPath, document: node.document })
-    for (const child of node.children) {
-      visit(child)
-    }
-  }
-  for (const root of hierarchy) {
-    visit(root)
   }
   if (sheets.some(sheet => sheet.document === selected)) {
     return { rootUuid, sheets, complete }
   }
 }
 
-export function useReviewProbe(model: ProjectModel | undefined, review: boolean, sheetPath: string, boardPath: string) {
+export function useReviewProbe(
+  model: ProjectModel | undefined,
+  review: boolean,
+  schematicPath: string,
+  boardPath: string,
+) {
   const drawings = useRef<HTMLDivElement>(null)
   const hierarchy = useMemo(() => model ? buildHierarchy(model) : [], [model])
   const project = useMemo(() => {
-    if (review && api.createCrossProbeMediator && model?.pcbs.has(boardPath)) {
-      return projectForProbe(model, hierarchy, sheetPath)
+    if (review && model?.pcbs.has(boardPath)) {
+      return projectForProbe(model, hierarchy, schematicPath)
     }
-  }, [review, model, hierarchy, sheetPath, boardPath])
+  }, [review, model, hierarchy, schematicPath, boardPath])
 
-  const [pair, setPair] = useState<{ project: NonNullable<typeof project>; probe: ReviewProbe }>()
+  const [pair, setPair] = useState<{ project: CrossProbeProject; probe: CrossProbeMediator }>()
   useLayoutEffect(() => {
-    if (!project || !api.createCrossProbeMediator) {
+    if (!project) {
       setPair(undefined)
       return
     }
 
-    const probe = api.createCrossProbeMediator(project)
+    const probe = createCrossProbeMediator(project)
     setPair({ project, probe })
     const tab = drawings.current?.closest('[data-dockkit-content]')?.parentElement
     const observer = new MutationObserver(records => {

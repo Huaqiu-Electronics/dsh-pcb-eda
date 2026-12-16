@@ -25,7 +25,8 @@ afterEach(() => {
 
 const rootSheet = { id: 'sch', kind: 'schematic', title: 'Main', path: '/lab/main.kicad_sch' }
 const boards = ['A', 'B'].map(id => ({ id, kind: 'pcb', title: id, path: '/lab/' + id + '.kicad_pcb' }))
-const project = { name: 'Main', path: '/lab/main.kicad_pro', rootSheet, boards, defaultBoard: boards[0]!.path }
+const extraSheet = { ...rootSheet, id: 'extra', path: '/lab/extra.kicad_sch' }
+const project = { sheets: [extraSheet], name: 'Main', path: '/lab/main.kicad_pro', rootSheet, boards, defaultBoard: boards[0]!.path }
 
 function setup(sheetFile = 'amp.kicad_sch', duplicate = false) {
   const root = parseSchematicText(`(kicad_sch (uuid "root")
@@ -48,7 +49,7 @@ function setup(sheetFile = 'amp.kicad_sch', duplicate = false) {
     sessionId: 's', cwd: '/lab', workspaceId: 'ws', source: 'single-project', status: 'ready',
     projects: [project], project, projectPath: project.path,
   })
-  return { root, child }
+  return { root, child, model }
 }
 
 function Tab({ design = false }) {
@@ -96,11 +97,30 @@ it('isolates two tabs and clears a hidden tab even when it is shown again immedi
   expect(factory.mock.results[1]!.value.clear).not.toHaveBeenCalled()
 })
 
-it.each(['missing/amp.kicad_sch', 'main.kicad_sch'])('does not invent sheet instances for ambiguous or circular references to %s', async file => {
-  const { root } = setup(file, true)
+it.each([
+  ['missing/amp.kicad_sch', false],
+  ['missing/amp.kicad_sch', true],
+  ['main.kicad_sch', false],
+] as const)('rejects missing or circular sheet %s (duplicate name: %s)', async (file, duplicate) => {
+  const { root } = setup(file, duplicate)
   render(<Tab />)
   await screen.findByText(boards[0]!.path)
   expect(factory).toHaveBeenCalledExactlyOnceWith({
     rootUuid: 'root', complete: false, sheets: [{ sheetPath: '/root', document: root }],
   })
+})
+
+it('remounts both panes when either file changes without a usable hierarchy', async () => {
+  const { model } = setup()
+  vi.mocked(useProjectModel).mockReturnValue({
+    model: { ...model, rootSchPath: '/lab/unavailable.kicad_sch' }, loading: false,
+  })
+  render(<Tab />)
+  const board = await screen.findByText(boards[0]!.path)
+  fireEvent.change(screen.getByLabelText('原理图'), { target: { value: extraSheet.path } })
+  const sheet = screen.getByText(extraSheet.path)
+  expect(screen.getByText(boards[0]!.path)).not.toBe(board)
+  fireEvent.change(screen.getByLabelText('板文件'), { target: { value: boards[1]!.path } })
+  expect(screen.getByText(extraSheet.path)).not.toBe(sheet)
+  expect(factory).not.toHaveBeenCalled()
 })

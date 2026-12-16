@@ -28,7 +28,7 @@ import { useLocale } from '../use-locale'
 import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
 
 import { selectableNodes, type HierarchyNode } from './hierarchy'
-import type { ReviewProbe } from './useReviewProbe'
+import type { CrossProbeMediator } from '@huaqiu/ecad-renderer'
 import { DrawerResizeHandle, useDrawerWidth } from './drawerWidth'
 import { canonicalPath, isAbsolutePath } from './paths'
 import { HierarchyTree } from './HierarchyTree'
@@ -45,7 +45,7 @@ export interface EcadWorkspaceProps {
   /** 由 `useProjectModel` 建好的工程模型；undefined 表示还没读完或读失败 */
   model?: ProjectModel
   hierarchy: HierarchyNode[]
-  crossProbe?: ReviewProbe | undefined
+  crossProbe?: CrossProbeMediator | undefined
   loading?: boolean
   error?: string
   kind: EcadCanvasKind

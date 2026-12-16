@@ -169,6 +169,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   const seen=useRef('')
   const board=boards.find(f=>f.path===boardPath)
   const sheet=sheets.find(f=>f.path===sheetPath)
+  // Changing either review file must dispose both viewers, even without a probe.
+  const reviewPairKey = view === 'review' ? JSON.stringify([sheetPath, boardPath]) : undefined
   const boardKey=boardPath+'@'+(board?.revision??'')
   const parts=parsedBoard?.key===boardKey?parsedBoard.parts:[]
   const rememberParts=useCallback((parts:Part[])=>setParsedBoard({key:boardKey,parts}),[boardKey])
@@ -292,7 +294,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         }
         return <section className="ew-pane" hidden={!visible} key={type}>
           {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
-          <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error}
+          <EcadWorkspace key={reviewPairKey ?? file.path} model={ecadModel} loading={ecad.loading} error={ecad.error}
             hierarchy={hierarchy} crossProbe={crossProbe} kind={type} path={file.path}/>
         </section>
       })}</div>
