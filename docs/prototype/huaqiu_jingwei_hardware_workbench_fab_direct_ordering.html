@@ -1,0 +1,1783 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>华秋经纬 硬件工作台 - Manufacture (FAB) Direct Ordering</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            eda: {
+              bg: '#121b18',
+              panel: '#17231f',
+              card: '#1d2b26',
+              elevated: '#23352f',
+              border: '#2a3e37',
+              borderLight: '#364f46',
+              accent: '#23865f',
+              accentHover: '#2a9d70',
+              emerald: '#10b981',
+              text: '#e2e8f0',
+              muted: '#8da199',
+              dim: '#5e736b',
+              amber: '#f59e0b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      background-color: #121b18;
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+    }
+    /* Custom thin EDA scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #121b18;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2a3e37;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #3a544b;
+    }
+    .pcb-grid-bg {
+      background-color: #d6d9e0;
+      background-image: 
+        linear-gradient(to right, rgba(0,0,0,0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0,0,0,0.06) 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    @keyframes pulseSubtle {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.65; }
+    }
+    .animate-pulse-subtle {
+      animation: pulseSubtle 1.8s infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-eda-bg text-eda-text select-none">
+
+  <!-- Desktop Window Titlebar & Menu -->
+  <header class="h-8 bg-[#0e1613] border-b border-eda-border flex items-center justify-between px-3 text-xs text-eda-muted shrink-0">
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2">
+        <span class="w-4 h-4 rounded bg-red-600/90 text-white font-bold text-[10px] flex items-center justify-center">H</span>
+        <span class="font-semibold text-eda-text tracking-wide">华秋经纬 <span class="text-eda-muted font-normal">硬件工作台</span></span>
+      </div>
+      <nav class="hidden sm:flex items-center gap-3.5 text-[11px]">
+        <span class="hover:text-eda-text cursor-pointer">Application</span>
+        <span class="hover:text-eda-text cursor-pointer">Edit</span>
+        <span class="hover:text-eda-text cursor-pointer">Design</span>
+        <span class="hover:text-eda-text cursor-pointer">Review</span>
+        <span class="text-eda-emerald font-medium cursor-pointer">Manufacture</span>
+        <span class="hover:text-eda-text cursor-pointer flex items-center gap-1">
+          Orders
+          <span id="topOrdersBadge" class="hidden px-1.5 py-0.2 bg-eda-accent text-white rounded-full text-[9px] font-mono">1</span>
+        </span>
+      </nav>
+    </div>
+    <div class="flex items-center gap-2 text-[11px]">
+      <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-eda-panel border border-eda-border text-eda-muted">
+        <span class="w-1.5 h-1.5 rounded-full bg-eda-emerald"></span>
+        KiCad Live Sync: complex_hierarchy.kicad_pcb
+      </span>
+      <div class="flex items-center gap-2.5 pl-2 text-eda-muted">
+        <span class="hover:text-white cursor-pointer px-1">—</span>
+        <span class="hover:text-white cursor-pointer px-1">□</span>
+        <span class="hover:text-red-400 cursor-pointer px-1">✕</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workbench Layout -->
+  <div class="flex-1 flex min-h-0 overflow-hidden">
+
+    <!-- Collapsible Left AI Assistant Sidebar (Compact representation of screenshot's left pane) -->
+    <aside id="leftChatPane" class="hidden xl:flex w-[320px] bg-eda-panel border-r border-eda-border flex-col justify-between shrink-0">
+      <div class="p-3 border-b border-eda-border flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-medium text-eda-text">Counting Footprints in Running ...</span>
+        </div>
+        <button onclick="toggleLeftPane()" title="Collapse Assistant" class="text-eda-muted hover:text-eda-text text-xs px-1.5 py-0.5 rounded hover:bg-eda-elevated">«</button>
+      </div>
+      <div class="flex-1 p-3 overflow-y-auto space-y-3 text-xs">
+        <div class="flex gap-3 border-b border-eda-border pb-2 text-eda-muted">
+          <span class="text-eda-text border-b-2 border-eda-emerald pb-1.5 font-medium">Chat</span>
+          <span>Trajectory</span>
+        </div>
+        <div class="bg-eda-elevated/80 border border-eda-border rounded-lg p-2.5 ml-6 text-eda-text">
+          How many footprints are there in the running KiCad
+        </div>
+        <div class="text-[11px] text-eda-dim">Completed in 1m 0s</div>
+        <div class="text-eda-muted leading-relaxed">
+          The board currently open in KiCad, <span class="text-eda-emerald font-mono">complex_hierarchy.kicad_pcb</span>, contains <strong class="text-eda-text">68 footprints</strong>.
+        </div>
+        <div class="p-2.5 rounded-lg bg-eda-card border border-eda-accent/40 text-[11px] space-y-1.5">
+          <div class="font-medium text-eda-emerald flex items-center gap-1.5">
+            <span>⚡</span> Direct FAB Ordering Enabled
+          </div>
+          <p class="text-eda-muted leading-snug">
+            You can now configure specs, quote live Huaqiu pricing, and place Bare PCB or PCBA orders directly inside the <strong class="text-eda-text">Manufacture</strong> tab.
+          </p>
+        </div>
+      </div>
+      <div class="p-2.5 border-t border-eda-border">
+        <div class="bg-eda-card border border-eda-border rounded-lg p-2 text-[11px] text-eda-dim flex items-center justify-between">
+          <span>Ask workbench assistant...</span>
+          <span class="w-5 h-5 rounded-full bg-eda-accent text-white flex items-center justify-center text-xs">↑</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center-Right EDA Workspace -->
+    <main class="flex-1 flex flex-col min-w-0 bg-eda-bg">
+
+      <!-- Top Editor Tabs -->
+      <div class="h-9 bg-eda-panel border-b border-eda-border flex items-center justify-between px-2 shrink-0">
+        <div class="flex items-center gap-1 overflow-x-auto no-scrollbar">
+          <button onclick="showToast('Switched to Circuit design view (Demo focuses on Manufacture tab)')" class="px-3 py-1.5 text-xs text-eda-muted hover:text-eda-text rounded-t transition">Circuit design</button>
+          <span class="text-eda-border">|</span>
+          <button onclick="showToast('Switched to Schematic view')" class="px-3 py-1.5 text-xs text-eda-muted hover:text-eda-text rounded-t transition">Schematic</button>
+          <span class="text-eda-border">|</span>
+          <button onclick="showToast('Switched to Mech 3D view')" class="px-3 py-1.5 text-xs text-eda-muted hover:text-eda-text rounded-t transition">Mech</button>
+          <span class="text-eda-border">|</span>
+          <button onclick="showToast('Switched to DRC/DFM Review view')" class="px-3 py-1.5 text-xs text-eda-muted hover:text-eda-text rounded-t transition">Review</button>
+          <span class="text-eda-border">|</span>
+          <!-- Active Manufacture Tab -->
+          <div class="px-3 py-1.5 text-xs font-medium text-eda-text bg-eda-elevated border border-b-0 border-eda-borderLight rounded-t flex items-center gap-2">
+            <span class="w-1.5 h-1.5 rounded-full bg-eda-emerald"></span>
+            <span>Manufacture</span>
+            <span class="text-eda-muted hover:text-white cursor-pointer text-[10px]">✕</span>
+          </div>
+          <button onclick="openOrderHistoryModal()" class="px-3 py-1.5 text-xs text-eda-muted hover:text-eda-text rounded-t transition flex items-center gap-1.5">
+            <span>Orders</span>
+            <span id="tabOrdersCount" class="hidden px-1.5 py-0.2 bg-eda-accent/30 text-eda-emerald border border-eda-accent/50 rounded text-[10px] font-mono">0</span>
+          </button>
+          <button class="px-2 py-1 text-xs text-eda-muted hover:text-eda-text">+</button>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-2 text-eda-muted text-xs pr-1">
+          <button onclick="toggleLeftPane()" class="px-2 py-0.5 rounded bg-eda-card border border-eda-border hover:text-eda-text text-[11px] xl:hidden">AI Pane</button>
+          <span class="cursor-pointer hover:text-eda-text" title="Split View">◫</span>
+          <span class="cursor-pointer hover:text-eda-text" title="Maximize">⛶</span>
+        </div>
+      </div>
+
+      <!-- MANUFACTURE (FAB) TAB CONTENT AREA -->
+      <div class="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 space-y-3">
+
+        <!-- 1. Project Bar & Sub-Navigation -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <!-- Project Path Pill -->
+            <div class="flex items-center gap-2 bg-eda-panel border border-eda-border rounded px-2.5 py-1 text-xs font-mono text-eda-muted">
+              <span class="text-eda-text font-sans font-medium">complex_hierarchy</span>
+              <span>·</span>
+              <span class="truncate max-w-[200px] sm:max-w-xs">D:\pcb_projects\Kicad\complex_hierarchy.kicad_pro</span>
+              <button onclick="showToast('Opened project directory')" class="text-eda-muted hover:text-eda-text ml-1" title="Browse folder">📁</button>
+            </div>
+            <button onclick="refreshDesignData()" class="px-2.5 py-1 bg-eda-card hover:bg-eda-elevated border border-eda-border rounded text-xs text-eda-text transition flex items-center gap-1.5">
+              <span id="refreshIcon">↻</span> Refresh
+            </button>
+          </div>
+
+          <!-- Sub-tabs: BOM | Gerber | Placement file -->
+          <div class="flex items-center gap-1 bg-eda-panel p-0.5 rounded border border-eda-border">
+            <button onclick="switchSubTab('bom')" id="subtab-bom" class="px-3 py-1 rounded text-xs font-medium bg-eda-accent text-white transition">BOM</button>
+            <button onclick="switchSubTab('gerber')" id="subtab-gerber" class="px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition">Gerber</button>
+            <button onclick="switchSubTab('placement')" id="subtab-placement" class="px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition">Placement file</button>
+          </div>
+        </div>
+
+        <!-- 2. File Selectors & Assemblies / Live Quote Controls -->
+        <div class="flex flex-wrap items-center justify-between gap-2.5 bg-eda-panel/60 border border-eda-border rounded-lg px-3 py-2">
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <div class="flex items-center gap-1.5">
+              <span class="text-eda-muted">Schematic</span>
+              <select id="schematicSelect" onchange="handleDesignParamChange('Schematic')" class="bg-eda-card border border-eda-border rounded px-2 py-1 text-eda-text font-mono text-[11px] focus:outline-none focus:border-eda-emerald">
+                <option value="complex_hierarchy.kicad_sch">complex_hierarchy.kicad_sch</option>
+                <option value="subsheet_power.kicad_sch">subsheet_power.kicad_sch</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-eda-muted">Board file</span>
+              <select id="boardSelect" onchange="handleBoardFileChange(this.value)" class="bg-eda-card border border-eda-border rounded px-2 py-1 text-eda-text font-mono text-[11px] focus:outline-none focus:border-eda-emerald">
+                <option value="complex_hierarchy.kicad_pcb">complex_hierarchy.kicad_pcb</option>
+                <option value="none">(No valid board / Gerber file)</option>
+              </select>
+            </div>
+            <button onclick="togglePreviewPane()" id="togglePreviewBtn" class="px-2.5 py-1 bg-eda-card hover:bg-eda-elevated border border-eda-border rounded text-[11px] text-eda-muted hover:text-eda-text transition">
+              ClosePreview
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2.5 text-xs">
+            <div class="flex items-center gap-1.5">
+              <span class="text-eda-muted">Assemblies</span>
+              <div class="flex items-center bg-eda-card border border-eda-border rounded overflow-hidden">
+                <button onclick="adjustSets(-1)" class="px-2 py-0.5 hover:bg-eda-elevated text-eda-muted hover:text-white">−</button>
+                <input id="setsInput" type="number" min="1" max="5000" value="5" onchange="updateSetsFromInput(this.value)" class="w-12 bg-transparent text-center font-mono text-eda-text text-xs focus:outline-none" />
+                <button onclick="adjustSets(1)" class="px-2 py-0.5 hover:bg-eda-elevated text-eda-muted hover:text-white">+</button>
+              </div>
+              <span class="text-eda-muted">sets</span>
+            </div>
+
+            <button onclick="queryHuaqiuPrices()" id="queryPricesBtn" class="px-3 py-1 bg-eda-elevated hover:bg-eda-borderLight border border-eda-emerald/50 rounded text-xs font-medium text-eda-text transition flex items-center gap-1.5 shadow-sm">
+              <span id="querySpinner" class="hidden animate-spin text-eda-emerald">⟳</span>
+              <span id="queryBtnLabel">Query Huaqiu prices</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Prototype Scenario Switcher Bar (Demonstrates Unquoted, Stale, and Blocked Order States) -->
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-[#14201c] border border-eda-border rounded-lg px-3 py-1.5 text-[11px]">
+          <div class="flex items-center gap-2">
+            <span class="px-1.5 py-0.5 rounded bg-eda-elevated border border-eda-borderLight text-eda-emerald font-mono text-[10px]">PROTOTYPE SCENARIO</span>
+            <span class="text-eda-muted">Test manual quote & eligibility states:</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button onclick="applyScenario('ready_unquoted')" id="scen-ready_unquoted" class="px-2.5 py-1 rounded bg-eda-accent text-white font-medium transition">
+              A: Ready (Unquoted)
+            </button>
+            <button onclick="applyScenario('pcba_blocked')" id="scen-pcba_blocked" class="px-2.5 py-1 rounded bg-eda-card hover:bg-eda-elevated border border-eda-border text-eda-muted hover:text-eda-text transition">
+              B: PCBA Blocked (No CPL / Unmatched BOM)
+            </button>
+            <button onclick="applyScenario('both_blocked')" id="scen-both_blocked" class="px-2.5 py-1 rounded bg-eda-card hover:bg-eda-elevated border border-eda-border text-eda-muted hover:text-eda-text transition">
+              C: Both Blocked (No Board/Gerber)
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. REDESIGNED DIRECT ORDERING HUB (Strict Manual Query + Unquoted Direct Checkout + Eligibility Blockers) -->
+        <section class="bg-eda-panel border border-eda-borderLight rounded-lg p-3 shadow-lg">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-eda-border">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded bg-eda-accent/20 border border-eda-accent/40 text-eda-emerald text-[11px] font-semibold">
+                Direct FAB Checkout
+              </span>
+              <span class="text-xs text-eda-muted">Place <strong class="text-eda-text">Bare PCB</strong> or <strong class="text-eda-text">PCBA (SMT)</strong> orders directly — querying prices is optional and strictly manual</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px]">
+              <span id="quoteStatusBadge" class="text-eda-muted flex items-center gap-1.5 font-mono">
+                <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+                <span>Quote status: Not queried (Manual trigger)</span>
+              </span>
+            </div>
+          </div>
+
+          <!-- 3-Column Quote Summary + Integrated Order Controls -->
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+
+            <!-- Card 1: BOM Purchase -->
+            <div id="cardBom" class="bg-eda-card border border-eda-border rounded-lg p-2.5 flex flex-col justify-between hover:border-eda-borderLight transition">
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="text-eda-muted font-medium">BOM purchase</span>
+                  <span id="bomQuoteBadge" class="px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono">Not queried</span>
+                </div>
+                <div class="flex items-baseline justify-between mt-1">
+                  <div id="bomTotalDisplay" class="text-sm font-semibold text-eda-text">No quoted items yet</div>
+                  <div id="bomLinesSummary" class="text-[11px] text-eda-muted">0/24 lines priced</div>
+                </div>
+              </div>
+              <div class="mt-2 pt-2 border-t border-eda-border/70 flex items-center justify-between text-[11px]">
+                <span id="bomSubHint" class="text-eda-dim">Click "Query Huaqiu prices" to fetch</span>
+                <button onclick="autoConfirmAndMatchAll()" id="autoMatchQuickBtn" class="text-eda-emerald hover:underline font-medium">
+                  ⚡ Auto-match all (24/24)
+                </button>
+              </div>
+            </div>
+
+            <!-- Card 2: Bare PCB -->
+            <div id="cardPcb" class="bg-eda-card border border-eda-border rounded-lg p-2.5 flex flex-col justify-between hover:border-eda-borderLight transition">
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="text-eda-muted font-medium">Bare PCB</span>
+                  <span id="pcbQuoteBadge" class="px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono">Not searched</span>
+                </div>
+                <div class="flex items-baseline justify-between mt-1">
+                  <div id="pcbTotalDisplay" class="text-sm font-semibold text-eda-text">Not searched</div>
+                  <div id="pcbSpecSummary" class="text-[11px] text-eda-muted font-mono">2L · 100×80mm · Green</div>
+                </div>
+                <div id="pcbBlockerMsg" class="hidden mt-1.5 p-1.5 rounded bg-red-950/60 border border-red-800/60 text-[11px] text-red-300 leading-snug">
+                  ⛔ Cannot place PCB order: No valid .kicad_pcb or Gerber files found.
+                </div>
+              </div>
+              <div class="mt-2 pt-2 border-t border-eda-border/70 flex items-center justify-between gap-2">
+                <span id="pcbLeadHint" class="text-[11px] text-eda-dim">Orderable without quote</span>
+                <button id="btnOrderPcb" onclick="openDirectOrderDrawer('pcb')" class="px-2.5 py-1 rounded bg-eda-elevated hover:bg-eda-borderLight border border-eda-borderLight text-eda-text text-xs font-medium transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed">
+                  <span>Order Bare PCB</span>
+                  <span id="btnPcbPrice" class="font-mono text-eda-emerald text-[11px]">(Unquoted)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Card 3: SMT Assembly / PCBA Turnkey -->
+            <div id="cardPcba" class="bg-eda-card border border-eda-accent/50 rounded-lg p-2.5 flex flex-col justify-between relative overflow-hidden">
+              <div>
+                <div class="flex items-center justify-between text-xs mb-1">
+                  <span class="text-eda-text font-medium flex items-center gap-1.5">
+                    SMT assembly (PCBA)
+                  </span>
+                  <span id="smtQuoteBadge" class="px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono">Not searched</span>
+                </div>
+                <div class="flex items-baseline justify-between mt-1">
+                  <div id="smtFeeDisplay" class="text-sm font-semibold text-eda-text">Not searched</div>
+                  <div id="smtSideTag" class="text-[11px] text-eda-muted font-mono">Top Side · 68 parts</div>
+                </div>
+                <div id="pcbaBlockerMsg" class="hidden mt-1.5 p-1.5 rounded bg-red-950/60 border border-red-800/60 text-[11px] text-red-300 leading-snug">
+                  ⛔ Cannot place PCBA order: Missing placement file / 22 unmatched BOM parts.
+                </div>
+              </div>
+              <div class="mt-2 pt-2 border-t border-eda-border/70 flex items-center justify-between gap-2">
+                <span id="pcbaLeadHint" class="text-[11px] text-eda-muted">PCB + Parts + SMT</span>
+                <button id="btnOrderPcba" onclick="openDirectOrderDrawer('pcba')" class="px-3 py-1 rounded bg-eda-accent hover:bg-eda-accentHover text-white text-xs font-semibold shadow-sm transition flex items-center gap-1.5 disabled:opacity-40 disabled:bg-slate-700 disabled:cursor-not-allowed">
+                  <span>Order PCBA (SMT)</span>
+                  <span id="btnPcbaPrice" class="font-mono text-[11px]">(Unquoted)</span>
+                </button>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- INLINE EXPANDABLE DIRECT ORDER CHECKOUT DRAWER (Inside FAB Tab) -->
+          <div id="directOrderDrawer" class="hidden mt-3 pt-3 border-t border-eda-borderLight bg-[#14201c] rounded-lg p-3.5 transition-all">
+            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-eda-border">
+              <div class="flex items-center gap-3">
+                <span class="text-sm font-semibold text-eda-text">Place Manufacturing Order</span>
+                <!-- Mode Switcher Pill -->
+                <div class="inline-flex rounded-md bg-eda-bg p-0.5 border border-eda-border">
+                  <button onclick="setOrderMode('pcb')" id="modeTabPcb" class="px-3 py-1 rounded text-xs font-medium transition disabled:opacity-40 disabled:cursor-not-allowed">
+                    Bare PCB Only
+                  </button>
+                  <button onclick="setOrderMode('pcba')" id="modeTabPcba" class="px-3 py-1 rounded text-xs font-medium transition disabled:opacity-40 disabled:cursor-not-allowed">
+                    PCBA (PCB + Components + SMT)
+                  </button>
+                </div>
+              </div>
+              <button onclick="closeDirectOrderDrawer()" class="text-xs text-eda-muted hover:text-white px-2 py-1 rounded hover:bg-eda-elevated">
+                ✕ Close Panel
+              </button>
+            </div>
+
+            <!-- Non-Blocking Unquoted / Stale Notice Banner inside Drawer -->
+            <div id="drawerUnquotedBanner" class="mb-3 p-2.5 rounded-lg bg-sky-950/60 border border-sky-700/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2 text-sky-200">
+                <span>ℹ️</span>
+                <span id="drawerUnquotedBannerText">Prices have not been queried yet — you can submit an unquoted order now or fetch live pricing first.</span>
+              </div>
+              <button onclick="queryHuaqiuPrices()" class="px-2.5 py-1 rounded bg-sky-600/30 hover:bg-sky-600/50 border border-sky-500/50 text-sky-100 text-[11px] font-medium transition">
+                Query Huaqiu prices now
+              </button>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <!-- Left Configuration Columns (8 cols) -->
+              <div class="lg:col-span-8 space-y-3">
+                <!-- PCB Fabrication Specs -->
+                <div class="bg-eda-card/70 border border-eda-border rounded-lg p-3">
+                  <div class="text-xs font-semibold text-eda-text mb-2.5 flex items-center justify-between">
+                    <span>1. PCB Fabrication Specifications (Auto-detected from Gerber)</span>
+                    <span class="font-mono text-[11px] text-eda-muted">100.0 × 80.0 mm · FR-4 TG150</span>
+                  </div>
+                  <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Layers</label>
+                      <select id="specLayers" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="2">2 Layers (Detected)</option>
+                        <option value="4">4 Layers</option>
+                        <option value="6">6 Layers</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Thickness</label>
+                      <select id="specThickness" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="1.6">1.6 mm (Standard)</option>
+                        <option value="1.2">1.2 mm</option>
+                        <option value="1.0">1.0 mm</option>
+                        <option value="0.8">0.8 mm</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Solder Mask</label>
+                      <select id="specColor" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="Green">Green (Standard)</option>
+                        <option value="Matte Black">Matte Black</option>
+                        <option value="Blue">Blue</option>
+                        <option value="Red">Red</option>
+                        <option value="White">White</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Surface Finish</label>
+                      <select id="specFinish" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="HASL">HASL Lead-Free</option>
+                        <option value="ENIG">ENIG (Immersion Gold)</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- PCBA / SMT Specs (Visible when PCBA mode selected) -->
+                <div id="pcbaConfigSection" class="bg-eda-card/70 border border-eda-border rounded-lg p-3">
+                  <div class="text-xs font-semibold text-eda-text mb-2.5 flex items-center justify-between">
+                    <span>2. SMT Assembly & Component Sourcing</span>
+                    <span class="text-[11px] text-eda-emerald">AOI & X-Ray Inspection Included</span>
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Assembly Side</label>
+                      <select id="specSmtSide" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="Top Side">Top Side Only (68 parts)</option>
+                        <option value="Both Sides">Both Sides (Top + Bottom)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">PCB + PCBA Quantity</label>
+                      <div class="flex items-center bg-eda-bg border border-eda-border rounded overflow-hidden">
+                        <button onclick="adjustSets(-1)" class="px-2.5 py-1.5 hover:bg-eda-elevated text-eda-muted">−</button>
+                        <input id="drawerSetsInput" type="number" min="1" value="5" onchange="updateSetsFromInput(this.value)" class="w-full bg-transparent text-center font-mono text-eda-text focus:outline-none" />
+                        <button onclick="adjustSets(1)" class="px-2.5 py-1.5 hover:bg-eda-elevated text-eda-muted">+</button>
+                      </div>
+                    </div>
+                    <div>
+                      <label class="block text-[11px] text-eda-muted mb-1">Lead Time</label>
+                      <select id="specLeadTime" onchange="handleSpecChange()" class="w-full bg-eda-bg border border-eda-border rounded px-2 py-1.5 text-eda-text focus:border-eda-emerald focus:outline-none">
+                        <option value="standard">Standard (4-5 business days)</option>
+                        <option value="expedited">Expedited 48h (+$25.00)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <!-- BOM Readiness Alert inside Checkout Drawer -->
+                  <div id="drawerBomAlert" class="mt-2.5 p-2 rounded bg-amber-500/10 border border-amber-500/30 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div class="text-eda-amber flex items-center gap-1.5">
+                      <span>⚠</span>
+                      <span id="drawerBomAlertText">22 BOM lines are still unmatched/unconfirmed. Only matched parts will be assembled unless auto-matched.</span>
+                    </div>
+                    <button onclick="autoConfirmAndMatchAll()" class="px-2.5 py-1 rounded bg-eda-amber/20 hover:bg-eda-amber/30 text-amber-300 font-medium transition">
+                      Auto-confirm & Match All 24 Parts
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Right Order Summary & Submit Box (4 cols) -->
+              <div class="lg:col-span-4 bg-eda-card border border-eda-borderLight rounded-lg p-3 flex flex-col justify-between">
+                <div>
+                  <div class="text-xs font-semibold text-eda-text pb-2 mb-2 border-b border-eda-border flex items-center justify-between">
+                    <span>Order Cost Breakdown</span>
+                    <span id="summarySetsLabel" class="font-mono text-eda-emerald">5 Sets</span>
+                  </div>
+                  <div class="space-y-1.5 text-xs">
+                    <div class="flex justify-between text-eda-muted">
+                      <span>Bare PCB Fabrication</span>
+                      <span id="lineCostPcb" class="font-mono text-eda-dim">Not queried</span>
+                    </div>
+                    <div id="rowCostBom" class="flex justify-between text-eda-muted">
+                      <span>BOM Components (<span id="summaryMatchedCount">0/24</span>)</span>
+                      <span id="lineCostBom" class="font-mono text-eda-dim">Not queried</span>
+                    </div>
+                    <div id="rowCostSmt" class="flex justify-between text-eda-muted">
+                      <span>SMT Setup & Solder Joints</span>
+                      <span id="lineCostSmt" class="font-mono text-eda-dim">Not queried</span>
+                    </div>
+                    <div class="flex justify-between text-eda-muted">
+                      <span>Express Shipping (DHL/SF)</span>
+                      <span id="lineCostShipping" class="font-mono text-eda-dim">TBD</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="mt-3 pt-2.5 border-t border-eda-border">
+                  <div class="flex items-baseline justify-between mb-2.5">
+                    <span class="text-xs font-medium text-eda-text">Estimated Total</span>
+                    <span id="drawerGrandTotal" class="text-base font-bold font-mono text-amber-300">Unquoted Order</span>
+                  </div>
+                  <button onclick="submitDirectOrder()" id="submitOrderBtn" class="w-full py-2 px-3 rounded-md bg-eda-accent hover:bg-eda-accentHover text-white font-semibold text-xs shadow transition flex items-center justify-center gap-2">
+                    <span>✓</span>
+                    <span id="submitOrderBtnText">Submit PCBA (SMT) Order (Unquoted)</span>
+                  </button>
+                  <p class="text-[10px] text-eda-dim text-center mt-1.5">Gerber, BOM & CPL files auto-packaged from current revision</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- INLINE ORDER CONFIRMATION BANNER (Appears right inside FAB tab after placing order) -->
+          <div id="orderConfirmationBanner" class="hidden mt-3 p-3 rounded-lg bg-emerald-950/70 border border-eda-emerald/60 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <div class="w-8 h-8 rounded-full bg-eda-emerald/20 border border-eda-emerald text-eda-emerald flex items-center justify-center font-bold text-sm">✓</div>
+              <div>
+                <div class="text-xs font-semibold text-white flex items-center gap-2">
+                  <span id="confirmedOrderTitle">PCBA (SMT) Order Placed Successfully!</span>
+                  <span id="confirmedOrderId" class="px-2 py-0.5 rounded bg-eda-bg font-mono text-[11px] text-eda-emerald border border-eda-border">HQ-20261216-8842</span>
+                </div>
+                <p id="confirmedOrderDetails" class="text-[11px] text-eda-muted mt-0.5">
+                  5 sets · 2L Green HASL + SMT Assembly · Est. dispatch Dec 21, 2026. Files uploaded directly from FAB workspace.
+                </p>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="openOrderHistoryModal()" class="px-2.5 py-1 rounded bg-eda-card hover:bg-eda-elevated border border-eda-border text-xs text-eda-text">
+                View Order Details
+              </button>
+              <button onclick="document.getElementById('orderConfirmationBanner').classList.add('hidden')" class="text-xs text-eda-muted hover:text-white px-2 py-1">Dismiss</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. BOM / GERBER / PLACEMENT WORKSPACE -->
+        <div id="view-bom" class="flex-1 flex flex-col min-h-[260px] bg-eda-panel border border-eda-border rounded-lg overflow-hidden">
+          <!-- Reconcile & Revision Toolbar -->
+          <div class="px-3 py-2 border-b border-eda-border flex flex-wrap items-center justify-between gap-2 bg-eda-panel">
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <button onclick="showToast('Reconciled BOM with complex_hierarchy.kicad_sch (0 diffs)')" class="px-2.5 py-1 bg-eda-card hover:bg-eda-elevated border border-eda-border rounded text-eda-text transition">
+                Reconcile with design
+              </button>
+              <button onclick="showToast('Exported complex_hierarchy_BOM_Rev9.csv')" class="px-2.5 py-1 bg-eda-card hover:bg-eda-elevated border border-eda-border rounded text-eda-text transition">
+                Export CSV
+              </button>
+              <span class="text-eda-muted text-[11px]">Revision 9 · 12/16/2026, 7:35:22 PM</span>
+              <span id="pendingConfirmCounter" class="text-eda-amber text-[11px] font-medium">2 awaiting confirmation</span>
+            </div>
+          </div>
+
+          <!-- Filter Tabs & Search -->
+          <div class="px-3 py-2 border-b border-eda-border flex flex-wrap items-center justify-between gap-2 bg-eda-card/40">
+            <div class="flex items-center gap-1.5 text-xs">
+              <button onclick="setBomFilter('all')" id="filter-all" class="px-2.5 py-1 rounded bg-eda-elevated text-eda-text font-medium border border-eda-borderLight">
+                All parts <span id="count-all">24</span>
+              </button>
+              <button onclick="setBomFilter('selected')" id="filter-selected" class="px-2.5 py-1 rounded text-eda-muted hover:text-eda-text">
+                Selected <span id="count-selected">2</span>
+              </button>
+              <button onclick="setBomFilter('unmatched')" id="filter-unmatched" class="px-2.5 py-1 rounded text-eda-muted hover:text-eda-text">
+                Unmatched <span id="count-unmatched">22</span>
+              </button>
+              <button onclick="setBomFilter('dnp')" id="filter-dnp" class="px-2.5 py-1 rounded text-eda-muted hover:text-eda-text">
+                Not assembled 0
+              </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <input id="bomSearchInput" type="text" oninput="renderBomTable()" placeholder="Ref, model, footprint, descripti..." class="bg-eda-bg border border-eda-border rounded px-2.5 py-1 text-xs text-eda-text placeholder-eda-dim focus:outline-none focus:border-eda-emerald w-48 sm:w-60" />
+              <button onclick="showToast('Add custom part modal opened')" class="px-2.5 py-1 bg-eda-card hover:bg-eda-elevated border border-eda-border rounded text-xs text-eda-text">
+                Add part
+              </button>
+            </div>
+          </div>
+
+          <!-- BOM Data Table -->
+          <div class="flex-1 overflow-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-eda-card/80 text-eda-muted sticky top-0 z-10 border-b border-eda-border">
+                <tr>
+                  <th class="py-2 px-3 font-medium w-28">Ref</th>
+                  <th class="py-2 px-3 font-medium">Required material</th>
+                  <th class="py-2 px-3 font-medium">Matched part</th>
+                  <th class="py-2 px-3 font-medium w-28">Qty</th>
+                  <th class="py-2 px-3 font-medium w-28">Stock / unit price</th>
+                  <th class="py-2 px-3 font-medium w-36">Selection result</th>
+                </tr>
+              </thead>
+              <tbody id="bomTableBody" class="divide-y divide-eda-border/60">
+                <!-- Populated dynamically via JS -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Alternative Sub-tab Views: Gerber & Placement File -->
+        <div id="view-gerber" class="hidden flex-1 bg-eda-panel border border-eda-border rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-eda-text">Generated Gerber RS-274X & Excellon Drill Package</h3>
+              <p class="text-xs text-eda-muted">Automatically synced from complex_hierarchy.kicad_pcb · Ready for direct Bare PCB or PCBA order</p>
+            </div>
+            <button onclick="openDirectOrderDrawer('pcb')" class="px-3 py-1.5 rounded bg-eda-accent hover:bg-eda-accentHover text-white text-xs font-medium">
+              Order Bare PCB with these Gerbers
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs font-mono">
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-F_Cu.gtl</span><span class="text-eda-emerald">✓ Top Copper</span></div>
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-B_Cu.gbl</span><span class="text-eda-emerald">✓ Bottom Copper</span></div>
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-F_Mask.gts</span><span class="text-eda-emerald">✓ Top Mask</span></div>
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-B_Mask.gbs</span><span class="text-eda-emerald">✓ Bottom Mask</span></div>
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-Edge_Cuts.gm1</span><span class="text-eda-emerald">✓ Outline 100×80mm</span></div>
+            <div class="p-2.5 rounded bg-eda-card border border-eda-border flex justify-between"><span>complex_hierarchy-PTH.drl</span><span class="text-eda-emerald">✓ NC Drill (142 holes)</span></div>
+          </div>
+        </div>
+
+        <div id="view-placement" class="hidden flex-1 bg-eda-panel border border-eda-border rounded-lg p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-eda-text">Component Placement File (CPL / Pick & Place)</h3>
+              <p class="text-xs text-eda-muted">68 footprints · Top side: 68 components · Bottom side: 0 components</p>
+            </div>
+            <button onclick="openDirectOrderDrawer('pcba')" class="px-3 py-1.5 rounded bg-eda-accent hover:bg-eda-accentHover text-white text-xs font-medium">
+              Order PCBA (SMT) with this CPL
+            </button>
+          </div>
+          <div class="overflow-x-auto border border-eda-border rounded">
+            <table class="w-full text-left text-xs font-mono">
+              <thead class="bg-eda-card text-eda-muted border-b border-eda-border">
+                <tr>
+                  <th class="p-2">Designator</th><th class="p-2">Val</th><th class="p-2">Package</th><th class="p-2">Mid X (mm)</th><th class="p-2">Mid Y (mm)</th><th class="p-2">Rot</th><th class="p-2">Layer</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-eda-border/60 text-eda-text">
+                <tr><td class="p-2">C7</td><td class="p-2">4.7nF</td><td class="p-2">C_Disc_D5.0mm</td><td class="p-2">142.50</td><td class="p-2">-88.20</td><td class="p-2">90</td><td class="p-2 text-eda-emerald">top</td></tr>
+                <tr><td class="p-2">C6</td><td class="p-2">15nF</td><td class="p-2">C_Disc_D5.0mm</td><td class="p-2">148.10</td><td class="p-2">-88.20</td><td class="p-2">90</td><td class="p-2 text-eda-emerald">top</td></tr>
+                <tr><td class="p-2">Q5</td><td class="p-2">MPSA92</td><td class="p-2">TO-92_Inline</td><td class="p-2">164.00</td><td class="p-2">-102.45</td><td class="p-2">180</td><td class="p-2 text-eda-emerald">top</td></tr>
+                <tr><td class="p-2">P5</td><td class="p-2">CONN_2</td><td class="p-2">Altech_AK300_2</td><td class="p-2">112.00</td><td class="p-2">-74.00</td><td class="p-2">0</td><td class="p-2 text-eda-emerald">top</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 5. Bottom Collapsible 2D PCB Layout Preview (Matching Screenshot) -->
+        <div id="bottomPcbPreview" class="h-44 bg-eda-panel border border-eda-border rounded-lg relative overflow-hidden shrink-0 flex flex-col">
+          <div class="absolute top-2 left-2 z-10">
+            <button onclick="toggleLayerMenu()" class="px-2.5 py-1 rounded bg-eda-bg/90 hover:bg-eda-bg border border-eda-border text-xs text-eda-text flex items-center gap-1.5 shadow">
+              <span>›</span> Layer
+            </button>
+            <div id="layerPopover" class="hidden mt-1 p-2 rounded bg-eda-panel/95 border border-eda-border text-[11px] space-y-1 shadow-xl w-40">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="accent-emerald-500"> F.Cu (Red)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="accent-emerald-500"> B.Cu (Blue)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="accent-emerald-500"> F.SilkS (Text)</label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked class="accent-emerald-500"> Edge.Cuts</label>
+            </div>
+          </div>
+
+          <div class="flex-1 pcb-grid-bg flex items-center justify-center p-3">
+            <!-- Crisp Vector PCB Layout Drawing matching screenshot's board preview -->
+            <svg viewBox="0 0 360 150" class="h-full max-w-full drop-shadow">
+              <rect x="30" y="12" width="300" height="126" fill="#e6e8ee" stroke="#d97706" stroke-width="2" />
+              <!-- Ground / Power copper pours & traces -->
+              <g stroke="#2563eb" stroke-width="1.2" fill="none" opacity="0.8">
+                <path d="M45 30 H120 L135 45 H220 L240 25 H310" />
+                <path d="M45 55 H95 L110 70 H190 L210 90 H315" />
+                <path d="M50 115 H145 L165 95 H260 L280 115 H310" />
+                <path d="M80 20 V130 M160 20 V130 M245 20 V130" stroke-dasharray="3,2" />
+              </g>
+              <g stroke="#dc2626" stroke-width="1.4" fill="none" opacity="0.85">
+                <path d="M40 40 H150 L170 60 H290" />
+                <path d="M60 85 H130 L150 65 H235 L255 85 H315" />
+                <path d="M90 105 H200 L220 120 H300" />
+                <circle cx="150" cy="60" r="3" fill="#dc2626" />
+                <circle cx="235" cy="65" r="3" fill="#dc2626" />
+                <circle cx="165" cy="95" r="3" fill="#2563eb" />
+              </g>
+              <!-- Component Silkscreen & Pads -->
+              <g fill="#1e293b" stroke="#ca8a04" stroke-width="1">
+                <rect x="65" y="34" width="18" height="10" rx="1" />
+                <rect x="115" y="64" width="22" height="12" rx="1" />
+                <rect x="185" y="48" width="26" height="16" rx="1" />
+                <rect x="255" y="76" width="18" height="10" rx="1" />
+                <rect x="275" y="28" width="24" height="14" rx="1" />
+              </g>
+              <text x="242" y="24" fill="#dc2626" font-size="7" font-family="monospace">Complex Hierarchy</text>
+              <text x="268" y="32" fill="#dc2626" font-size="6" font-family="monospace">Demo</text>
+            </svg>
+          </div>
+
+          <div class="absolute bottom-2 left-2">
+            <button onclick="showToast('Selection filter: Components, Tracks, Vias, Zones')" class="px-2 py-0.5 rounded bg-eda-bg/90 border border-eda-border text-[11px] text-eda-text flex items-center gap-1">
+              <span>▸</span> 选择过滤器
+            </button>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- Right Vertical Tool Sidebar (Matching screenshot's right edge) -->
+    <aside class="w-12 bg-eda-panel border-l border-eda-border flex flex-col items-center py-2 gap-3 text-[10px] text-eda-muted shrink-0">
+      <div class="text-[9px] text-eda-dim pb-1 border-b border-eda-border w-full text-center">Design</div>
+      <button onclick="showToast('Opening Schematic Editor')" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full">
+        <span class="text-sm">⏚</span>
+        <span>Sch</span>
+      </button>
+      <button onclick="showToast('Opening PCB Layout Editor')" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full">
+        <span class="text-sm">⊞</span>
+        <span>PCB</span>
+      </button>
+      <button onclick="showToast('Opening 3D Viewer')" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full">
+        <span class="text-sm">🧊</span>
+        <span>3D</span>
+      </button>
+      <button onclick="showToast('Opening Mech View')" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full">
+        <span class="text-sm">⚙</span>
+        <span>Mech</span>
+      </button>
+      <button onclick="showToast('Opening DFM Review')" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full">
+        <span class="text-sm">✓</span>
+        <span>Review</span>
+      </button>
+      <!-- Active Fab Button -->
+      <button class="flex flex-col items-center gap-1 text-eda-emerald bg-eda-elevated border-l-2 border-eda-emerald py-1.5 w-full font-medium">
+        <span class="text-sm">🏭</span>
+        <span>Fab</span>
+      </button>
+      <button onclick="openOrderHistoryModal()" class="flex flex-col items-center gap-1 hover:text-eda-text py-1 w-full relative">
+        <span class="text-sm">📋</span>
+        <span>Orders</span>
+        <span id="sidebarOrdersDot" class="hidden w-2 h-2 rounded-full bg-eda-emerald absolute top-1 right-2.5"></span>
+      </button>
+    </aside>
+
+  </div>
+
+  <!-- Quick Part Match Modal (When clicking "Search" on unmatched BOM rows) -->
+  <div id="partSearchModal" class="hidden fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+    <div class="bg-eda-panel border border-eda-borderLight rounded-xl max-w-lg w-full p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-eda-border pb-2.5">
+        <div>
+          <h4 class="text-sm font-semibold text-eda-text">Match Huaqiu Mall Component</h4>
+          <p id="modalPartSubtitle" class="text-xs text-eda-muted">Select an in-stock MPN for CONN_2</p>
+        </div>
+        <button onclick="closePartModal()" class="text-eda-muted hover:text-white text-sm px-2">✕</button>
+      </div>
+      <div id="modalPartOptions" class="space-y-2 text-xs">
+        <!-- Populated dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Order History Modal (Optional view when user clicks Orders or View Order Details) -->
+  <div id="orderHistoryModal" class="hidden fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+    <div class="bg-eda-panel border border-eda-borderLight rounded-xl max-w-xl w-full p-4 shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-eda-border pb-2.5">
+        <h4 class="text-sm font-semibold text-eda-text">Submitted FAB Orders (Current Session)</h4>
+        <button onclick="closeOrderHistoryModal()" class="text-eda-muted hover:text-white text-sm px-2">✕</button>
+      </div>
+      <div id="orderHistoryList" class="space-y-2 max-h-80 overflow-y-auto text-xs">
+        <p class="text-eda-muted py-6 text-center">No orders placed yet. Use the Direct FAB Checkout in the Manufacture tab to place a Bare PCB or PCBA order.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 right-16 z-50 bg-eda-elevated border border-eda-emerald/60 text-eda-text px-3.5 py-2 rounded-lg shadow-xl text-xs flex items-center gap-2">
+    <span class="text-eda-emerald">●</span>
+    <span id="toastMessage">Action completed</span>
+  </div>
+
+  <script>
+    // Initial BOM State matching the screenshot + realistic items
+    let bomParts = [
+      {
+        id: 'c7_c4',
+        refs: 'C7, C4',
+        model: '4.7nF',
+        mpn: 'B32529C472J189',
+        mfr: 'TDK',
+        footprint: 'Capacitor_THT:C_Disc_D5.0m...',
+        desc: 'Film Capacitors, 4.7 nF, 5 %',
+        matchedMpn: 'B32529C472J189',
+        huaqiuPn: 'C184920',
+        perAssembly: 2,
+        unitPrice: 0.14,
+        stock: '14,200 in stock',
+        status: 'pending_confirm' // 'confirmed' | 'pending_confirm' | 'unmatched'
+      },
+      {
+        id: 'c6_c3',
+        refs: 'C6, C3',
+        model: '15nF',
+        mpn: 'SMR5153K100J01L4BULK',
+        mfr: 'Kemet',
+        footprint: 'Capacitor_THT:C_Disc_D5.0m...',
+        desc: 'Film Capacitors, 15 nF, 10 %',
+        matchedMpn: 'SMR5153K100J01L4BULK',
+        huaqiuPn: 'G53791204',
+        perAssembly: 2,
+        unitPrice: 0.22,
+        stock: '8,450 in stock',
+        status: 'pending_confirm'
+      },
+      {
+        id: 'p5_p2',
+        refs: 'P5, P2, P3, P4',
+        model: 'CONN_2',
+        mpn: '—',
+        mfr: '—',
+        footprint: 'TerminalBlock_Altech:Altech_A...',
+        desc: 'CONN_2 Screw Terminal 5.08mm',
+        matchedMpn: '',
+        huaqiuPn: '',
+        perAssembly: 6,
+        unitPrice: 0.18,
+        stock: '32,000 in stock',
+        status: 'unmatched',
+        candidate: { mpn: 'WJ500V-5.08-2P', huaqiuPn: 'C84621', mfr: 'Ningbo Kangnex', desc: '5.08mm 2P Pluggable Terminal Block', unitPrice: 0.18 }
+      },
+      {
+        id: 'q5_q3',
+        refs: 'Q5, Q3, Q7, Q8',
+        model: 'MPSA92',
+        mpn: '—',
+        mfr: '—',
+        footprint: 'Package_TO_SOT_THT:TO-92_...',
+        desc: 'High Voltage PNP Transistor 300V',
+        matchedMpn: '',
+        huaqiuPn: '',
+        perAssembly: 4,
+        unitPrice: 0.09,
+        stock: '54,100 in stock',
+        status: 'unmatched',
+        candidate: { mpn: 'MPSA92RLRAG', huaqiuPn: 'C112945', mfr: 'onsemi', desc: 'PNP 300V 500mA TO-92 Transistor', unitPrice: 0.09 }
+      },
+      {
+        id: 'r1_r10',
+        refs: 'R1..R10 (10 refs)',
+        model: '10kΩ 1%',
+        mpn: 'RC0603FR-0710KL',
+        mfr: 'YAGEO',
+        footprint: 'Resistor_SMD:R_0603_1608Metric',
+        desc: 'Thick Film Resistor 10kOhm 1% 0603',
+        matchedMpn: '',
+        huaqiuPn: '',
+        perAssembly: 10,
+        unitPrice: 0.004,
+        stock: '920,000 in stock',
+        status: 'unmatched',
+        candidate: { mpn: 'RC0603FR-0710KL', huaqiuPn: 'C25804', mfr: 'YAGEO', desc: '10kΩ ±1% 1/10W 0603 Chip Resistor', unitPrice: 0.004 }
+      },
+      {
+        id: 'u1_u2',
+        refs: 'U1, U2',
+        model: 'NE5532DR',
+        mpn: 'NE5532DR',
+        mfr: 'Texas Instruments',
+        footprint: 'Package_SO:SOIC-8_3.9x4.9mm',
+        desc: 'Dual Low-Noise Operational Amplifier',
+        matchedMpn: '',
+        huaqiuPn: '',
+        perAssembly: 2,
+        unitPrice: 0.42,
+        stock: '19,300 in stock',
+        status: 'unmatched',
+        candidate: { mpn: 'NE5532DR', huaqiuPn: 'C7426', mfr: 'Texas Instruments', desc: 'Dual Low-Noise Op-Amp SOIC-8', unitPrice: 0.42 }
+      }
+    ];
+
+    let appState = {
+      sets: 5,
+      orderMode: 'pcba', // 'pcb' | 'pcba'
+      bomFilter: 'all',
+      quoteState: 'unquoted', // 'unquoted' | 'fresh' | 'stale'
+      lastQueriedTime: null,
+      pcbEligible: true,
+      pcbBlockerReason: '',
+      pcbaEligible: true,
+      pcbaBlockerReason: '',
+      orders: []
+    };
+
+    // Initialize UI on load in strict "Not queried" state (zero auto-triggering)
+    window.addEventListener('DOMContentLoaded', () => {
+      renderBomTable();
+      syncAllViews();
+    });
+
+    // Scenario switcher to demonstrate Ready (Unquoted), PCBA Blocked, and Both Blocked
+    function applyScenario(scenarioKey) {
+      ['ready_unquoted', 'pcba_blocked', 'both_blocked'].forEach(k => {
+        const btn = document.getElementById(`scen-${k}`);
+        if (k === scenarioKey) {
+          btn.className = 'px-2.5 py-1 rounded bg-eda-accent text-white font-medium transition';
+        } else {
+          btn.className = 'px-2.5 py-1 rounded bg-eda-card hover:bg-eda-elevated border border-eda-border text-eda-muted hover:text-eda-text transition';
+        }
+      });
+
+      if (scenarioKey === 'ready_unquoted') {
+        document.getElementById('boardSelect').value = 'complex_hierarchy.kicad_pcb';
+        appState.pcbEligible = true;
+        appState.pcbBlockerReason = '';
+        appState.pcbaEligible = true;
+        appState.pcbaBlockerReason = '';
+        appState.quoteState = 'unquoted';
+        showToast('Scenario A: Ready (Unquoted) — Order PCB or PCBA immediately without querying');
+      } else if (scenarioKey === 'pcba_blocked') {
+        document.getElementById('boardSelect').value = 'complex_hierarchy.kicad_pcb';
+        appState.pcbEligible = true;
+        appState.pcbBlockerReason = '';
+        appState.pcbaEligible = false;
+        appState.pcbaBlockerReason = 'Cannot place PCBA order: Missing placement file (CPL) / 22 unmatched BOM parts.';
+        if (appState.orderMode === 'pcba') {
+          appState.orderMode = 'pcb';
+        }
+        showToast('Scenario B: PCBA Blocked — Bare PCB remains orderable');
+      } else if (scenarioKey === 'both_blocked') {
+        document.getElementById('boardSelect').value = 'none';
+        appState.pcbEligible = false;
+        appState.pcbBlockerReason = 'Cannot place PCB order: No valid .kicad_pcb or Gerber files found.';
+        appState.pcbaEligible = false;
+        appState.pcbaBlockerReason = 'Cannot place PCBA order: Valid board/Gerber & placement files required.';
+        closeDirectOrderDrawer();
+        showToast('Scenario C: Both Blocked — Select a valid board file to unlock ordering');
+      }
+
+      renderBomTable();
+      syncAllViews();
+    }
+
+    function handleBoardFileChange(val) {
+      if (val === 'none') {
+        applyScenario('both_blocked');
+      } else {
+        applyScenario('ready_unquoted');
+      }
+    }
+
+    function handleDesignParamChange(paramName) {
+      markQuoteStaleIfNeeded(`${paramName} changed`);
+      syncAllViews();
+    }
+
+    function handleSpecChange() {
+      markQuoteStaleIfNeeded('Board/SMT specs changed');
+      syncAllViews();
+    }
+
+    // Never auto-query prices when parameters change; mark existing quotes as stale instead
+    function markQuoteStaleIfNeeded(reason) {
+      if (appState.quoteState === 'fresh') {
+        appState.quoteState = 'stale';
+        showToast(`${reason} — Click "Query Huaqiu prices" to refresh quote`);
+      }
+    }
+
+    function adjustSets(delta) {
+      const next = Math.max(1, appState.sets + delta);
+      updateSetsFromInput(next);
+    }
+
+    function updateSetsFromInput(val) {
+      const parsed = parseInt(val, 10);
+      appState.sets = isNaN(parsed) || parsed < 1 ? 1 : parsed;
+      document.getElementById('setsInput').value = appState.sets;
+      document.getElementById('drawerSetsInput').value = appState.sets;
+      markQuoteStaleIfNeeded('Assemblies quantity updated');
+      renderBomTable();
+      syncAllViews();
+    }
+
+    function computeQuotedNumbers() {
+      const sets = appState.sets;
+      const layers = parseInt(document.getElementById('specLayers').value, 10);
+      const color = document.getElementById('specColor').value;
+      const finish = document.getElementById('specFinish').value;
+      const smtSide = document.getElementById('specSmtSide').value;
+      const leadTime = document.getElementById('specLeadTime').value;
+
+      let basePcb = 8.00 + (sets * 1.30);
+      if (layers === 4) basePcb *= 2.1;
+      if (layers === 6) basePcb *= 3.4;
+      if (color !== 'Green') basePcb += 4.00;
+      if (finish === 'ENIG') basePcb += 12.00;
+
+      let bomUnitSum = 0;
+      let matchedGroups = 0;
+      bomParts.forEach(p => {
+        if (p.status === 'confirmed' || p.status === 'pending_confirm') {
+          bomUnitSum += p.perAssembly * p.unitPrice;
+          matchedGroups++;
+        }
+      });
+      const isAllMatched = matchedGroups === bomParts.length;
+      const totalBomCost = bomUnitSum * sets + 14.80;
+
+      let smtCost = 18.00 + (sets * 2.80);
+      if (smtSide === 'Both Sides') smtCost += 15.00;
+
+      const shippingCost = 12.00 + (leadTime === 'expedited' ? 25.00 : 0);
+
+      return {
+        sets,
+        layers,
+        color,
+        smtSide,
+        basePcb,
+        totalBomCost,
+        smtCost,
+        shippingCost,
+        isAllMatched,
+        pcbaCardTotal: basePcb + totalBomCost + smtCost
+      };
+    }
+
+    function syncAllViews() {
+      const q = computeQuotedNumbers();
+      const isQuoted = appState.quoteState === 'fresh';
+      const isStale = appState.quoteState === 'stale';
+      const hasAnyPrice = isQuoted || isStale;
+
+      // 1. Top Quote Status Header Badge
+      const quoteStatusBadge = document.getElementById('quoteStatusBadge');
+      if (appState.quoteState === 'unquoted') {
+        quoteStatusBadge.className = 'text-eda-muted flex items-center gap-1.5 font-mono';
+        quoteStatusBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span><span>Quote status: Not queried (Manual trigger)</span>`;
+      } else if (isStale) {
+        quoteStatusBadge.className = 'text-eda-amber flex items-center gap-1.5 font-mono';
+        quoteStatusBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span><span>Quote stale (Params changed) · Click Query Huaqiu prices</span>`;
+      } else {
+        quoteStatusBadge.className = 'text-eda-emerald flex items-center gap-1.5 font-mono';
+        quoteStatusBadge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span><span>Queried at ${appState.lastQueriedTime} · Live Huaqiu pricing</span>`;
+      }
+
+      // 2. Card 1: BOM Purchase
+      const bomBadge = document.getElementById('bomQuoteBadge');
+      if (appState.quoteState === 'unquoted') {
+        bomBadge.className = 'px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono';
+        bomBadge.textContent = 'Not queried';
+        document.getElementById('bomTotalDisplay').textContent = 'No quoted items yet';
+        document.getElementById('bomLinesSummary').textContent = q.isAllMatched ? '24/24 matched · 0 priced' : '2/24 matched · 0 priced';
+        document.getElementById('bomSubHint').textContent = 'Click "Query Huaqiu prices" to fetch';
+      } else if (isStale) {
+        bomBadge.className = 'px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono';
+        bomBadge.textContent = 'Stale quote';
+        document.getElementById('bomTotalDisplay').textContent = `$${q.totalBomCost.toFixed(2)} (est.)`;
+        document.getElementById('bomLinesSummary').textContent = q.isAllMatched ? '24/24 lines · Re-query needed' : '2/24 lines · Re-query needed';
+        document.getElementById('bomSubHint').textContent = 'Quantity/specs changed';
+      } else {
+        bomBadge.className = 'px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono';
+        bomBadge.textContent = 'Quoted';
+        document.getElementById('bomTotalDisplay').textContent = `$${q.totalBomCost.toFixed(2)}`;
+        document.getElementById('bomLinesSummary').textContent = q.isAllMatched ? '24/24 lines priced' : '2/24 lines priced';
+        document.getElementById('bomSubHint').textContent = 'Huaqiu Mall Live Stock';
+      }
+
+      // 3. Card 2: Bare PCB
+      const pcbBadge = document.getElementById('pcbQuoteBadge');
+      const btnOrderPcb = document.getElementById('btnOrderPcb');
+      const pcbBlocker = document.getElementById('pcbBlockerMsg');
+      document.getElementById('pcbSpecSummary').textContent = `${q.layers}L · 100×80mm · ${q.color}`;
+
+      if (!appState.pcbEligible) {
+        pcbBadge.className = 'px-1.5 py-0.2 rounded bg-red-500/20 text-red-300 text-[10px] font-mono';
+        pcbBadge.textContent = 'Ineligible';
+        document.getElementById('pcbTotalDisplay').textContent = 'Cannot place order';
+        pcbBlocker.textContent = `⛔ ${appState.pcbBlockerReason}`;
+        pcbBlocker.classList.remove('hidden');
+        btnOrderPcb.disabled = true;
+        document.getElementById('btnPcbPrice').textContent = '(Blocked)';
+        document.getElementById('pcbLeadHint').textContent = 'Fix board/Gerber file';
+      } else {
+        pcbBlocker.classList.add('hidden');
+        btnOrderPcb.disabled = false;
+        if (appState.quoteState === 'unquoted') {
+          pcbBadge.className = 'px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono';
+          pcbBadge.textContent = 'Not searched';
+          document.getElementById('pcbTotalDisplay').textContent = 'Not searched';
+          document.getElementById('btnPcbPrice').textContent = '(Unquoted)';
+          document.getElementById('pcbLeadHint').textContent = 'Orderable without quote';
+        } else if (isStale) {
+          pcbBadge.className = 'px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono';
+          pcbBadge.textContent = 'Stale';
+          document.getElementById('pcbTotalDisplay').textContent = `$${q.basePcb.toFixed(2)} (prev)`;
+          document.getElementById('btnPcbPrice').textContent = '(Stale)';
+          document.getElementById('pcbLeadHint').textContent = 'Re-query or order directly';
+        } else {
+          pcbBadge.className = 'px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono';
+          pcbBadge.textContent = 'Quoted';
+          document.getElementById('pcbTotalDisplay').textContent = `$${q.basePcb.toFixed(2)}`;
+          document.getElementById('btnPcbPrice').textContent = `$${q.basePcb.toFixed(2)}`;
+          document.getElementById('pcbLeadHint').textContent = 'Est. 3-4 business days';
+        }
+      }
+
+      // 4. Card 3: SMT Assembly (PCBA)
+      const smtBadge = document.getElementById('smtQuoteBadge');
+      const btnOrderPcba = document.getElementById('btnOrderPcba');
+      const pcbaBlocker = document.getElementById('pcbaBlockerMsg');
+      document.getElementById('smtSideTag').textContent = `${q.smtSide} · 68 parts`;
+
+      if (!appState.pcbaEligible) {
+        smtBadge.className = 'px-1.5 py-0.2 rounded bg-red-500/20 text-red-300 text-[10px] font-mono';
+        smtBadge.textContent = 'Ineligible';
+        document.getElementById('smtFeeDisplay').textContent = 'Cannot place order';
+        pcbaBlocker.textContent = `⛔ ${appState.pcbaBlockerReason}`;
+        pcbaBlocker.classList.remove('hidden');
+        btnOrderPcba.disabled = true;
+        document.getElementById('btnPcbaPrice').textContent = '(Blocked)';
+        document.getElementById('pcbaLeadHint').textContent = 'PCBA prerequisites missing';
+      } else {
+        pcbaBlocker.classList.add('hidden');
+        btnOrderPcba.disabled = false;
+        if (appState.quoteState === 'unquoted') {
+          smtBadge.className = 'px-1.5 py-0.2 rounded bg-slate-700/60 text-slate-300 text-[10px] font-mono';
+          smtBadge.textContent = 'Not searched';
+          document.getElementById('smtFeeDisplay').textContent = 'Not searched';
+          document.getElementById('btnPcbaPrice').textContent = '(Unquoted)';
+          document.getElementById('pcbaLeadHint').textContent = 'Orderable without quote';
+        } else if (isStale) {
+          smtBadge.className = 'px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 text-[10px] font-mono';
+          smtBadge.textContent = 'Stale';
+          document.getElementById('smtFeeDisplay').textContent = `$${q.pcbaCardTotal.toFixed(2)} (prev)`;
+          document.getElementById('btnPcbaPrice').textContent = '(Stale)';
+          document.getElementById('pcbaLeadHint').textContent = 'Re-query or order directly';
+        } else {
+          smtBadge.className = 'px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-mono';
+          smtBadge.textContent = 'Quoted';
+          document.getElementById('smtFeeDisplay').textContent = `$${q.pcbaCardTotal.toFixed(2)} turnkey`;
+          document.getElementById('btnPcbaPrice').textContent = `$${q.pcbaCardTotal.toFixed(2)}`;
+          document.getElementById('pcbaLeadHint').textContent = 'PCB + Parts + SMT';
+        }
+      }
+
+      // 5. Sync Inline Checkout Drawer Breakdown
+      const isPcba = appState.orderMode === 'pcba';
+      document.getElementById('modeTabPcb').disabled = !appState.pcbEligible;
+      document.getElementById('modeTabPcba').disabled = !appState.pcbaEligible;
+      document.getElementById('pcbaConfigSection').classList.toggle('hidden', !isPcba);
+      document.getElementById('rowCostBom').classList.toggle('hidden', !isPcba);
+      document.getElementById('rowCostSmt').classList.toggle('hidden', !isPcba);
+      document.getElementById('summarySetsLabel').textContent = `${q.sets} ${q.sets === 1 ? 'Set' : 'Sets'}`;
+
+      const drawerBanner = document.getElementById('drawerUnquotedBanner');
+      if (isQuoted) {
+        drawerBanner.classList.add('hidden');
+        const activeTotal = isPcba
+          ? (q.basePcb + q.totalBomCost + q.smtCost + q.shippingCost)
+          : (q.basePcb + q.shippingCost);
+
+        document.getElementById('lineCostPcb').className = 'font-mono text-eda-text';
+        document.getElementById('lineCostPcb').textContent = `$${q.basePcb.toFixed(2)}`;
+        document.getElementById('summaryMatchedCount').textContent = q.isAllMatched ? '24/24' : '2/24';
+        document.getElementById('lineCostBom').className = 'font-mono text-eda-text';
+        document.getElementById('lineCostBom').textContent = `$${q.totalBomCost.toFixed(2)}`;
+        document.getElementById('lineCostSmt').className = 'font-mono text-eda-text';
+        document.getElementById('lineCostSmt').textContent = `$${q.smtCost.toFixed(2)}`;
+        document.getElementById('lineCostShipping').className = 'font-mono text-eda-text';
+        document.getElementById('lineCostShipping').textContent = `$${q.shippingCost.toFixed(2)}`;
+        document.getElementById('drawerGrandTotal').className = 'text-lg font-bold font-mono text-eda-emerald';
+        document.getElementById('drawerGrandTotal').textContent = `$${activeTotal.toFixed(2)}`;
+        document.getElementById('submitOrderBtnText').textContent = isPcba
+          ? `Submit PCBA (SMT) Order · $${activeTotal.toFixed(2)}`
+          : `Submit Bare PCB Order · $${activeTotal.toFixed(2)}`;
+      } else {
+        drawerBanner.classList.remove('hidden');
+        document.getElementById('drawerUnquotedBannerText').textContent = isStale
+          ? 'Quote is stale after recent edits — submit now as unquoted/pending review, or click "Query Huaqiu prices now".'
+          : 'Prices have not been queried yet — you can submit an unquoted order now or fetch live pricing first.';
+
+        document.getElementById('lineCostPcb').className = 'font-mono text-eda-dim';
+        document.getElementById('lineCostPcb').textContent = 'Not queried';
+        document.getElementById('summaryMatchedCount').textContent = q.isAllMatched ? '24/24' : '2/24';
+        document.getElementById('lineCostBom').className = 'font-mono text-eda-dim';
+        document.getElementById('lineCostBom').textContent = 'Not queried';
+        document.getElementById('lineCostSmt').className = 'font-mono text-eda-dim';
+        document.getElementById('lineCostSmt').textContent = 'Not queried';
+        document.getElementById('lineCostShipping').className = 'font-mono text-eda-dim';
+        document.getElementById('lineCostShipping').textContent = 'TBD';
+        document.getElementById('drawerGrandTotal').className = 'text-base font-bold font-mono text-amber-300';
+        document.getElementById('drawerGrandTotal').textContent = 'Unquoted Order';
+        document.getElementById('submitOrderBtnText').textContent = isPcba
+          ? 'Submit PCBA (SMT) Order (Unquoted)'
+          : 'Submit Bare PCB Order (Unquoted)';
+      }
+
+      const alertBox = document.getElementById('drawerBomAlert');
+      if (q.isAllMatched) {
+        alertBox.className = 'mt-2.5 p-2 rounded bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-[11px]';
+        alertBox.innerHTML = `<span class="text-eda-emerald">✓ All 24 BOM lines matched & confirmed in Huaqiu Mall stock. Ready for turnkey assembly.</span>`;
+      }
+    }
+
+    function openDirectOrderDrawer(mode) {
+      if (mode === 'pcb' && !appState.pcbEligible) return;
+      if (mode === 'pcba' && !appState.pcbaEligible) return;
+      const drawer = document.getElementById('directOrderDrawer');
+      drawer.classList.remove('hidden');
+      setOrderMode(mode);
+      drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeDirectOrderDrawer() {
+      document.getElementById('directOrderDrawer').classList.add('hidden');
+    }
+
+    function setOrderMode(mode) {
+      if (mode === 'pcb' && !appState.pcbEligible) return;
+      if (mode === 'pcba' && !appState.pcbaEligible) return;
+      appState.orderMode = mode;
+      const tabPcb = document.getElementById('modeTabPcb');
+      const tabPcba = document.getElementById('modeTabPcba');
+
+      if (mode === 'pcb') {
+        tabPcb.className = 'px-3 py-1 rounded text-xs font-semibold bg-eda-accent text-white transition disabled:opacity-40';
+        tabPcba.className = 'px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition disabled:opacity-40';
+      } else {
+        tabPcba.className = 'px-3 py-1 rounded text-xs font-semibold bg-eda-accent text-white transition disabled:opacity-40';
+        tabPcb.className = 'px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition disabled:opacity-40';
+      }
+      syncAllViews();
+    }
+
+    function submitDirectOrder() {
+      const isPcba = appState.orderMode === 'pcba';
+      const isQuoted = appState.quoteState === 'fresh';
+      const orderId = `HQ-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const total = isQuoted ? document.getElementById('drawerGrandTotal').textContent : 'Unquoted (Pending Review)';
+      const layers = document.getElementById('specLayers').value;
+      const color = document.getElementById('specColor').value;
+      const finish = document.getElementById('specFinish').value;
+
+      const orderRecord = {
+        id: orderId,
+        type: isPcba ? 'PCBA (SMT Turnkey)' : 'Bare PCB Fabrication',
+        sets: appState.sets,
+        specs: `${layers}L · 100×80mm · ${color} · ${finish}${isPcba ? ' + SMT Assembly' : ''}`,
+        total: total,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+
+      appState.orders.unshift(orderRecord);
+      updateOrderBadges();
+
+      closeDirectOrderDrawer();
+      const banner = document.getElementById('orderConfirmationBanner');
+      banner.classList.remove('hidden');
+      document.getElementById('confirmedOrderTitle').textContent = `${orderRecord.type} Order Placed Directly from FAB!`;
+      document.getElementById('confirmedOrderId').textContent = orderId;
+      document.getElementById('confirmedOrderDetails').textContent =
+        `${orderRecord.sets} sets · ${orderRecord.specs} · Pricing: ${orderRecord.total} · Production files synced.`;
+
+      showToast(`Order ${orderId} submitted directly inside FAB tab!`);
+    }
+
+    function updateOrderBadges() {
+      const count = appState.orders.length;
+      if (count > 0) {
+        const b1 = document.getElementById('topOrdersBadge');
+        const b2 = document.getElementById('tabOrdersCount');
+        const b3 = document.getElementById('sidebarOrdersDot');
+        b1.textContent = count;
+        b2.textContent = count;
+        b1.classList.remove('hidden');
+        b2.classList.remove('hidden');
+        b3.classList.remove('hidden');
+      }
+    }
+
+    // SOLE manual trigger for querying live Huaqiu prices
+    function queryHuaqiuPrices() {
+      const btn = document.getElementById('queryPricesBtn');
+      const spinner = document.getElementById('querySpinner');
+      const label = document.getElementById('queryBtnLabel');
+      spinner.classList.remove('hidden');
+      label.textContent = 'Querying Huaqiu...';
+      btn.disabled = true;
+
+      setTimeout(() => {
+        spinner.classList.add('hidden');
+        label.textContent = 'Query Huaqiu prices';
+        btn.disabled = false;
+        appState.quoteState = 'fresh';
+        appState.lastQueriedTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        renderBomTable();
+        syncAllViews();
+        showToast('Manual quote complete: Live Huaqiu BOM, PCB & SMT prices updated');
+      }, 500);
+    }
+
+    function confirmPart(id) {
+      const part = bomParts.find(p => p.id === id);
+      if (part) {
+        part.status = 'confirmed';
+        renderBomTable();
+        syncAllViews();
+        showToast(`Confirmed ${part.refs} (${part.matchedMpn})`);
+      }
+    }
+
+    function autoConfirmAndMatchAll() {
+      bomParts.forEach(p => {
+        if (p.status === 'unmatched' && p.candidate) {
+          p.matchedMpn = p.candidate.mpn;
+          p.huaqiuPn = p.candidate.huaqiuPn;
+          p.mfr = p.candidate.mfr;
+          p.desc = p.candidate.desc;
+          p.unitPrice = p.candidate.unitPrice;
+        }
+        p.status = 'confirmed';
+      });
+
+      document.getElementById('pendingConfirmCounter').className = 'text-eda-emerald text-[11px] font-medium';
+      document.getElementById('pendingConfirmCounter').textContent = 'All 24 parts confirmed';
+      document.getElementById('count-selected').textContent = '24';
+      document.getElementById('count-unmatched').textContent = '0';
+
+      if (appState.pcbEligible && !appState.pcbaEligible) {
+        appState.pcbaEligible = true;
+        appState.pcbaBlockerReason = '';
+      }
+
+      markQuoteStaleIfNeeded('BOM matches updated');
+      renderBomTable();
+      syncAllViews();
+      showToast('All 24 BOM lines matched & confirmed');
+    }
+
+    function updateSetsFromInput(val) {
+      const parsed = parseInt(val, 10);
+      appState.sets = isNaN(parsed) || parsed < 1 ? 1 : parsed;
+      document.getElementById('setsInput').value = appState.sets;
+      document.getElementById('drawerSetsInput').value = appState.sets;
+      renderBomTable();
+      recalculateOrder();
+    }
+
+    function recalculateOrder() {
+      const sets = appState.sets;
+      const layers = parseInt(document.getElementById('specLayers').value, 10);
+      const color = document.getElementById('specColor').value;
+      const finish = document.getElementById('specFinish').value;
+      const smtSide = document.getElementById('specSmtSide').value;
+      const leadTime = document.getElementById('specLeadTime').value;
+
+      // 1. Calculate Bare PCB Price
+      let basePcb = 8.00 + (sets * 1.30);
+      if (layers === 4) basePcb *= 2.1;
+      if (layers === 6) basePcb *= 3.4;
+      if (color !== 'Green') basePcb += 4.00;
+      if (finish === 'ENIG') basePcb += 12.00;
+
+      // 2. Calculate Matched BOM Cost
+      let bomUnitSum = 0;
+      let matchedGroups = 0;
+      bomParts.forEach(p => {
+        if (p.status === 'confirmed' || p.status === 'pending_confirm') {
+          bomUnitSum += p.perAssembly * p.unitPrice;
+          matchedGroups++;
+        }
+      });
+      // Scale to represent 24 total BOM lines
+      const isAllMatched = matchedGroups === bomParts.length;
+      const totalBomCost = isAllMatched ? (bomUnitSum * sets + 14.80) : (bomUnitSum * sets + 14.80);
+
+      // 3. Calculate SMT Assembly Fee
+      let smtCost = 18.00 + (sets * 2.80);
+      if (smtSide === 'Both Sides') smtCost += 15.00;
+
+      // 4. Shipping & Expedite
+      let shippingCost = 12.00 + (leadTime === 'expedited' ? 25.00 : 0);
+
+      const pcbaCardTotal = basePcb + totalBomCost + smtCost;
+      const activeTotal = appState.orderMode === 'pcb'
+        ? (basePcb + shippingCost)
+        : (basePcb + totalBomCost + smtCost + shippingCost);
+
+      // Update Top Summary Cards
+      document.getElementById('bomTotalDisplay').textContent = `$${totalBomCost.toFixed(2)}`;
+      document.getElementById('bomLinesSummary').textContent = isAllMatched ? '24/24 lines priced' : '2/24 lines priced';
+      document.getElementById('pcbTotalDisplay').textContent = `$${basePcb.toFixed(2)}`;
+      document.getElementById('pcbSpecSummary').textContent = `${layers}L · 100×80mm · ${color}`;
+      document.getElementById('btnPcbPrice').textContent = `$${basePcb.toFixed(2)}`;
+      document.getElementById('smtFeeDisplay').textContent = `$${smtCost.toFixed(2)}`;
+      document.getElementById('smtSideTag').textContent = `${smtSide} · 68 parts`;
+      document.getElementById('pcbaGrandTotalCard').textContent = `$${pcbaCardTotal.toFixed(2)}`;
+      document.getElementById('btnPcbaPrice').textContent = `$${pcbaCardTotal.toFixed(2)}`;
+
+      // Update Drawer Breakdown
+      document.getElementById('summarySetsLabel').textContent = `${sets} ${sets === 1 ? 'Set' : 'Sets'}`;
+      document.getElementById('lineCostPcb').textContent = `$${basePcb.toFixed(2)}`;
+      document.getElementById('lineCostBom').textContent = `$${totalBomCost.toFixed(2)}`;
+      document.getElementById('summaryMatchedCount').textContent = isAllMatched ? '24/24' : '2/24';
+      document.getElementById('lineCostSmt').textContent = `$${smtCost.toFixed(2)}`;
+      document.getElementById('lineCostShipping').textContent = `$${shippingCost.toFixed(2)}`;
+      document.getElementById('drawerGrandTotal').textContent = `$${activeTotal.toFixed(2)}`;
+
+      // Toggle PCBA rows inside drawer
+      const isPcba = appState.orderMode === 'pcba';
+      document.getElementById('pcbaConfigSection').classList.toggle('hidden', !isPcba);
+      document.getElementById('rowCostBom').classList.toggle('hidden', !isPcba);
+      document.getElementById('rowCostSmt').classList.toggle('hidden', !isPcba);
+      document.getElementById('submitOrderBtnText').textContent = isPcba
+        ? `Submit PCBA (SMT) Order · $${activeTotal.toFixed(2)}`
+        : `Submit Bare PCB Order · $${activeTotal.toFixed(2)}`;
+
+      // Update BOM readiness warning
+      const alertBox = document.getElementById('drawerBomAlert');
+      if (isAllMatched) {
+        alertBox.className = 'mt-2.5 p-2 rounded bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between text-[11px]';
+        alertBox.innerHTML = `<span class="text-eda-emerald">✓ All 24 BOM lines matched & confirmed in Huaqiu Mall stock. Ready for turnkey assembly.</span>`;
+      }
+    }
+
+    function openDirectOrderDrawer(mode) {
+      const drawer = document.getElementById('directOrderDrawer');
+      drawer.classList.remove('hidden');
+      setOrderMode(mode);
+      drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    function closeDirectOrderDrawer() {
+      document.getElementById('directOrderDrawer').classList.add('hidden');
+    }
+
+    function setOrderMode(mode) {
+      appState.orderMode = mode;
+      const tabPcb = document.getElementById('modeTabPcb');
+      const tabPcba = document.getElementById('modeTabPcba');
+
+      if (mode === 'pcb') {
+        tabPcb.className = 'px-3 py-1 rounded text-xs font-semibold bg-eda-accent text-white transition';
+        tabPcba.className = 'px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition';
+      } else {
+        tabPcba.className = 'px-3 py-1 rounded text-xs font-semibold bg-eda-accent text-white transition';
+        tabPcb.className = 'px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition';
+      }
+      recalculateOrder();
+    }
+
+    function submitDirectOrder() {
+      const isPcba = appState.orderMode === 'pcba';
+      const orderId = `HQ-${new Date().toISOString().slice(0,10).replace(/-/g,'')}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const total = document.getElementById('drawerGrandTotal').textContent;
+      const layers = document.getElementById('specLayers').value;
+      const color = document.getElementById('specColor').value;
+      const finish = document.getElementById('specFinish').value;
+
+      const orderRecord = {
+        id: orderId,
+        type: isPcba ? 'PCBA (SMT Turnkey)' : 'Bare PCB Fabrication',
+        sets: appState.sets,
+        specs: `${layers}L · 100×80mm · ${color} · ${finish}${isPcba ? ' + SMT Assembly' : ''}`,
+        total: total,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+
+      appState.orders.unshift(orderRecord);
+      updateOrderBadges();
+
+      // Close drawer & display confirmation right inside FAB tab
+      closeDirectOrderDrawer();
+      const banner = document.getElementById('orderConfirmationBanner');
+      banner.classList.remove('hidden');
+      document.getElementById('confirmedOrderTitle').textContent = `${orderRecord.type} Order Placed Directly from FAB!`;
+      document.getElementById('confirmedOrderId').textContent = orderId;
+      document.getElementById('confirmedOrderDetails').textContent =
+        `${orderRecord.sets} sets · ${orderRecord.specs} · Total: ${orderRecord.total} · Production files synced.`;
+
+      showToast(`Order ${orderId} submitted without leaving FAB tab!`);
+    }
+
+    function updateOrderBadges() {
+      const count = appState.orders.length;
+      if (count > 0) {
+        const b1 = document.getElementById('topOrdersBadge');
+        const b2 = document.getElementById('tabOrdersCount');
+        const b3 = document.getElementById('sidebarOrdersDot');
+        b1.textContent = count;
+        b2.textContent = count;
+        b1.classList.remove('hidden');
+        b2.classList.remove('hidden');
+        b3.classList.remove('hidden');
+      }
+    }
+
+    function queryHuaqiuPrices() {
+      const btn = document.getElementById('queryPricesBtn');
+      const spinner = document.getElementById('querySpinner');
+      spinner.classList.remove('hidden');
+      btn.disabled = true;
+
+      setTimeout(() => {
+        spinner.classList.add('hidden');
+        btn.disabled = false;
+        recalculateOrder();
+        showToast('Live Huaqiu PCB, BOM & SMT prices refreshed');
+      }, 450);
+    }
+
+    function confirmPart(id) {
+      const part = bomParts.find(p => p.id === id);
+      if (part) {
+        part.status = 'confirmed';
+        renderBomTable();
+        recalculateOrder();
+        showToast(`Confirmed ${part.refs} (${part.matchedMpn})`);
+      }
+    }
+
+    function autoConfirmAndMatchAll() {
+      bomParts.forEach(p => {
+        if (p.status === 'unmatched' && p.candidate) {
+          p.matchedMpn = p.candidate.mpn;
+          p.huaqiuPn = p.candidate.huaqiuPn;
+          p.mfr = p.candidate.mfr;
+          p.desc = p.candidate.desc;
+          p.unitPrice = p.candidate.unitPrice;
+        }
+        p.status = 'confirmed';
+      });
+
+      document.getElementById('bomStatusTag').className = 'px-1.5 py-0.2 rounded bg-emerald-500/15 text-eda-emerald text-[10px] font-medium';
+      document.getElementById('bomStatusTag').textContent = '24/24 confirmed';
+      document.getElementById('pendingConfirmCounter').className = 'text-eda-emerald text-[11px] font-medium';
+      document.getElementById('pendingConfirmCounter').textContent = 'All 24 parts confirmed';
+      document.getElementById('count-selected').textContent = '24';
+      document.getElementById('count-unmatched').textContent = '0';
+
+      renderBomTable();
+      recalculateOrder();
+      showToast('All 24 BOM lines matched & confirmed with Huaqiu Mall stock');
+    }
+
+    function openPartModal(id) {
+      const part = bomParts.find(p => p.id === id);
+      if (!part) return;
+      document.getElementById('modalPartSubtitle').textContent = `Ref: ${part.refs} · Required: ${part.model}`;
+      const cand = part.candidate || { mpn: part.model + '-HQ', huaqiuPn: 'C99102', mfr: 'Huaqiu Preferred', desc: part.desc, unitPrice: 0.12 };
+
+      document.getElementById('modalPartOptions').innerHTML = `
+        <div class="p-3 rounded-lg bg-eda-card border border-eda-borderLight flex items-center justify-between gap-3">
+          <div class="space-y-0.5">
+            <div class="font-semibold text-eda-text">${cand.mpn} <span class="text-eda-emerald font-mono text-[11px]">(${cand.huaqiuPn})</span></div>
+            <div class="text-eda-muted">${cand.mfr} · ${cand.desc}</div>
+            <div class="text-eda-emerald font-mono">$${cand.unitPrice.toFixed(3)} / unit · In Stock</div>
+          </div>
+          <button onclick="selectCandidatePart('${part.id}')" class="px-3 py-1.5 rounded bg-eda-accent hover:bg-eda-accentHover text-white font-medium shrink-0">
+            Select & Confirm
+          </button>
+        </div>
+      `;
+      document.getElementById('partSearchModal').classList.remove('hidden');
+    }
+
+    function selectCandidatePart(id) {
+      const part = bomParts.find(p => p.id === id);
+      if (part && part.candidate) {
+        part.matchedMpn = part.candidate.mpn;
+        part.huaqiuPn = part.candidate.huaqiuPn;
+        part.mfr = part.candidate.mfr;
+        part.desc = part.candidate.desc;
+        part.unitPrice = part.candidate.unitPrice;
+        part.status = 'confirmed';
+      }
+      closePartModal();
+      markQuoteStaleIfNeeded('Part selection changed');
+      renderBomTable();
+      syncAllViews();
+      showToast(`Matched & confirmed ${part.refs}`);
+    }
+
+    function closePartModal() {
+      document.getElementById('partSearchModal').classList.add('hidden');
+    }
+
+    function setBomFilter(filter) {
+      appState.bomFilter = filter;
+      ['all', 'selected', 'unmatched', 'dnp'].forEach(f => {
+        const el = document.getElementById(`filter-${f}`);
+        if (f === filter) {
+          el.className = 'px-2.5 py-1 rounded bg-eda-elevated text-eda-text font-medium border border-eda-borderLight';
+        } else {
+          el.className = 'px-2.5 py-1 rounded text-eda-muted hover:text-eda-text';
+        }
+      });
+      renderBomTable();
+    }
+
+    function renderBomTable() {
+      const tbody = document.getElementById('bomTableBody');
+      const query = (document.getElementById('bomSearchInput').value || '').toLowerCase();
+
+      const filtered = bomParts.filter(p => {
+        if (appState.bomFilter === 'selected' && p.status === 'unmatched') return false;
+        if (appState.bomFilter === 'unmatched' && p.status !== 'unmatched') return false;
+        if (appState.bomFilter === 'dnp') return false;
+        if (query) {
+          const blob = `${p.refs} ${p.model} ${p.mpn} ${p.footprint} ${p.desc} ${p.matchedMpn}`.toLowerCase();
+          return blob.includes(query);
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-eda-muted">No matching BOM lines in this filter.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(p => {
+        const totalQty = p.perAssembly * appState.sets;
+        const isMatched = p.status !== 'unmatched';
+
+        let statusHtml = '';
+        if (p.status === 'pending_confirm') {
+          statusHtml = `
+            <div class="space-y-1">
+              <div class="text-eda-amber flex items-center gap-1 font-medium"><span>●</span> Pending confirmation</div>
+              <button onclick="confirmPart('${p.id}')" class="px-2 py-0.5 rounded bg-eda-card hover:bg-eda-elevated border border-eda-borderLight text-eda-text text-[11px] transition">
+                Confirm
+              </button>
+            </div>
+          `;
+        } else if (p.status === 'confirmed') {
+          statusHtml = `
+            <div class="text-eda-emerald flex items-center gap-1 font-medium">
+              <span>✓</span> Confirmed
+            </div>
+          `;
+        } else {
+          statusHtml = `
+            <div class="text-eda-amber flex items-center gap-1">
+              <span>●</span> Unquoted
+            </div>
+          `;
+        }
+
+        return `
+          <tr class="hover:bg-eda-card/40 transition align-top">
+            <td class="py-2.5 px-3 font-mono text-eda-text font-medium">${p.refs}</td>
+            <td class="py-2.5 px-3 space-y-0.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-eda-muted">Model <strong class="text-eda-text font-mono">${p.model}</strong></span>
+                <span class="text-eda-emerald text-[11px] cursor-pointer">✎</span>
+              </div>
+              <div class="text-[11px] text-eda-muted">MPN <span class="text-eda-text font-mono">${p.mpn}</span></div>
+              <div class="text-[11px] text-eda-muted">Manufacturer <span class="text-eda-text">${p.mfr}</span></div>
+              <div class="text-[11px] text-eda-muted truncate max-w-[230px]">Footprint <span class="text-eda-text font-mono">${p.footprint}</span></div>
+              <div class="text-[11px] text-eda-muted">Description <span class="text-eda-text">${p.desc}</span></div>
+            </td>
+            <td class="py-2.5 px-3 space-y-0.5">
+              ${isMatched ? `
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-eda-muted">Model <strong class="text-eda-text font-mono">${p.matchedMpn}</strong></span>
+                  <button onclick="openPartModal('${p.id}')" class="px-2 py-0.5 rounded bg-eda-card hover:bg-eda-elevated border border-eda-border text-[11px] text-eda-text">Search</button>
+                </div>
+                <div class="text-[11px] text-eda-muted">Huaqiu PN <span class="text-eda-text font-mono">${p.huaqiuPn || '—'}</span></div>
+                <div class="text-[11px] text-eda-muted">Manufacturer <span class="text-eda-text">${p.mfr}</span></div>
+                <div class="text-[11px] text-eda-muted">Description <span class="text-eda-text">${p.desc}</span></div>
+              ` : `
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-eda-dim">—</span>
+                  <button onclick="openPartModal('${p.id}')" class="px-2 py-0.5 rounded bg-eda-card hover:bg-eda-elevated border border-eda-borderLight text-[11px] text-eda-text">Search</button>
+                </div>
+              `}
+            </td>
+            <td class="py-2.5 px-3 text-[11px] text-eda-muted space-y-0.5">
+              <div>Per assembly <strong class="text-eda-text">${p.perAssembly}</strong></div>
+              <div>Assemblies <strong class="text-eda-text">${appState.sets}</strong></div>
+              <div>Total <strong class="text-eda-text font-mono">${totalQty}</strong></div>
+            </td>
+            <td class="py-2.5 px-3 text-[11px]">
+              ${isMatched && appState.quoteState !== 'unquoted' ? `
+                <div class="text-eda-emerald font-mono">$${p.unitPrice.toFixed(3)}</div>
+                <div class="text-eda-muted text-[10px]">${p.stock}</div>
+              ` : `<span class="text-eda-dim">${isMatched ? 'Not queried' : '—'}</span>`}
+            </td>
+            <td class="py-2.5 px-3 text-[11px]">
+              ${statusHtml}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function switchSubTab(tab) {
+      ['bom', 'gerber', 'placement'].forEach(t => {
+        const btn = document.getElementById(`subtab-${t}`);
+        const view = document.getElementById(`view-${t}`);
+        if (t === tab) {
+          btn.className = 'px-3 py-1 rounded text-xs font-medium bg-eda-accent text-white transition';
+          view.classList.remove('hidden');
+        } else {
+          btn.className = 'px-3 py-1 rounded text-xs font-medium text-eda-muted hover:text-eda-text transition';
+          view.classList.add('hidden');
+        }
+      });
+    }
+
+    function togglePreviewPane() {
+      const pane = document.getElementById('bottomPcbPreview');
+      const btn = document.getElementById('togglePreviewBtn');
+      const isHidden = pane.classList.toggle('hidden');
+      btn.textContent = isHidden ? 'OpenPreview' : 'ClosePreview';
+    }
+
+    function toggleLayerMenu() {
+      document.getElementById('layerPopover').classList.toggle('hidden');
+    }
+
+    function toggleLeftPane() {
+      const pane = document.getElementById('leftChatPane');
+      pane.classList.toggle('hidden');
+      pane.classList.toggle('flex');
+    }
+
+    function refreshDesignData() {
+      const icon = document.getElementById('refreshIcon');
+      icon.classList.add('inline-block', 'animate-spin');
+      setTimeout(() => {
+        icon.classList.remove('animate-spin');
+        showToast('Synced latest KiCad PCB & Schematic changes');
+      }, 400);
+    }
+
+    function openOrderHistoryModal() {
+      const list = document.getElementById('orderHistoryList');
+      if (appState.orders.length > 0) {
+        list.innerHTML = appState.orders.map(o => `
+          <div class="p-3 rounded-lg bg-eda-card border border-eda-border flex items-center justify-between gap-3">
+            <div>
+              <div class="font-semibold text-eda-text flex items-center gap-2">
+                <span class="font-mono text-eda-emerald">${o.id}</span>
+                <span>· ${o.type}</span>
+              </div>
+              <div class="text-eda-muted mt-0.5">${o.sets} sets · ${o.specs}</div>
+            </div>
+            <div class="text-right">
+              <div class="font-mono font-bold text-eda-text">${o.total}</div>
+              <div class="text-[10px] text-eda-emerald">Submitted at ${o.time}</div>
+            </div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('orderHistoryModal').classList.remove('hidden');
+    }
+
+    function closeOrderHistoryModal() {
+      document.getElementById('orderHistoryModal').classList.add('hidden');
+    }
+
+    let toastTimer;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      document.getElementById('toastMessage').textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2800);
+    }
+  </script>
+</body>
+</html>
