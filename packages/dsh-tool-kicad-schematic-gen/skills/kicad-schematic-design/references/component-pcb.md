@@ -14,8 +14,12 @@ sch.addSymbol({
   footprint: imported.footprintId,
   unit: imported.builderCompatibility.availableUnits[0],
   reference: 'U1', value: selected.mpn, at: [100, 100],
+  // Preserve the catalogue identity as a native custom property for the Workbench BOM.
+  properties: selected.huaqiuPn ? { 'Huaqiu PN': selected.huaqiuPn } : {},
 })
 ```
+
+The `Huaqiu PN` property is hidden on the schematic sheet but remains part of the saved symbol instance. The Engineering Workbench reads it during BOM synchronization and exports it in the `HQPN` column, including when no procurement candidate has been selected.
 
 下载保持上游封装内容，不生成 3D 文件或修改 PCB。模型中的外部 3D 引用可能仍无法解析，此处成功只保证符号、封装与编号集合检查。原理图的 Footprint 属性指向项目 `.pretty` 库中的实际模型，后续可使用 KiCad 更新 PCB 流程。
 
