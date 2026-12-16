@@ -7,7 +7,7 @@
  * derived outputs, never a shadow project database.
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
@@ -290,6 +290,25 @@ export interface FabricationResult {
     readonly positionsBytes: number
     readonly bomBytes: number
   }
+}
+
+/**
+ * One fresh Gerber dataset exported for the embedded DFM application.
+ *
+ * Each export owns a directory nothing else reuses: the running DFM application
+ * keeps reading the dataset it already loaded until it confirms the new one, so
+ * a re-export must never overwrite the files under it.
+ */
+export interface GerberDataset {
+  /** Opaque id the caller hands back to release the directory. */
+  readonly datasetId: string
+  /** Absolute directory holding the Gerber and drill files. */
+  readonly directory: string
+  readonly boardPath: string
+  readonly revision: string
+  readonly generatedAt: string
+  readonly files: readonly { readonly name: string; readonly bytes: number }[]
+  readonly totalBytes: number
 }
 
 export interface OrderConfigInfo {
@@ -770,6 +789,11 @@ export class HardwareArtifactService {
   private readonly cacheRoot: string
   private readonly glbTimeoutMs: number
   private readonly maxSourceBytes: number
+  /**
+   * DFM datasets exported by this Host and not released yet: what a shutdown
+   * must remove when the renderer never got to send its own release.
+   */
+  private readonly dfmDatasets = new Set<string>()
   /**
    * Last discovery per scope — one entry per DSH session, plus the unscoped
    * default used by tests and non-DSH embeds.
@@ -1789,6 +1813,99 @@ export class HardwareArtifactService {
       return result
     } finally {
       rmSync(work, { recursive: true, force: true })
+    }
+  }
+
+  /**
+   * Export one fresh Gerber dataset into its own directory for the DFM tab.
+   *
+   * Same plotter as {@link fabricate} (`kicad-cli pcb export gerbers` + `drill`),
+   * but the output directory is new on every call and handed to the caller, which
+   * releases it with {@link releaseGerberDataset} once the DFM application has
+   * moved on. Nothing is cached: an activation always reflects the board as it is.
+   */
+  async exportGerberDataset(request: {
+    readonly boardPath: string
+    readonly sessionId?: string
+    readonly signal?: AbortSignal
+  }): Promise<GerberDataset> {
+    const { path } = this.authorize(request.boardPath)
+    if (extname(path).toLowerCase() !== '.kicad_pcb') {
+      throw errorWithCode('DFM export requires a .kicad_pcb artifact', 'unsupported-artifact', 415)
+    }
+    const installed = this.installations()
+    if (!installed.kicad.configured || installed.kicad.cli === undefined) {
+      throw errorWithCode(installed.kicad.error ?? 'the configured KiCad installation has no kicad-cli', 'not-configured', 412)
+    }
+    const cli = installed.kicad.cli
+    const base = join(this.cacheRoot, 'dfm')
+    const datasetId = `dfm-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+    const directory = join(base, datasetId)
+    mkdirSync(directory, { recursive: true })
+    const signal = request.signal
+    const run = async (args: readonly string[], what: string, timeoutMs = 120_000): Promise<void> => {
+      const result = await this.options.runCommand(cli, args, {
+        cwd: dirname(path),
+        timeoutMs,
+        ...(signal === undefined ? {} : { signal }),
+      })
+      if (result.timedOut) throw errorWithCode(`kicad-cli ${what} timed out`, 'export-timeout', 504)
+      if (result.exitCode !== 0) {
+        const detail = (result.stderr.trim() || result.stdout.trim() || `exit ${String(result.exitCode)}`).slice(0, 800)
+        throw errorWithCode(`kicad-cli ${what} failed: ${detail}`, 'export-failed', 502)
+      }
+    }
+    try {
+      await run(['pcb', 'export', 'gerbers', '--output', directory, path], 'pcb export gerbers')
+      await run(['pcb', 'export', 'drill', '--output', directory, '--format', 'excellon',
+        '--excellon-units', 'mm', '--drill-origin', 'absolute', path], 'pcb export drill')
+      const names = readdirSync(directory).filter(name => statSync(join(directory, name)).isFile()).sort()
+      if (names.length === 0) throw errorWithCode('kicad-cli wrote no Gerber files', 'export-failed', 502)
+      const files = names.map(name => ({ name, bytes: statSync(join(directory, name)).size }))
+      this.dfmDatasets.add(datasetId)
+      return {
+        datasetId,
+        directory,
+        boardPath: path,
+        revision: this.sourceRevision(path),
+        generatedAt: new Date().toISOString(),
+        files,
+        totalBytes: files.reduce((sum, file) => sum + file.bytes, 0),
+      }
+    } catch (error) {
+      // A failed export leaves no half-written dataset behind.
+      rmSync(directory, { recursive: true, force: true })
+      throw error
+    }
+  }
+
+  /**
+   * Delete one temporary DFM dataset directory. Unknown or malformed ids are a
+   * no-op: releasing twice, or a directory already cleaned up, is not an error.
+   */
+  releaseGerberDataset(datasetId: string): boolean {
+    if (!/^dfm-[a-z0-9]+-[a-f0-9]+$/.test(datasetId)) return false
+    const base = join(this.cacheRoot, 'dfm')
+    const directory = join(base, datasetId)
+    if (dirname(directory) !== base || !existsSync(directory)) return false
+    try {
+      rmSync(directory, { recursive: true, force: true })
+      this.dfmDatasets.delete(datasetId)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Remove every DFM dataset this Host still holds. Called when the Host shuts
+   * down: the renderer's own release never arrives once the window is gone.
+   * Safe to call repeatedly and after individual releases.
+   */
+  discardDfmDatasets(): void {
+    for (const datasetId of [...this.dfmDatasets]) {
+      this.releaseGerberDataset(datasetId)
+      this.dfmDatasets.delete(datasetId)
     }
   }
 

@@ -19,6 +19,7 @@ export type {
   ArtifactKind,
   DiscoveryResult,
   FabricationResult,
+  GerberDataset,
   HardwareArtifact,
   HardwareProject,
   HardwareArtifactsOptions,
@@ -112,6 +113,12 @@ export const Config = Schema.object({
    * profile patch and never reaches the client bundle.
    */
   accessToken: Schema.string().default('').volatile(),
+  /**
+   * Path of the HQDFM executable the embedded DFM destination launches. Only
+   * persisted: nothing validates it, runs it with `--version`, or enters the
+   * KiCad/SolidCraft toolchain state machine.
+   */
+  hqdfmExecutable: Schema.string().default('').volatile(),
 })
 
 /**
@@ -132,6 +139,7 @@ export interface HardwareArtifactsPluginConfig {
   readonly toolchainSetup?: ConfigValue<string>
   readonly orderBaseUrl?: ConfigValue<string>
   readonly accessToken?: ConfigValue<string>
+  readonly hqdfmExecutable?: ConfigValue<string>
 }
 
 /** Read one config field, resolving a volatile reference at call time. */
@@ -251,6 +259,9 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     maxSourceBytes: 256 * 1024 * 1024,
   })
   ctx.effect(() => ctx.provide('hardwareArtifacts', service))
+  // DFM datasets outlive the renderer that exported them: a Host shutdown that
+  // never saw the tab's release must still leave no temporary Gerber data.
+  ctx.effect(() => () => { service.discardDfmDatasets() }, 'hardware-artifacts: DFM datasets')
 
   /**
    * Toolchain capability (status/validate/discover/download).

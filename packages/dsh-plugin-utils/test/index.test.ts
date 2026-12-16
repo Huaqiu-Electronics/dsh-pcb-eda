@@ -16,8 +16,18 @@ describe('capability tables', () => {
   })
 
   it('only the desktop shell has the preload bridge and native dialogs', () => {
-    expect(clientCapabilities('desktop')).toEqual({ desktopBridge: true, nativeFileDialogs: true, browserApis: true })
-    expect(clientCapabilities('web')).toEqual({ desktopBridge: false, nativeFileDialogs: false, browserApis: true })
+    expect(clientCapabilities('desktop')).toEqual({ desktopBridge: true, nativeFileDialogs: true, browserApis: true, nativeEmbedding: false })
+    expect(clientCapabilities('web')).toEqual({ desktopBridge: false, nativeFileDialogs: false, browserApis: true, nativeEmbedding: false })
+  })
+
+  it('native embedding needs both the desktop shell and the composition fact', () => {
+    expect(clientCapabilities('desktop', true).nativeEmbedding).toBe(true)
+    expect(clientCapabilities('web', true).nativeEmbedding).toBe(false)
+    expect(clientCapabilities('desktop', false).nativeEmbedding).toBe(false)
+    expect(isHostContext(clientHostContext('desktop', true))).toBe(true)
+    expect(clientHostContext('desktop', true).nativeEmbedding).toBe(true)
+    // The capability cannot be widened without the fact.
+    expect(isHostContext({ ...clientHostContext('desktop', false), capabilities: clientCapabilities('desktop', true) })).toBe(false)
   })
 
   it('rejects an unknown fact instead of defaulting', () => {

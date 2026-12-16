@@ -335,6 +335,40 @@ export function createHardwareHandler(
           }
           return
         }
+        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/dfm/export`) {
+          // One fresh Gerber dataset for the embedded DFM application: the board
+          // is plotted into a directory nothing else reuses, and the caller passes
+          // that directory to HQDFM before releasing it again.
+          const body = await readJson(req) as Record<string, unknown>
+          const artifactPath = asString(body.path)
+          if (artifactPath === undefined) {
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'path is required' } })
+            return
+          }
+          const sessionId = sessionOf(url, body)
+          try {
+            const boardPath = await hostPathOf(artifactPath, sessionId, options.resolveWorkspace)
+            const dataset = await service.exportGerberDataset({
+              boardPath,
+              ...(sessionId === undefined ? {} : { sessionId }),
+            })
+            sendJson(res, 200, { ok: true, dataset })
+          } catch (error) {
+            const { status, body: failureBody } = failure(error)
+            sendJson(res, status, failureBody)
+          }
+          return
+        }
+        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/dfm/release`) {
+          const body = await readJson(req) as Record<string, unknown>
+          const datasetId = asString(body.datasetId)
+          if (datasetId === undefined) {
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'datasetId is required' } })
+            return
+          }
+          sendJson(res, 200, { ok: true, released: service.releaseGerberDataset(datasetId) })
+          return
+        }
         if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/order/pcb`) {
           // No confirmation flag: the user's click on the order card is the
           // request, and the panel shows the package before it appears. The

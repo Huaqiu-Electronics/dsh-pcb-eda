@@ -327,7 +327,11 @@ export function apply(ctx: ClientContext): void {
   // provisioning owner, which joins a second install of a component instead of
   // starting another.
   const toolchain = new ToolchainController()
-  const face = { ...controller, toolchain }
+  // The client composition's host facts (shell + native embedding), published
+  // before this plugin mounts. `nativeEmbedding` gates the HQDFM setting row —
+  // the same fact the workbench reads to expose its DFM destination.
+  const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
+  const face = { ...controller, toolchain, nativeEmbedding: host?.capabilities.nativeEmbedding === true }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
 
   // Which document this is: the workspace, or the Hardware Environment surface
@@ -368,7 +372,6 @@ export function apply(ctx: ClientContext): void {
   //
   // The shell fact decides whether that handshake exists at all: probing the
   // preload global here would make this plugin a second detector of its host.
-  const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
   if (typeof window !== 'undefined' && host?.capabilities.desktopBridge === true) {
     effect(() => {
       const unregister = window.dshDesktop?.registerPlaceOrder?.(() => controller.placeOrder())

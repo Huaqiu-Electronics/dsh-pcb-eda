@@ -249,6 +249,46 @@ export async function prepareFabrication(
   })
 }
 
+/** One fresh Gerber export for the embedded DFM application. */
+export interface GerberDatasetInfo {
+  readonly datasetId: string
+  readonly directory: string
+  readonly boardPath: string
+  readonly revision: string
+  readonly generatedAt: string
+  readonly files: readonly { readonly name: string; readonly bytes: number }[]
+  readonly totalBytes: number
+}
+
+/**
+ * Plot the board into a brand-new directory for HQDFM.
+ *
+ * The workbench never reuses an earlier directory: every activation calls this
+ * and hands the new `directory` to the desktop host, so a failed reload leaves
+ * the previously loaded dataset untouched until it is released.
+ */
+export async function exportDfmGerber(requestBody: {
+  readonly path: string
+  readonly session?: string
+}): Promise<GerberDatasetInfo> {
+  const body = await request<{ readonly dataset: GerberDatasetInfo }>('/dfm/export', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(requestBody),
+  })
+  return body.dataset
+}
+
+/** Delete a temporary Gerber dataset once HQDFM no longer shows it. */
+export async function releaseDfmGerber(datasetId: string): Promise<boolean> {
+  const body = await request<{ readonly released?: boolean }>('/dfm/release', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ datasetId }),
+  })
+  return body.released === true
+}
+
 /** One placed order, as returned by the host after the backend answered. */
 export interface PlacedOrder {
   readonly kind: 'pcb' | 'smt'

@@ -53,6 +53,13 @@ export interface ClientCapabilities {
   readonly nativeFileDialogs: boolean
   /** Clipboard, notifications, fullscreen and other browser APIs exist. */
   readonly browserApis: boolean
+  /**
+   * The desktop host can embed a native application window inside the workspace
+   * (Windows DSH desktop with its Win32 host addon). False in every browser and on
+   * every non-Windows desktop host; features that need a native child window — the
+   * DFM workbench destination, its setting row — are hidden when this is false.
+   */
+  readonly nativeEmbedding: boolean
 }
 
 /** Host facts for a server-side plugin. */
@@ -66,6 +73,8 @@ export interface ServerHostContext {
 export interface ClientHostContext {
   readonly side: 'client'
   readonly shell: HostShell
+  /** Whether the host can embed a native window inside the workspace. */
+  readonly nativeEmbedding: boolean
   readonly capabilities: ClientCapabilities
 }
 
@@ -89,6 +98,15 @@ export const DESKTOP_PROFILE = 'desktop'
 
 /** Boot fact the client composition supplies about its shell. */
 export const SHELL_FACT = 'hostShell'
+
+/**
+ * Boot fact the client composition supplies about native window embedding.
+ *
+ * Published next to {@link SHELL_FACT} before any client plugin mounts, by the
+ * shell that owns the Electron preload (`dshDesktop.dfm.supported`). Absent means
+ * false: a composition that never published it cannot embed native windows.
+ */
+export const NATIVE_EMBEDDING_FACT = 'nativeEmbedding'
 
 /**
  * Service key the Desktop Host publishes for packaged native helpers.
@@ -167,15 +185,17 @@ export function serverCapabilities(deployment: HostDeployment): ServerCapabiliti
 /**
  * Capability table for a shell.
  * @param shell - which UI hosts the frontend.
+ * @param nativeEmbedding - whether the desktop host can embed a native window (ignored outside desktop).
  * @returns the capability flags; frozen so a consumer cannot widen them.
  */
-export function clientCapabilities(shell: HostShell): ClientCapabilities {
+export function clientCapabilities(shell: HostShell, nativeEmbedding = false): ClientCapabilities {
   if (!isShell(shell)) throw new HostContextError(`host: unknown shell ${JSON.stringify(shell)}`)
   const desktop = shell === 'desktop'
   return Object.freeze({
     desktopBridge: desktop,
     nativeFileDialogs: desktop,
     browserApis: true,
+    nativeEmbedding: desktop && nativeEmbedding === true,
   })
 }
 
@@ -191,31 +211,36 @@ export function serverHostContext(deployment: HostDeployment): ServerHostContext
 /**
  * Build a client host context.
  * @param shell - which UI hosts the frontend.
+ * @param nativeEmbedding - whether the desktop host can embed a native window (ignored outside desktop).
  * @returns the frozen context.
  */
-export function clientHostContext(shell: HostShell): ClientHostContext {
-  return Object.freeze({ side: 'client' as const, shell, capabilities: clientCapabilities(shell) })
+export function clientHostContext(shell: HostShell, nativeEmbedding = false): ClientHostContext {
+  const embedding = shell === 'desktop' && nativeEmbedding === true
+  return Object.freeze({ side: 'client' as const, shell, nativeEmbedding: embedding, capabilities: clientCapabilities(shell, embedding) })
 }
 
 /** Whether a value carries a complete host context (shape and capability table). */
 export function isHostContext(value: unknown): value is HostContext {
   if (typeof value !== 'object' || value === null) return false
-  const candidate = value as { side?: unknown; deployment?: unknown; shell?: unknown; capabilities?: unknown }
+  const candidate = value as { side?: unknown; deployment?: unknown; shell?: unknown; nativeEmbedding?: unknown; capabilities?: unknown }
   if (candidate.side === 'server') {
     return isDeployment(candidate.deployment) && capabilityTable('server', candidate.deployment, candidate.capabilities)
   }
   if (candidate.side === 'client') {
-    return isShell(candidate.shell) && capabilityTable('client', candidate.shell, candidate.capabilities)
+    if (!isShell(candidate.shell)) return false
+    // A missing fact reads as false: only a context that explicitly says the host
+    // embeds native windows may advertise the capability.
+    return capabilityTable('client', candidate.shell, candidate.capabilities, candidate.nativeEmbedding === true)
   }
   return false
 }
 
 /** Whether a capability table is the one this package would derive for the fact. */
-function capabilityTable(side: 'server' | 'client', fact: HostDeployment | HostShell, table: unknown): boolean {
+function capabilityTable(side: 'server' | 'client', fact: HostDeployment | HostShell, table: unknown, nativeEmbedding = false): boolean {
   if (typeof table !== 'object' || table === null) return false
   const expected = (side === 'server'
     ? serverCapabilities(fact as HostDeployment)
-    : clientCapabilities(fact as HostShell)) as unknown as Record<string, unknown>
+    : clientCapabilities(fact as HostShell, nativeEmbedding)) as unknown as Record<string, unknown>
   return Object.keys(expected).every(key => (table as Record<string, unknown>)[key] === expected[key])
 }
 
@@ -287,6 +312,7 @@ export function sameFact(left: HostContext, right: HostContext): boolean {
   return left.side === 'server'
     ? left.deployment === (right as ServerHostContext).deployment
     : left.shell === (right as ClientHostContext).shell
+      && left.nativeEmbedding === (right as ClientHostContext).nativeEmbedding
 }
 
 /** Whether a value is a registry this package would accept. */
