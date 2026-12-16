@@ -24,6 +24,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
+import type { ReviewProbe } from './useReviewProbe'
 import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
@@ -54,12 +55,14 @@ export interface KicadCanvasProps {
   kind: EcadCanvasKind
   /** 已解析好的 proto；同一份文档请保持引用稳定，引用变了就会整块重画 */
   data: schematicProto.I_KicadSch | boardProto.I_KicadPCB
+  crossProbe?: ReviewProbe | undefined
   filePath?: string
   /** 层次原理图当前页的 sheet_path（仅 schematic 有效） */
   sheetPath?: string
   /** 选中变化；空白点击会收到 null */
   onSelect?: (item: unknown) => void
   /** 双击 sheet 符号进入子图 */
+  onProbeSheets?: (counts: ReadonlyMap<string, number>) => void
   onSheetChange?: (sheetfile: string, sheetPath: string) => void
   /** viewer 就绪 / 卸载（传 null），供面板直接操作 viewer */
   onReady?: (viewer: unknown | null) => void
@@ -71,8 +74,10 @@ export function KicadCanvas({
   kind,
   data,
   filePath,
+  crossProbe,
   sheetPath,
   onSelect,
+  onProbeSheets,
   onSheetChange,
   onReady,
   onMultiSelect,
@@ -93,8 +98,8 @@ export function KicadCanvas({
   const retainedViewerRef = useRef(false)
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect }
+  const handlers = useRef({ onSelect, onProbeSheets, onSheetChange, onReady, onMultiSelect })
+  handlers.current = { onSelect, onProbeSheets, onSheetChange, onReady, onMultiSelect }
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -162,6 +167,23 @@ export function KicadCanvas({
                 {
                   canvas,
                   interactive: true,
+                  ...(crossProbe ? {
+                    crossProbe,
+                    onCrossProbeSheets(counts: ReadonlyMap<string, number>) {
+                      handlers.current.onProbeSheets?.(counts)
+                    },
+                    onCrossProbeFocus(targetPath: string) {
+                      if (signal.aborted) {
+                        return
+                      }
+                      if (targetPath !== sheetPath) {
+                        handlers.current.onSheetChange?.('', targetPath)
+                        return
+                      }
+                      // Late layout fits must not undo the renderer's component focus.
+                      userMoved = true
+                    },
+                  } : {}),
                   ...(filePath === undefined ? {} : { filePath }),
                   ...(sheetPath === undefined ? {} : { sheetPath }),
                 },
@@ -170,6 +192,7 @@ export function KicadCanvas({
                 canvas,
                 container,
                 interactive: true,
+                ...(crossProbe ? { crossProbe } : {}),
                 ...(filePath === undefined ? {} : { filePath }),
               })
 
@@ -364,7 +387,7 @@ export function KicadCanvas({
       dispose?.()
       handlers.current.onReady?.(null)
     }
-  }, [epoch, kind, data, filePath, sheetPath])
+  }, [epoch, kind, data, filePath, sheetPath, crossProbe])
 
   return (
     <div className="ecad-canvas-stage" ref={containerRef}>
