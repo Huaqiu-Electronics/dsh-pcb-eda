@@ -10,7 +10,8 @@ it('exports the Huaqiu PN stored on the schematic even without a catalogue match
     dnp: false,
     fields: { 'Huaqiu PN': 'G3337980' },
   }], {}, 1, '')
+  const [header, row] = csv.split(String.fromCharCode(13, 10))
 
-  expect(csv.split('\\r\\n')[0]).toContain('"HQPN"')
-  expect(csv.split('\\r\\n')[1]).toContain('"G3337980"')
+  expect(header).toContain('"HQPN"')
+  expect(row).toContain('"G3337980"')
 })
