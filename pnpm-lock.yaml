@@ -35,8 +35,8 @@ importers:
   packages/component-gen-app:
     dependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.9
-        version: 0.2.9
+        specifier: ^0.3.1
+        version: 0.3.1
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -293,8 +293,8 @@ importers:
         specifier: ^4.0.2
         version: 4.0.5
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.9
-        version: 0.2.9
+        specifier: ^0.3.1
+        version: 0.3.1
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -585,8 +585,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-uncollapse
       '@huaqiu/ecad-renderer':
-        specifier: ^0.2.9
-        version: 0.2.9
+        specifier: ^0.3.1
+        version: 0.3.1
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -1274,9 +1274,6 @@ packages:
     engines: {node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
-
-  '@huaqiu/ecad-renderer@0.2.9':
-    resolution: {integrity: sha512-rAJ8uw74snAjOp49fyfaalpLQyskTOEFWv5oy/kdocNTfeI8AmsZZiHeVt74aSyAq7qXyjHy+9gNnUJWZAmVvw==}
 
   '@huaqiu/ecad-renderer@0.3.1':
     resolution: {integrity: sha512-vaJ9Q2RHeYB4cCWl9xpvaKeZggpRCb/MCnMgiPZkwewrGGKcwNUABUa5dGeRQVbRaL2Hsu1gCrTZXSgb8WvY3w==}
@@ -4219,12 +4216,6 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
       '@huaqiu/kicad-sexpr-parser': 0.1.5
-
-  '@huaqiu/ecad-renderer@0.2.9':
-    dependencies:
-      '@huaqiu/kicad-sexpr-parser': 0.1.5
-      immutable: 5.1.9
-      jszip: 3.10.2
 
   '@huaqiu/ecad-renderer@0.3.1':
     dependencies:
