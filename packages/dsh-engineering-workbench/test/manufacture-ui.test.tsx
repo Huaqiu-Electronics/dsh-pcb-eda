@@ -216,7 +216,7 @@ it('names the row a price sweep is matching and counts its place in the queue',a
 })
 
 it('hands the order over to the order tab, which owns placing it',async()=>{
-  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')]))
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')],12))
   const order=vi.fn()
   render(<Manufacture {...props} tab="BOM" order={order}/>)
   await screen.findByText('10k')
@@ -224,7 +224,9 @@ it('hands the order over to the order tab, which owns placing it',async()=>{
   // panel never prepares or places anything itself, so there is no second step and
   // no "Place order" button to find.
   fireEvent.click(screen.getByRole('button',{name:'报价与下单 ↗'}))
-  expect(order).toHaveBeenCalledTimes(1)
+  // The batch travels with the handover: the Order page must open at the 生产套数
+  // the BOM states (12 here, not the Order page's own default of 20).
+  expect(order).toHaveBeenCalledExactlyOnceWith(12)
   expect(screen.queryByRole('button',{name:'提交下单'})).toBeNull()
   expect(screen.queryByText('校验通过，可以下单。')).toBeNull()
   expect(host.api.mock.calls.some(([, init]) => String((init as RequestInit).body).includes('prepare-order'))).toBe(false)
@@ -232,6 +234,17 @@ it('hands the order over to the order tab, which owns placing it',async()=>{
   // deal with them.
   expect(screen.queryByRole('alert')).toBeNull()
   expect(screen.queryByText(/没有采购选择|has no purchase selection/)).toBeNull()
+})
+
+it('does not hand over before the BOM — and its assembly quantity — has been read',async()=>{
+  fakeHost(documentWith([component('c1','R1','10k','R_0603')]))
+  const order=vi.fn()
+  render(<Manufacture {...props} tab="BOM" order={order}/>)
+  // First paint: the document is still loading, so no batch is known yet.
+  expect(screen.getByRole('button',{name:'报价与下单 ↗'}).hasAttribute('disabled')).toBe(true)
+  await screen.findByText('10k')
+  expect(screen.getByRole('button',{name:'报价与下单 ↗'}).hasAttribute('disabled')).toBe(false)
+  expect(order).not.toHaveBeenCalled()
 })
 
 it('applies the part picked in the search dialog, then asks for one confirmation',async()=>{

@@ -637,6 +637,7 @@ Required:
 - Reflect agent changes in the same grid without reopening the panel.
 - Keep manual components editable.
 - Show order-preparation validation errors against the affected designators (board positions only; procurement never blocks).
+- `Quote and order ↗` carries the BOM's assembly quantity (`assemblyQty`) in the navigation params, so the Order page opens at the Workbench's 生产套数 rather than its own default — PCBA placement must not rewrite the BOM's quantity to a different batch. The Order page's select still lets the user change it.
 - While a price query runs, name the BOM row being matched and count it (`3/12`), and mark that one row `Matching` — the queue behind it is unsearched, not `NoMatch`.
 
 Do not introduce a separate agent activity center, elaborate approval workflow, or new BOM screen.

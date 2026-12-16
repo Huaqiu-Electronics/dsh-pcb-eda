@@ -275,6 +275,8 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
   const workspaceRoot = useStore(state => state.workspaceRoot)
   /** Operation the Place Order view picked, if this navigation came from it. */
   const orderKind = params?.orderKind
+  /** Batch carried from the Workbench BOM; the Order page starts at it. */
+  const assemblyQty = params?.assemblyQty
   const cwd = useSessions?.(state => {
     if (sessionId === undefined) return undefined
     return state.byId[sessionId]?.cwd
@@ -430,6 +432,7 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
             revision: navRevision,
             configured: kicadConfigured,
             ...(orderKind === undefined ? {} : { orderKind }),
+            ...(assemblyQty === undefined ? {} : { assemblyQty }),
           })]
         : [createElement('div', {
             key: 'missing',

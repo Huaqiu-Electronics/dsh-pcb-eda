@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
+import { emptyDocument } from '../src/bom/model'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
 // 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
@@ -23,7 +24,7 @@ vi.mock('../src/context/transport', async importOriginal => ({
   selectProject: vi.fn(),
   locateProject: vi.fn(),
 }))
-afterEach(cleanup)
+afterEach(()=>{cleanup();vi.unstubAllGlobals()})
 
 type ServerProject = {
   name:string; path:string; boards?:{id:string;kind:string;title:string;path:string}[]
@@ -48,6 +49,26 @@ it('waits for the chosen board when a rail 3D request has no default board', asy
   fireEvent.change(screen.getByLabelText('板文件'),{target:{value:boards[1]!.path}})
   expect(open).toHaveBeenCalledExactlyOnceWith('robot','hardware-engineering',{
     destination:'3d',path:boards[1]!.path,projectPath:project.path,
+  })
+})
+
+it('carries the Workbench BOM assembly quantity to the order page', async () => {
+  const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
+  const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
+  const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
+  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
+  // The panel's only read on mount: the persisted BOM document, at 生产套数 12.
+  const document={...emptyDocument('p1',project.path,'2026-12-15T00:00:00Z'),assemblyQty:12,revision:3}
+  vi.stubGlobal('fetch',vi.fn(async () => Response.json({
+    projectPath:project.path,projectId:'p1',document,groups:[],synced:true,
+  })))
+  const open=vi.fn()
+  render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open} draft={vi.fn()}/>)
+  const button=await screen.findByRole('button',{name:'报价与下单 ↗'})
+  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(button)
+  expect(open).toHaveBeenCalledExactlyOnceWith('s','hardware-engineering',{
+    destination:'order',path:board.path,projectPath:project.path,schematicPath:sheet.path,assemblyQty:12,
   })
 })
 

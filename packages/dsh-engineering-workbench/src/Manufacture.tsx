@@ -15,7 +15,7 @@ export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
 export type ManufacturingTab = typeof manufacturingTabs[number]
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
-  select:(v:string)=>void; order?:()=>void; ask:()=>void
+  select:(v:string)=>void; order?:(assemblyQty?:number)=>void; ask:()=>void
 }
 const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
@@ -252,7 +252,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         setQueried(false); setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
       }
     }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || !rows.length && !board}>{t('mfg.queryHuaqiuPrices')}</button>
-      <button disabled={!board} onClick={order}>{t('mfg.quoteAndOrder')}</button>
+      <button disabled={!board || payload===undefined} onClick={()=>order?.(payload?.document.assemblyQty)}>{t('mfg.quoteAndOrder')}</button>
       {progress && <span className="ew-query-progress" role="status">
         {/* Decorative: the sentence beside it says the same thing, once. */}
         <progress max={progress.total} value={progress.done} aria-hidden="true"/>
