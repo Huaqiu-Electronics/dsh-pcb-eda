@@ -36,6 +36,7 @@ import { applyNetFilter, currentNetFilter } from './net-filter'
 import { PcbLeftPanel, type BoardViewerLike } from './PcbLeftPanel'
 import { PropertiesPanel } from './PropertiesPanel'
 import { reviewPage, type SchematicFocusRequest } from './review-focus'
+import type { PcbFocusRequest } from './pcb-review-focus'
 import { ECAD_SCOPE_CLASS, ecadStyles } from './theme'
 import type { ProjectModel } from './adapters/project-model'
 
@@ -50,6 +51,7 @@ export interface EcadWorkspaceProps {
   /** 这个 pane 要显示的文件的绝对路径 */
   path: string
   reviewFocus?: SchematicFocusRequest
+  pcbFocus?: PcbFocusRequest
 }
 
 /** 在层次树里找「对应这个文件」的节点；找不到就退回根节点 */
@@ -121,7 +123,7 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
   }
 }
 
-export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus }: EcadWorkspaceProps) {
+export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, pcbFocus }: EcadWorkspaceProps) {
   useLocale()
   const hierarchy = useMemo(() => (model === undefined ? [] : buildHierarchy(model)), [model])
 
@@ -169,6 +171,8 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus }
   const reviewNode = useMemo(() => reviewFocus ? reviewPage(hierarchy, reviewFocus, document) : undefined,
     [document, hierarchy, reviewFocus])
   const currentReview = reviewFocus && model?.revisions.get(path) === reviewFocus.revision ? reviewFocus : undefined
+  const currentPcbFocus = pcbFocus && model?.revisions.get(path) === pcbFocus.revision ? pcbFocus : undefined
+  const stalePcbFocus = pcbFocus && model && !loading && !currentPcbFocus
 
   const onSelectNode = useCallback((node: HierarchyNode) => {
     if (node.missing || node.document === undefined) return
@@ -407,6 +411,7 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus }
             onMultiSelect={onCanvasMultiSelect}
             onReady={onCanvasReady}
             {...(focusOnPage ? { reviewFocus: focusOnPage } : {})}
+            {...(currentPcbFocus ? { pcbFocus: currentPcbFocus } : {})}
             onReviewFocusUnavailable={() => setReviewMessage(t('workbench.reviewTargetNotFound'))}
           />
         )}
@@ -439,12 +444,12 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus }
             })}
           </div>
         )}
-        {(status !== '' || (reviewFocus && reviewMessage !== '')) && (
+        {(status !== '' || stalePcbFocus || ((reviewFocus || pcbFocus) && reviewMessage !== '')) && (
           <div
             className={failure !== undefined || error !== undefined ? 'ecad-status is-error' : 'ecad-status'}
             role="status"
           >
-            {status || reviewMessage}
+            {status || (stalePcbFocus ? t('workbench.pcbRevisionUnavailable') : reviewMessage)}
           </div>
         )}
 

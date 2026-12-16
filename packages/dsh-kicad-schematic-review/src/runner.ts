@@ -35,7 +35,7 @@ export function runCommand(
   timeoutMs: number,
   signal: AbortSignal,
   acceptedCodes = [0],
-): Promise<{ code: number; stdout: string }> {
+): Promise<{ code: number; stdout: string; stderr?: string }> {
   return new Promise((resolve, reject) => {
     execFile(file, args, {
       cwd, timeout: timeoutMs, signal, windowsHide: true, maxBuffer: MAX_ARTIFACT_BYTES,
@@ -49,7 +49,7 @@ export function runCommand(
         reject(new Error(`${name} failed${code >= 0 ? ` (exit ${code})` : ''}${detail ? `: ${detail}` : ''}`, { cause: error }))
         return
       }
-      resolve({ code, stdout })
+      resolve({ code, stdout, stderr })
     })
   })
 }

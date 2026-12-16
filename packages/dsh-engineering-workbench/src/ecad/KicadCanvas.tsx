@@ -31,6 +31,8 @@ import { installNetDblclickGuard } from './net-filter'
 import { installPcbPickingFixes } from './pcb-picking-fix'
 import { prepareSchematic } from './schematic-prepare'
 import { focusReviewTarget, type SchematicFocusRequest, type SchematicFocusViewer } from './review-focus'
+import { markPcbReview, type PcbFocusRequest, type PcbFocusViewer } from './pcb-review-focus'
+import { createPcbReviewHighlighter } from './pcb-review-highlight'
 
 export type EcadCanvasKind = 'schematic' | 'pcb'
 
@@ -41,7 +43,7 @@ export type EcadCanvasKind = 'schematic' | 'pcb'
  * 这里只声明本组件真正会碰的成员，其余一概不碰——升级 renderer 时
  * 这份接口就是唯一的兼容面。
  */
-interface EcadViewer extends EventTarget, SchematicFocusViewer {
+interface EcadViewer extends EventTarget, SchematicFocusViewer, PcbFocusViewer {
   zoom_fit_top_item?: () => void
   show_drawing_sheet?: boolean
   paint?: () => void
@@ -67,6 +69,7 @@ export interface KicadCanvasProps {
   /** PCB 重叠命中多个图元时的候选列表，坐标是视口坐标 */
   onMultiSelect?: (items: unknown[], position: { x: number; y: number }) => void
   reviewFocus?: SchematicFocusRequest
+  pcbFocus?: PcbFocusRequest
   onReviewFocusUnavailable?: () => void
 }
 
@@ -80,10 +83,12 @@ export function KicadCanvas({
   onReady,
   onMultiSelect,
   reviewFocus,
+  pcbFocus,
   onReviewFocusUnavailable,
 }: KicadCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const pcbMarkers = useRef<HTMLDivElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   /**
    * 「重新装一次」的计数器。
@@ -98,11 +103,12 @@ export function KicadCanvas({
   const retainedViewerRef = useRef(false)
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, onReviewFocusUnavailable })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, onReviewFocusUnavailable }
+  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, pcbFocus, onReviewFocusUnavailable })
+  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, pcbFocus, onReviewFocusUnavailable }
   const applyReviewFocus = useRef<(() => void) | undefined>(undefined)
 
   useEffect(() => applyReviewFocus.current?.(), [reviewFocus])
+  useEffect(() => applyReviewFocus.current?.(), [pcbFocus])
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -370,6 +376,24 @@ export function KicadCanvas({
           }
           cleanup.push(() => { applyReviewFocus.current = undefined })
           applyReviewFocus.current()
+        } else {
+          let focusedRequest: string | undefined
+          let clearMarkers: (() => void) | undefined
+          let highlight: ReturnType<typeof createPcbReviewHighlighter>
+          applyReviewFocus.current = () => {
+            const target = handlers.current.pcbFocus
+            if (signal.aborted || target?.requestId === focusedRequest) return
+            focusedRequest = target?.requestId
+            clearMarkers?.()
+            clearMarkers = undefined
+            if (!target || !pcbMarkers.current) { live.draw?.(); return }
+            highlight ??= createPcbReviewHighlighter(live, data as boardProto.I_KicadPCB)
+            clearMarkers = markPcbReview(live, target, pcbMarkers.current, highlight)
+            if (clearMarkers) userMoved = true
+            else handlers.current.onReviewFocusUnavailable?.()
+          }
+          cleanup.push(() => { clearMarkers?.(); applyReviewFocus.current = undefined })
+          applyReviewFocus.current()
         }
         handlers.current.onReady?.(live)
       } catch (cause) {
@@ -397,6 +421,7 @@ export function KicadCanvas({
     <div className="ecad-canvas-stage" ref={containerRef}>
       {/* canvas 始终在树上：出错时也不能卸载，否则重试时 ref 为 null，effect 直接返回 */}
       <canvas className="ecad-canvas-surface" ref={canvasRef} />
+      {kind === 'pcb' && <div ref={pcbMarkers} className="ecad-pcb-review-markers" aria-hidden="true" />}
       {error !== null && (
         <div className="ecad-canvas-error" role="alert">
           Canvas render failed: {error}

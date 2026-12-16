@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
 import { basename, filesOf, matches, partsOf, type Part } from './files'
@@ -11,6 +12,7 @@ import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useProjectModel } from './ecad/useProjectModel'
 import { canonicalPath } from './ecad/paths'
 import type { SchematicFocus, SchematicFocusRequest } from './ecad/review-focus'
+import type { PcbFocus, PcbFocusRequest } from './ecad/pcb-review-focus'
 import { validRequest } from './navigation.mjs'
 import { styles } from './styles'
 import { t, translateMessage, type CopyKey } from './i18n'
@@ -23,11 +25,12 @@ const MANUFACTURING_TAB_KEY: Record<ManufacturingTab, CopyKey> = {
   BOM: 'common.bom', Gerber: 'common.gerber', '坐标文件': 'common.placementFile',
 }
 const drawingNames = {pcb:'common.pcb', schematic:'workbench.schematic'} as const
-export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool;schematicFocus?:SchematicFocus}
+export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool;schematicFocus?:SchematicFocus;pcbFocus?:PcbFocus}
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
   draft:(session:string,text:string)=>void
   sendReview?:(session:string,schematicPath:string)=>Promise<void>
+  sendPcbReview?:(session:string,boardPath:string,projectPath:string)=>Promise<void>
 }
 export interface Selection { project?:string; board?:string; sheet?:string; reference?:string; kind?:Kind; reviewSwitchRequest?:string }
 interface Props extends Face {
@@ -42,11 +45,11 @@ export function Workbench(props:Props) {
   const cwd=props.useSessions(s=>s.byId[props.sessionId]?.cwd)
   const nav=props.useTabInfo().tab.navigation
   return <Workspace key={props.sessionId+(cwd??'')} cwd={cwd??''} session={props.sessionId} view={props.view} selection={props.selectionFor(props.sessionId)} nav={nav.params}
-    open={props.open} draft={props.draft} sendReview={props.sendReview}/>
+    open={props.open} draft={props.draft} sendReview={props.sendReview} sendPcbReview={props.sendPcbReview}/>
 }
 
 interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav}
-export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}:WorkspaceProps) {
+export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview,sendPcbReview}:WorkspaceProps) {
   useLocale()
   const [context,setContext]=useState<ProjectContextView>()
   const [reload,setReload]=useState(0)
@@ -54,7 +57,8 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}
   const [busy,setBusy]=useState(false)
   const [request,setRequest]=useState<Nav>()
   const [lastNav,setLastNav]=useState('')
-  const [submission,setSubmission]=useState<{status:'sending'|'sent'}|{status:'failed';error:string}>()
+  const [reviewActions,setReviewActions]=useState<HTMLDivElement|null>(null)
+  const [submission,setSubmission]=useState<{status:'sending';kind:Kind}|{status:'sent'}|{status:'failed';error:string}>()
   /**
    * Initial load, session restoration and Refresh are the same call.
    *
@@ -78,12 +82,13 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}
   const lost=context?.status==='missing'||context?.status==='moved'
   const warnings=projectContextWarnings(context)
   const navigation=nav?.view===view && nav.requestId && nav.requestId!==lastNav && validRequest(nav) ? nav : undefined
-  const reviewPath=navigation?.schematicFocus ? navigation.project : undefined
-  const reviewSheet=navigation?.schematicFocus ? navigation.path : undefined
-  const autoSwitchId=navigation?.schematicFocus?.switchProject ? navigation.requestId : undefined
-  const reviewProject=reviewPath && reviewSheet && (!active || canonicalPath(active.path)!==canonicalPath(reviewPath))
+  const focus=navigation?.schematicFocus ?? navigation?.pcbFocus
+  const reviewPath=focus ? navigation?.project : undefined
+  const reviewFile=focus ? navigation?.path : undefined
+  const autoSwitchId=focus?.switchProject ? navigation?.requestId : undefined
+  const reviewProject=reviewPath && reviewFile && (!active || canonicalPath(active.path)!==canonicalPath(reviewPath))
     ? projects.find(project=>canonicalPath(project.path)===canonicalPath(reviewPath)
-      && filesOf(project).sheets.some(sheet=>canonicalPath(sheet.path)===canonicalPath(reviewSheet)))
+      && (navigation?.pcbFocus ? filesOf(project).boards : filesOf(project).sheets).some(file=>canonicalPath(file.path)===canonicalPath(reviewFile)))
     : undefined
   /**
    * Change the project through the Host, then reset what belonged to the old one.
@@ -119,32 +124,32 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}
   useEffect(()=>{
     if(!active || !navigation?.requestId || busy || reviewProject)return
     // Only the latest tab request can resume after the Host confirms the project.
-    if(navigation.project && !(navigation.schematicFocus
+    if(navigation.project && !(focus
       ? canonicalPath(active.path)===canonicalPath(navigation.project) : matches(active.path,navigation.project))){
-      if(!navigation.schematicFocus)setLastNav(navigation.requestId)
+      if(!focus)setLastNav(navigation.requestId)
       setError(t('workbench.thatRequestBelongsToAnotherProject'));return
     }
     if(autoSwitchId)selection.reviewSwitchRequest=autoSwitchId
     setLastNav(navigation.requestId)
     if(navigation.path){
       const {boards,sheets}=filesOf(active)
-      const candidates=[...boards,...sheets].filter(f=>navigation.schematicFocus
+      const candidates=[...boards,...sheets].filter(f=>focus
         ? canonicalPath(f.path)===canonicalPath(navigation.path!) : matches(f.path,navigation.path!))
       if(candidates.length!==1){
         setError(t(candidates.length?'common.multipleProjectsMatchSpecifyThe':'common.theSpecifiedFileOrProject'));return
       }
     }
     setError('');setRequest(navigation)
-  },[active,autoSwitchId,busy,navigation,reviewProject,selection])
+  },[active,autoSwitchId,busy,focus,navigation,reviewProject,selection])
   const switchingReview=autoSwitchId && (busy || selection.reviewSwitchRequest!==autoSwitchId)
   const status=context?.status
   const notice=active===undefined?bodyText(status,!!context,error,remembered):undefined
-  const canStartReview = !!reviewRoot && !busy && !reviewProject && submission?.status !== 'sending'
-  async function startReview() {
-    if (!canStartReview || !reviewRoot || !sendReview) return
-    setSubmission({status:'sending'})
+  const canSubmit = !busy && !reviewProject && submission?.status !== 'sending'
+  async function startReview(kind:Kind, send: () => Promise<void>) {
+    if (!canSubmit) return
+    setSubmission({status:'sending',kind})
     try {
-      await sendReview(session, reviewRoot)
+      await send()
       setSubmission({status:'sent'})
     } catch (error) {
       setSubmission({status:'failed', error:translateMessage(messageOf(error))})
@@ -157,10 +162,15 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}
         onRefresh={()=>setReload(n=>n+1)}/>}
     {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
     {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}
-    {view==='review' && sendReview && <button type="button" className="ew-review-launch" disabled={!canStartReview}
-      title={reviewRoot ?? t('workbench.reviewNeedsSchematic')} onClick={()=>{void startReview()}}>
-      {t(submission?.status==='sending'?'workbench.sendingReviewRequest':'workbench.startAiReview')}
-    </button>}</header>
+    {view==='review' && (sendReview || sendPcbReview) && <div className="ew-review-actions" ref={setReviewActions}>
+      {sendReview && <button type="button" className="ew-review-launch" disabled={!canSubmit || !reviewRoot}
+        title={reviewRoot ?? t('workbench.reviewNeedsSchematic')}
+        onClick={()=>{if(reviewRoot)void startReview('schematic',()=>sendReview(session,reviewRoot))}}>
+        {t(submission?.status==='sending' && submission.kind==='schematic'?'workbench.sendingReviewRequest':'workbench.startSchematicReview')}
+      </button>}
+      {!active && sendPcbReview && <button type="button" className="ew-review-launch" disabled>{t('workbench.startPcbReview')}</button>}
+    </div>}
+  </header>
     {submission?.status==='sent' && <p className="ew-review-feedback" role="status">{t('workbench.reviewRequestSent')}</p>}
     {submission?.status==='failed' && <p className="ew-review-feedback" role="alert">{t('workbench.reviewRequestFailed',{error:submission.error})}</p>}
     {reviewProject && <div className="ew-review-switch">
@@ -174,7 +184,9 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,sendReview}
     </div>}
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
-    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :
+    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}
+      reviewActions={reviewActions} sendingPcb={submission?.status==='sending' && submission.kind==='pcb'}
+      launchPcbReview={sendPcbReview && (path=>{void startReview('pcb',()=>sendPcbReview(session,path,active.path))})} canSubmit={canSubmit}/> :
       notice!==undefined && <p role="status">{notice}</p>}
   </section>
 }
@@ -198,7 +210,9 @@ function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,e
   }
 }
 
-function Project({project,cwd,session,view,selection,request,open,draft}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
+function Project({project,cwd,session,view,selection,request,open,draft,reviewActions,sendingPcb,launchPcbReview,canSubmit}:Omit<WorkspaceProps,'nav'>&{
+  project:HardwareProjectInfo;request?:Nav;reviewActions:HTMLDivElement|null;sendingPcb:boolean;launchPcbReview?:(path:string)=>void;canSubmit:boolean
+}) {
   useLocale()
   const {boards,sheets}=filesOf(project)
   const seed = selection.project === project.path ? selection : {}
@@ -212,6 +226,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
   const [parsedBoard,setParsedBoard]=useState<{key:string;parts:Part[]}>()
   const [message,setMessage]=useState('')
   const [reviewFocus,setReviewFocus]=useState<SchematicFocusRequest>()
+  const [pcbFocus,setPcbFocus]=useState<PcbFocusRequest>()
   const [visited,setVisited]=useState<Partial<Record<Kind,boolean>>>({})
   const [closed,setClosed]=useState({pcb:false, schematic:false})
   const [records,setRecords]=useState<string[]>([])
@@ -236,7 +251,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     const next = {project:project.path,board:boardPath,sheet:sheetPath,reference,kind}
     setAwaiting3d(false)
     if(request.path){
-      const targets=[...boards,...sheets].filter(f=>request.schematicFocus
+      const targets=[...boards,...sheets].filter(f=>request.schematicFocus || request.pcbFocus
         ? canonicalPath(f.path)===canonicalPath(request.path!) : matches(f.path,request.path!))
       if(targets.length!==1){setMessage(t('workbench.theFilePathIsAmbiguous'));return}
       const target=targets[0]!
@@ -269,22 +284,25 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     Object.assign(selection,next)
   },[request,boards,sheets])
   useEffect(() => {
-    const focus = request?.schematicFocus
+    const focus = request?.schematicFocus ?? request?.pcbFocus
+    const file = request?.pcbFocus ? board : sheet
     const requestId = request?.requestId
-    if (!focus || !requestId || !sheet || !request.path || canonicalPath(sheet.path) !== canonicalPath(request.path)) return
+    if (!focus || !requestId || !file || !request.path || canonicalPath(file.path) !== canonicalPath(request.path)) return
     const controller = new AbortController()
-    void loadArtifactSource(sheet.path, { session, cwd, expectedRevision: focus.revision, signal: controller.signal }).then(source => {
+    void loadArtifactSource(file.path, { session, cwd, expectedRevision: focus.revision, signal: controller.signal }).then(source => {
       if (controller.signal.aborted) return
       if (source.revision !== focus.revision) {
-        setMessage(t('workbench.reviewRevisionUnavailable'))
+        const revisionMessage = 'points' in focus ? 'workbench.pcbRevisionUnavailable' : 'workbench.reviewRevisionUnavailable'
+        setMessage(t(revisionMessage))
         return
       }
-      setReviewFocus({ ...focus, requestId })
+      if ('points' in focus) setPcbFocus({ ...focus, requestId })
+      else setReviewFocus({ ...focus, requestId })
     }, error => {
       if (!controller.signal.aborted) setMessage(translateMessage(messageOf(error)))
     })
     return () => controller.abort()
-  }, [cwd, request, session, sheet])
+  }, [board, cwd, request, session, sheet])
   const showPcb=!!board && !closed.pcb && (view!=='design'||kind==='pcb') && (view!=='manufacture'||manufacturingTab==='BOM')
   const showSch=!!sheet && !closed.schematic && (view==='review'||(view==='design'&&kind==='schematic'))
   const hasPreview=showPcb||showSch
@@ -323,7 +341,14 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
     open(session,'hardware-engineering',{destination:'order',path:board.path,projectPath:project.path,schematicPath:project.rootSheet?.path||project.schematic?.path})
   }
   const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
-  return <>{view==='design' && <div className="ew-tools">
+  return <>
+    {view==='review' && reviewActions && launchPcbReview && createPortal(
+      <button type="button" className="ew-review-launch ew-pcb-review-launch"
+        disabled={!board || !canSubmit} title={board?.path ?? t('common.thisProjectHasNoBoard')}
+        onClick={()=>{if(board)launchPcbReview(board.path)}}>
+        {t(sendingPcb?'workbench.sendingReviewRequest':'workbench.startPcbReview')}
+      </button>, reviewActions)}
+    {view==='design' && <div className="ew-tools">
       <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>{t('workbench.schematic')}</button>
       <button aria-pressed={kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
       <button disabled={!board} onClick={()=>open(session,'hardware-engineering',{destination:'3d',path:boardPath,projectPath:project.path})}>{t('rail.board3d')} ↗</button>
@@ -352,7 +377,9 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
           {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
           <EcadWorkspace key={file.path} model={ecadModel} loading={ecad.loading} error={ecad.error} kind={type} path={file.path}
             {...(type==='schematic' && visible && reviewFocus && reviewFocus.requestId===request?.requestId && request.path
-              && canonicalPath(file.path)===canonicalPath(request.path) ? { reviewFocus } : {})}/>
+              && canonicalPath(file.path)===canonicalPath(request.path) ? { reviewFocus } : {})}
+            {...(type==='pcb' && visible && pcbFocus && pcbFocus.requestId===request?.requestId && request.path
+              && canonicalPath(file.path)===canonicalPath(request.path) ? { pcbFocus } : {})}/>
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}

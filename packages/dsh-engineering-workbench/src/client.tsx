@@ -86,14 +86,15 @@ export function apply(ctx:Client) {
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
     if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
   }
-  async function sendReview(sessionId: string, schematicPath: string) {
+  async function submitReview(sessionId: string, text: string) {
     if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) throw new Error(t('client.openThatSessionFirst'))
     const session = ctx.sessions.binding(sessionId)?.session
     if (!session?.prompt) throw new Error(t('client.theInputIsNotAvailable'))
-    const text = t('workbench.schematicReviewPrompt', { path: schematicPath })
     const result = await session.prompt([{ type: 'text', text }], 'queue')
     if (!result.ok) throw new Error(result.error.message)
   }
+  const sendReview: Face['sendReview'] = (session, path) => submitReview(session, t('workbench.schematicReviewPrompt', { path }))
+  const sendPcbReview: Face['sendPcbReview'] = (session, path, project) => submitReview(session, t('workbench.pcbReviewPrompt', { path, project }))
   /**
    * Runtime cache of what each Session is currently *viewing* — board, sheet,
    * reference, design mode — so switching tabs and pages does not reset it.
@@ -162,7 +163,7 @@ export function apply(ctx:Client) {
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
       inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{
-        open,draft,view,selectionFor,...(view==='review'?{sendReview}:{})
+        open,draft,view,selectionFor,...(view==='review'?{sendReview,sendPcbReview}:{})
       },
     }, body)), 'engineering page: ' + view)
   }

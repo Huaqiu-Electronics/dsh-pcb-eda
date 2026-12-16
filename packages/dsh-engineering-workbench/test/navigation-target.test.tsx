@@ -6,12 +6,13 @@ import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
 import { loadArtifactSource } from '../../dsh-hardware-ui/src/client/transport'
 import type { SchematicFocusRequest } from '../src/ecad/review-focus'
+import type { PcbFocusRequest } from '../src/ecad/pcb-review-focus'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
 // 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
 vi.mock('../src/ecad/EcadWorkspace', () => ({
-  EcadWorkspace: ({path, reviewFocus}: {path:string; reviewFocus?:SchematicFocusRequest}) =>
-    <div data-testid="file" data-focus={reviewFocus?.pin}>{path}</div>,
+  EcadWorkspace: ({path, reviewFocus, pcbFocus}: {path:string; reviewFocus?:SchematicFocusRequest; pcbFocus?:PcbFocusRequest}) =>
+    <div data-testid="file" data-focus={reviewFocus?.pin} data-points={pcbFocus?.points.length}>{path}</div>,
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   messageOf: String,
@@ -39,6 +40,30 @@ function contextOf(project:ServerProject, projects:ServerProject[] = [project], 
   }
 }
 
+it('locates a reviewed board and submits the currently selected PCB', async () => {
+  const alpha={id:'a',kind:'pcb',title:'A',path:'/lab/a.kicad_pcb'}
+  const beta={id:'b',kind:'pcb',title:'B',path:'/lab/b.kicad_pcb'}
+  const project={name:'PCB',path:'/lab/main.kicad_pro',boards:[alpha,beta]}
+  const revision='a'.repeat(64)
+  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
+  vi.mocked(loadArtifactSource).mockImplementation((path,options)=>options?.expectedRevision
+    ? Promise.resolve({path,kind:'pcb',bytes:0,text:'',revision}) : new Promise(()=>{}))
+  const sendPcbReview=vi.fn().mockResolvedValue(undefined)
+  const props={ view:'review' as const, selection:{}, cwd:'/lab', session:'s', open:vi.fn(), draft:vi.fn(), sendPcbReview }
+  const app=render(<Workspace {...props}/>)
+  expect((await screen.findByRole<HTMLButtonElement>('button',{name:'PCB 评审'})).disabled).toBe(true)
+  const nav={view:'review' as const,project:project.path,path:beta.path,requestId:'pcb-target',
+    pcbFocus:{revision,points:[{x:15,y:26,layer:'F.Cu'}]}}
+  app.rerender(<Workspace {...props} nav={nav}/>)
+  await waitFor(()=>expect(screen.getByText(beta.path).getAttribute('data-points')).toBe('1'))
+  fireEvent.click(screen.getByRole('button',{name:'PCB 评审'}))
+  expect(sendPcbReview).toHaveBeenCalledExactlyOnceWith('s',beta.path,project.path)
+  await screen.findByText('已发送到当前对话。')
+  app.rerender(<Workspace {...props} nav={{...nav,requestId:'stale',pcbFocus:{...nav.pcbFocus,revision:'b'.repeat(64)}}}/>)
+  await screen.findByText('PCB 版本与检查结果不一致，请重新检查后再定位。')
+  expect(screen.getByText(beta.path).getAttribute('data-points')).toBe(null)
+})
+
 it('starts a review of the root sheet from a child sheet and lets a failed submission be retried', async () => {
   const rootSheet={id:'root',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
   const child={id:'child',kind:'schematic',title:'Child',path:'/lab/child.kicad_sch'}
@@ -49,7 +74,7 @@ it('starts a review of the root sheet from a child sheet and lets a failed submi
     .mockResolvedValueOnce(undefined)
   render(<Workspace view="review" selection={{}} cwd="/lab" session="s" open={vi.fn()} draft={vi.fn()}
     sendReview={sendReview} nav={{view:'review',path:child.path,requestId:'select-child'}}/>)
-  const start=screen.getByRole<HTMLButtonElement>('button',{name:'开始 AI 评审'})
+  const start=screen.getByRole<HTMLButtonElement>('button',{name:'原理图评审'})
   expect(start.disabled).toBe(true)
   await screen.findByText(child.path)
   expect(start.disabled).toBe(false)

@@ -20,6 +20,12 @@ export const styles = `
 .ew-head [data-state=missing],.ew-head [data-state=moved]{color:#ffd9a8}
 .ew .ew-head .ew-review-launch{flex:none;white-space:nowrap;background:#eef6ed;color:#153f35;border-color:#adc6b5;font-weight:600}
 .ew .ew-head .ew-review-launch:hover:not(:disabled){background:#dceedd}
+.ew-review-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-inline-start:auto}
+@container(max-width:640px){.ew-review-actions{flex-basis:100%}}
+@container(max-width:320px){.ew-review-actions{grid-auto-flow:row}}
+.ew .ecad-pcb-review-markers{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.ew .ecad-pcb-review-marker{position:absolute;left:0;top:0;width:24px;height:24px;display:grid;place-content:center;border:2px solid #ffdb69;border-radius:50%;color:#fff;background:#411f28c9;box-shadow:0 0 0 1px #421c26;font:700 11px system-ui}
+.ew .ecad-pcb-review-marker:empty{background:transparent}
 .ew p.ew-review-feedback{margin:0;padding:6px 12px;font-size:12px;background:var(--dsw-alias-bg-layer-2,#eef2eb)}
 .ew-review-switch{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;background:var(--dsw-alias-bg-layer-2,#eef2eb);border-bottom:1px solid var(--dsw-alias-border-l2,#c9d0c5)}
 .ew .ew-review-switch p{margin:0}.ew-review-switch button{overflow-wrap:anywhere}

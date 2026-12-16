@@ -371,6 +371,18 @@ importers:
         specifier: workspace:*
         version: link:../dsh-plugin-log
 
+  packages/dsh-kicad-pcb-review:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.1
+        version: 4.0.5
+      '@deepseek-ai/dsh-tools':
+        specifier: ^0.2.1-rc.2
+        version: 0.2.1-rc.2(53871834bb50b7f532ec7289e680bbda)
+      react:
+        specifier: ^18
+        version: 18.3.1
+
   packages/dsh-kicad-schematic-review:
     dependencies:
       '@deepseek-ai/cordis':
