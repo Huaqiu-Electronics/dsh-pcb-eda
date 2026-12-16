@@ -13,7 +13,7 @@ the registry at exact versions:
 
 | Package | Pinned version | Mounted row |
 |---|---|---|
-| `@huaqiu/dsh-tool-ecad-selection` | `0.2.0` | `ecad-selection` |
+| `@huaqiu/dsh-tool-ecad-selection` | `0.3.0` | `ecad-selection` |
 | `@huaqiu/dsh-hqpcb-lite` | `0.1.0-20261215.3` | `huaqiu-dsh-hqpcb-lite` |
 
 Every other bundled plugin is a workspace package. When bumping one of the
