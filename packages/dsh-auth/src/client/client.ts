@@ -166,6 +166,14 @@ export interface AuthClient {
   refreshHost(): Promise<boolean>
   /** Browser→node transport (used to read host mode before UI registration). */
   transport: AuthTransport
+  /**
+   * Desktop-shell mandatory login: while enabled (and not in host mode),
+   * automatically open the login dialog when signed out, reopen it after a
+   * logout, and ignore the embed's `close_dialog` message until a credential
+   * arrives. The client entry enables this after host-mode resolution when the
+   * shell is DSH Desktop.
+   */
+  setMandatoryLogin(enabled: boolean): void
   dispose(): void
 }
 
@@ -199,6 +207,11 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
    * them as a rejection so callers can show retry copy instead of "sign in".
    */
   let hostResolveError: unknown
+  /**
+   * Desktop-shell mandatory login (see {@link AuthClient['setMandatoryLogin']}).
+   * Disabled by default so DSH Web keeps its optional login behavior.
+   */
+  let mandatoryLogin = false
   /**
    * Subscription origin resolved by HQ Edge from `HQ_AI_ENV` and served on the
    * node `/config` route. Null in standalone → lib's PROD fallback.
@@ -367,8 +380,10 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       } catch {
         /* node may be absent — local state is still cleared */
       }
-      emit(null)
+      // Close BEFORE emitting so a mandatory-login listener reacting to the
+      // logout can immediately reopen the dialog without it being torn down.
       closeIframe()
+      emit(null)
     },
     getSubscriptionQuota: async (productCode: string): Promise<SubscriptionQuota | null> => {
       if (hostMode && !hostSessionLoaded) await resolveHost()
@@ -460,17 +475,29 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
     } else if (msg.kind === 'logout') {
       hostSession = null
       storage.clear()
+      // Close before emitting (same ordering as `logout()`): the mandatory
+      // login listener reopens the dialog synchronously on `null`.
+      closeIframe()
       emit(null)
       void transport.pushLogout().catch(() => { /* local state already cleared */ })
-      closeIframe()
     } else if (msg.kind === 'close') {
-      closeIframe()
+      // The embed's `close_dialog` must not dismiss the mandatory login dialog
+      // while authentication is incomplete.
+      if (!mandatoryLogin || auth.isAuthenticated()) closeIframe()
     }
   }
 
   const onWindowMessage = (event: MessageEvent): void => {
     handleMessageEvent({ origin: event.origin, data: event.data })
   }
+
+  // Mandatory login (DSH Desktop shell): a logout while the app is running
+  // reopens the login dialog. Host mode owns its login surface, so it is left
+  // untouched.
+  listeners.add((info) => {
+    if (!mandatoryLogin || info !== null || hostMode) return
+    openIframe()
+  })
 
   deps.windowLike.addEventListener('message', onWindowMessage)
 
@@ -537,6 +564,13 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
      * be suppressed) before registering the sidebar entrypoint.
      */
     transport,
+    setMandatoryLogin(enabled: boolean): void {
+      mandatoryLogin = enabled
+      // Open immediately when the shell requires login and the resolved
+      // session is absent. Host mode and already-authenticated sessions keep
+      // the dialog closed; an already-open dialog is left untouched.
+      if (enabled && !hostMode && !auth.isAuthenticated()) openIframe()
+    },
     /**
      * Re-push the persisted credential to the node half. Healing path: the
      * node keeps auth in memory, so a `dsh web` restart (or a failed first
@@ -570,6 +604,7 @@ export function createAuthClient(deps: AuthClientDeps): AuthClient {
       hostMode = false
       hostSession = null
       hostSessionLoaded = false
+      mandatoryLogin = false
       restorePromise = null
       subscriptionOrigin = null
       subscriptionApiBaseUrl = null

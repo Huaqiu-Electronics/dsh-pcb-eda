@@ -24,7 +24,10 @@ export default defineConfig([
     dts: false,
     sourcemap: true,
     clean: false,
-    deps: { neverBundle: [/^@deepseek-ai\//, 'react', 'react-dom', /^react\//] },
+    deps: {
+      neverBundle: [/^@deepseek-ai\//, 'react', 'react-dom', /^react\//],
+      alwaysBundle: [/^@huaqiu\/dsh-plugin-utils(?:\/|$)/],
+    },
     outputOptions: {
       entryFileNames: 'client.js',
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(CLIENT_ID)}, factory: (require) => {`,

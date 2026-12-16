@@ -33,7 +33,8 @@
   },
   "dependencies": {
     "@deepseek-ai/dsh-home-paths": "^0.1.0-rc.0",
-    "@huaqiu/dsh-plugin-log": "workspace:*"
+    "@huaqiu/dsh-plugin-log": "workspace:*",
+    "@huaqiu/dsh-plugin-utils": "workspace:*"
   },
   "files": [
     "lib",

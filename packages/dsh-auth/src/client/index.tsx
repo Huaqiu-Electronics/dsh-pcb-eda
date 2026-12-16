@@ -29,6 +29,7 @@ import { HuaqiuAuthSidebarAction } from './ui/sidebar-action.jsx'
 import { HuaqiuTurnErrorSubscribeAction } from './ui/turn-error-cta.jsx'
 import { HuaqiuOnboardingWizard } from './ui/onboarding-wizard.jsx'
 import { disposeUiEnv } from './ui-env.js'
+import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 
 /**
  * Client cordis inject: REAL service names only (the loader maps these to
@@ -106,6 +107,11 @@ export function apply(ctx: ClientContext): () => void {
   // generic keep it). Lazy so edge-bridge load order never matters.
   registerHqEdgeGetter(() => ctx.get?.('hqEdge'))
 
+  // Which shell is drawing the frontend comes from the composition's
+  // `hostShell` fact, never from a global or URL check. DSH Desktop requires
+  // login at startup; DSH Web keeps optional login.
+  const desktopShell = optionalClientHostOf({ get: (name) => ctx.get?.(name) })?.shell === 'desktop'
+
   const disposers: Array<() => void> = []
   let disposed = false
   const disposeProvide = ctx.provide?.('huaqiuAuth', { auth: client.auth })
@@ -149,8 +155,16 @@ export function apply(ctx: ClientContext): () => void {
    * (auth-state emits on adopt).
    */
   const slots = ctx.slots
-  void client.refreshHost().catch(() => undefined).then(() => {
+  void client.refreshHost().catch(() => undefined).then(async () => {
+    // Session restoration must settle before deciding whether login is needed.
+    await client.restore().catch(() => undefined)
     if (disposed) return
+
+    // Desktop shell: login is a mandatory startup experience. Enabled only
+    // after host-mode resolution, so EDA host mode keeps its host-owned login
+    // and DSH Web keeps optional login. The client auto-opens the dialog when
+    // signed out and reopens it after a logout.
+    if (desktopShell) client.setMandatoryLogin(true)
 
     // Host-mode credential watch.
     //

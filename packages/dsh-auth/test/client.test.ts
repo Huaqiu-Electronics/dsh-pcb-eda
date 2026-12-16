@@ -6,7 +6,6 @@ import { createAuthClient } from '../src/client/client.js'
 import type { HostSessionUser } from '../src/client/transport.js'
 import {
   DIALOG_CARD_ATTR,
-  DIALOG_CLOSE_ATTR,
   DIALOG_IFRAME_ATTR,
   DIALOG_OVERLAY_ATTR,
   closeLoginDialog,
@@ -94,9 +93,7 @@ function findCard(): HTMLElement | null {
 function findIframe(): HTMLIFrameElement | null {
   return document.querySelector<HTMLIFrameElement>(`[${DIALOG_IFRAME_ATTR}]`)
 }
-function findCloseButton(): HTMLButtonElement | null {
-  return document.querySelector<HTMLButtonElement>(`[${DIALOG_CLOSE_ATTR}]`)
-}
+
 
 describe('parseAuthMessage / handleAuthMessage', () => {
   it('carries the avatar (headimage) through to the credential payload', () => {
@@ -280,33 +277,30 @@ describe('login dialog DOM (auth client surface)', () => {
     expect(iframe.style.height).toBe('440px')
   })
 
-  it('clicking the backdrop closes the dialog; clicking the card does NOT', () => {
+  it('clicking the backdrop does NOT close the dialog', () => {
     const { client } = makeClient()
     client.auth.login()
     const overlay = findOverlay()!
     const card = findCard()!
-    // mousedown on the card — should not close.
     card.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
     expect(isLoginDialogOpen()).toBe(true)
-    // mousedown on the overlay directly — should close.
     overlay.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    expect(isLoginDialogOpen()).toBe(false)
+    expect(isLoginDialogOpen()).toBe(true)
   })
 
-  it('Escape closes the dialog', () => {
+  it('Escape does NOT close the dialog', () => {
     const { client } = makeClient()
     client.auth.login()
     expect(isLoginDialogOpen()).toBe(true)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
-    expect(isLoginDialogOpen()).toBe(false)
+    expect(isLoginDialogOpen()).toBe(true)
   })
 
-  it('the × button closes the dialog', () => {
+  it('renders no close (×) button', () => {
     const { client } = makeClient()
     client.auth.login()
-    const close = findCloseButton()!
-    close.click()
-    expect(isLoginDialogOpen()).toBe(false)
+    const card = findCard()!
+    expect(card.querySelector('button')).toBeNull()
   })
 
   it('a second login() while open is a no-op (idempotent)', () => {
@@ -509,6 +503,95 @@ describe('auth client behaviors (acceptance groups A–D)', () => {
       expect.objectContaining({ token: 'tok-1' }),
       null,
     ])
+  })
+})
+
+describe('desktop shell mandatory login', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    closeLoginDialog()
+  })
+  afterEach(() => {
+    closeLoginDialog()
+    document.body.innerHTML = ''
+  })
+
+  it('opens the login dialog automatically when signed out', () => {
+    const { client } = makeClient()
+    expect(isLoginDialogOpen()).toBe(false)
+    client.setMandatoryLogin(true)
+    expect(isLoginDialogOpen()).toBe(true)
+    expect(findIframe()).not.toBeNull()
+  })
+
+  it('does not show the dialog when already signed in', () => {
+    const { client } = makeClient()
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
+    expect(isLoginDialogOpen()).toBe(false)
+    client.setMandatoryLogin(true)
+    expect(isLoginDialogOpen()).toBe(false)
+  })
+
+  it('does not duplicate the dialog on repeated open attempts', () => {
+    const { client } = makeClient()
+    client.setMandatoryLogin(true)
+    client.setMandatoryLogin(true)
+    client.auth.login()
+    client.auth.login()
+    expect(document.querySelectorAll(`[${DIALOG_OVERLAY_ATTR}]`)).toHaveLength(1)
+  })
+
+  it('login success closes the dialog and login failure keeps it for retry', () => {
+    const { client } = makeClient()
+    client.setMandatoryLogin(true)
+    // Failed / malformed login message: dialog remains available.
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, 'not an envelope'))
+    expect(isLoginDialogOpen()).toBe(true)
+    // Retry still targets the same dialog.
+    client.auth.login()
+    expect(document.querySelectorAll(`[${DIALOG_OVERLAY_ATTR}]`)).toHaveLength(1)
+    // Success closes it.
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
+    expect(isLoginDialogOpen()).toBe(false)
+  })
+
+  it('ignores close_dialog while signed out in mandatory mode, then closes once authenticated', () => {
+    const { client } = makeClient()
+    client.setMandatoryLogin(true)
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, JSON.stringify({ category: 1, data: { type: 'close_dialog', data: null } })))
+    expect(isLoginDialogOpen()).toBe(true)
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
+    expect(isLoginDialogOpen()).toBe(false)
+  })
+
+  it('reopens the login dialog after logout', async () => {
+    const { client } = makeClient()
+    client.setMandatoryLogin(true)
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
+    expect(isLoginDialogOpen()).toBe(false)
+
+    await client.auth.logout()
+    expect(client.auth.isAuthenticated()).toBe(false)
+    expect(isLoginDialogOpen()).toBe(true)
+  })
+
+  it('does not auto-open when mandatory mode is disabled (DSH Web)', () => {
+    const { client } = makeClient()
+    expect(isLoginDialogOpen()).toBe(false)
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, validEnvelope))
+    client.handleMessageEvent(eventLike(AUTH_ORIGIN, JSON.stringify({ category: 1, data: { type: 'logout', data: null } })))
+    expect(isLoginDialogOpen()).toBe(false)
+  })
+
+  it('leaves EDA host-owned login untouched', async () => {
+    const { client, transport } = makeClient()
+    transport.fetchRuntimeConfig.mockResolvedValue({ hostMode: true, subscriptionOrigin: null, subscriptionApiBaseUrl: null, profileUrl: null })
+    transport.fetchSession.mockResolvedValue({ authenticated: false, user: null })
+    await client.refreshHost()
+    expect(client.auth.isHostMode()).toBe(true)
+
+    client.setMandatoryLogin(true)
+    expect(isLoginDialogOpen()).toBe(false)
   })
 })
 
