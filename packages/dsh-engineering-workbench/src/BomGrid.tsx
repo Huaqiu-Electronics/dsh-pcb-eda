@@ -3,7 +3,7 @@ import { ProcurementStatus, rowState, searchedMatch, statusLabel, type BomRowSta
 import { intlLocale, t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { AddPartForm, EditPartDialog, SearchPartDialog } from './BomDialogs'
-import { basket, bestOffer, type Candidate, type MatchTable } from './procurement'
+import { basket, shownMatch, type Candidate, type MatchTable } from './procurement'
 import { boardReferences, demandFor, descriptionOf, manufacturerOf, modelOf, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
 
 const groups = [
@@ -107,12 +107,8 @@ export function BomGrid({ rows, matches, reference, quantity, matching, editable
             {section.map(({ row, match }) => {
               const key = rowKey(row)
               const refs = referencesLabel(row)
-              const chosen = row.dnp ? undefined : match?.selected
               const demand = demandFor(row, quantity)
-              const options = row.dnp ? [] : (match?.candidates ?? []).map(part => ({ part, price: bestOffer(part, demand) }))
-              const preview = chosen ? undefined : options.find(option => option.part === match?.pending)
-                ?? options.find(option => option.price) ?? options[0]
-              const candidate = chosen ?? preview?.part
+              const { chosen, preview, part: candidate } = shownMatch(match, row.dnp, demand)
               const price = summary.priceFor(chosen) ?? preview?.price
               const state: BomRowState = rowState({
                 dnp: row.dnp, error: match?.error, selected: !!chosen, needsConfirmation: match?.needsConfirmation,

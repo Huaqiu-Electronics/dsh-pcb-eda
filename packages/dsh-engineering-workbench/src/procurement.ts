@@ -70,6 +70,22 @@ export function candidatesOf(reply:unknown):Candidate[] {
     .map(part => cleanCandidate(part) as unknown as Candidate)
     .filter(part => typeof part.mpn === 'string' && part.mpn !== '')
 }
+/**
+ * The Matched part the Workbench BOM grid shows on a row.
+ *
+ * A row displays its persisted purchase when there is one. Otherwise it shows
+ * the one-click proposal, then the cheapest quoted candidate, then the first
+ * candidate — so a searched row always has a visible part. The grid and the
+ * CSV exporter resolve through here so the export carries what the user saw,
+ * even while the match is still pending confirmation.
+ */
+export function shownMatch(match: Matching | undefined, dnp: boolean, demand: number) {
+  const chosen = dnp ? undefined : match?.selected
+  const options = dnp ? [] : (match?.candidates ?? []).map(part => ({ part, price: bestOffer(part, demand) }))
+  const preview = chosen ? undefined
+    : options.find(option => option.part === match?.pending) ?? options.find(option => option.price) ?? options[0]
+  return { chosen, preview, part: chosen ?? preview?.part }
+}
 export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:number) {
   const demand = new Map<string,{part:Candidate;count:number}>()
   const included = rows.filter(r => !r.dnp)
