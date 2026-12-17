@@ -10,7 +10,10 @@ import { applyOperations, regroup } from '../src/bom/operations'
 import type { BomComponent, BomDocument, CandidateRecord } from '../src/bom/model'
 import { emptyDocument } from '../src/bom/model'
 
-afterEach(()=>{cleanup();localStorage.clear();vi.unstubAllGlobals()})
+const openOrderPage = vi.hoisted(() => vi.fn())
+vi.mock('../../dsh-hardware-ui/src/client/order-page', () => ({ openOrderPage }))
+
+afterEach(()=>{cleanup();localStorage.clear();openOrderPage.mockReset();vi.unstubAllGlobals()})
 
 const NOW='2026-12-01T00:00:00Z'
 const component=(id:string,designator:string,value:string,footprint:string,extra:Partial<BomComponent['attributes']>={}):BomComponent=>({
@@ -41,7 +44,7 @@ const payloadOf=(input:BomDocument):BomPayload=>{
  * what a revision check or a grouping rebuild does, which is exactly what these
  * tests exist to catch.
  */
-function fakeHost(initial:BomDocument, gate?:{search?:()=>Promise<void>}){
+function fakeHost(initial:BomDocument, gate?:{search?:()=>Promise<void>;hasToken?:boolean;orderError?:string}){
   let document=initial
   let minted=0
   const candidates:CandidateRecord[]=[{
@@ -54,14 +57,27 @@ function fakeHost(initial:BomDocument, gate?:{search?:()=>Promise<void>}){
     mpn:'CR10K',manufacturer:null,manufacturerId:null,package:null,huaqiuPn:null,description:null,
     offers:[{vendor:null,sku:null,stock:'150',moq:null,priceBreaks:[{breakMin:1,breakMax:null,prices:{rmb:'0.25',cny:null}}]}],
   },{mpn:null,manufacturer:'M',offers:null}]
-  const api=vi.fn(async(url:string,init:RequestInit)=>{
+  const api=vi.fn(async(url:string,init?:RequestInit)=>{
     if(url!==BOM_ENDPOINT){
-      const {operation}=JSON.parse(String(init.body)) as {operation:string}
+      if(url==='/api/v1/hardware/order') return Response.json({
+        configured:true,baseUrl:'https://www.eda.cn',hasToken:gate?.hasToken!==false,provider:'huaqiu',
+      })
+      if(url==='/api/v1/hardware/order/pcb'){
+        if(gate?.orderError!==undefined) return Response.json({ok:false,error:{message:gate.orderError}},{status:500})
+        return Response.json({
+          ok:true,kind:'pcb',orderUrl:'https://order.example/pcb/1',responseUrl:'https://order.example/pcb/1',
+          launched:false,status:'ready',message:'Placed',endpoint:'/openapi/api/order',
+          archive:{zipName:'main.zip',zipBytes:12,files:[]},
+        })
+      }
+      if(url==='/api/v1/hardware/order/open') return Response.json({ok:true,launched:true,command:'open'})
+      const {operation}=JSON.parse(String(init?.body)) as {operation?:string}
+      if(operation==='facts') return Response.json({facts:{layers:2,widthMm:100.7,heightMm:80.2,thicknessMm:1.6,outerOz:1}})
       if(operation==='positions') return Response.json({text:'Ref,Val,Package,PosX,PosY,Rot,Side\nR1,10k,0603,1,2,0,T\n'})
       if(operation==='parts') return Response.json({candidates:catalogue})
       return Response.json(operation==='pcb'?{total:80}:{total:105})
     }
-    const body=JSON.parse(String(init.body)) as {operation:string;baseRevision?:number;operations?:unknown;procurementItemId?:string}
+    const body=JSON.parse(String(init?.body)) as {operation:string;baseRevision?:number;operations?:unknown;procurementItemId?:string}
     const context={now:NOW,actor:'user' as const,createId:()=>`c${String(++minted)}`}
     // Every answer settles the items the groups need, exactly as the store does.
     const reply=()=>{const answer=payloadOf(document);document=answer.document;return Response.json(answer)}
@@ -103,7 +119,7 @@ function documentWith(components:BomComponent[],assemblyQty=5):BomDocument{
   return {...base,assemblyQty,components,revision:3,designUpdatedAt:NOW}
 }
 
-const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn(),order:vi.fn(),ask:vi.fn()}
+const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn(),ask:vi.fn()}
 
 it('reads the BOM document, prices a row through the catalogue, and keeps the batch quotes visible',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]))
@@ -215,36 +231,101 @@ it('names the row a price sweep is matching and counts its place in the queue',a
   expect(screen.getByText('R1').closest('tr')?.getAttribute('data-matching')).toBeNull()
 })
 
-it('hands the order over to the order tab, which owns placing it',async()=>{
+it('opens the direct PCB order dialog and submits the BOM batch in-panel',async()=>{
   const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')],12))
-  const order=vi.fn()
-  render(<Manufacture {...props} tab="BOM" order={order}/>)
+  render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  // One click, one destination — exactly as before the BOM was rewritten. The
-  // panel never prepares or places anything itself, so there is no second step and
-  // no "Place order" button to find.
-  fireEvent.click(screen.getByRole('button',{name:'报价与下单 ↗'}))
-  // The batch travels with the handover: the Order page must open at the 生产套数
-  // the BOM states (12 here, not the Order page's own default of 20).
-  expect(order).toHaveBeenCalledExactlyOnceWith(12)
-  expect(screen.queryByRole('button',{name:'提交下单'})).toBeNull()
-  expect(screen.queryByText('校验通过，可以下单。')).toBeNull()
-  expect(host.api.mock.calls.some(([, init]) => String((init as RequestInit).body).includes('prepare-order'))).toBe(false)
-  // Unmapped lines are not listed here either: the order tab and the vendor portal
-  // deal with them.
-  expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.queryByText(/没有采购选择|has no purchase selection/)).toBeNull()
+  // The old hand-off to the Quote and order tab is gone.
+  expect(screen.queryByRole('button',{name:'报价与下单 ↗'})).toBeNull()
+  const button=screen.getByRole('button',{name:'下单 PCB'})
+  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(button)
+  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
+  expect(dialog.getByText('main.kicad_pcb')).toBeTruthy()
+  expect(dialog.getByText('12 片')).toBeTruthy()
+  expect(dialog.getByText('裸板 PCB 制作')).toBeTruthy()
+  expect(dialog.getByText('待查询')).toBeTruthy()
+  const submit=dialog.getByRole('button',{name:'直接下单 PCB'})
+  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(submit)
+  await waitFor(()=>expect(openOrderPage).toHaveBeenCalledExactlyOnceWith('https://order.example/pcb/1'))
+  const call=host.api.mock.calls.find(([url])=>url==='/api/v1/hardware/order/pcb')
+  expect(call).toBeTruthy()
+  expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({
+    path:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',quantity:12,
+  })
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
+  expect(screen.getByText('PCB 订单已提交')).toBeTruthy()
 })
 
-it('does not hand over before the BOM — and its assembly quantity — has been read',async()=>{
-  fakeHost(documentWith([component('c1','R1','10k','R_0603')]))
-  const order=vi.fn()
-  render(<Manufacture {...props} tab="BOM" order={order}/>)
-  // First paint: the document is still loading, so no batch is known yet.
-  expect(screen.getByRole('button',{name:'报价与下单 ↗'}).hasAttribute('disabled')).toBe(true)
+it('places a PCBA order directly from the stored BOM',async()=>{
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
+  render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  expect(screen.getByRole('button',{name:'报价与下单 ↗'}).hasAttribute('disabled')).toBe(false)
-  expect(order).not.toHaveBeenCalled()
+  const button=screen.getByRole('button',{name:'下单贴片'})
+  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(button)
+  const dialog=within(await screen.findByRole('dialog',{name:'下 PCBA（SMT）订单'}))
+  expect(dialog.getByText('12 套')).toBeTruthy()
+  expect(dialog.getByText('SMT 贴装 + 裸板 PCB')).toBeTruthy()
+  const submit=dialog.getByRole('button',{name:'直接下单 PCBA'})
+  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(submit)
+  await waitFor(()=>expect(openOrderPage).toHaveBeenCalledExactlyOnceWith('https://order.example/smt/1'))
+  const prepare=host.api.mock.calls.find(([,init])=>String((init as RequestInit|undefined)?.body).includes('"prepare-order"'))
+  expect(prepare).toBeTruthy()
+  expect(JSON.parse(String((prepare![1] as RequestInit).body))).toMatchObject({
+    operation:'prepare-order',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',assemblyQty:12,
+  })
+  expect(host.api.mock.calls.some(([,init])=>String((init as RequestInit|undefined)?.body).includes('"submit-order"'))).toBe(true)
+  expect(screen.getByText('PCBA（SMT）订单已提交')).toBeTruthy()
+})
+
+it('disables direct ordering until the BOM and its batch have been read, and lists PCB facts on hover',async()=>{
+  fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
+  render(<Manufacture {...props} tab="BOM"/>)
+  // First paint: no BOM document yet, so no batch quantity to order at.
+  expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(true)
+  await screen.findByText('10k')
+  expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(false)
+  expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(false)
+
+  // The Bare PCB cell lists the board's price-sensitive parameters in its hover card.
+  const facts=await screen.findByRole('tooltip')
+  expect(within(facts).getByText('价格敏感参数')).toBeTruthy()
+  for(const label of ['层数','外形尺寸','板厚','最小线宽','最小钻孔','外层铜厚']) expect(within(facts).getByText(label)).toBeTruthy()
+  expect(within(facts).getByText('2 层')).toBeTruthy()
+  expect(within(facts).getByText('100.7 × 80.2 mm')).toBeTruthy()
+  expect(within(facts).getByText('1.60 mm')).toBeTruthy()
+  expect(within(facts).getAllByText('默认')).toHaveLength(2)
+  expect(within(facts).getByText('1 oz')).toBeTruthy()
+})
+
+it('blocks submitting from the dialog while the account is signed out, and keeps errors inside the dialog',async()=>{
+  fakeHost(documentWith([component('c1','R1','10k','R_0603')]),{hasToken:false})
+  render(<Manufacture {...props} tab="BOM"/>)
+  await screen.findByText('10k')
+  fireEvent.click(screen.getByRole('button',{name:'下单 PCB'}))
+  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
+  await waitFor(()=>expect(dialog.getByText(/请先登录华秋账号再下单/)).toBeTruthy())
+  expect(dialog.getByRole('button',{name:'直接下单 PCB'}).hasAttribute('disabled')).toBe(true)
+  fireEvent.click(dialog.getByRole('button',{name:'取消'}))
+  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
+})
+
+it('shows a failed direct order inside the dialog',async()=>{
+  fakeHost(documentWith([component('c1','R1','10k','R_0603')]),{orderError:'下单服务不可用'})
+  render(<Manufacture {...props} tab="BOM"/>)
+  await screen.findByText('10k')
+  fireEvent.click(screen.getByRole('button',{name:'下单 PCB'}))
+  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
+  const submit=dialog.getByRole('button',{name:'直接下单 PCB'})
+  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(submit)
+  expect(await dialog.findByRole('alert')).toHaveProperty('textContent','下单服务不可用')
+  expect(screen.getByRole('dialog',{name:'下裸板 PCB 订单'})).toBeTruthy()
+  expect(openOrderPage).not.toHaveBeenCalled()
 })
 
 it('applies the part picked in the search dialog, then asks for one confirmation',async()=>{

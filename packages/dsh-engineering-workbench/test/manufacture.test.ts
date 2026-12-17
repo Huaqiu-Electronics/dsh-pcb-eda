@@ -33,6 +33,14 @@ describe('manufacturing pricing',()=>{
     expect(quoteTotal('smt',{suc:true,body:{smt_goods_fee_no_tax:100,smt_goods_fee_tax:13,total:113}})).toBe(113)
     expect(()=>quoteTotal('pcb',{code:400})).toThrow()
   })
+  it('reads the board parameters behind the Bare PCB hover card without exporting a package',async()=>{
+    const source='(kicad_pcb (general (thickness 1.6)) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts")) (segment (start 0 0) (end 10 0) (width 0.4) (layer "F.Cu") (net 0)))'
+    const readSource=vi.fn(async()=>({kind:'pcb',text:source}))
+    const ctx={get:(name:string)=>name==='hardwareArtifacts'?{readSource}:undefined}
+    const result=await manufacture(ctx,{operation:'facts',path:'/lab/main.kicad_pcb'},new AbortController().signal)
+    expect(result).toMatchObject({facts:{layers:2,widthMm:40,heightMm:20,thicknessMm:1.6,minTrackMm:0.4}})
+    expect(readSource).toHaveBeenCalledWith({artifactPath:'/lab/main.kicad_pcb',signal:expect.any(AbortSignal)})
+  })
   it('renders an actual Gerber flash as SVG',async()=>{
     const data=await manufacture({}, {operation:'local-gerber',text:'%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,1.0*%\nD10*\nX10000Y10000D03*\nM02*'},new AbortController().signal)
     if(!('svg' in data))throw new Error('the Gerber renderer returned no SVG')

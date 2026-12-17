@@ -7,8 +7,8 @@ export const bomStyles = `
   --bom-green: var(--dsw-alias-brand-primary,#236045);
 }
 .ew-manufacture[data-manufacturing-tab=BOM] .ew-prices {gap:0;padding:5px 0}
-.ew-manufacture[data-manufacturing-tab=BOM] .ew-prices div {padding:1px 12px}
-.ew-manufacture[data-manufacturing-tab=BOM] .ew-prices div+div {border-inline-start:1px solid var(--bom-line)}
+.ew-manufacture[data-manufacturing-tab=BOM] .ew-prices > div {padding:6px 10px}
+.ew-manufacture[data-manufacturing-tab=BOM] .ew-prices > div+div {border-inline-start:1px solid var(--bom-line)}
 .ew-bom-grid {min-width:0;min-height:155px;flex:1;display:flex;flex-direction:column;border-top:1px solid var(--bom-line)}
 .ew-query-progress {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;font-size:12px;color:var(--bom-label)}
 .ew-query-progress progress {flex:none;width:72px;height:6px;appearance:none;border:0;border-radius:3px;overflow:hidden;

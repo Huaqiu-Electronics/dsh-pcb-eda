@@ -252,18 +252,6 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
       open(session,'hardware-engineering',{destination:'3d',path,projectPath:project.path})
     }
   }
-  const order=(assemblyQty?:number)=>{
-    if(!board){setMessage(t('workbench.selectABoardFileTo'));return}
-    // The Order page must open at the batch the BOM already states (生产套数),
-    // not at the page's own default: the two pages disagreeing about quantity was
-    // the whole bug. `assemblyQty` is the Workbench BOM's field name, carried as-is
-    // so the Order page does not need to translate it into a second vocabulary.
-    open(session,'hardware-engineering',{
-      destination:'order',path:board.path,projectPath:project.path,
-      schematicPath:project.rootSheet?.path||project.schematic?.path,
-      ...(assemblyQty===undefined?{}:{assemblyQty}),
-    })
-  }
   const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
   return <>{view==='design' && <div className="ew-tools">
       <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>{t('workbench.schematic')}</button>
@@ -299,7 +287,7 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
-      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask} order={order}/>}
+      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask}/>}
     </div>
     {view!=='manufacture' && <section className="ew-inspect"><header><strong>{t(view==='review'?'common.reviewNotes':'common.objectProperties')}</strong>
       <input list={'ew-refs-'+view+'-'+session} aria-label={t('bom.ref')} placeholder={t('workbench.enterAReferenceEG')} value={reference} onChange={e=>chooseReference(e.target.value)}/>

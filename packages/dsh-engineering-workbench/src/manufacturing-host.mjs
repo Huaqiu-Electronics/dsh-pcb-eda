@@ -7,6 +7,7 @@ import gerberToSvg from 'gerber-to-svg'
 import { unzipSync } from 'fflate'
 import { localeFromHeader, t, translateFor } from './i18n.ts'
 import { quoteBoard } from './price.mjs'
+import { readBoardFacts } from '../../hardware-artifacts/src/order.ts'
 import { apply as navigation } from './tool.mjs'
 import { registerBom } from './bom/host.ts'
 import { searchCandidates } from './bom/search.ts'
@@ -96,6 +97,9 @@ export async function manufacture(ctx, input, signal) {
     throw new Error(t('mfg.selectAPcbFile'))
   }
   if (source.kind !== 'pcb') throw new Error(t('mfg.selectAPcbFile'))
+  // The price-sensitive board parameters the Bare PCB cell shows on hover.
+  // Read from the board file itself; no kicad-cli run and no package upload.
+  if (operation === 'facts') return { facts: readBoardFacts(source.text) }
   if (operation === 'positions') return exportPositions(hardware, source, signal)
   if (['pcb','smt'].includes(operation) && Number.isSafeInteger(quantity) && quantity >= 1 && quantity <= 100000) {
     return quoteBoard(operation,source.text,quantity,signal)
