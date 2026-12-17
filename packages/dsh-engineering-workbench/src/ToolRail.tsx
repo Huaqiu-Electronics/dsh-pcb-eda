@@ -11,9 +11,11 @@ const tools = {
   review: {label:'common.review', path:'M13 21H4V3h11l4 4v4 M14 3v5h5 M7 11h6 M7 15h3 M13 16l3 3 6-7'},
   manufacture: {label:'common.manufacture', path:'M2 21V10l7-4v6l6-4v5h7v8z M17 12l1-9h3l1 10 M5 17h2m3 0h2m3 0h3'},
   orders: {label:'common.orders', path:'M4 4h11l5 5v11H4z M15 4v5h5 M8 13h8 M8 17h5 M8 9h3'},
+  // Native HQDFM destination: only offered where the host can embed its window.
+  dfm: {label:'common.dfm', path:'M12 3 4 6v6c0 4.5 3.4 7.6 8 9 4.6-1.4 8-4.5 8-9V6z M8.5 12l2.5 2.5 4.5-5'},
 } as const
 export type RailTool = keyof typeof tools
-export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'>
+export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'|'dfm'>
 const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
 
 /** Live width of this plugin's right-side reservation, published by DSH. */
@@ -39,10 +41,11 @@ const railStyles = `
 .ew-tree[hidden]{display:none}
 `
 
-export function ToolRail({mounted,activate,reservation}:{
+export function ToolRail({mounted,activate,reservation,nativeEmbedding}:{
   mounted:MountedSession
   activate:(session:string,tool:RailTool)=>void
   reservation?:RailReservation
+  nativeEmbedding?: boolean
 }) {
   useLocale()
   const session=useSyncExternalStore(fn=>mounted.subscribe(fn),()=>mounted.getSnapshot())
@@ -52,7 +55,7 @@ export function ToolRail({mounted,activate,reservation}:{
   function button(tool:RailTool) {
     const {label,path}=tools[tool]
     const full=tool==='3d'?t('rail.board3d'):t(label)
-    return <button type="button" key={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
+    return <button type="button" key={tool} data-rail-tool={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}</button>
   }
   return <nav className="ew-rail" style={{width}} aria-label={t('rail.engineeringToolbar')}><style>{railStyles}</style>
@@ -60,6 +63,6 @@ export function ToolRail({mounted,activate,reservation}:{
       aria-label={t('rail.design')} title={t('rail.design')}>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}</button>
     <div className="ew-tree" role="group" aria-label={t('rail.designTools')} hidden={!expanded}>{designTools.map(button)}</div>
-    {button('review')}{button('manufacture')}{button('orders')}
+    {button('review')}{button('manufacture')}{nativeEmbedding === true && button('dfm')}{button('orders')}
   </nav>
 }

@@ -5,7 +5,7 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHardwareHandler, type WorkspaceResolver } from '../src/routes.js'
@@ -189,6 +189,71 @@ describe('placing an order is one request', () => {
     expect(reply.status).toBe(400)
     expect(reply.body.error).toMatchObject({ code: 'invalid-request' })
     expect(placeOrder).not.toHaveBeenCalled()
+  })
+})
+
+describe('native open resolves a workbench model against its session', () => {
+  function opened(): { handler: Handler; open: ReturnType<typeof vi.fn> } {
+    const service = new HardwareArtifactService({ kicadRoot: join(workspaceA, 'missing-kicad') })
+    const open = vi.fn(async () => ({
+      launched: true as const,
+      command: '/bin/true',
+      args: ['model.step'],
+      cwd: workspaceA,
+    }))
+    ;(service as unknown as { open: typeof open }).open = open
+    const resolver: WorkspaceResolver = sessionId => {
+      if (sessionId === 'session-a') return workspaceA
+      if (sessionId === 'session-b') return workspaceB
+      return undefined
+    }
+    return { handler: createHardwareHandler(service, { resolveWorkspace: resolver }), open }
+  }
+
+  /** The request the workbench's Mechanical view actually sends. */
+  function workbenchOpen(session: string, artifactPath: string): { method: string; body: Record<string, string> } {
+    return {
+      method: 'POST',
+      body: { application: 'solidcraft', artifactPath, kind: 'mechanical-3d', session },
+    }
+  }
+
+  it('resolves the relative path the model browser produced in the session workspace', async () => {
+    const { handler, open } = opened()
+    const reply = await call(handler, '/api/v1/hardware/open',
+      workbenchOpen('session-a', 'complex_hierarchy/complex_hierarchy.step'))
+    expect(reply.status).toBe(200)
+    expect(open).toHaveBeenCalledWith({
+      application: 'solidcraft',
+      artifactPath: join(workspaceA, 'complex_hierarchy', 'complex_hierarchy.step'),
+      kind: 'mechanical-3d',
+    })
+  })
+
+  it('uses the workspace of the session that sent the request', async () => {
+    const { handler, open } = opened()
+    const reply = await call(handler, '/api/v1/hardware/open', workbenchOpen('session-b', 'model.step'))
+    expect(reply.status).toBe(200)
+    expect((open.mock.calls[0]?.[0] as { artifactPath?: string } | undefined)?.artifactPath)
+      .toBe(join(workspaceB, 'model.step'))
+  })
+
+  it('leaves an absolute path untouched', async () => {
+    const { handler, open } = opened()
+    const absolute = join(workspaceB, 'model.step')
+    const reply = await call(handler, '/api/v1/hardware/open', workbenchOpen('session-a', absolute))
+    expect(reply.status).toBe(200)
+    expect((open.mock.calls[0]?.[0] as { artifactPath?: string } | undefined)?.artifactPath).toBe(absolute)
+  })
+
+  it('keeps process.cwd() as the base when no session is named', async () => {
+    const { handler, open } = opened()
+    const reply = await call(handler, '/api/v1/hardware/open', {
+      method: 'POST', body: { application: 'solidcraft', artifactPath: 'model.step', kind: 'mechanical-3d' },
+    })
+    expect(reply.status).toBe(200)
+    expect((open.mock.calls[0]?.[0] as { artifactPath?: string } | undefined)?.artifactPath)
+      .toBe(resolve(process.cwd(), 'model.step'))
   })
 })
 

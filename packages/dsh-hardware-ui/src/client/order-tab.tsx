@@ -1,21 +1,11 @@
 /**
  * The order page as a DSH tab.
  *
- * The page is a real hqpcb order form that must be finished in a browser; the
- * question is only *which* browser. A separate window loses the page as soon as
- * it is closed and leaves the user without the board they were looking at, so
- * this plugin contributes its own tab type and frames the page inside the panel.
- *
- * Why a tab of our own instead of DSH's `browser` kind: that kind belongs to
- * `@deepseek-ai/dsh-client-ui-sidebar-browser`, which this deployment does not
- * load (it is not in the profile's client batch). `openTab('browser', …)` would
- * target a kind nobody registered — the call would be a silent no-op — while our
- * own kind always exists wherever this plugin is active. The page sends no
- * `X-Frame-Options` and no `frame-ancestors`, so framing it is allowed.
- *
- * The token in the URL is the user's Huaqiu login. It is never rendered: the
- * header shows the order id instead, and the iframe is given
- * `referrerPolicy="no-referrer"` so the query cannot leak to a third party.
+ * Order pages now open in DSH's built-in `browser` tab (`setOrderPageOpener` in
+ * `index.ts`), so PCB and PCBA orders share the same Browser experience from the
+ * first step through the SMT portal. This legacy `hardware-order` tab body is
+ * kept registered only so a session restoring an older order tab still renders;
+ * new orders never target it.
  *
  * @module
  */

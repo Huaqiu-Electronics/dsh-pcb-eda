@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/hardware-artifacts",
-  "version": "0.8.12",
+  "version": "0.8.16",
   "type": "module",
   "description": "Hardware Engineering host capability: deterministic artifact discovery, installation resolution, native application launch and compact agent context.",
   "license": "MIT",
@@ -10,6 +10,10 @@
     ".": {
       "types": "./lib/index.d.mts",
       "default": "./lib/index.mjs"
+    },
+    "./dialog": {
+      "types": "./lib/dialog.d.mts",
+      "default": "./lib/dialog.mjs"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"

@@ -47,6 +47,28 @@ const attributesSchema = z.object({
 })
 
 /**
+ * The eleven operation names, in the order the agent tool description lists them.
+ *
+ * The union below is the schema; this list is what an error message can quote. A
+ * test asserts the two agree, so a new operation cannot be added to one only.
+ */
+export const BOM_OPERATION_KINDS = [
+  'setAssemblyQty',
+  'setPurchase',
+  'clearPurchase',
+  'setCandidates',
+  'confirmPurchase',
+  'rejectCandidate',
+  'setNote',
+  'addManualComponent',
+  'editManualComponent',
+  'archiveComponent',
+  'resolveComponent',
+] as const
+
+export type BomOperationKind = typeof BOM_OPERATION_KINDS[number]
+
+/**
  * The eleven operations both actors may issue.
  *
  * One operation per *decision*, not per field: `setPurchase` carries the whole
@@ -96,13 +118,17 @@ export interface OperationContext {
 function requireItem(document: BomDocument, procurementItemId: ProcurementItemId): ProcurementItem {
   const item = document.procurementItems.find(candidate =>
     candidate.procurementItemId === procurementItemId)
-  if (item === undefined) throw new BomError('not-found', `No procurement item ${procurementItemId}.`)
+  if (item === undefined) {
+    throw new BomError('not-found', `No procurement item ${procurementItemId} at revision ${String(document.revision)}. Item ids change when the design is re-read: call bom_read and take rows[].procurementItemId from the current revision.`)
+  }
   return item
 }
 
 function requireComponent(document: BomDocument, componentId: ComponentId): BomComponent {
   const component = document.components.find(candidate => candidate.componentId === componentId)
-  if (component === undefined) throw new BomError('not-found', `No component ${componentId}.`)
+  if (component === undefined) {
+    throw new BomError('not-found', `No component ${componentId} at revision ${String(document.revision)}. Call bom_read and take rows[].components[].componentId from the current revision.`)
+  }
   return component
 }
 
@@ -160,7 +186,9 @@ export function applyOperation(
     case 'setPurchase': {
       const item = requireItem(document, operation.procurementItemId)
       const mpn = operation.purchase.mpn.trim()
-      if (mpn === '') throw new BomError('invalid', 'A purchase needs an MPN.')
+      if (mpn === '') {
+        throw new BomError('invalid', `Nothing to select on ${item.procurementItemId}: purchase.mpn is empty. Send the candidate's MPN, e.g. {"kind":"setPurchase","procurementItemId":"${item.procurementItemId}","purchase":{"mpn":"${item.candidates[0]?.mpn ?? 'LM3153MH-3.3/NOPB'}"}}.`)
+      }
       // Choosing a part is a decision, but not yet a confirmation: the badge stays
       // `PendingConfirmation` until `confirmPurchase`, so an accidental click in
       // the grid cannot reach an order.
@@ -207,7 +235,13 @@ export function applyOperation(
     case 'confirmPurchase': {
       const item = requireItem(document, operation.procurementItemId)
       if (item.purchase === null) {
-        throw new BomError('invalid', 'There is no purchase to confirm.')
+        // A bare "no purchase to confirm" leaves the caller guessing which step it
+        // skipped; the next step differs depending on whether candidates exist.
+        const options = item.candidates.map(candidate => candidate.mpn).slice(0, 6)
+        const next = options.length === 0
+          ? 'The item has no candidates yet either, so either bom_search it first or leave it unselected — a missing selection does not block an order.'
+          : `Pick one of its candidates with setPurchase first (${options.map(mpn => `"${mpn}"`).join(', ')}), then confirm.`
+        throw new BomError('invalid', `Nothing to confirm on ${item.procurementItemId}: the item has no selected purchase. ${next}`)
       }
       const { needsConfirmation: _dropped, ...rest } = item
       return putItem(document, { ...rest, updatedAt: context.now, updatedBy: context.actor })
@@ -382,13 +416,99 @@ export function applyOperations(
   return { ...next, revision: document.revision + 1, updatedAt: context.now }
 }
 
+/**
+ * A short literal rendering of what a caller actually sent.
+ *
+ * An error that says "expected string, received undefined" after this layer has
+ * already dropped the caller's nulls is worse than saying nothing: the caller
+ * cannot see that its `null` was the problem.
+ */
+function receivedOf(value: unknown): string {
+  if (value === undefined) return 'nothing (the field is absent)'
+  try {
+    const json = JSON.stringify(value)
+    if (json === undefined) return String(value)
+    return json.length > 160 ? `${json.slice(0, 157)}…` : json
+  } catch {
+    return String(value)
+  }
+}
+
+/** Walk a path into the caller's own object, to quote the value it sent. */
+function atPath(value: unknown, path: readonly PropertyKey[]): unknown {
+  let current = value
+  for (const step of path) {
+    if (typeof current !== 'object' || current === null) return undefined
+    current = (current as Record<PropertyKey, unknown>)[step]
+  }
+  return current
+}
+
+/** One copyable example per operation; the message quotes these rather than prose. */
+const SET_PURCHASE_SHAPE = '{"kind":"setPurchase","procurementItemId":"p_…","purchase":{"mpn":"LM3153MH-3.3/NOPB","manufacturer":"Texas Instruments (TI)","hqpn":"G2178569"}}'
+
+const OPERATION_SHAPES = [
+  '{"kind":"setAssemblyQty","value":5}',
+  SET_PURCHASE_SHAPE,
+  '{"kind":"clearPurchase","procurementItemId":"p_…"}',
+  '{"kind":"setCandidates","procurementItemId":"p_…","candidates":[{"mpn":"…","manufacturer":"…"}]}',
+  '{"kind":"confirmPurchase","procurementItemId":"p_…"}',
+  '{"kind":"rejectCandidate","procurementItemId":"p_…","candidateId":"…"}',
+  '{"kind":"setNote","procurementItemId":"p_…","note":"…"}',
+  '{"kind":"addManualComponent","attributes":{"designator":"TP1","value":"…"}}',
+  '{"kind":"editManualComponent","componentId":"c_…","attributes":{"designator":"TP1"}}',
+  '{"kind":"archiveComponent","componentId":"c_…"}',
+  '{"kind":"resolveComponent","extractedKey":"…"}',
+].join(' ')
+
+/**
+ * Explain a rejected batch the way its sender can act on it.
+ *
+ * The raw zod text names the schema's internals — "Invalid discriminator value",
+ * "expected string, received undefined" — and a live agent run mined exactly those
+ * two grooves: it sent `type` for `kind`, then a purchase object whose every field
+ * was `null`, and needed a second and third attempt to land. Each branch here names
+ * the operation, the field, what arrived, and the shape to send instead.
+ */
+function operationProblem(input: unknown, error: z.ZodError): string {
+  const issue = error.issues[0]
+  const batch: unknown[] = Array.isArray(input) ? input : []
+  const verbs = BOM_OPERATION_KINDS.map(kind => `"${kind}"`).join(', ')
+  const shapes = ` Shapes: ${OPERATION_SHAPES}`
+
+  // Not even an array: nothing in the batch is worth naming.
+  if (issue !== undefined && issue.path.length === 0) {
+    return `operations must be an array of operation objects; received ${receivedOf(input)}. Each element is an object with its own "kind".${shapes}`
+  }
+
+  const head = issue?.path[0]
+  const index = typeof head === 'number' ? head : 0
+  const path = (issue?.path ?? []).slice(1).map(String)
+  const operation = atPath(batch, [index])
+  const at = `operations[${String(index)}]`
+
+  if (path.length === 0 || path[0] === 'kind') {
+    const spelled = atPath(operation, ['kind'])
+    const alias = atPath(operation, ['type'])
+    if (spelled === undefined && alias !== undefined) {
+      return `${at} names its operation with "type" (${receivedOf(alias)}); the field is "kind". Accepted kinds: ${verbs}.${shapes}`
+    }
+    return `${at}.kind must be one of ${verbs}; received ${receivedOf(spelled)}.${shapes}`
+  }
+
+  if (path[0] === 'purchase') {
+    if (path[1] === 'mpn') {
+      return `${at}.purchase has no selectable "mpn", so nothing would be chosen. Send the candidate's MPN as purchase.mpn — a null field means "absent" and is dropped, so an object whose fields are all null selects nothing. Example: ${SET_PURCHASE_SHAPE}`
+    }
+    return `${at}.purchase.${path.slice(1).join('.')}: ${issue?.message ?? 'invalid'}; received ${receivedOf(atPath(batch, [index, ...path]))}. A purchase is {mpn (required), manufacturer, manufacturerId, hqpn, supplier, supplierPn, unitPrice, moq, currency, package, description}; unknown fields are ignored.`
+  }
+
+  return `${at}.${path.join('.')}: ${issue?.message ?? 'unknown error'}; received ${receivedOf(atPath(batch, [index, ...path]))}.${shapes}`
+}
+
 /** Parse untrusted operations, reporting the first bad one precisely. */
 export function parseOperations(value: unknown): BomOperation[] {
   const parsed = z.array(bomOperationSchema).max(200).safeParse(value)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    const where = issue === undefined ? '' : ` at ${issue.path.join('.')}`
-    throw new BomError('invalid', `Invalid BOM operation${where}: ${issue?.message ?? 'unknown error'}`)
-  }
+  if (!parsed.success) throw new BomError('invalid', operationProblem(value, parsed.error))
   return parsed.data
 }

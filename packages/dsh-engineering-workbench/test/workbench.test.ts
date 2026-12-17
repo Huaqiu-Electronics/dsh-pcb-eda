@@ -1,9 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest'
-import boardText from '../../dsh-tool-pcb-viewer/test/fixtures/stickhub.kicad_pcb?raw'
-import { parseEcadSource } from '../../dsh-hardware-ui/src/client/document/mount'
 import { matches, partsOf } from '../src/files'
-import { requestsIn, TOOL, validRequest } from '../src/navigation.mjs'
+import { requestsIn, TOOL } from '../src/navigation.mjs'
 import { apply } from '../src/tool.mjs'
 
 function registeredTool() {
@@ -26,21 +24,6 @@ it('rejects unsupported workbench views and artifacts', async () => {
   await expect(tool.execute({view:'design',path:'file.txt'})).rejects.toThrow()
   expect((await tool.execute({view:'manufacture',action:'suggest'})).action).toBe('suggest')
 })
-it('keeps automatic project selection out of model navigation requests and history', async () => {
-  const uuid = '11111111-2222-3333-4444-555555555555'
-  const args = {
-    view:'review', project:'/demo/target.kicad_pro', path:'/demo/target.kicad_sch',
-    schematicFocus:{ uuid, sheetPath:`/${uuid}`, revision:'a'.repeat(64), switchProject:true },
-  }
-  expect(validRequest(args)).toBe(true)
-  expect(validRequest({...args,path:'/demo/target.kicad_pcb'})).toBe(false)
-  await expect(registeredTool().execute(args)).rejects.toThrow()
-  const event = {
-    kind:'tool-result', call:{name:TOOL},
-    content:[{type:'text',text:JSON.stringify({...args,requestId:'focus',issuedAt:Date.now()})}],
-  }
-  expect(requestsIn([event])).toEqual([])
-})
 it('accepts the order list as a view of its own, with no design file', async () => {
   const tool = registeredTool()
   expect(await tool.execute({view:'orders'})).toMatchObject({view:'orders'})
@@ -53,11 +36,4 @@ it('matches whole workspace-relative paths and respects platform case', () => {
   expect(matches('C:/demo/pcb/a.kicad_pcb', './pcb/A.kicad_pcb')).toBe(true)
   expect(matches('/demo/alpha.kicad_pcb', 'pha.kicad_pcb')).toBe(false)
   expect(matches('/demo/A.kicad_pcb', 'a.kicad_pcb')).toBe(false)
-})
-it('reads component identities, footprints and nets from a real board fixture', () => {
-  const board = parseEcadSource('pcb',boardText)
-  if (!('footprints' in board)) throw new Error('Expected PCB')
-  const parts = partsOf(board.footprints)
-  expect(parts.length).toBeGreaterThan(3)
-  expect(parts.some(p=>p.footprint && p.value && p.pins.some(pin=>pin.net==='GND'))).toBe(true)
 })

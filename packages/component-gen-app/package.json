@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/component-gen-app",
-  "version": "0.8.12",
+  "version": "0.8.16",
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
@@ -30,7 +30,7 @@
     "react-dom": "^18"
   },
   "dependencies": {
-    "@huaqiu/ecad-renderer": "^0.2.9",
+    "@huaqiu/ecad-renderer": "^0.3.1",
     "@huaqiu/kicad-sexpr-parser": "^0.1.5"
   },
   "devDependencies": {

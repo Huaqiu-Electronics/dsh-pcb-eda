@@ -4,18 +4,14 @@
  * 层次关系来自 KiCad 的 sheet_path（形如 `/{rootUuid}/{sheetUuid}`），
  * 同一个 .kicad_sch 被多处引用时也能区分成不同节点。
  *
- * 与 lite 版（`utils/hierarchy.ts`）的差别只有一处，但很关键：
- * lite 的 schematics 键是 API URL，`rootDir + '/'` 前缀能直接剥出相对路径；
- * 这里键是**绝对路径**，剥相对路径必须先按分隔符对齐，再做忽略大小写的比较
- * （Windows 上 `E:\Proj\a.kicad_sch` 和 `sheetfile "a.kicad_sch"` 的目录部分未必同形）。
- * 匹配仍然按「相对根图目录的路径优先，basename 兜底」两级来，
- * 因为同一工程里不同子目录出现同名 sheet 文件是常见的。
+ * 子页按所在图纸的目录解析。仅当引用是裸文件名且工程中只有一个候选时，
+ * 才能使用其他目录的同名文件。
  */
 
 import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
 
 import { sheetfileOf, type ProjectModel } from './adapters/project-model'
-import { basename, canonicalPath, dirname } from './paths'
+import { basename, canonicalPath, dirname, isAbsolutePath, resolvePath } from './paths'
 
 export interface HierarchyNode {
   /** KiCad 的 sheet_path，形如 `/{rootUuid}/{sheetUuid}`；层次内唯一 */
@@ -45,11 +41,6 @@ function propertyOf(
     }
   }
   return undefined
-}
-
-/** sheetfile 原文 → 查询用的规范形式：统一斜杠、去掉前导 `./` 与 `/`、转小写 */
-function normalizeRef(reference: string): string {
-  return reference.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '').toLowerCase()
 }
 
 /** 数字字符串比较：`2` < `10`；非数字退化成字典序 */
@@ -85,28 +76,14 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
   const rootSch = model.schematics.get(rootPath)
   if (rootSch === undefined) return []
 
-  const rootDir = dirname(rootPath)
-
-  // 两级索引：相对根图目录的路径 → 绝对路径；basename → 绝对路径列表
-  const byRelative = new Map<string, string>()
+  const byPath = new Map<string, string>()
   const byBasename = new Map<string, string[]>()
   for (const path of model.schematics.keys()) {
-    const name = basename(path)
-    const lowerName = name.toLowerCase()
-    const bucket = byBasename.get(lowerName)
-    if (bucket === undefined) byBasename.set(lowerName, [path])
-    else bucket.push(path)
-
-    if (canonicalPath(dirname(path)) === canonicalPath(rootDir)) {
-      byRelative.set(name.toLowerCase(), path)
-      continue
-    }
-    // 本就在根图目录下时相对路径就是文件名；否则按字符前缀剥（两边都先规范成斜杠）
-    const slashedPath = path.replace(/\\/g, '/')
-    const slashedRoot = rootDir.replace(/\\/g, '/').replace(/\/+$/, '')
-    if (slashedPath.toLowerCase().startsWith(`${slashedRoot.toLowerCase()}/`)) {
-      byRelative.set(slashedPath.slice(slashedRoot.length + 1).toLowerCase(), path)
-    }
+    byPath.set(canonicalPath(path), path)
+    const name = basename(path).toLowerCase()
+    const bucket = byBasename.get(name) ?? []
+    bucket.push(path)
+    byBasename.set(name, bucket)
   }
 
   // sheet_path → 页码。来源有两个：
@@ -127,32 +104,39 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
     }
   }
 
-  /** sheetfile → 已加载的文档。相对路径优先，basename 兜底 */
-  const findByReference = (reference: string | undefined): schematicProto.I_KicadSch | undefined => {
-    if (reference === undefined) return undefined
-    const normalized = normalizeRef(reference)
-    const exact = byRelative.get(normalized)
-    if (exact !== undefined) {
-      const found = model.schematics.get(exact)
-      if (found !== undefined) return found
+  // Resolve against the containing sheet. A basename is safe only if it is unique.
+  function findByReference(parent: string, reference: string | undefined) {
+    if (!reference) {
+      return
     }
-    const name = normalized.split('/').pop() ?? normalized
-    const bucket = byBasename.get(name)
-    if (bucket === undefined) return undefined
-    // 与当前文件同目录的那个更可信，否则取第一个
-    const first = bucket[0]
-    return first === undefined ? undefined : model.schematics.get(first)
+    const path = isAbsolutePath(reference) ? reference : resolvePath(dirname(parent), reference)
+    const exact = byPath.get(canonicalPath(path))
+    if (exact) {
+      return exact
+    }
+    const name = basename(reference)
+    if (name !== reference) {
+      return
+    }
+    const matches = byBasename.get(name.toLowerCase())
+    return matches?.length === 1 ? matches[0] : undefined
   }
 
   const rootSheetPath = rootSch.uuid === undefined ? '/' : `/${rootSch.uuid}`
 
-  const walk = (node: HierarchyNode): void => {
+  // Reject cycles on this branch, but allow a sibling to reuse the same document.
+  const ancestors = new Set<string>()
+  const walk = (node: HierarchyNode, path: string): void => {
     const document = node.document
-    if (document === undefined) return
+    if (document === undefined) {
+      return
+    }
+    ancestors.add(path)
     for (const sheet of document.sheets ?? []) {
       const sheetPath = `${node.sheetPath}/${sheet.uuid}`
       const reference = sheetfileOf(sheet)
-      const child = findByReference(reference)
+      const childPath = findByReference(path, reference)
+      const child = childPath && !ancestors.has(childPath) ? model.schematics.get(childPath) : undefined
       const name = propertyOf(sheet, ['sheetname']) ?? reference ?? sheet.uuid.slice(0, 8)
       const childNode: HierarchyNode = {
         sheetPath,
@@ -164,8 +148,11 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
         children: [],
       }
       node.children.push(childNode)
-      walk(childNode)
+      if (childPath && child) {
+        walk(childNode, childPath)
+      }
     }
+    ancestors.delete(path)
   }
 
   const root: HierarchyNode = {
@@ -182,9 +169,19 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
     missing: false,
     children: [],
   }
-  walk(root)
+  walk(root, rootPath)
   sortByPage(root.children)
   return [root]
+}
+
+// Navigation falls back to the first matching sheet in hierarchy order.
+export function* walkSheets(nodes: readonly HierarchyNode[]): Generator<HierarchyNode> {
+  for (const node of nodes) {
+    yield node
+    if (node.document && !node.missing) {
+      yield* walkSheets(node.children)
+    }
+  }
 }
 
 /**
@@ -194,13 +191,5 @@ export function buildHierarchy(model: ProjectModel): HierarchyNode[] {
  * 挑一个默认页——根页未必是用户想看的那个。
  */
 export function selectableNodes(nodes: readonly HierarchyNode[]): HierarchyNode[] {
-  const out: HierarchyNode[] = []
-  const walk = (list: readonly HierarchyNode[]): void => {
-    for (const node of list) {
-      if (!node.missing && node.document !== undefined) out.push(node)
-      walk(node.children)
-    }
-  }
-  walk(nodes)
-  return out
+  return Array.from(walkSheets(nodes)).filter(node => !node.missing && node.document !== undefined)
 }

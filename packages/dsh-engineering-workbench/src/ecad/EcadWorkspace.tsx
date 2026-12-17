@@ -27,7 +27,8 @@ import { useLocale } from '../use-locale'
 
 import type { schematicProto } from '@huaqiu/kicad-sexpr-parser'
 
-import { buildHierarchy, type HierarchyNode } from './hierarchy'
+import { selectableNodes, type HierarchyNode } from './hierarchy'
+import type { CrossProbeMediator } from '@huaqiu/ecad-renderer'
 import { DrawerResizeHandle, useDrawerWidth } from './drawerWidth'
 import { canonicalPath, isAbsolutePath } from './paths'
 import { HierarchyTree } from './HierarchyTree'
@@ -35,8 +36,6 @@ import { KicadCanvas, type EcadCanvasKind } from './KicadCanvas'
 import { applyNetFilter, currentNetFilter } from './net-filter'
 import { PcbLeftPanel, type BoardViewerLike } from './PcbLeftPanel'
 import { PropertiesPanel } from './PropertiesPanel'
-import { reviewPage, type SchematicFocusRequest } from './review-focus'
-import type { PcbFocusRequest } from './pcb-review-focus'
 import { ECAD_SCOPE_CLASS, ecadStyles } from './theme'
 import type { ProjectModel } from './adapters/project-model'
 
@@ -45,13 +44,13 @@ type DrawerTab = 'hierarchy' | 'layer' | 'props'
 export interface EcadWorkspaceProps {
   /** 由 `useProjectModel` 建好的工程模型；undefined 表示还没读完或读失败 */
   model?: ProjectModel
+  hierarchy: HierarchyNode[]
+  crossProbe?: CrossProbeMediator | undefined
   loading?: boolean
   error?: string
   kind: EcadCanvasKind
   /** 这个 pane 要显示的文件的绝对路径 */
   path: string
-  reviewFocus?: SchematicFocusRequest
-  pcbFocus?: PcbFocusRequest
 }
 
 /** 在层次树里找「对应这个文件」的节点；找不到就退回根节点 */
@@ -123,9 +122,9 @@ function candidateInfo(candidate: unknown): { kind: string; name: string } {
   }
 }
 
-export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, pcbFocus }: EcadWorkspaceProps) {
+export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, crossProbe }: EcadWorkspaceProps) {
   useLocale()
-  const hierarchy = useMemo(() => (model === undefined ? [] : buildHierarchy(model)), [model])
+
 
   const document = model?.schematics.get(path)
   const initialNode = useMemo(() => nodeForFile(hierarchy, document), [hierarchy, document])
@@ -167,12 +166,14 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, 
   const hostRef = useRef<HTMLDivElement | null>(null)
   // 画布就绪后才拿得到 viewer；层面板和属性面板都要它
   const [viewer, setViewer] = useState<BoardViewerLike | null>(null)
-  const [reviewMessage, setReviewMessage] = useState('')
-  const reviewNode = useMemo(() => reviewFocus ? reviewPage(hierarchy, reviewFocus, document) : undefined,
-    [document, hierarchy, reviewFocus])
-  const currentReview = reviewFocus && model?.revisions.get(path) === reviewFocus.revision ? reviewFocus : undefined
-  const currentPcbFocus = pcbFocus && model?.revisions.get(path) === pcbFocus.revision ? pcbFocus : undefined
-  const stalePcbFocus = pcbFocus && model && !loading && !currentPcbFocus
+
+  const [probeSheets, setProbeSheets] = useState<ReadonlyMap<string, number>>(() => new Map())
+  const matchedPages = useMemo(() => {
+    if (probeSheets.size < 2) {
+      return []
+    }
+    return selectableNodes(hierarchy).filter(node => probeSheets.has(node.sheetPath))
+  }, [hierarchy, probeSheets])
 
   const onSelectNode = useCallback((node: HierarchyNode) => {
     if (node.missing || node.document === undefined) return
@@ -180,40 +181,17 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, 
     setSelectedItem(null)
   }, [])
 
-  useEffect(() => {
-    setReviewMessage('')
-    if (!reviewFocus || !model || loading) return
-    if (!currentReview) {
-      setReviewMessage(t('workbench.reviewRefreshDrawing'))
-    } else if (!reviewNode?.document || !reviewNode.document.symbols?.some(symbol => symbol.uuid === currentReview.uuid)) {
-      setReviewMessage(t('workbench.reviewTargetNotFound'))
-    } else {
-      onSelectNode(reviewNode)
-    }
-  }, [currentReview, loading, model, onSelectNode, reviewFocus, reviewNode])
-
-  const focusOnPage = currentReview && page?.document === reviewNode?.document
-    && page?.sheetPath === currentReview.sheetPath
-    && reviewNode?.document?.symbols?.some(symbol => symbol.uuid === currentReview.uuid) ? currentReview : undefined
-
   // 双击原理图里的 sheet 符号：渲染器只给 sheetfile 和页路径，文档要自己找
   const onSheetChange = useCallback(
     (sheetfile: string, sheetPath: string) => {
-      if (model === undefined) return
-      const name = sheetfile.split(/[\\/]/).pop()?.toLowerCase() ?? sheetfile.toLowerCase()
-      for (const path of model.schematics.keys()) {
-        const candidate = path.split(/[\\/]/).pop()?.toLowerCase()
-        if (candidate !== name) continue
-        const found = model.schematics.get(path)
-        if (found !== undefined) {
-          setPage({ document: found, sheetPath })
-          setSelectedItem(null)
-          return
-        }
+      const node = selectableNodes(hierarchy).find(page => page.sheetPath === sheetPath)
+      if (node) {
+        onSelectNode(node)
+        return
       }
       console.warn(t('ecad.theSubSheetCouldNot'), sheetfile)
     },
-    [model],
+    [hierarchy, onSelectNode],
   )
 
   /**
@@ -399,6 +377,7 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, 
       <div className="ecad-root-canvas" ref={hostRef}>
         {canvasData !== undefined && (
           <KicadCanvas
+            crossProbe={crossProbe}
             // 一个文档一个 canvas：换页/换板时整块换掉 DOM，旧渲染器一定已经被
             // dispose，不会出现两个 viewer 抢同一块画布、后画的又被旧 dispose 清掉
             key={`${kind}:${path}:${page?.sheetPath ?? ''}`}
@@ -406,14 +385,27 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, 
             data={canvasData}
             {...(drawingPath !== undefined && isAbsolutePath(drawingPath) ? { filePath: drawingPath } : {})}
             {...(kind === 'schematic' && page !== undefined ? { sheetPath: page.sheetPath } : {})}
-            {...(kind === 'schematic' ? { onSheetChange } : {})}
+            {...(kind === 'schematic' ? { onSheetChange, onProbeSheets: setProbeSheets } : {})}
             onSelect={onCanvasSelect}
             onMultiSelect={onCanvasMultiSelect}
             onReady={onCanvasReady}
-            {...(focusOnPage ? { reviewFocus: focusOnPage } : {})}
-            {...(currentPcbFocus ? { pcbFocus: currentPcbFocus } : {})}
-            onReviewFocusUnavailable={() => setReviewMessage(t('workbench.reviewTargetNotFound'))}
           />
+        )}
+
+        {kind === 'schematic' && crossProbe && matchedPages.length > 0 && (
+          <div className="ecad-probe-pages" role="group" aria-label={t('ecad.selectedFootprintsByPage')}>
+            {matchedPages.map(node => (
+              <button
+                key={node.sheetPath}
+                type="button"
+                title={node.name}
+                aria-current={node.sheetPath === page?.sheetPath ? 'page' : undefined}
+                onClick={() => onSelectNode(node)}
+              >
+                {node.pageNumber ? `P${node.pageNumber}` : node.name} · {probeSheets.get(node.sheetPath)}
+              </button>
+            ))}
+          </div>
         )}
 
         {candidates !== null && (
@@ -444,12 +436,12 @@ export function EcadWorkspace({ model, loading, error, kind, path, reviewFocus, 
             })}
           </div>
         )}
-        {(status !== '' || stalePcbFocus || ((reviewFocus || pcbFocus) && reviewMessage !== '')) && (
+        {status !== '' && (
           <div
             className={failure !== undefined || error !== undefined ? 'ecad-status is-error' : 'ecad-status'}
             role="status"
           >
-            {status || (stalePcbFocus ? t('workbench.pcbRevisionUnavailable') : reviewMessage)}
+            {status}
           </div>
         )}
 

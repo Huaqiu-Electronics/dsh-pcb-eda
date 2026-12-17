@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
-import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
+import { browseProject, loadProjectContext, locateProject, selectProject } from '../src/context/transport'
 
 vi.mock('../src/ecad/EcadWorkspace', () => ({
   EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
@@ -26,6 +26,7 @@ vi.mock('../src/context/transport', async importOriginal => ({
   loadProjectContext: vi.fn(),
   selectProject: vi.fn(),
   locateProject: vi.fn(),
+  browseProject: vi.fn(),
 }))
 afterEach(cleanup)
 
@@ -45,6 +46,11 @@ function view(overrides:Partial<ProjectContextView>):ProjectContextView {
 
 const panel=(selection:Record<string, unknown> = {}) =>
   <Workspace cwd="/lab" session="s" view="review" selection={selection} open={vi.fn()} draft={vi.fn()}/>
+
+/** The browse glyph is the prototype's folder, hidden from assistive names. */
+const folderGlyph = (element: Element | null) =>
+  element?.querySelector('svg.ew-browse-icon[aria-hidden=true] path')?.getAttribute('d')
+const FOLDER_PATH = 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z'
 
 it('shows a deleted project by name and offers to locate it, never a blank selector', async () => {
   vi.mocked(loadProjectContext).mockResolvedValue(view({
@@ -157,10 +163,10 @@ it('filters projects as you type in the header and opens the highlighted one', a
   // 空值时行编辑框以当前工程为提示，动作按钮就是“刷新”。
   expect(field.getAttribute('placeholder')).toBe('alpha · /lab/alpha/alpha.kicad_pro')
   expect(screen.getByRole('button',{name:'刷新'})).toBeTruthy()
-  // 下拉箭头与输入框共用同一个轮廓。
+  // 文件夹按钮与输入框共用同一个轮廓。
   const outline = field.parentElement!
   expect(outline.className).toBe('ew-project-field')
-  expect(within(outline).getByRole('button',{name:'显示全部工程'})).toBeTruthy()
+  expect(within(outline).getByRole('button',{name:'浏览 .kicad_pro…'})).toBeTruthy()
 
   fireEvent.change(field,{target:{value:'bet'}})
   const list = await screen.findByRole('listbox',{name:'匹配的工程'})
@@ -234,42 +240,22 @@ it('dismisses the completion list when the press lands outside the field', async
   expect(selectProject).not.toHaveBeenCalled()
 })
 
-it('opens the whole project list in a spotlight dialog from the down arrow', async () => {
+it('opens the OS file chooser from the folder button in the field', async () => {
+  vi.mocked(browseProject).mockClear()
   vi.mocked(loadProjectContext).mockResolvedValue(view({
     status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
   }))
-  vi.mocked(selectProject).mockResolvedValue(view({
+  vi.mocked(browseProject).mockResolvedValue(view({
     status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
   }))
   render(panel({ project:alpha.path }))
-  fireEvent.click(await screen.findByRole('button',{name:'显示全部工程'}))
-  const dialog = await screen.findByRole('dialog',{ name:'全部工程' })
-  const search = within(dialog).getByLabelText('搜索工程')
-  // 未输入时就是完整工程列表。
-  expect(within(dialog).getAllByRole('option').map(option=>option.textContent))
-    .toEqual(['alpha/lab/alpha/alpha.kicad_pro','beta/lab/beta/beta.kicad_pro'])
-
-  fireEvent.change(search,{target:{value:'beta'}})
-  expect(within(dialog).getAllByRole('option')).toHaveLength(1)
-  fireEvent.change(search,{target:{value:'nope'}})
-  expect(within(dialog).getByRole('status').textContent).toBe('没有匹配的工程')
-  fireEvent.change(search,{target:{value:'beta'}})
-  fireEvent.keyDown(search,{key:'Enter'})
-
+  const field = await screen.findByLabelText('当前工程')
+  const folder = within(field.parentElement!).getByRole('button',{name:'浏览 .kicad_pro…'})
+  expect(folderGlyph(folder)).toBe(FOLDER_PATH)
+  fireEvent.click(folder)
   await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
-  expect(selectProject).toHaveBeenCalledWith('s',beta.path,'/lab')
-  expect(screen.queryByRole('dialog')).toBeNull()
-})
-
-it('dismisses the spotlight when the click lands outside it', async () => {
-  vi.mocked(loadProjectContext).mockResolvedValue(view({
-    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
-  }))
-  render(panel({ project:alpha.path }))
-  fireEvent.click(await screen.findByRole('button',{name:'显示全部工程'}))
-  const dialog = await screen.findByRole('dialog',{ name:'全部工程' })
-  // 幕布是 dialog 自身的一部分：点在它上面时 target 就是 dialog。
-  fireEvent.click(dialog)
+  expect(browseProject).toHaveBeenCalledWith('s','/lab')
+  // The old dropdown dialog is gone: only the native chooser can appear.
   expect(screen.queryByRole('dialog')).toBeNull()
 })
 
@@ -412,4 +398,58 @@ it('shows the list as a popover in the top layer, placed from the field', async 
     proto.showPopover = undefined
     proto.hidePopover = undefined
   }
+})
+
+/** The OS file-explorer entrypoints of the project picker (prototype §3). */
+it('offers a file-explorer entrypoint in the field and binds what the Host returns', async () => {
+  vi.mocked(browseProject).mockClear()
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(browseProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const folder = await screen.findByRole('button',{ name:'浏览 .kicad_pro…' })
+  expect(folderGlyph(folder)).toBe(FOLDER_PATH)
+  fireEvent.click(folder)
+  await waitFor(()=>expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb'))
+  expect(browseProject).toHaveBeenCalledWith('s','/lab')
+})
+
+it('places the entrypoint in the completion list and in the field', async () => {
+  vi.mocked(browseProject).mockClear()
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(browseProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+  }))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.focus(field)
+  const list = await screen.findByRole('listbox',{ name:'匹配的工程' })
+  // The action is not one of the projects, so arrow-key navigation never lands on it.
+  expect(within(list).getAllByRole('option')).toHaveLength(2)
+  const option = within(list).getByText('在文件资源管理器中选择 .kicad_pro 文件…').closest('li')
+  expect(folderGlyph(option)).toBe(FOLDER_PATH)
+  fireEvent.click(within(list).getByText('在文件资源管理器中选择 .kicad_pro 文件…'))
+  expect(browseProject).toHaveBeenCalledWith('s','/lab')
+  expect(screen.queryByRole('listbox')).toBeNull()
+
+  expect(folderGlyph(await screen.findByRole('button',{ name:'浏览 .kicad_pro…' }))).toBe(FOLDER_PATH)
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('reports a cancelled file dialog without changing the project', async () => {
+  vi.mocked(browseProject).mockClear()
+  vi.mocked(loadProjectContext).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha,beta],
+  }))
+  vi.mocked(browseProject).mockRejectedValue(new Error('未选择工程位置。'))
+  render(panel({ project:alpha.path }))
+  const field = await screen.findByLabelText('当前工程')
+  fireEvent.click(within(field.parentElement!).getByRole('button',{ name:'浏览 .kicad_pro…' }))
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent','未选择工程位置。')
+  expect(screen.getByTestId('file')).toHaveProperty('textContent','/lab/alpha/a.kicad_pcb')
 })

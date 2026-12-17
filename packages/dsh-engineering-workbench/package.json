@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-engineering-workbench",
-  "version": "0.8.12",
+  "version": "0.8.16",
   "type": "module",
   "description": "华秋工程工作台 · 设计、评审与制造",
   "license": "MIT",
@@ -43,7 +43,7 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
-    "@huaqiu/ecad-renderer": "^0.2.9",
+    "@huaqiu/ecad-renderer": "^0.3.1",
     "@huaqiu/kicad-sexpr-parser": "^0.1.5",
     "@testing-library/react": "^16.3.2",
     "@types/react": "~18.3.1",
@@ -58,6 +58,7 @@
   },
   "dependencies": {
     "@huaqiu/dsh-plugin-utils": "workspace:*",
+    "@huaqiu/hardware-artifacts": "workspace:*",
     "zod": "4.4.3"
   }
 }

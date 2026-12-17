@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HOST_SERVICE, HostContextError, SHELL_FACT } from '../src/index'
+import { HOST_SERVICE, HostContextError, NATIVE_EMBEDDING_FACT, SHELL_FACT } from '../src/index'
 import { clientHostOf, optionalClientHostOf, provideClientHost, readShell } from '../src/client'
 import { fakeCtx } from './fake-ctx'
 
@@ -27,8 +27,18 @@ describe('client host context', () => {
     expect(host).toEqual({
       side: 'client',
       shell: 'desktop',
-      capabilities: { desktopBridge: true, nativeFileDialogs: true, browserApis: true },
+      nativeEmbedding: false,
+      capabilities: { desktopBridge: true, nativeFileDialogs: true, browserApis: true, nativeEmbedding: false },
     })
+  })
+
+  it('reports native window embedding from the composition fact', () => {
+    const host = clientHostOf(fakeCtx({ [SHELL_FACT]: 'desktop', [NATIVE_EMBEDDING_FACT]: true }))
+    expect(host.nativeEmbedding).toBe(true)
+    expect(host.capabilities.nativeEmbedding).toBe(true)
+    // Only an explicit desktop fact enables it; a browser never embeds native windows.
+    expect(clientHostOf(fakeCtx({ [SHELL_FACT]: 'web', [NATIVE_EMBEDDING_FACT]: true })).capabilities.nativeEmbedding).toBe(false)
+    expect(clientHostOf(fakeCtx({ [SHELL_FACT]: 'desktop', [NATIVE_EMBEDDING_FACT]: 'yes' })).capabilities.nativeEmbedding).toBe(false)
   })
 
   it('gives a browser shell no desktop capability', () => {

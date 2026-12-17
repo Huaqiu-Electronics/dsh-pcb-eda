@@ -9,7 +9,9 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { sessionBindingKey, sessionProjectRecordSchema } from '../src/context/binding'
-import { closeContext, locateProjectContext, readProjectContext, selectProjectContext } from '../src/context/host'
+import {
+  browseProjectContext, closeContext, locateProjectContext, readProjectContext, selectProjectContext,
+} from '../src/context/host'
 import {
   ProjectContextStore, SESSION_TABLE, WORKSPACE_TABLE, type ProjectContextDomain, type StorageFacility,
 } from '../src/context/store'
@@ -256,5 +258,59 @@ describe('the route glue (§8.4)', () => {
     await expect(locateProjectContext(host.ctx, { sessionId: 'live' }))
       .rejects.toMatchObject({ code: 'no-picker', status: 503 })
     await closeContext(host.ctx)
+  })
+})
+
+/**
+ * The OS file-explorer entrypoint. A picker is injected rather than spawned, so
+ * these cover the contract around the native dialog — filter, cancellation,
+ * validation and binding — without opening a real window.
+ */
+describe('the OS file explorer entrypoint', () => {
+  it('asks for a filtered .kicad_pro dialog and binds the picked file', async () => {
+    const host = hostContext({ projects: ['/w/a.kicad_pro', '/elsewhere/board.kicad_pro'] })
+    const chooser = vi.fn(async () => ({ kind: 'picked' as const, path: '/elsewhere/board.kicad_pro', mechanism: 'test' }))
+    const view = await browseProjectContext(host.ctx, { sessionId: 'live' }, chooser)
+    expect(view).toMatchObject({ status: 'ready', source: 'session', projectPath: '/elsewhere/board.kicad_pro' })
+    expect(host.rows.get(`${SESSION_TABLE}:${sessionBindingKey('live')}`)).toMatchObject({
+      projectPath: '/elsewhere/board.kicad_pro',
+    })
+    expect(chooser).toHaveBeenCalledOnce()
+    const [request, internals] = chooser.mock.calls[0] as unknown as [{ title: string; filters: unknown; initialDirectory: string }, { signal: AbortSignal }]
+    expect(request.title).toContain('KiCad')
+    expect(request.filters).toEqual([{ name: 'KiCad Project (*.kicad_pro)', patterns: ['*.kicad_pro'] }])
+    expect(request.initialDirectory).toBe('/w')
+    expect(internals.signal).toBeInstanceOf(AbortSignal)
+    await closeContext(host.ctx)
+  })
+
+  it('reports a cancel instead of silently keeping the previous project', async () => {
+    const host = hostContext()
+    const chooser = vi.fn(async () => ({ kind: 'cancelled' as const, mechanism: 'test' }))
+    await expect(browseProjectContext(host.ctx, { sessionId: 'live' }, chooser))
+      .rejects.toMatchObject({ code: 'cancelled', status: 409 })
+    await closeContext(host.ctx)
+  })
+
+  it('refuses a picked file that is not a KiCad project', async () => {
+    const host = hostContext()
+    const chooser = vi.fn(async () => ({ kind: 'picked' as const, path: '/elsewhere/notes.txt', mechanism: 'test' }))
+    await expect(browseProjectContext(host.ctx, { sessionId: 'live' }, chooser))
+      .rejects.toMatchObject({ code: 'invalid-project', status: 400 })
+    await closeContext(host.ctx)
+  })
+
+  it('falls back to the Host directory chooser when no file dialog exists', async () => {
+    const host = hostContext({ projects: ['/w/dir/only.kicad_pro'] })
+    const ctx = {
+      ...host.ctx,
+      get: (name: string) => name === 'directoryPicker'
+        ? { capability: () => ({ kind: 'native', pick: async () => '/w/dir' }) }
+        : host.ctx.get(name),
+    }
+    const chooser = vi.fn(async () => ({ kind: 'unsupported' as const, message: 'no dialog' }))
+    const view = await browseProjectContext(ctx, { sessionId: 'live' }, chooser)
+    expect(view).toMatchObject({ status: 'ready', projectPath: '/w/dir/only.kicad_pro' })
+    await closeContext(ctx)
   })
 })

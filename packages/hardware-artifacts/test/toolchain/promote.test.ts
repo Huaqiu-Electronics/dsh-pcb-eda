@@ -8,7 +8,7 @@
  * recovery behaviour rather than the raw error.
  */
 import { existsSync, mkdirSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -36,7 +36,7 @@ interface Arrangement {
   readonly trash: string
 }
 
-/** A staging tree that validates, and an empty `solidcraft/` parent. */
+/** A staging tree with an executable in it, and an empty `solidcraft/` parent. */
 async function arrange(): Promise<Arrangement> {
   const root = await scratch()
   const staging = join(root, '.staging', 'solidcraft-0.49.1')
@@ -45,13 +45,6 @@ async function arrange(): Promise<Arrangement> {
   await writeFile(join(staging, 'solidcraft.exe'), 'new')
   await mkdir(join(root, 'solidcraft'), { recursive: true })
   return { root, staging, final, trash: join(root, '.trash') }
-}
-
-/** Validation as the manager performs it: the promoted tree has the executable. */
-async function validate(installPath: string): Promise<{ ok: boolean; error?: string }> {
-  return existsSync(join(installPath, 'solidcraft.exe'))
-    ? { ok: true }
-    : { ok: false, error: 'solidcraft.exe is missing' }
 }
 
 /** No backoff in tests: the retry count is what matters, not the wall clock. */
@@ -83,27 +76,29 @@ describe('promoteInstallation', () => {
     const result = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, ...instant,
+      ...instant,
     })
     expect(result).toEqual({ installPath: final, reused: false })
     expect(existsSync(join(final, 'solidcraft.exe'))).toBe(true)
     expect(existsSync(staging)).toBe(false)
   })
 
-  it('reuses a valid copy that appeared while the archive was extracted', async () => {
+  it('preserves a copy that appeared while the archive was extracted', async () => {
     const { root, staging, final, trash } = await arrange()
     await mkdir(final, { recursive: true })
     await writeFile(join(final, 'solidcraft.exe'), 'already there')
     const result = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, ...instant,
+      ...instant,
     })
-    // The other process won; the staging tree is not promoted and the existing
-    // copy keeps its contents.
-    expect(result).toEqual({ installPath: final, reused: true })
-    expect(existsSync(join(final, 'solidcraft.exe'))).toBe(true)
-    expect(existsSync(staging)).toBe(true)
+    // Promotion does not judge what is already installed — that is the resolver's
+    // question — so the newcomer replaces it and the older tree is kept aside as
+    // a rollback candidate rather than silently adopted.
+    expect(result.reused).toBe(false)
+    expect(result.previous).toBe(join(trash, 'solidcraft-0.49.1-job-1-previous'))
+    expect(existsSync(join(result.previous as string, 'solidcraft.exe'))).toBe(true)
+    expect(await readFile(join(final, 'solidcraft.exe'), 'utf8')).toBe('new')
   })
 
   it('keeps an invalid previous copy as a rollback candidate', async () => {
@@ -113,7 +108,7 @@ describe('promoteInstallation', () => {
     const result = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-7',
-      validate, ...instant,
+      ...instant,
     })
     expect(result.reused).toBe(false)
     expect(result.previous).toBe(join(trash, 'solidcraft-0.49.1-job-7-previous'))
@@ -129,7 +124,7 @@ describe('promoteInstallation', () => {
     const result = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, fs, ...instant,
+      fs, ...instant,
     })
     expect(result.reused).toBe(false)
     expect(fs.renames.filter(entry => entry.startsWith(staging))).toHaveLength(3)
@@ -142,7 +137,7 @@ describe('promoteInstallation', () => {
     const error = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, fs, ...instant,
+      fs, ...instant,
     }).catch((reason: unknown) => reason)
     expect(error).toBeInstanceOf(PromotionError)
     const failure = error as PromotionError
@@ -175,7 +170,7 @@ describe('promoteInstallation', () => {
     const error = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, fs, ...instant,
+      fs, ...instant,
     }).catch((reason: unknown) => reason)
     expect(error).toBeInstanceOf(PromotionError)
     expect((error as PromotionError).code).toBe('promotion-in-use')
@@ -195,7 +190,7 @@ describe('promoteInstallation', () => {
     const error = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-2',
-      validate, fs, ...instant,
+      fs, ...instant,
     }).catch((reason: unknown) => reason)
     expect((error as PromotionError).code).toBe('promotion-in-use')
     expect((error as PromotionError).diagnostics.errno).toBe('EBUSY')
@@ -204,20 +199,21 @@ describe('promoteInstallation', () => {
     expect((error as PromotionError).diagnostics.previous).toBeUndefined()
   })
 
-  it('takes a promoted tree back out when it does not validate', async () => {
+  it('stops before the commit boundary when the job was cancelled', async () => {
     const { root, staging, final, trash } = await arrange()
+    const controller = new AbortController()
+    controller.abort()
     const error = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-3',
-      validate: async () => ({ ok: false, error: 'solidcraft.exe did not start' }),
+      signal: controller.signal,
       ...instant,
     }).catch((reason: unknown) => reason)
-    expect((error as PromotionError).code).toBe('validation')
+    expect((error as PromotionError).code).toBe('cancelled')
     expect((error as PromotionError).keepStaging).toBe(false)
-    expect((error as PromotionError).message).toBe('solidcraft.exe did not start')
+    // Nothing moved: the destination never existed and the staging tree is intact.
     expect(existsSync(final)).toBe(false)
-    // Kept for support, out of the installation path.
-    expect(await readdir(trash)).toEqual(['solidcraft-0.49.1-job-3-rejected'])
+    expect(existsSync(join(staging, 'solidcraft.exe'))).toBe(true)
   })
 
   it('fails fast when the rename is not retryable', async () => {
@@ -226,7 +222,7 @@ describe('promoteInstallation', () => {
     const error = await promoteInstallation({
       root, tool: 'solidcraft', version: '0.49.1', displayName: 'SolidCraft',
       stagingPath: staging, finalPath: final, trashRoot: trash, jobId: 'job-1',
-      validate, fs, ...instant,
+      fs, ...instant,
     }).catch((reason: unknown) => reason)
     expect((error as PromotionError).diagnostics.attempts).toBe(1)
     expect((error as PromotionError).diagnostics.errno).toBe('ENOENT')

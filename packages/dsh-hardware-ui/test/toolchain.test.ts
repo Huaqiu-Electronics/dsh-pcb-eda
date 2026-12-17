@@ -8,7 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SETUP_REQUEST_BEAT_MS,
-  ToolchainController, jobPercent, jobRunning, pendingSetupRequest, setupComplete, setupIncomplete, setupRequestSatisfied, setupSummary,
+  ToolchainController, jobCancelling, jobPercent, jobRunning, pendingSetupRequest, setupComplete, setupIncomplete, setupRequestSatisfied, setupSummary,
   toolchainAvailability,
   type InstallJob, type SetupRequestView, type ToolchainStatus, type ToolchainTransport,
 } from '../src/client/toolchain.js'
@@ -98,8 +98,18 @@ describe('toolchain status projections', () => {
 
   it('reports progress instead of the version while a job runs', () => {
     expect(statusPill(tool('kicad', 'configured', { version: '10.0.7' }), job('download', { percent: 42 })))
-      .toMatchObject({ tone: 'info' })
-    expect(statusPill(tool('kicad', 'configured'), job('extract')).text).toBe('解压中')
+      .toMatchObject({ tone: 'info', text: '下载中 42%' })
+    expect(statusPill(tool('kicad', 'configured'), job('extract', { percent: undefined, total: undefined })).text).toBe('解压中')
+  })
+
+  it('names the stage that has no number instead of calling it extraction', () => {
+    // §9: verify and promote are indeterminate. They used to borrow the
+    // extractor's label because it was the only non-download branch.
+    const verifying = statusPill(tool('kicad', 'configured'), job('verify'))
+    expect(verifying).toEqual({ text: '校验中…', tone: 'info' })
+    expect(statusPill(tool('kicad', 'configured'), job('promote')).text).toBe('安装中…')
+    // A stage that does print a percentage keeps it in the pill.
+    expect(statusPill(tool('kicad', 'configured'), job('extract', { percent: 61 })).text).toBe('解压中 61%')
   })
 
   it('only claims a failure for the tool the failed job belonged to', () => {
@@ -541,12 +551,30 @@ describe('toolchain controller', () => {
     expect(controller.getSnapshot().toasts).toHaveLength(3)
   })
 
-  it('cancel asks the host and re-reads the status', async () => {
-    const transport = fakeTransport()
+  it('cancel keeps the job on screen until the host says it stopped', async () => {
+    // A request is not a result: the Host still owns a live aria2/7-Zip process,
+    // so the bar must stay — relabelled — and the poll stays scoped to that job.
+    const transport = fakeTransport({ status: () => status({ job: job('download') }) })
     controller = new ToolchainController(transport, 1_000_000)
     await controller.cancel('job-1')
     expect(transport.calls).toContain('cancel:job-1')
-    expect(transport.calls.filter(call => call === 'status')).toHaveLength(1)
+    expect(transport.calls.filter(call => call.startsWith('status'))).toEqual(['status:job-1'])
+    const snapshot = controller.getSnapshot()
+    expect(snapshot.jobs.kicad).toMatchObject({ id: 'job-1', phase: 'download' })
+    expect(jobCancelling(snapshot, snapshot.jobs.kicad)).toBe(true)
+  })
+
+  it('a cancel the host refuses stops claiming the job is being stopped', async () => {
+    // `false` means nothing was running: drop the relabel and re-read that id so
+    // the surface shows the phase it actually ended in, not a stuck spinner.
+    const transport = fakeTransport({ status: () => status({ job: job('cancelled') }) })
+    transport.cancel = async id => { transport.calls.push(`cancel:${id}`); return false }
+    controller = new ToolchainController(transport, 1_000_000)
+    await controller.cancel('job-1')
+    const snapshot = controller.getSnapshot()
+    expect(snapshot.cancelling).toEqual([])
+    expect(jobCancelling(snapshot, snapshot.jobs.kicad)).toBe(false)
+    expect(snapshot.jobs.kicad).toMatchObject({ phase: 'cancelled' })
   })
 
   it('stop() detaches listeners so an unloaded plugin cannot notify', () => {

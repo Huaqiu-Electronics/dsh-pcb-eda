@@ -38,6 +38,7 @@ function snapshot(patch: Partial<ToolchainSnapshot> = {}): ToolchainSnapshot {
     checks: {},
     confirmed: {},
     toasts: [],
+    cancelling: [],
     status: {
       kicad: tool('kicad', 'configured', { version: '10.0.7', installPath: 'C:\\KiCad\\10.0' }),
       solidcraft: tool('solidcraft', 'configured', { version: '0.49.1', installPath: 'C:\\SolidCraft' }),
@@ -86,13 +87,16 @@ describe('setupRows', () => {
 
   it('reports a rounded, clamped percentage only while a job runs', () => {
     const rows = setupRows(snapshot({ jobs: { kicad: job('download', { percent: 68.4 }) } }))
-    expect(rows[0]).toMatchObject({ id: 'kicad', state: 'running', percent: 68, detail: '下载中' })
-    // Extraction has no percentage of its own: the row keeps the message, no bar.
-    const extracting = setupRows(snapshot({
-      jobs: { kicad: job('extract', { percent: undefined, received: 0, total: 0, message: '解压中…' }) },
+    expect(rows[0]).toMatchObject({ id: 'kicad', state: 'running', percent: 68, detail: '下载中', phase: 'download' })
+    // Verify has no percentage of its own: the row keeps the message, no bar —
+    // and it keeps its own name, so the surface can say "校验中" not "解压中".
+    const verifying = setupRows(snapshot({
+      jobs: { kicad: job('verify', { percent: undefined, received: 0, total: undefined, message: '校验中…' }) },
     }))
-    expect(extracting[0]).toMatchObject({ state: 'running', detail: '解压中…' })
-    expect(extracting[0]?.percent).toBeUndefined()
+    expect(verifying[0]).toMatchObject({ state: 'running', detail: '校验中…', phase: 'verify' })
+    expect(verifying[0]?.percent).toBeUndefined()
+    // A stage with no job in flight carries no phase at all.
+    expect(setupRows(snapshot())[0]?.phase).toBeUndefined()
   })
 
   it('keeps the Host reason on the row that failed, and only there', () => {

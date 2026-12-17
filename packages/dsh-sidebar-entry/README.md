@@ -25,13 +25,13 @@ let lang = detectHostLocale()
 const stopLocale = observeHostLocale((next) => { lang = next; /* announce */ })
 
 const dispose = mountSidebarEntry({
-  rowAttribute: 'data-hqcg-symbol-entry',
-  rowSelector: '[data-hqcg-symbol-entry]',
-  plugin: 'huaqiu-tool-symbol-footprint',
+  rowAttribute: 'data-hqcg-schematic-entry',
+  rowSelector: '[data-hqcg-schematic-entry]',
+  plugin: 'huaqiu-schematic-gen',
   icon: '<svg …/>',
   css: { entry: '…', entryIcon: '…', entryLabel: '…' },
-  label: () => (lang === 'en' ? 'Symbol Gen' : '符号生成'),
-  tooltip: () => (lang === 'en' ? 'Open symbol generator' : '打开符号生成器'),
+  label: () => (lang === 'en' ? 'Schematic Gen' : '原理图生成'),
+  tooltip: () => (lang === 'en' ? 'Insert a schematic-generation reference' : '插入原理图生成引用'),
   refresh: { subscribe: (fn) => { /* … */ return () => {} } },
   onToggle: () => { /* your action */ },
   position: 'after',

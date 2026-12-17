@@ -4,9 +4,11 @@ import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views, type View } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
 import { Orders } from './Orders'
+import { Dfm } from './Dfm'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
+import { installProjectDocumentViews, type ProbeRemote, type ProjectDocumentContext } from './document'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { t } from './i18n'
@@ -56,14 +58,6 @@ interface LayoutFace {
   reserve?: (reservation: { owner: string; edge: 'left' | 'right' | 'top' | 'bottom'; size: number }) => () => void
   reservations?: { getSnapshot(): readonly { owner: string; edge: string; size: number }[]; subscribe(fn: () => void): () => void }
 }
-interface SessionBinding {
-  sessionId?: string
-  session?: {
-    prompt(content: { type: 'text'; text: string }[], mode: 'queue'): Promise<
-      { ok: true } | { ok: false; error: { message: string } }
-    >
-  }
-}
 interface Client {
   effect:(fn:()=>void|(()=>void),label:string)=>void
   /** Older hosts may provide layout without the reservation API. */
@@ -74,10 +68,37 @@ interface Client {
   remote?:{workspaceFiles:WorkspaceModels}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
-  sessions:{binding:(id:string)=>SessionBinding|undefined}
+  /** Nested injection; older hosts may lack it, then the seat is installed directly. */
+  inject?:(dependencies:readonly string[],callback:(scope:Client)=>void)=>void
+  sessions:{binding:(id:string)=>object}
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
+
+/** `hardware-artifacts` config form entry: the HQDFM executable lives with the toolchain paths. */
+const HARDWARE_CONFIG_ENTRY = 'hardware-artifacts'
+interface HqdfmConfigForm {
+  getSnapshot(): { readonly value?: { readonly hqdfmExecutable?: string } }
+}
+/**
+ * The HQDFM executable the user picked in Settings. Read through the config
+ * form service so the workbench sees the same persisted value the settings row
+ * writes; a missing form (Host without `hardware-artifacts`) means "not set".
+ */
+function readHqdfmExecutable(ctx: Client): string {
+  const forms = ctx.get('configForms') as { get?: (entryId: string) => unknown } | undefined
+  const form = typeof forms?.get === 'function' ? forms.get(HARDWARE_CONFIG_ENTRY) as HqdfmConfigForm | undefined : undefined
+  const value = form?.getSnapshot?.().value?.hqdfmExecutable
+  return typeof value === 'string' ? value : ''
+}
 export function apply(ctx:Client) {
+  // The client composition's host facts. `optionalClientHostOf(ctx)` publishes
+  // them so later rows (the hardware settings section) read the same facts.
+  const host = optionalClientHostOf(ctx)
+  if (host !== undefined) provideHost(ctx, host)
+  // Native window embedding is the one fact that decides whether the DFM
+  // destination exists at all: without it no DFM tab type is registered.
+  const nativeEmbedding = host?.capabilities.nativeEmbedding === true
+
   const open:Face['open']=(session,kind,params)=>{
     if(ctx.sidebarRight.mounted.getSnapshot()!==session)throw new Error(t('client.openThatSessionFirst'))
     ctx.sidebarRight.openTab(kind,{params,revealIfOpened:true})
@@ -86,15 +107,6 @@ export function apply(ctx:Client) {
     const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
     if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
   }
-  async function submitReview(sessionId: string, text: string) {
-    if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) throw new Error(t('client.openThatSessionFirst'))
-    const session = ctx.sessions.binding(sessionId)?.session
-    if (!session?.prompt) throw new Error(t('client.theInputIsNotAvailable'))
-    const result = await session.prompt([{ type: 'text', text }], 'queue')
-    if (!result.ok) throw new Error(result.error.message)
-  }
-  const sendReview: Face['sendReview'] = (session, path) => submitReview(session, t('workbench.schematicReviewPrompt', { path }))
-  const sendPcbReview: Face['sendPcbReview'] = (session, path, project) => submitReview(session, t('workbench.pcbReviewPrompt', { path, project }))
   /**
    * Runtime cache of what each Session is currently *viewing* — board, sheet,
    * reference, design mode — so switching tabs and pages does not reset it.
@@ -108,7 +120,6 @@ export function apply(ctx:Client) {
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
     const binding = ctx.sessions.binding(session)
-    if (!binding) return {}
     let selection = selections.get(binding)
     if (!selection) { selection = {}; selections.set(binding, selection) }
     return selection
@@ -122,7 +133,7 @@ export function apply(ctx:Client) {
    */
   function activateTool(session:string,tool:RailTool) {
     const selected=selectionFor(session)
-    const view=tool==='review'||tool==='manufacture'||tool==='mechanical'||tool==='orders'?tool:'design'
+    const view=tool==='dfm'?tool:tool==='review'||tool==='manufacture'||tool==='mechanical'||tool==='orders'?tool:'design'
     const path=tool==='schematic'?selected.sheet:tool==='mechanical'||tool==='orders'?undefined:selected.board
     open(session,pages[view].kind,{view,project:selected.project,path,
       designTool:view==='design'?tool:undefined,requestId:crypto.randomUUID()})
@@ -144,9 +155,12 @@ export function apply(ctx:Client) {
   }
   ctx.effect(()=>ctx.slots.inject('shell.overlay',()=>ctx.slots.register({
     name:'shell.overlay',id:'engineering-tool-rail',order:60,
-    inject:()=>({mounted:ctx.sidebarRight.mounted,activate:activateTool,reservation:railReservation}),
+    inject:()=>({mounted:ctx.sidebarRight.mounted,activate:activateTool,reservation:railReservation,nativeEmbedding}),
   },ToolRail)), 'engineering tool rail')
   for (const [index, view] of views.entries()) {
+    // The DFM destination exists only where a native window can be embedded;
+    // on every other host neither the tab type nor its rail button is registered.
+    if (view === 'dfm' && !nativeEmbedding) continue
     const {id, kind, title} = pages[view]
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id, kind, keepMounted: true, title: () => t(pages[view].title),
@@ -159,19 +173,17 @@ export function apply(ctx:Client) {
     }, EngineeringTabTitle)), 'engineering tab title: ' + view)
     // The structural panel and the order list are pages of their own: neither
     // reads a KiCad project, so neither is wrapped in the project workbench.
-    const body = view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
+    // The DFM page is the embedded native HQDFM window and resolves its own board.
+    const body = view==='dfm'?Dfm:view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
-      inject:() => view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{
-        open,draft,view,selectionFor,...(view==='review'?{sendReview,sendPcbReview}:{})
-      },
+      inject:() => view==='dfm'?{selectionFor,hqdfmExecutable:()=>readHqdfmExecutable(ctx)}
+        :view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{open,draft,view,selectionFor},
     }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer
   // would watch for a menubar that can never appear. The shell fact says which
   // one we are, and publishing it lets later rows read `ctx.host`.
-  const host = optionalClientHostOf(ctx)
-  if (host !== undefined) provideHost(ctx, host)
   if (host?.shell !== 'web') {
     ctx.effect(() => installCaptionMenu(ctx.sidebarRight.mounted, (session, view) => {
       open(session, pages[view].kind)
@@ -180,4 +192,18 @@ export function apply(ctx:Client) {
   ctx.effect(()=>ctx.slots.inject('conversation.session.header.actions',()=>ctx.slots.register({
     name:'conversation.session.header.actions',id:'engineering-workbench-launch',order:60,inject:()=>({open}),
   },(p:HeaderProps)=><ConversationNavigation key={p.sessionId} {...p}/>)), 'engineering workbench launcher')
+  /**
+   * `.kicad_sch` / `.kicad_pcb` 的文档预览。
+   *
+   * 文件浏览器的每一次点击都落在一个 `text` tab 上，能改的只有"这个后缀由谁画"，
+   * 而这两个后缀要的是一个工程，不是一个文件——所以由本包注册，hardware-ui 让出。
+   * 嵌套注入是为了让没有文档预览服务的宿主只少这两种预览，不丢整个工作台。
+   */
+  const installDocuments=(scope:Client)=>{
+    // `WorkspaceModels.readBytes` 与探针只需要的那一个方法形状不同（前者把 options
+    // 写成空对象），这里做一次转换；调用的语义仍是 DSH 自己的工作区读取。
+    installProjectDocumentViews(scope as unknown as ProjectDocumentContext, scope.remote?.workspaceFiles as unknown as ProbeRemote|undefined)
+  }
+  if(ctx.inject!==undefined)ctx.inject(['documentPreviews'],installDocuments)
+  else installDocuments(ctx)
 }

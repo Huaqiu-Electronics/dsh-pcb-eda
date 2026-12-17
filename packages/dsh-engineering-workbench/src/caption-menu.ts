@@ -69,6 +69,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     const button = document.createElement('button')
     button.type = 'button'
     button.setAttribute('role', 'menuitem')
+    button.dataset.engineeringView = view
     button.tabIndex = -1
     button.textContent = captionCopyFor(document.documentElement.lang)(view)
     if(view==='design'){

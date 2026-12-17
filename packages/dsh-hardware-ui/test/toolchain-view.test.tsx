@@ -51,6 +51,7 @@ function snapshot(patch: Partial<ToolchainSnapshot> = {}): ToolchainSnapshot {
     confirmed: {},
     saving: null,
     toasts: [],
+    cancelling: [],
     ...patch,
   } as unknown as ToolchainSnapshot
 }
@@ -158,6 +159,40 @@ describe('executable picker scrim', () => {
     expect(background).toContain('--dsw-alias-bg-mask-1')
     const alpha = Number(/rgba\(0,\s*0,\s*0,\s*([0-9.]+)\)/.exec(background)?.[1] ?? '0')
     expect(alpha).toBeLessThan(0.48)
+  })
+})
+
+describe('progress readout', () => {
+  const jobOf = (phase: 'download' | 'verify' | 'extract', extra: Record<string, unknown> = {}): unknown => ({
+    id: 'job-1', tool: 'kicad', version: '10.0.7', phase, received: 0, message: `${phase}…`, startedAt: 1, ...extra,
+  })
+
+  it('prints the downloader exact percentage while it downloads', () => {
+    const el = card({ jobs: { kicad: jobOf('download', { percent: 42, received: 42, total: 100 }) } } as unknown as Partial<ToolchainSnapshot>)
+    const bar = el.querySelector('[role="progressbar"]')
+    expect(bar?.getAttribute('aria-valuenow')).toBe('42')
+    expect(el.textContent).toContain('42%')
+  })
+
+  it('shows no number while verifying, because neither helper reports one', () => {
+    // A `0%` here would read as a stalled download; the stage line says what is
+    // happening and the track stays empty (§9 indeterminate stages).
+    const el = card({ jobs: { kicad: jobOf('verify') } } as unknown as Partial<ToolchainSnapshot>)
+    const bar = el.querySelector('[role="progressbar"]')
+    expect(bar).not.toBeNull()
+    expect(bar?.hasAttribute('aria-valuenow')).toBe(false)
+    expect(el.textContent).not.toMatch(/\d+%/)
+  })
+
+  it('says it is cancelling without dropping the bar', () => {
+    // The card has no cancel button of its own (that lives in the setup window),
+    // but the line above the bar must not keep claiming a download is running.
+    const el = card({
+      jobs: { kicad: jobOf('download', { percent: 30 }) },
+      cancelling: ['job-1'],
+    } as unknown as Partial<ToolchainSnapshot>)
+    expect(el.textContent).toMatch(/Cancelling…|正在取消…/)
+    expect(el.querySelector('[role="progressbar"]')).not.toBeNull()
   })
 })
 

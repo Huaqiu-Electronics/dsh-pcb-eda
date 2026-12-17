@@ -118,6 +118,12 @@ describe('one-click upload', () => {
     // The backend's URL, shown where the user is working.
     expect(orderApi.openOrderPage).toHaveBeenCalledExactlyOnceWith(PLACED.orderUrl)
     expect(panel.querySelector('[data-hardware-order-url]')?.textContent).toBe(PLACED.orderUrl)
+    // Clicking the URL itself takes the same DSH Browser tab route, not a new window.
+    await act(async () => {
+      panel.querySelector<HTMLAnchorElement>('[data-hardware-order-url]')!.click()
+      await Promise.resolve()
+    })
+    expect(orderApi.openOrderPage).toHaveBeenCalledTimes(2)
   })
 
   it('orders PCBA from the stored BOM document, never from a fresh schematic export', async () => {
@@ -158,6 +164,44 @@ describe('one-click upload', () => {
     expect(orderApi.placeSmtOrder).toHaveBeenCalledTimes(1)
     // The chosen card shows the order instead of asking again.
     expect(panel.querySelector('[data-hardware-order-result=smt]')).not.toBeNull()
+  })
+})
+
+describe('the batch the page opens with', () => {
+  it('starts at the assembly count the Workbench carried, not the page default', async () => {
+    const panel = await mount(props({ assemblyQty: 7 }))
+    const quantity = panel.querySelector<HTMLSelectElement>('[data-hardware-order-quantity]')!
+    expect(quantity.value).toBe('7')
+    // A carried count outside the stock presets is still selectable, and the
+    // presets remain available to the user.
+    expect(Array.from(quantity.options).map(option => option.value)).toEqual(['5', '7', '20', '100'])
+    expect(panel.textContent).toContain(COPY.order.quoteBasis(7))
+
+    await act(async () => {
+      panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcb]')!.click()
+      await Promise.resolve()
+    })
+    expect(orderApi.placeOrder).toHaveBeenCalledTimes(1)
+    expect(orderApi.placeOrder.mock.calls[0]![1]).toMatchObject({ quantity: 7 })
+  })
+
+  it('orders PCBA for the carried count rather than rewriting the BOM to 20', async () => {
+    orderApi.placeSmtOrder.mockResolvedValue({ ...PLACED, kind: 'smt' })
+    const panel = await mount(props({ assemblyQty: 7 }))
+    await act(async () => {
+      panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcba]')!.click()
+      await Promise.resolve()
+    })
+    expect(orderApi.placeSmtOrder).toHaveBeenCalledExactlyOnceWith({
+      board: 'C:/w/a.kicad_pcb', cwd: 'C:/w', session: 's1', quantity: 7,
+    }, undefined)
+  })
+
+  it('keeps the stock default when the page was opened without a carried count', async () => {
+    const panel = await mount(props())
+    const quantity = panel.querySelector<HTMLSelectElement>('[data-hardware-order-quantity]')!
+    expect(quantity.value).toBe('20')
+    expect(Array.from(quantity.options).map(option => option.value)).toEqual(['5', '20', '100'])
   })
 })
 

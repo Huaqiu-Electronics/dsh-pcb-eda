@@ -6,7 +6,10 @@
  * patch into the profile's layer stack, and mounts the plugin rows the
  * patch inserts. The plugin packages themselves are ordinary `dependencies` of
  * this package, which is what makes them resolvable from the installation
- * anchor without a profile-local install.
+ * anchor without a profile-local install. All are workspace packages except
+ * `@huaqiu/dsh-tool-ecad-selection` (`0.3.0`) and `@huaqiu/dsh-hqpcb-lite`
+ * (`0.1.0-20261215.3`), which are maintained outside this workspace and pinned
+ * to exact published versions.
  *
  * ── Why the manifest below exists ──────────────────────────────────────────
  * A YAML patch is not importable, so nothing can prove it stayed in sync with
@@ -85,6 +88,15 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     role: 'capability',
   }),
 
+  // Maintained outside this workspace (0.3.0); pinned exactly in package.json.
+  Object.freeze({
+    id: 'ecad-selection',
+    name: '@huaqiu/dsh-tool-ecad-selection',
+    inject: ['webServer', 'tools'],
+    provides: [],
+    role: 'capability',
+  }),
+
   // Telemetry: routes + tools only, no service of its own.
   Object.freeze({
     id: 'huaqiu-analytics',
@@ -99,6 +111,15 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
     id: 'huaqiu-engineering-workbench',
     name: '@huaqiu/dsh-engineering-workbench',
     inject: ['tools'],
+    provides: [],
+    role: 'capability',
+  }),
+
+  // Maintained outside this workspace (0.1.0-20261215.3); pinned exactly in package.json.
+  Object.freeze({
+    id: 'huaqiu-dsh-hqpcb-lite',
+    name: '@huaqiu/dsh-hqpcb-lite',
+    inject: ['skills', 'tools', 'sessions'],
     provides: [],
     role: 'capability',
   }),

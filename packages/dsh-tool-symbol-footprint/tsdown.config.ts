@@ -41,6 +41,7 @@ export default defineConfig([
       alwaysBundle: [
         /^@huaqiu\/component-gen-app$/,
         /^@huaqiu\/dsh-artifacts(\/|$)/,
+        /^@huaqiu\/dsh-plugin-utils(\/|$)/,
         /^@huaqiu\/dsh-sidebar-entry$/,
       ],
     },

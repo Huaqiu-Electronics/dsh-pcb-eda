@@ -28,15 +28,20 @@
  * same sanctioned source the GenHit card uses. The ports adapter only
  * consumes its public surface.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import {
   ComponentGenApp, createHttpPorts, injectAppStyles, translateFor,
   type ComponentGenAuthPort, type ComponentGenPage, type ComponentGenPorts,
 } from '@huaqiu/component-gen-app'
+import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import {
   FOOTPRINT_ENTRY_SELECTOR, FOOTPRINT_ICON, SYMBOL_ENTRY_SELECTOR, SYMBOL_ICON,
   mountComponentGenSidebarEntries,
 } from './sidebar-entry.js'
+import {
+  FOOTPRINT_TAB_ID, FOOTPRINT_TAB_KIND, SYMBOL_TAB_ID, SYMBOL_TAB_KIND,
+  installDesktopToolsNav,
+} from './tool-nav.js'
 import type { HuaqiuAuthClientService } from './index.js'
 import { placeSupportOf, type HqEdgePlaceLike } from './place.js'
 
@@ -293,17 +298,159 @@ function ComponentGenPanel({ ports }: { ports: ComponentGenPorts }): JSX.Element
   )
 }
 
+/** Structural slice of a mounted-session source (`sidebarRight.mounted`). */
+interface MountedSessionLike {
+  getSnapshot(): string | undefined
+  subscribe(listener: () => void): () => void
+}
+
+/** Structural slice of `ctx.sidebarRight` used by the desktop right-tab path. */
+interface SidebarRightService {
+  openTab(kind: string, options?: { revealIfOpened?: boolean }): void
+  mounted?: MountedSessionLike
+}
+
+/** Structural slice of `ctx.sidebarRightTabs`. */
+interface SidebarRightTabsRegistry {
+  register(definition: { id: string; kind: string; keepMounted?: boolean; title: () => string }): () => void
+}
+
+/** Client context subset this workspace reads. */
+export interface WorkspaceContext {
+  slots?: {
+    inject(key: string, callback: () => () => void): () => void
+    register(
+      spec: { name: string; key?: string; id?: string; order?: number; inject?: () => unknown },
+      component: unknown,
+    ): unknown
+  }
+  get?(name: string): unknown
+  inject?(deps: readonly string[], callback: (scope: WorkspaceContext) => void): void
+  effect?(fn: () => (() => void) | void, label?: string): void
+  provide?(name: string, value: unknown): void
+}
+
+const GENERATOR_TABS: Record<ComponentGenPage, {
+  id: string
+  kind: string
+  titleKey: 'app.footprintTitle' | 'app.symbolTitle'
+}> = {
+  footprint: { id: FOOTPRINT_TAB_ID, kind: FOOTPRINT_TAB_KIND, titleKey: 'app.footprintTitle' },
+  symbol: { id: SYMBOL_TAB_ID, kind: SYMBOL_TAB_KIND, titleKey: 'app.symbolTitle' },
+}
+
+const GENERATOR_PAGES: readonly ComponentGenPage[] = ['footprint', 'symbol']
+
+/** Re-render a tab seat when the host switches `<html lang>`. */
+function useHostLocale(): string | undefined {
+  return useSyncExternalStore(subscribeWorkspace, () => resolveLang())
+}
+
+interface GeneratorTabProps {
+  page: ComponentGenPage
+  ports: ComponentGenPorts
+  useTabInfo?: () => { tab: { actions?: { close(): void } } }
+}
+
+/**
+ * Right-sidebar tab body: the same generator app the web profile hosts in the
+ * `main` panel, with its close button wired to the tab's own action.
+ */
+function GeneratorTabBody({ page, ports, useTabInfo }: GeneratorTabProps): JSX.Element {
+  const lang = useHostLocale()
+  const actions = typeof useTabInfo === 'function' ? useTabInfo().tab.actions : undefined
+  return (
+    <div className="cga-main">
+      <ComponentGenApp ports={ports} page={page} lang={lang} onClose={() => { actions?.close() }} />
+    </div>
+  )
+}
+
+/** Live chip title for a generator tab (language flips relabel open tabs). */
+function GeneratorTabTitle({ page }: { page: ComponentGenPage }): JSX.Element {
+  useHostLocale()
+  return <>{translateFor(resolveLang())(GENERATOR_TABS[page].titleKey)}</>
+}
+
+function sidebarRightOf(ctx: WorkspaceContext): SidebarRightService | undefined {
+  try {
+    return (typeof ctx.get === 'function' ? ctx.get('sidebarRight') : undefined) as SidebarRightService | undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Register the two generator tab types and their seats on the desktop profile.
+ * `sidebarRightTabs` arrives from the shell's right-panel plugin; a host that
+ * never provides it simply keeps the generators unreachable (no crash).
+ */
+function installDesktopTabs(
+  ctx: WorkspaceContext,
+  slots: WorkspaceContext['slots'],
+  ports: ComponentGenPorts,
+  disposers: Array<() => void>,
+): void {
+  const register = (scope: WorkspaceContext): void => {
+    let registry: SidebarRightTabsRegistry | undefined
+    try {
+      const direct = (scope as { sidebarRightTabs?: SidebarRightTabsRegistry }).sidebarRightTabs
+      registry = direct ?? (typeof scope.get === 'function'
+        ? scope.get('sidebarRightTabs') as SidebarRightTabsRegistry | undefined
+        : undefined)
+    } catch {
+      registry = undefined
+    }
+    if (!registry || typeof registry.register !== 'function') return
+    const runEffect = (fn: () => () => void, label: string): void => {
+      if (typeof scope.effect === 'function') scope.effect(fn, label)
+      else if (typeof ctx.effect === 'function') ctx.effect(fn, label)
+      else disposers.push(fn())
+    }
+    for (const page of GENERATOR_PAGES) {
+      const tab = GENERATOR_TABS[page]
+      runEffect(() => registry!.register({
+        id: tab.id,
+        kind: tab.kind,
+        // Keep upload/draft/result state alive while the user visits another tab.
+        keepMounted: true,
+        title: () => translateFor(resolveLang())(tab.titleKey),
+      }), `component-gen tab type: ${page}`)
+      if (!slots) continue
+      runEffect(() => slots.inject('sidebar.right.pane.tab', () => slots.register({
+        name: 'sidebar.right.pane.tab',
+        key: tab.id,
+        inject: () => ({ page, ports }),
+      }, GeneratorTabBody) as () => void), `component-gen tab body: ${page}`)
+      runEffect(() => slots.inject('sidebar.right.pane.tab.title', () => slots.register({
+        name: 'sidebar.right.pane.tab.title',
+        key: tab.id,
+        inject: () => ({ page }),
+      }, GeneratorTabTitle) as () => void), `component-gen tab title: ${page}`)
+    }
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sidebarRightTabs'], (scope) => { register(scope) })
+  } else {
+    register(ctx)
+  }
+}
+
 /**
  * Register the workspace UI. Call from the client `apply()`; returns a
  * disposer. `auth` is the `huaqiuAuth` client service (may be absent).
  * `getHqEdge` lazily resolves the `hqEdge` service (absent in standalone DSH
  * — Place then stays hidden).
+ *
+ * Two navigation shapes share one app:
+ *  - web profile (`hostShell === 'web'` or absent): the two left-sidebar rows
+ *    and the central `main` panel (unchanged);
+ *  - desktop profile: the `Tools` caption menu and right-rail button open the
+ *    generators as right-workspace tabs alongside Circuit Design / 3D / Fab /
+ *    Orders, and the left sidebar keeps no generator rows.
  */
 export function installWorkspace(
-  ctx: {
-    slots?: { inject(key: string, callback: () => () => void): () => void; register(spec: { name: string; key?: string; id?: string; order?: number }, component: unknown): unknown }
-    get?(name: string): unknown
-  },
+  ctx: WorkspaceContext,
   auth: HuaqiuAuthClientService['auth'] | undefined,
 ): () => void {
   const disposers: Array<() => void> = []
@@ -313,18 +460,11 @@ export function installWorkspace(
   const ports = createWorkspacePorts(auth, getHqEdge, (event, properties) => getAnalytics()?.track?.(event, properties))
   disposers.push(startLocaleObserver())
 
-  // Central-panel selection + external-navigation sync. `layout` is a core
-  // shell service; a host without it (tests / minimal shells) keeps the local
-  // open flag as the only source of truth.
-  const layoutService = (typeof ctx.get === 'function' ? ctx.get('layout') : undefined) as MainPanelLayout | undefined
-  layout = layoutService
-  if (layoutService?.panelInfo) {
-    const sync = (): void => {
-      syncOpenFromLayout(layoutService.panelInfo!.getSnapshot().activePanelId)
-    }
-    disposers.push(layoutService.panelInfo.subscribe(sync))
-    sync()
-  }
+  // Which UI shell draws this frontend: the composition supplies `hostShell`
+  // before any client plugin mounts. Absent fact = web profile (the previous
+  // left-sidebar behaviour), never a guessed desktop surface.
+  const shell = optionalClientHostOf({ get: (name) => ctx.get?.(name) })?.shell
+  const desktopShell = shell === 'desktop'
 
   /** Trigger the shared Huaqiu login when the panel needs a signed-in account. */
   const needsLogin = (): boolean => {
@@ -335,6 +475,80 @@ export function installWorkspace(
       .call(auth, { lang: resolveLang(), theme: detectTheme() })
       .catch(() => { /* dialog dismissed / host refused — stay signed out */ })
     return true
+  }
+
+  const slots = ctx.slots
+  const hasSlots = slots !== undefined
+    && typeof slots.inject === 'function'
+    && typeof slots.register === 'function'
+
+  if (desktopShell) {
+    // Desktop: generators live behind Tools and open as right-workspace tabs.
+    layout = undefined
+    const sidebarRight = sidebarRightOf(ctx)
+    const mounted = sidebarRight?.mounted
+    const selectDesktopTool = (page: ComponentGenPage): void => {
+      // 神策埋点：与左侧栏入口共用事件名（无论是否登录都计数）
+      getAnalytics()?.track?.(page === 'footprint' ? 'click_generate_footprint' : 'click_generate_symbol')
+      if (needsLogin()) return
+      const tabs = sidebarRightOf(ctx)
+      try {
+        if (tabs && typeof tabs.openTab === 'function') {
+          tabs.openTab(GENERATOR_TABS[page].kind, { revealIfOpened: true })
+        }
+      } catch {
+        /* no mounted Session surface — leave navigation unchanged */
+      }
+    }
+    disposers.push(installDesktopToolsNav({
+      items: [
+        {
+          key: 'footprint',
+          icon: FOOTPRINT_ICON,
+          label: () => translateFor(resolveLang())('app.footprintTitle'),
+          tooltip: () => translateFor(resolveLang())('app.footprintTooltip'),
+          onSelect: () => selectDesktopTool('footprint'),
+        },
+        {
+          key: 'symbol',
+          icon: SYMBOL_ICON,
+          label: () => translateFor(resolveLang())('app.symbolTitle'),
+          tooltip: () => translateFor(resolveLang())('app.symbolTooltip'),
+          onSelect: () => selectDesktopTool('symbol'),
+        },
+      ],
+      toolsLabel: () => translateFor(resolveLang())('app.toolsTitle'),
+      toolsTooltip: () => translateFor(resolveLang())('app.toolsTooltip'),
+      subscribe: subscribeWorkspace,
+      ...(mounted
+        ? {
+            available: () => mounted.getSnapshot() !== undefined,
+            subscribeAvailable: (listener: () => void) => mounted.subscribe(listener),
+          }
+        : {}),
+    }))
+    installDesktopTabs(ctx, hasSlots ? slots : undefined, ports, disposers)
+    injectAppStyles()
+    return () => {
+      layout = undefined
+      for (const dispose of disposers) {
+        try { dispose() } catch { /* already disposed */ }
+      }
+      disposers.length = 0
+    }
+  }
+
+  // Web profile: central-panel selection + external-navigation sync. `layout`
+  // is a core shell service; a host without it (tests / minimal shells) keeps
+  // the local open flag as the only source of truth.
+  const layoutService = (typeof ctx.get === 'function' ? ctx.get('layout') : undefined) as MainPanelLayout | undefined
+  layout = layoutService
+  if (layoutService?.panelInfo) {
+    const sync = (): void => {
+      syncOpenFromLayout(layoutService.panelInfo!.getSnapshot().activePanelId)
+    }
+    disposers.push(layoutService.panelInfo.subscribe(sync))
+    sync()
   }
 
   // Two task-board-style sidebar rows (between New Session and the workspace
@@ -374,8 +588,7 @@ export function installWorkspace(
     },
   ], subscribeWorkspace))
 
-  const slots = ctx.slots
-  if (slots && typeof slots.inject === 'function' && typeof slots.register === 'function') {
+  if (hasSlots) {
     const Panel = (): JSX.Element => <ComponentGenPanel ports={ports} />
     disposers.push(slots.inject('main', () => slots.register({ name: 'main', key: COMPONENT_GEN_PANEL_KEY }, Panel) as () => void))
   }

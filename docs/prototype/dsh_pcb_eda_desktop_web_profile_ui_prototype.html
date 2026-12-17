@@ -1,0 +1,1429 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DSH PCB EDA — Desktop vs Web Profile UI Prototype</title>
+  <script>
+    // Pre-define tailwind config object before loading CDN so it executes cleanly without ReferenceError
+    window.tailwind = window.tailwind || {};
+    window.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            dsh: {
+              bg: '#0c1c17',
+              sidebar: '#0f231d',
+              panel: '#122821',
+              card: '#18332a',
+              cardHover: '#1f4035',
+              border: '#214237',
+              borderLight: '#2c5447',
+              accent: '#5c8d77',
+              accentHover: '#6fa48c',
+              accentMuted: '#24473b',
+              text: '#e2ede9',
+              textMuted: '#8ba89d',
+              brandRed: '#e1251b',
+              kicadBg: '#1c1c1c',
+              kicadPanel: '#252526',
+              kicadDock: '#1e1617',
+              kicadCard: '#292021',
+              kicadAccent: '#c95c63'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    /* Fallback theme variables & utility classes in case Tailwind Play CDN is blocked in sandboxed iframe */
+    :root {
+      --dsh-bg: #0c1c17;
+      --dsh-sidebar: #0f231d;
+      --dsh-panel: #122821;
+      --dsh-card: #18332a;
+      --dsh-card-hover: #1f4035;
+      --dsh-border: #214237;
+      --dsh-border-light: #2c5447;
+      --dsh-accent: #5c8d77;
+      --dsh-accent-hover: #6fa48c;
+      --dsh-accent-muted: #24473b;
+      --dsh-text: #e2ede9;
+      --dsh-text-muted: #8ba89d;
+      --dsh-brand-red: #e1251b;
+    }
+
+    body {
+      background-color: var(--dsh-bg);
+      color: var(--dsh-text);
+      margin: 0;
+    }
+
+    .bg-dsh-bg { background-color: var(--dsh-bg) !important; }
+    .bg-dsh-sidebar { background-color: var(--dsh-sidebar) !important; }
+    .bg-dsh-panel { background-color: var(--dsh-panel) !important; }
+    .bg-dsh-card { background-color: var(--dsh-card) !important; }
+    .bg-dsh-card\/80 { background-color: rgba(24, 51, 42, 0.85) !important; }
+    .bg-dsh-card\/40 { background-color: rgba(24, 51, 42, 0.45) !important; }
+    .hover\:bg-dsh-card:hover { background-color: var(--dsh-card) !important; }
+    .hover\:bg-dsh-cardHover:hover { background-color: var(--dsh-card-hover) !important; }
+    .bg-dsh-accent { background-color: var(--dsh-accent) !important; }
+    .hover\:bg-dsh-accentHover:hover { background-color: var(--dsh-accent-hover) !important; }
+    .bg-dsh-accentMuted { background-color: var(--dsh-accent-muted) !important; }
+    .bg-dsh-brandRed { background-color: var(--dsh-brand-red) !important; }
+    .bg-dsh-kicadBg { background-color: #1c1c1c !important; }
+    .bg-dsh-kicadDock { background-color: #1e1617 !important; }
+    .bg-dsh-kicadCard { background-color: #292021 !important; }
+    .bg-dsh-kicadAccent { background-color: #c95c63 !important; }
+
+    .text-dsh-text { color: var(--dsh-text) !important; }
+    .text-dsh-textMuted { color: var(--dsh-text-muted) !important; }
+    .border-dsh-border { border-color: var(--dsh-border) !important; }
+    .border-dsh-borderLight { border-color: var(--dsh-border-light) !important; }
+
+    /* Custom scrollbar for dark EDA theme */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(139, 168, 157, 0.25);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(139, 168, 157, 0.45);
+    }
+    .grid-bg {
+      background-image: radial-gradient(rgba(139, 168, 157, 0.16) 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .kicad-canvas-grid {
+      background-color: #022b33;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+      background-size: 20px 20px;
+    }
+  </style>
+</head>
+<body class="bg-dsh-bg text-dsh-text font-sans antialiased h-screen w-screen overflow-hidden flex flex-col select-none">
+
+  <!-- PROTOTYPE CONTROLLER BANNER (Allows switching between Desktop Profile & Web/KiCad Profile) -->
+  <div class="bg-[#07110e] border-b border-dsh-border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs z-50 shrink-0">
+    <div class="flex items-center gap-2.5">
+      <span class="px-2 py-0.5 rounded bg-dsh-accentMuted text-emerald-300 font-semibold tracking-wide border border-emerald-700/50">
+        UI PROTOTYPE
+      </span>
+      <span class="text-dsh-textMuted hidden sm:inline">
+        Huaqiu-Electronics / <strong class="text-dsh-text font-mono">dsh-pcb-eda</strong> — Profile-Aware Tool Entrypoints & Workspace
+      </span>
+    </div>
+
+    <!-- Profile Switcher -->
+    <div class="flex items-center gap-2">
+      <span class="text-dsh-textMuted text-[11px] uppercase tracking-wider font-semibold">Runtime Profile:</span>
+      <div class="inline-flex rounded-lg bg-dsh-sidebar p-0.5 border border-dsh-border" role="group">
+        <button id="btn-mode-desktop" onclick="setProfileMode('desktop')"
+          class="px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 bg-dsh-accent text-white shadow-sm">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+          Desktop Profile (Electron)
+        </button>
+        <button id="btn-mode-web" onclick="setProfileMode('web')"
+          class="px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 text-dsh-textMuted hover:text-white">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z"/></svg>
+          Web Profile (KiCad Dock)
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 1: DESKTOP PROFILE (ELECTRON APP)                                -->
+  <!-- ===================================================================== -->
+  <div id="desktop-view" class="flex-1 flex flex-col overflow-hidden">
+
+    <!-- TOP APPLICATION MENU BAR -->
+    <header class="h-8 bg-dsh-sidebar border-b border-dsh-border px-3 flex items-center justify-between text-xs shrink-0 relative z-40">
+      <div class="flex items-center gap-1">
+        <!-- Sidebar collapse icon -->
+        <button onclick="toggleLeftSidebar()" title="Toggle Left Sidebar" class="p-1.5 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text mr-1">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" stroke-width="1.8"/><path d="M9 4v16" stroke-width="1.8"/></svg>
+        </button>
+
+        <!-- Native-style Menu Bar Items -->
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Application</button>
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Edit</button>
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Design</button>
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Review</button>
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Manufacture</button>
+        <button class="px-2 py-1 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-dsh-text transition">Orders</button>
+
+        <!-- NEW: "Tools" Menu Button right after Orders -->
+        <div class="relative" id="top-tools-menu-container">
+          <button id="top-tools-btn" onclick="toggleTopToolsDropdown(event)"
+            class="px-2.5 py-1 rounded bg-emerald-900/40 hover:bg-emerald-800/60 text-emerald-300 border border-emerald-600/40 font-medium transition flex items-center gap-1 shadow-sm">
+            <span>Tools</span>
+            <svg class="w-3 h-3 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+
+          <!-- Dropdown Menu for Top Bar "Tools" -->
+          <div id="top-tools-dropdown" class="hidden absolute left-0 mt-1 w-60 rounded-lg bg-dsh-panel border border-dsh-borderLight shadow-2xl py-1.5 z-50">
+            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-dsh-textMuted">
+              AI Component & EDA Generators
+            </div>
+            <button onclick="openToolInRightTab('footprint'); closeAllMenus();"
+              class="w-full px-3 py-2 text-left hover:bg-dsh-card flex items-center justify-between group transition">
+              <div class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" stroke-width="1.8"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke-width="1.8"/></svg>
+                <div>
+                  <div class="text-xs font-medium text-dsh-text group-hover:text-white">Footprint Gen</div>
+                  <div class="text-[10px] text-dsh-textMuted">Datasheet / image to .kicad_mod</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-dsh-textMuted">Alt+F</span>
+            </button>
+
+            <button onclick="openToolInRightTab('symbol'); closeAllMenus();"
+              class="w-full px-3 py-2 text-left hover:bg-dsh-card flex items-center justify-between group transition">
+              <div class="flex items-center gap-2.5">
+                <svg class="w-4 h-4 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 8h4v8H4zM8 10h6a3 3 0 010 4H8M17 12h3" stroke-width="1.8" stroke-linecap="round"/></svg>
+                <div>
+                  <div class="text-xs font-medium text-dsh-text group-hover:text-white">Symbol Gen</div>
+                  <div class="text-[10px] text-dsh-textMuted">Pinout image to .kicad_sym</div>
+                </div>
+              </div>
+              <span class="text-[10px] font-mono text-dsh-textMuted">Alt+S</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Window Title & Controls (Simulated Electron Titlebar) -->
+      <div class="hidden md:flex items-center gap-2 text-[11px] text-dsh-textMuted">
+        <span>complex_hierarchy — DSH Hardware Workbench (Desktop)</span>
+      </div>
+      <div class="flex items-center gap-3 text-dsh-textMuted">
+        <span class="hover:text-white cursor-pointer px-1">—</span>
+        <span class="hover:text-white cursor-pointer px-1">❐</span>
+        <span class="hover:text-red-400 cursor-pointer px-1">✕</span>
+      </div>
+    </header>
+
+    <!-- MAIN 3-PANE DESKTOP WORKSPACE -->
+    <div class="flex-1 flex overflow-hidden">
+
+      <!-- 1. LEFT SIDEBAR (Streamlined: Footprint/Symbol/Schematic Gen REMOVED from here in Desktop Mode!) -->
+      <aside id="desktop-left-sidebar" class="w-60 bg-dsh-sidebar border-r border-dsh-border flex flex-col justify-between shrink-0 transition-all duration-200">
+        <div class="p-3 flex flex-col gap-3 overflow-y-auto">
+          <!-- Brand Header -->
+          <div class="flex items-center gap-2 px-1">
+            <div class="w-6 h-6 rounded bg-dsh-brandRed flex items-center justify-center font-bold text-white text-xs shadow">
+              H
+            </div>
+            <span class="font-bold text-sm tracking-wide text-white">华秋经纬</span>
+            <span class="text-[11px] text-dsh-textMuted">硬件工作台</span>
+          </div>
+
+          <!-- New Session Button -->
+          <button onclick="resetChatDemo()" class="w-full py-2 px-3 rounded-lg bg-dsh-card hover:bg-dsh-cardHover border border-dsh-borderLight text-xs font-medium text-white flex items-center justify-center gap-2 transition shadow-sm">
+            <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" stroke-width="1.8"/><path d="M12 8v8M8 12h8" stroke-width="1.8" stroke-linecap="round"/></svg>
+            New Session
+          </button>
+
+          <!-- Navigation: Footprint Gen & Symbol Gen moved to Tools; Schematic Gen stays untouched here -->
+          <nav class="flex flex-col gap-0.5">
+            <button onclick="showToast('Schematic Gen remains in its existing full-view workflow (unchanged)')" class="w-full px-2.5 py-1.5 rounded-md hover:bg-dsh-card text-xs text-dsh-textMuted hover:text-dsh-text flex items-center gap-2.5 transition">
+              <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.8"/><path d="M8 9h8M8 13h5M8 17h8" stroke-width="1.8" stroke-linecap="round"/></svg>
+              Schematic Gen
+            </button>
+            <button class="w-full px-2.5 py-1.5 rounded-md hover:bg-dsh-card text-xs text-dsh-textMuted hover:text-dsh-text flex items-center gap-2.5 transition">
+              <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z"/></svg>
+              Plugins
+            </button>
+            <button class="w-full px-2.5 py-1.5 rounded-md hover:bg-dsh-card text-xs text-dsh-textMuted hover:text-dsh-text flex items-center gap-2.5 transition">
+              <svg class="w-4 h-4 opacity-80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1" stroke-width="1.8"/><rect x="14" y="4" width="6" height="6" rx="1" stroke-width="1.8"/><rect x="4" y="14" width="6" height="6" rx="1" stroke-width="1.8"/><circle cx="17" cy="17" r="3" stroke-width="1.8"/></svg>
+              More
+            </button>
+          </nav>
+
+          <!-- Workspaces Section (More vertical space freed up!) -->
+          <div class="pt-2 border-t border-dsh-border/70 flex flex-col gap-1.5">
+            <div class="flex items-center justify-between px-1 text-[11px] font-medium text-dsh-textMuted">
+              <span>Workspaces</span>
+              <div class="flex items-center gap-1.5">
+                <span class="hover:text-white cursor-pointer">⌕</span>
+                <span class="hover:text-white cursor-pointer">⊞</span>
+              </div>
+            </div>
+
+            <div class="flex flex-col gap-0.5 text-xs">
+              <div class="px-2 py-1 text-dsh-text font-medium flex items-center gap-1.5">
+                <span class="text-dsh-textMuted">📁</span> pcb_projects
+              </div>
+              <div class="pl-5 pr-2 py-1.5 rounded-md bg-dsh-card text-white flex items-center justify-between">
+                <span class="truncate">Counting Footprints in Runnin...</span>
+                <span class="text-[10px] text-dsh-textMuted ml-1">3h</span>
+              </div>
+              <div class="pl-5 pr-2 py-1.5 rounded-md hover:bg-dsh-card/50 text-dsh-textMuted flex items-center justify-between cursor-pointer">
+                <span class="truncate">LMV761 Symbol & SOIC-8</span>
+                <span class="text-[10px] opacity-70 ml-1">4h</span>
+              </div>
+              <div class="pl-5 pr-2 py-1.5 rounded-md hover:bg-dsh-card/50 text-dsh-textMuted flex items-center justify-between cursor-pointer">
+                <span class="truncate">SOT-23-3 Footprint Verify</span>
+                <span class="text-[10px] opacity-70 ml-1">5h</span>
+              </div>
+              <div class="pl-5 pr-2 py-1 text-[11px] text-dsh-textMuted/80 hover:text-dsh-text cursor-pointer">
+                Show 5 more sessions
+              </div>
+              <div class="px-2 py-1.5 mt-1 text-dsh-textMuted hover:text-dsh-text flex items-center gap-1.5 cursor-pointer">
+                <span>📁</span> Default workspace
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- User Footer -->
+        <div class="p-3 border-t border-dsh-border flex flex-col gap-2">
+          <div class="flex items-center gap-2 px-1">
+            <div class="w-6 h-6 rounded-full bg-amber-700/80 border border-amber-500/40 flex items-center justify-center text-[11px] font-bold text-white">
+              铁
+            </div>
+            <span class="text-xs font-medium text-dsh-text">老铁</span>
+          </div>
+          <button class="w-full px-2 py-1.5 rounded-md hover:bg-dsh-card text-xs text-dsh-textMuted hover:text-dsh-text flex items-center gap-2 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><circle cx="12" cy="12" r="3" stroke-width="1.8"/></svg>
+            Settings
+          </button>
+        </div>
+      </aside>
+
+      <!-- 2. CENTER AI AGENT / CHAT WORKSPACE (Stays visible side-by-side while using Symbol/Footprint Gen!) -->
+      <main class="flex-1 min-w-[280px] bg-dsh-bg border-r border-dsh-border flex flex-col justify-between overflow-hidden">
+        <!-- Session Header -->
+        <div class="h-10 border-b border-dsh-border/60 px-4 flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-3 text-xs">
+            <span class="font-medium text-white truncate">Counting Footprints in Running ...</span>
+            <span class="text-dsh-textMuted hidden xl:inline">⚙ Standard mode</span>
+          </div>
+          <div class="flex items-center gap-3 text-xs text-dsh-textMuted">
+            <span class="text-white border-b-2 border-emerald-400 py-2.5 font-medium">Chat</span>
+            <span class="hover:text-white cursor-pointer py-2.5">Trajectory</span>
+          </div>
+        </div>
+
+        <!-- Chat Messages Area -->
+        <div id="desktop-chat-stream" class="flex-1 overflow-y-auto p-4 flex flex-col gap-4">
+          <div class="self-end max-w-[85%]">
+            <div class="bg-dsh-card border border-dsh-borderLight px-3.5 py-2.5 rounded-2xl rounded-tr-sm text-xs text-white shadow-sm">
+              How many footprints are there in the running KiCad
+            </div>
+            <div class="text-[10px] text-dsh-textMuted text-right mt-1">10:38</div>
+          </div>
+
+          <div class="max-w-[92%] flex flex-col gap-2">
+            <div class="text-[11px] text-dsh-textMuted flex items-center gap-1">
+              <span>Completed in 1m 0s</span>
+              <span>⌄</span>
+            </div>
+            <div class="text-xs leading-relaxed text-dsh-text">
+              The board currently open in KiCad,
+              <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-dsh-card border border-dsh-borderLight font-mono text-[11px] text-emerald-300">
+                complex_hierarchy.kicad_pcb
+              </span>,
+              contains <strong class="text-white">68 footprints</strong>. You can now open
+              <button onclick="openToolInRightTab('symbol')" class="underline decoration-emerald-400 text-emerald-300 hover:text-emerald-200 font-medium">Symbol Gen</button>
+              or
+              <button onclick="openToolInRightTab('footprint')" class="underline decoration-emerald-400 text-emerald-300 hover:text-emerald-200 font-medium">Footprint Gen</button>
+              in the right tabs without losing your chat context.
+            </div>
+          </div>
+        </div>
+
+        <!-- Chat Input Box -->
+        <div class="p-3 shrink-0">
+          <div class="rounded-xl bg-dsh-panel border border-dsh-borderLight p-2.5 flex flex-col gap-2 shadow-lg">
+            <input id="desktop-chat-input" type="text" onkeydown="if(event.key==='Enter') sendDesktopChat()"
+              placeholder="Message or run a task, / commands, @ files or sessions"
+              class="w-full bg-transparent text-xs text-white placeholder-dsh-textMuted focus:outline-none px-1" />
+            <div class="flex items-center justify-between text-[11px] text-dsh-textMuted">
+              <div class="flex items-center gap-2">
+                <button class="w-6 h-6 rounded-full bg-dsh-card hover:bg-dsh-cardHover text-white flex items-center justify-center">+</button>
+                <span class="px-2 py-0.5 rounded bg-dsh-card/70 text-dsh-text">🛡 Full access ⌄</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="hidden sm:inline">workbench-auto-model ⌄</span>
+                <button onclick="sendDesktopChat()" class="w-6 h-6 rounded-full bg-dsh-accent hover:bg-dsh-accentHover text-white flex items-center justify-center font-bold">↑</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 3. RIGHT WORKSPACE PANEL (Tabs for Circuit design, 3D model, Fab, Orders + Symbol Gen & Footprint Gen tabs) -->
+      <section class="w-[48%] min-w-[460px] max-w-[820px] bg-dsh-panel flex flex-col overflow-hidden shrink-0">
+
+        <!-- RIGHT TAB BAR -->
+        <div class="h-10 bg-dsh-sidebar border-b border-dsh-border px-2 flex items-center justify-between gap-1 shrink-0 overflow-x-auto">
+          <div id="right-tabs-list" class="flex items-center gap-1">
+            <!-- Standard EDA Tabs -->
+            <button onclick="activateRightTab('circuit')" data-tab="circuit"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium text-dsh-textMuted hover:text-white hover:bg-dsh-card/50 transition whitespace-nowrap">
+              Circuit design
+            </button>
+            <button onclick="activateRightTab('3d')" data-tab="3d"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium text-dsh-textMuted hover:text-white hover:bg-dsh-card/50 transition whitespace-nowrap">
+              3D model
+            </button>
+            <button onclick="activateRightTab('fab')" data-tab="fab"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium text-dsh-textMuted hover:text-white hover:bg-dsh-card/50 transition whitespace-nowrap">
+              Manufacture
+            </button>
+            <button onclick="activateRightTab('orders')" data-tab="orders"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium text-dsh-textMuted hover:text-white hover:bg-dsh-card/50 transition whitespace-nowrap">
+              Orders
+            </button>
+
+            <!-- Dynamic Tool Tabs (Symbol Gen & Footprint Gen) -->
+            <button id="tab-symbol" onclick="activateRightTab('symbol')" data-tab="symbol"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium bg-dsh-panel text-emerald-300 border-t border-x border-dsh-borderLight flex items-center gap-1.5 transition whitespace-nowrap shadow-sm">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span>Symbol Gen</span>
+              <span onclick="closeRightToolTab(event, 'symbol')" title="Close tab" class="ml-1 text-dsh-textMuted hover:text-white px-0.5 rounded">×</span>
+            </button>
+
+            <button id="tab-footprint" onclick="activateRightTab('footprint')" data-tab="footprint"
+              class="right-tab-btn px-2.5 py-1.5 rounded-t-md text-xs font-medium text-dsh-textMuted hover:text-white hover:bg-dsh-card/50 flex items-center gap-1.5 transition whitespace-nowrap">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+              <span>Footprint Gen</span>
+              <span onclick="closeRightToolTab(event, 'footprint')" title="Close tab" class="ml-1 text-dsh-textMuted hover:text-white px-0.5 rounded">×</span>
+            </button>
+          </div>
+
+          <!-- Quick "+" button to open Symbol Gen or Footprint Gen tab -->
+          <div class="relative shrink-0">
+            <button onclick="toggleQuickAddTab(event)" title="Open Tool Tab" class="w-6 h-6 rounded hover:bg-dsh-card text-dsh-textMuted hover:text-white flex items-center justify-center text-sm font-medium">
+              +
+            </button>
+            <div id="quick-add-tab-menu" class="hidden absolute right-0 mt-1 w-44 rounded-lg bg-dsh-sidebar border border-dsh-borderLight shadow-xl py-1 z-50 text-xs">
+              <div class="px-2.5 py-1 text-[10px] text-dsh-textMuted uppercase font-semibold">Open Tool Tab</div>
+              <button onclick="openToolInRightTab('symbol'); closeAllMenus();" class="w-full px-3 py-1.5 text-left hover:bg-dsh-card text-dsh-text">Symbol Gen</button>
+              <button onclick="openToolInRightTab('footprint'); closeAllMenus();" class="w-full px-3 py-1.5 text-left hover:bg-dsh-card text-dsh-text">Footprint Gen</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT TAB CONTENT AREA -->
+        <div class="flex-1 overflow-y-auto p-4 relative">
+
+          <!-- =============================================================== -->
+          <!-- TAB CONTENT: SYMBOL GEN (2 States: Empty vs. Input + Output)    -->
+          <!-- =============================================================== -->
+          <div id="panel-symbol" class="right-tab-panel flex flex-col gap-3.5">
+            <!-- Header Bar (Title + State Switcher for Prototype Review + View history) -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Symbol Gen</h2>
+
+              <div class="flex items-center gap-2">
+                <!-- Interactive State Preview Switcher -->
+                <div class="inline-flex rounded-md bg-dsh-sidebar p-0.5 border border-dsh-border text-[11px]">
+                  <button id="sym-state-btn-empty" onclick="setSymbolState('empty')"
+                    class="px-2 py-0.5 rounded bg-dsh-accent text-white font-medium transition">
+                    1. No Input
+                  </button>
+                  <button id="sym-state-btn-result" onclick="setSymbolState('result')"
+                    class="px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition">
+                    2. Input & Output
+                  </button>
+                </div>
+
+                <button onclick="toggleHistoryDrawer('symbol')" class="px-2.5 py-1 rounded-md bg-dsh-card hover:bg-dsh-cardHover border border-dsh-borderLight text-xs text-dsh-text transition">
+                  View history
+                </button>
+              </div>
+            </div>
+
+            <!-- SYMBOL GEN STATE 1: NO INPUT & NO OUTPUT (Balanced, Compact Card) -->
+            <div id="symbol-view-empty" class="rounded-xl bg-dsh-card/80 border border-dsh-border p-5 flex flex-col gap-4 shadow-sm">
+              <!-- Dropzone -->
+              <div onclick="setSymbolState('result')"
+                class="rounded-lg border border-dashed border-dsh-borderLight bg-dsh-panel/70 hover:bg-dsh-panel hover:border-emerald-500/60 py-8 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition group">
+                <p class="text-xs text-dsh-text group-hover:text-white font-medium">
+                  Drop an image here, or click to upload
+                </p>
+                <p class="text-[11px] text-dsh-textMuted mt-1">
+                  Or paste with <kbd class="px-1 py-0.5 rounded bg-dsh-card border border-dsh-border text-[10px]">Ctrl/⌘+V</kbd>
+                </p>
+                <button type="button" class="mt-3 px-3.5 py-1.5 rounded-md bg-dsh-card hover:bg-dsh-cardHover border border-dsh-borderLight text-xs font-medium text-white shadow-sm">
+                  Choose image
+                </button>
+              </div>
+
+              <!-- Optional Instruction + Primary Action aligned cleanly -->
+              <div class="flex flex-col gap-2">
+                <label class="text-xs font-medium text-dsh-text">
+                  Optional instruction, e.g. "3-pin LDO, pin 1 is VIN"
+                </label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                  <input type="text" placeholder="e.g. 3-pin LDO, pin 1 is VIN"
+                    class="flex-1 px-3 py-1.5 rounded-md bg-dsh-panel border border-dsh-borderLight text-xs text-white placeholder-dsh-textMuted/60 focus:outline-none focus:border-emerald-400" />
+                  <button onclick="setSymbolState('result')"
+                    class="px-4 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow transition shrink-0">
+                    Generate Symbol
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- SYMBOL GEN STATE 2: WITH INPUT & GENERATED OUTPUT (2-Column Top Bar + Full-Width Canvas) -->
+            <div id="symbol-view-result" class="hidden flex-col gap-3.5">
+              <!-- Compact Input Summary & Regenerate Bar (Saves vertical space so Preview Canvas fits without scrolling!) -->
+              <div class="rounded-xl bg-dsh-card/80 border border-dsh-border p-3.5 grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-center">
+                <!-- Left: Uploaded Image Thumbnail & Replace Trigger (4 cols) -->
+                <div onclick="setSymbolState('empty')" title="Click to replace image"
+                  class="sm:col-span-4 rounded-lg border border-dashed border-dsh-borderLight bg-dsh-panel/80 hover:border-emerald-400/60 p-2.5 flex flex-col items-center justify-center text-center cursor-pointer transition">
+                  <div class="w-20 h-14 rounded bg-[#052930] border border-emerald-500/40 flex items-center justify-center p-1 mb-1">
+                    <svg viewBox="0 0 120 80" class="w-full h-full">
+                      <rect x="30" y="12" width="60" height="56" fill="#0d3b45" stroke="#4fd1c5" stroke-width="1.5"/>
+                      <text x="60" y="24" fill="#81e6d9" font-size="7" text-anchor="middle" font-family="monospace">LMV761</text>
+                      <line x1="15" y1="26" x2="30" y2="26" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="15" y1="38" x2="30" y2="38" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="15" y1="50" x2="30" y2="50" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="15" y1="62" x2="30" y2="62" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="90" y1="26" x2="105" y2="26" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="90" y1="38" x2="105" y2="38" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="90" y1="50" x2="105" y2="50" stroke="#f6ad55" stroke-width="1.5"/>
+                      <line x1="90" y1="62" x2="105" y2="62" stroke="#f6ad55" stroke-width="1.5"/>
+                    </svg>
+                  </div>
+                  <span class="text-[11px] font-mono text-dsh-text truncate max-w-full">sample-symbol.png</span>
+                  <span class="text-[10px] text-emerald-300 mt-0.5">Replace image · Ctrl/⌘+V</span>
+                </div>
+
+                <!-- Right: Optional Instruction + Regenerate (8 cols) -->
+                <div class="sm:col-span-8 flex flex-col gap-2">
+                  <label class="text-xs font-medium text-dsh-text">
+                    Optional instruction, e.g. "3-pin LDO, pin 1 is VIN"
+                  </label>
+                  <input type="text" value="SOIC-8, pin 7 V+, pin 4 V-"
+                    class="w-full px-3 py-1.5 rounded-md bg-dsh-panel border border-dsh-borderLight text-xs text-white focus:outline-none focus:border-emerald-400" />
+                  <div class="flex items-center justify-between pt-0.5">
+                    <span class="text-[11px] text-dsh-textMuted">8 pins detected</span>
+                    <button onclick="showToast('Regenerating symbol with updated instruction...')"
+                      class="px-3.5 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow transition">
+                      Regenerate
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Output Preview Card -->
+              <div class="rounded-xl bg-dsh-card/80 border border-dsh-border p-3.5 flex flex-col gap-3">
+                <div class="flex items-center justify-between">
+                  <button onclick="showToast('Downloaded SOIC-8.kicad_sym')"
+                    class="px-3 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow-sm transition">
+                    Download .kicad_sym
+                  </button>
+                  <button onclick="showToast('Placed SOIC-8 symbol into active Schematic Editor!')"
+                    class="px-3 py-1.5 rounded-md bg-dsh-panel hover:bg-dsh-cardHover border border-dsh-borderLight text-xs text-emerald-300 font-medium transition">
+                    Place in Editor
+                  </button>
+                </div>
+
+                <!-- Symbol Preview Canvas -->
+                <div class="w-full h-56 rounded-lg bg-[#d4d6d5] grid-bg border border-dsh-borderLight flex items-center justify-center relative overflow-hidden">
+                  <svg viewBox="0 0 260 180" class="w-64 h-44">
+                    <rect x="85" y="30" width="90" height="120" fill="#ffffc2" stroke="#840000" stroke-width="2"/>
+                    <text x="130" y="46" fill="#006464" font-size="12" font-family="monospace" font-weight="bold" text-anchor="middle">SOIC-8</text>
+                    <g font-family="monospace" font-size="11">
+                      <line x1="50" y1="60" x2="85" y2="60" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="50" cy="60" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="68" y="56" fill="#840000" text-anchor="middle">1</text>
+                      <text x="90" y="64" fill="#006464">N/C</text>
+
+                      <line x1="50" y1="85" x2="85" y2="85" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="50" cy="85" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="68" y="81" fill="#840000" text-anchor="middle">2</text>
+                      <text x="90" y="89" fill="#006464">-IN</text>
+
+                      <line x1="50" y1="110" x2="85" y2="110" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="50" cy="110" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="68" y="106" fill="#840000" text-anchor="middle">3</text>
+                      <text x="90" y="114" fill="#006464">+IN</text>
+
+                      <line x1="50" y1="135" x2="85" y2="135" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="50" cy="135" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="68" y="131" fill="#840000" text-anchor="middle">4</text>
+                      <text x="90" y="139" fill="#006464">V-</text>
+                    </g>
+                    <g font-family="monospace" font-size="11">
+                      <line x1="175" y1="60" x2="210" y2="60" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="210" cy="60" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="192" y="56" fill="#840000" text-anchor="middle">8</text>
+                      <text x="170" y="64" fill="#006464" text-anchor="end">N/C</text>
+
+                      <line x1="175" y1="85" x2="210" y2="85" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="210" cy="85" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="192" y="81" fill="#840000" text-anchor="middle">7</text>
+                      <text x="170" y="89" fill="#006464" text-anchor="end">V+</text>
+
+                      <line x1="175" y1="110" x2="210" y2="110" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="210" cy="110" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="192" y="106" fill="#840000" text-anchor="middle">6</text>
+                      <text x="170" y="114" fill="#006464" text-anchor="end">OUT</text>
+
+                      <line x1="175" y1="135" x2="210" y2="135" stroke="#840000" stroke-width="1.8"/>
+                      <circle cx="210" cy="135" r="2.2" fill="none" stroke="#840000" stroke-width="1.5"/>
+                      <text x="192" y="131" fill="#840000" text-anchor="middle">5</text>
+                      <text x="170" y="139" fill="#006464" text-anchor="end">SD#</text>
+                    </g>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- =============================================================================== -->
+          <!-- TAB CONTENT: FOOTPRINT GEN (3 States: Empty -> Dimension Edit/Confirm -> Output)-->
+          <!-- =============================================================================== -->
+          <div id="panel-footprint" class="right-tab-panel hidden flex-col gap-3.5">
+            <!-- Header Bar (Title + 3-Phase State Switcher + View history) -->
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Footprint Gen</h2>
+
+              <div class="flex items-center gap-2">
+                <!-- Interactive 3-Phase Preview Switcher -->
+                <div class="inline-flex rounded-md bg-dsh-sidebar p-0.5 border border-dsh-border text-[11px]">
+                  <button id="fp-state-btn-empty" onclick="setFootprintState('empty')"
+                    class="px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition">
+                    1. No Input
+                  </button>
+                  <button id="fp-state-btn-dimensions" onclick="setFootprintState('dimensions')"
+                    class="px-2 py-0.5 rounded bg-dsh-accent text-white font-medium transition">
+                    2. Edit & Confirm
+                  </button>
+                  <button id="fp-state-btn-output" onclick="setFootprintState('output')"
+                    class="px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition">
+                    3. Output
+                  </button>
+                </div>
+
+                <button onclick="showToast('Opened Footprint Gen history')" class="px-2.5 py-1 rounded-md bg-dsh-card hover:bg-dsh-cardHover border border-dsh-borderLight text-xs text-dsh-text transition">
+                  View history
+                </button>
+              </div>
+            </div>
+
+            <!-- FOOTPRINT STATE 1: NO INPUT & NO OUTPUT -->
+            <div id="footprint-view-empty" class="hidden rounded-xl bg-dsh-card/80 border border-dsh-border p-5 flex-col gap-4 shadow-sm">
+              <div onclick="setFootprintState('dimensions')"
+                class="rounded-lg border border-dashed border-dsh-borderLight bg-dsh-panel/70 hover:bg-dsh-panel hover:border-emerald-500/60 py-8 px-4 flex flex-col items-center justify-center text-center cursor-pointer transition group">
+                <p class="text-xs text-dsh-text group-hover:text-white font-medium">
+                  Drop an image here, or click to upload
+                </p>
+                <p class="text-[11px] text-dsh-textMuted mt-1">
+                  Or paste with <kbd class="px-1 py-0.5 rounded bg-dsh-card border border-dsh-border text-[10px]">Ctrl/⌘+V</kbd>
+                </p>
+                <button type="button" class="mt-3 px-3.5 py-1.5 rounded-md bg-dsh-card hover:bg-dsh-cardHover border border-dsh-borderLight text-xs font-medium text-white shadow-sm">
+                  Choose image
+                </button>
+              </div>
+
+              <div class="flex flex-col gap-2">
+                <p class="text-xs text-dsh-textMuted">
+                  Optional: pick the expected package family for more accurate dimensions.
+                </p>
+                <div class="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <label class="text-xs font-medium text-white whitespace-nowrap">Package type</label>
+                  <select class="flex-1 px-2.5 py-1.5 rounded-md bg-dsh-panel border border-dsh-borderLight text-xs text-white focus:outline-none focus:border-emerald-400">
+                    <option>Auto detect</option>
+                    <option>SOT23</option>
+                    <option>SOIC / SOP</option>
+                    <option>QFN / DFN</option>
+                    <option>LQFP / TQFP</option>
+                  </select>
+                  <button onclick="setFootprintState('dimensions')"
+                    class="px-4 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow transition shrink-0">
+                    Extract dimensions
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- FOOTPRINT STATE 2: DIMENSION EDIT & CONFIRM PHASE (Matches image_d50e9e.png elements cleanly in Right Tab!) -->
+            <div id="footprint-view-dimensions" class="rounded-xl bg-dsh-card/80 border border-dsh-border p-4 flex flex-col gap-3 shadow-sm">
+              <!-- Instruction Banner -->
+              <div class="flex items-center justify-between gap-2 text-xs text-dsh-textMuted">
+                <span>Extracted package dimensions from your image. Click <strong class="text-white">Edit</strong> to adjust values before generating.</span>
+              </div>
+
+              <!-- Split Layout: Left Annotated Dimension Diagram + Right Control Column (Matches image_d50e9e.png) -->
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-start">
+
+                <!-- Left (8 cols): Interactive Annotated Package Dimension Diagram -->
+                <div class="md:col-span-8 rounded-lg bg-white border border-dsh-borderLight p-3 flex flex-col items-center justify-center relative overflow-hidden">
+                  <svg viewBox="0 0 320 350" class="w-full max-w-[300px] h-auto select-none">
+                    <!-- Top View (SOT-23 Package) -->
+                    <!-- Body -->
+                    <rect x="115" y="55" width="90" height="145" fill="#f3f4f6" stroke="#111827" stroke-width="1.8"/>
+                    <circle cx="128" cy="70" r="4" fill="none" stroke="#111827" stroke-width="1.5"/>
+
+                    <!-- Left Leads (Pin 1 & Pin 2) -->
+                    <rect x="85" y="72" width="30" height="18" fill="#e5e7eb" stroke="#111827" stroke-width="1.5"/>
+                    <line x1="93" y1="72" x2="93" y2="90" stroke="#111827" stroke-width="1"/>
+                    <line x1="101" y1="72" x2="101" y2="90" stroke="#111827" stroke-width="1"/>
+
+                    <rect x="85" y="165" width="30" height="18" fill="#e5e7eb" stroke="#111827" stroke-width="1.5"/>
+                    <line x1="93" y1="165" x2="93" y2="183" stroke="#111827" stroke-width="1"/>
+                    <line x1="101" y1="165" x2="101" y2="183" stroke="#111827" stroke-width="1"/>
+
+                    <!-- Right Lead (Pin 3) -->
+                    <rect x="205" y="118" width="30" height="18" fill="#e5e7eb" stroke="#111827" stroke-width="1.5"/>
+                    <line x1="219" y1="118" x2="219" y2="136" stroke="#111827" stroke-width="1"/>
+                    <line x1="227" y1="118" x2="227" y2="136" stroke="#111827" stroke-width="1"/>
+
+                    <!-- Dimension Lines: Total Span (2.1 - 2.5) -->
+                    <line x1="85" y1="32" x2="85" y2="68" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="235" y1="32" x2="235" y2="114" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="85" y1="38" x2="235" y2="38" stroke="#374151" stroke-width="1"/>
+                    <text id="svg-dim-span" x="160" y="31" fill="#111827" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">2.1 — 2.5</text>
+
+                    <!-- Dimension Lines: Lead Width (0.38 - 0.48) -->
+                    <line x1="58" y1="72" x2="82" y2="72" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="58" y1="90" x2="82" y2="90" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="64" y1="62" x2="64" y2="100" stroke="#374151" stroke-width="1"/>
+                    <text id="svg-dim-leadw" x="34" y="84" fill="#111827" font-size="10" font-family="monospace" font-weight="bold" text-anchor="middle">0.38-0.48</text>
+
+                    <!-- Dimension Lines: Pitch (0.95) -->
+                    <line x1="58" y1="81" x2="85" y2="81" stroke="#6b7280" stroke-width="0.8" stroke-dasharray="2 2"/>
+                    <line x1="58" y1="174" x2="85" y2="174" stroke="#6b7280" stroke-width="0.8" stroke-dasharray="2 2"/>
+                    <line x1="64" y1="81" x2="64" y2="174" stroke="#374151" stroke-width="1"/>
+                    <text id="svg-dim-pitch" x="45" y="132" fill="#111827" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">0.95</text>
+
+                    <!-- Dimension Lines: Body Length (2.8 - 3.0) -->
+                    <line x1="208" y1="55" x2="275" y2="55" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="208" y1="200" x2="275" y2="200" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="268" y1="55" x2="268" y2="200" stroke="#374151" stroke-width="1"/>
+                    <text id="svg-dim-length" x="272" y="215" fill="#111827" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">2.8 — 3.0</text>
+
+                    <!-- Side View (Bottom) -->
+                    <rect x="115" y="255" width="90" height="45" fill="#f3f4f6" stroke="#111827" stroke-width="1.8"/>
+                    <path d="M115 275 L98 275 L88 308 L70 308 L70 315 L93 315 L103 282 L115 282 Z" fill="#e5e7eb" stroke="#111827" stroke-width="1.4"/>
+                    <path d="M205 275 L222 275 L232 308 L250 308 L250 315 L227 315 L217 282 L205 282 Z" fill="#e5e7eb" stroke="#111827" stroke-width="1.4"/>
+
+                    <!-- Dimension Lines: Body Width (1.2 - 1.4) -->
+                    <line x1="115" y1="236" x2="115" y2="252" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="205" y1="236" x2="205" y2="252" stroke="#374151" stroke-width="0.9"/>
+                    <line x1="115" y1="242" x2="205" y2="242" stroke="#374151" stroke-width="1"/>
+                    <text id="svg-dim-width" x="160" y="235" fill="#111827" font-size="11" font-family="monospace" font-weight="bold" text-anchor="middle">1.2 — 1.4</text>
+                  </svg>
+
+                  <!-- Inline Dimension Editor Overlay (Toggled by "Edit" button, keeps exact element set!) -->
+                  <div id="fp-inline-editor" class="hidden w-full mt-2 pt-2.5 border-t border-gray-200 grid grid-cols-2 gap-2 text-[11px] text-gray-800">
+                    <label class="flex items-center justify-between gap-1 bg-gray-100 px-2 py-1 rounded">
+                      <span class="font-medium">Span:</span>
+                      <input type="text" value="2.1 - 2.5" oninput="document.getElementById('svg-dim-span').textContent = this.value"
+                        class="w-20 px-1.5 py-0.5 bg-white border border-gray-300 rounded font-mono text-right" />
+                    </label>
+                    <label class="flex items-center justify-between gap-1 bg-gray-100 px-2 py-1 rounded">
+                      <span class="font-medium">Length:</span>
+                      <input type="text" value="2.8 - 3.0" oninput="document.getElementById('svg-dim-length').textContent = this.value"
+                        class="w-20 px-1.5 py-0.5 bg-white border border-gray-300 rounded font-mono text-right" />
+                    </label>
+                    <label class="flex items-center justify-between gap-1 bg-gray-100 px-2 py-1 rounded">
+                      <span class="font-medium">Width:</span>
+                      <input type="text" value="1.2 - 1.4" oninput="document.getElementById('svg-dim-width').textContent = this.value"
+                        class="w-20 px-1.5 py-0.5 bg-white border border-gray-300 rounded font-mono text-right" />
+                    </label>
+                    <label class="flex items-center justify-between gap-1 bg-gray-100 px-2 py-1 rounded">
+                      <span class="font-medium">Pitch:</span>
+                      <input type="text" value="0.95" oninput="document.getElementById('svg-dim-pitch').textContent = this.value"
+                        class="w-20 px-1.5 py-0.5 bg-white border border-gray-300 rounded font-mono text-right" />
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Right (4 cols): Uploaded Image Thumbnail, Pin Count, Re-extract, Edit & Generate (Exact elements from image_d50e9e.png) -->
+                <div class="md:col-span-4 flex flex-col gap-3">
+                  <!-- Uploaded Image Thumbnail -->
+                  <div class="flex flex-col gap-1.5">
+                    <span class="text-xs text-dsh-textMuted">Uploaded image:</span>
+                    <div onclick="setFootprintState('empty')" title="Click to upload a different image"
+                      class="w-full h-24 rounded-lg bg-white border border-dsh-borderLight p-1.5 flex items-center justify-center cursor-pointer hover:ring-2 hover:ring-emerald-400/60 transition">
+                      <svg viewBox="0 0 140 90" class="w-full h-full">
+                        <rect x="45" y="15" width="50" height="35" fill="none" stroke="#111827" stroke-width="1.2"/>
+                        <rect x="35" y="20" width="10" height="6" fill="none" stroke="#111827" stroke-width="1"/>
+                        <rect x="35" y="38" width="10" height="6" fill="none" stroke="#111827" stroke-width="1"/>
+                        <rect x="95" y="29" width="10" height="6" fill="none" stroke="#111827" stroke-width="1"/>
+                        <rect x="45" y="60" width="50" height="16" fill="none" stroke="#111827" stroke-width="1.2"/>
+                        <text x="10" y="85" font-size="6" fill="#4b5563" font-family="monospace">Dimensions in mm</text>
+                      </svg>
+                    </div>
+                  </div>
+
+                  <!-- Pin Count -->
+                  <div class="flex items-center justify-between text-xs py-1.5 px-2.5 rounded-md bg-dsh-panel border border-dsh-border">
+                    <span class="text-dsh-textMuted">Pin count:</span>
+                    <span class="font-mono font-semibold text-white">3</span>
+                  </div>
+
+                  <!-- Re-extract Package Selector + Extract Button -->
+                  <div class="flex flex-col gap-1.5">
+                    <span class="text-xs text-dsh-textMuted">Re-extract:</span>
+                    <div class="flex items-center gap-1.5">
+                      <select class="flex-1 min-w-0 px-2 py-1.5 rounded-md bg-dsh-panel border border-dsh-borderLight text-xs text-white focus:outline-none focus:border-emerald-400">
+                        <option selected>SOT23</option>
+                        <option>Auto detect</option>
+                        <option>SOIC-8</option>
+                        <option>QFN-16</option>
+                      </select>
+                      <button onclick="showToast('Re-extracted SOT23 dimensions')"
+                        class="px-2.5 py-1.5 rounded-md bg-dsh-panel hover:bg-dsh-cardHover border border-dsh-borderLight text-xs text-emerald-300 font-medium shrink-0 transition">
+                        Extract
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Action Row: Edit + Generate (Confirm) -->
+                  <div class="flex items-center gap-2 pt-1">
+                    <button id="btn-fp-toggle-edit" onclick="toggleFpInlineEdit()"
+                      class="flex-1 px-3 py-1.5 rounded-md bg-dsh-panel hover:bg-dsh-cardHover border border-dsh-borderLight text-xs font-medium text-white transition">
+                      Edit
+                    </button>
+                    <button onclick="setFootprintState('output')"
+                      class="flex-1 px-3 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow transition">
+                      Generate
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- FOOTPRINT STATE 3: GENERATED OUTPUT PHASE (Matches image_d51182.png elements cleanly in Right Tab!) -->
+            <div id="footprint-view-output" class="hidden rounded-xl bg-dsh-card/80 border border-dsh-border p-4 flex-col gap-3.5 shadow-sm">
+              <!-- Top Toolbar: Re-edit + Download .kicad_mod on Left, Uploaded Image Thumbnail on Right -->
+              <div class="flex items-start justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button onclick="setFootprintState('dimensions')"
+                    class="px-3 py-1.5 rounded-md bg-dsh-panel hover:bg-dsh-cardHover border border-dsh-borderLight text-xs font-medium text-white transition">
+                    Re-edit
+                  </button>
+                  <button onclick="showToast('Downloaded SOT-23-3_1.3x2.9mm_P0.95mm.kicad_mod')"
+                    class="px-3.5 py-1.5 rounded-md bg-dsh-accent hover:bg-dsh-accentHover text-white text-xs font-medium shadow transition">
+                    Download .kicad_mod
+                  </button>
+                </div>
+
+                <!-- Uploaded Image Reference Thumbnail -->
+                <div class="flex items-center gap-2">
+                  <span class="text-[11px] text-dsh-textMuted hidden sm:inline">Uploaded image:</span>
+                  <div onclick="setFootprintState('empty')" title="Click to upload new image"
+                    class="w-16 h-12 rounded bg-white border border-dsh-borderLight p-1 flex items-center justify-center cursor-pointer">
+                    <svg viewBox="0 0 140 90" class="w-full h-full">
+                      <rect x="45" y="15" width="50" height="35" fill="none" stroke="#111827" stroke-width="1.5"/>
+                      <rect x="35" y="20" width="10" height="6" fill="none" stroke="#111827" stroke-width="1.2"/>
+                      <rect x="35" y="38" width="10" height="6" fill="none" stroke="#111827" stroke-width="1.2"/>
+                      <rect x="95" y="29" width="10" height="6" fill="none" stroke="#111827" stroke-width="1.2"/>
+                    </svg>
+                  </div>
+                </div>
+              </div>
+
+              <!-- KiCad Footprint Canvas Preview (SOT-23-3 matching image_d51182.png) -->
+              <div class="w-full h-60 rounded-lg bg-[#d4d6d5] grid-bg border border-dsh-borderLight flex items-center justify-center relative overflow-hidden">
+                <svg viewBox="0 0 280 210" class="w-72 h-52">
+                  <!-- REF** Designator -->
+                  <text x="140" y="38" fill="#a3a300" font-size="22" font-family="monospace" font-weight="bold" text-anchor="middle">REF**</text>
+
+                  <!-- Courtyard (Green) -->
+                  <rect x="92" y="48" width="96" height="114" fill="none" stroke="#22c55e" stroke-width="3"/>
+
+                  <!-- Fab Layer Outline (Pink/Magenta) -->
+                  <rect x="114" y="56" width="52" height="98" fill="none" stroke="#d946ef" stroke-width="1.5"/>
+                  <polyline points="114,68 126,56" fill="none" stroke="#d946ef" stroke-width="1.5"/>
+
+                  <!-- Silkscreen -->
+                  <line x1="112" y1="53" x2="168" y2="53" stroke="#0284c7" stroke-width="1.5"/>
+                  <line x1="112" y1="157" x2="168" y2="157" stroke="#0284c7" stroke-width="1.5"/>
+
+                  <!-- Pad 1 (Top Left, F.Cu Red) -->
+                  <rect x="98" y="64" width="26" height="14" rx="2.5" fill="#b91c1c"/>
+                  <!-- Pad 2 (Bottom Left, F.Cu Red) -->
+                  <rect x="98" y="132" width="26" height="14" rx="2.5" fill="#b91c1c"/>
+                  <!-- Pad 3 (Middle Right, F.Cu Red) -->
+                  <rect x="156" y="98" width="26" height="14" rx="2.5" fill="#b91c1c"/>
+
+                  <!-- Value Watermark -->
+                  <text x="140" y="192" fill="#9ca3af" font-size="16" font-family="monospace" font-weight="bold" text-anchor="middle">SOT-23-3_1.3x2.9mm_P0.95mm</text>
+                </svg>
+              </div>
+
+              <!-- Bottom Action: Place in Editor -->
+              <div class="flex items-center justify-between pt-0.5">
+                <button onclick="showToast('Placed SOT-23-3 footprint into active PCB Editor!')"
+                  class="px-3 py-1.5 rounded-md bg-dsh-panel hover:bg-dsh-cardHover border border-dsh-borderLight text-xs text-emerald-300 font-medium transition">
+                  Place in Editor
+                </button>
+                <span class="text-[11px] font-mono text-dsh-textMuted">3 SMD Pads · IPC-7351B</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB CONTENT: MANUFACTURE / FAB (Existing tab from image_d4a19d.png) -->
+          <div id="panel-fab" class="right-tab-panel hidden flex-col gap-3">
+            <div class="flex items-center gap-2 text-xs">
+              <div class="flex-1 px-2.5 py-1.5 rounded bg-dsh-card border border-dsh-border text-dsh-text truncate font-mono text-[11px]">
+                complex_hierarchy · D:\pcb_projects\Kicad\complex_hierarchy
+              </div>
+              <button class="px-3 py-1.5 rounded bg-dsh-accent text-white font-medium">Refresh</button>
+            </div>
+            <div class="flex gap-1.5 text-xs">
+              <span class="px-2.5 py-1 rounded bg-dsh-accent text-white font-medium">BOM</span>
+              <span class="px-2.5 py-1 rounded bg-dsh-card text-dsh-textMuted">Gerber</span>
+              <span class="px-2.5 py-1 rounded bg-dsh-card text-dsh-textMuted">Placement file</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+              <div class="p-2.5 rounded-lg bg-dsh-card border border-dsh-border">
+                <div class="text-dsh-textMuted text-[11px]">BOM purchase</div>
+                <div class="font-semibold text-white mt-0.5">No quoted items</div>
+              </div>
+              <div class="p-2.5 rounded-lg bg-dsh-card border border-dsh-border">
+                <div class="text-dsh-textMuted text-[11px]">Bare PCB</div>
+                <div class="font-semibold text-white mt-0.5">Not searched</div>
+              </div>
+              <div class="p-2.5 rounded-lg bg-dsh-card border border-dsh-border">
+                <div class="text-dsh-textMuted text-[11px]">SMT assembly</div>
+                <div class="font-semibold text-white mt-0.5">Not searched</div>
+              </div>
+            </div>
+            <div class="rounded-lg border border-dsh-border overflow-hidden text-xs">
+              <div class="bg-dsh-sidebar px-3 py-2 font-medium text-dsh-textMuted grid grid-cols-4">
+                <span>Ref</span><span>Required material</span><span>Qty</span><span>Status</span>
+              </div>
+              <div class="divide-y divide-dsh-border/60 bg-dsh-card/40">
+                <div class="px-3 py-2 grid grid-cols-4 items-center">
+                  <span class="font-mono text-white">C7, C4</span>
+                  <span class="text-dsh-textMuted truncate">4.7nF Capacitor</span>
+                  <span>10</span>
+                  <span class="text-amber-400">● Unquoted</span>
+                </div>
+                <div class="px-3 py-2 grid grid-cols-4 items-center">
+                  <span class="font-mono text-white">C6, C3</span>
+                  <span class="text-dsh-textMuted truncate">15nF Capacitor</span>
+                  <span>10</span>
+                  <span class="text-amber-400">● Unquoted</span>
+                </div>
+                <div class="px-3 py-2 grid grid-cols-4 items-center">
+                  <span class="font-mono text-white">U102</span>
+                  <span class="text-dsh-textMuted truncate">ICL7660 SOIC-8</span>
+                  <span>5</span>
+                  <span class="text-emerald-400">● Matched</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB CONTENT: CIRCUIT DESIGN -->
+          <div id="panel-circuit" class="right-tab-panel hidden flex-col gap-3">
+            <div class="rounded-lg kicad-canvas-grid h-80 border border-dsh-borderLight flex items-center justify-center relative">
+              <span class="px-3 py-1.5 rounded bg-black/60 text-xs text-emerald-300 font-mono border border-emerald-500/30">
+                Live KiCad Schematic Viewer — complex_hierarchy.kicad_sch
+              </span>
+            </div>
+          </div>
+
+          <!-- TAB CONTENT: 3D MODEL -->
+          <div id="panel-3d" class="right-tab-panel hidden flex-col gap-3">
+            <div class="rounded-lg bg-[#091512] h-80 border border-dsh-borderLight flex items-center justify-center">
+              <span class="px-3 py-1.5 rounded bg-dsh-card text-xs text-dsh-text font-mono border border-dsh-border">
+                3D Board Assembly Preview (STEP / VRML)
+              </span>
+            </div>
+          </div>
+
+          <!-- TAB CONTENT: ORDERS -->
+          <div id="panel-orders" class="right-tab-panel hidden flex-col gap-3">
+            <div class="p-4 rounded-lg bg-dsh-card border border-dsh-border text-xs text-dsh-textMuted">
+              Huaqiu PCB / SMT Order History & Quote Sync
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 4. FAR-RIGHT VERTICAL TOOL RAIL (With NEW "Tools" toolbutton right after "Orders"!) -->
+      <aside class="w-12 bg-dsh-sidebar border-l border-dsh-border flex flex-col items-center py-2 gap-1.5 shrink-0 relative z-30">
+        <div class="text-[9px] text-dsh-textMuted font-medium mb-1">▾ Design</div>
+
+        <!-- Existing Right Rail Buttons -->
+        <button onclick="activateRightTab('circuit')" title="Sch" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.6"/><path d="M8 12h8M12 8v8" stroke-width="1.6"/></svg>
+          <span class="text-[9px]">Sch</span>
+        </button>
+
+        <button onclick="activateRightTab('circuit')" title="PCB" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.6"/><circle cx="8" cy="10" r="1.5"/><circle cx="16" cy="14" r="1.5"/></svg>
+          <span class="text-[9px]">PCB</span>
+        </button>
+
+        <button onclick="activateRightTab('3d')" title="3D" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/></svg>
+          <span class="text-[9px]">3D</span>
+        </button>
+
+        <button onclick="activateRightTab('3d')" title="Mech" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" stroke-width="1.6"/><circle cx="12" cy="12" r="2" stroke-width="1.6"/></svg>
+          <span class="text-[9px]">Mech</span>
+        </button>
+
+        <button onclick="activateRightTab('fab')" title="Review" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span class="text-[9px]">Review</span>
+        </button>
+
+        <button onclick="activateRightTab('fab')" title="Fab" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5"/></svg>
+          <span class="text-[9px]">Fab</span>
+        </button>
+
+        <button onclick="activateRightTab('orders')" title="Orders" class="w-9 h-9 rounded-lg hover:bg-dsh-card text-dsh-textMuted hover:text-white flex flex-col items-center justify-center gap-0.5 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+          <span class="text-[9px]">Orders</span>
+        </button>
+
+        <!-- Divider -->
+        <div class="w-6 h-px bg-dsh-border my-0.5"></div>
+
+        <!-- NEW: "Tools" Toolbutton right after Orders on Right Sidebar! -->
+        <div class="relative" id="right-rail-tools-container">
+          <button id="right-rail-tools-btn" onclick="toggleRightRailToolsPopover(event)" title="Tools (Symbol Gen, Footprint Gen, Schematic Gen)"
+            class="w-10 h-11 rounded-lg bg-emerald-900/50 hover:bg-emerald-800/70 text-emerald-300 border border-emerald-500/50 flex flex-col items-center justify-center gap-0.5 transition shadow-md">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"/></svg>
+            <span class="text-[9px] font-semibold">Tools</span>
+          </button>
+
+          <!-- Flyout Popover from Right Sidebar "Tools" button -->
+          <div id="right-rail-tools-popover" class="hidden absolute right-12 top-0 w-56 rounded-xl bg-dsh-panel border border-dsh-borderLight shadow-2xl py-1.5 z-50">
+            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-emerald-300 border-b border-dsh-border/60 mb-1">
+              Tools · Open in Right Tab
+            </div>
+            <button onclick="openToolInRightTab('footprint'); closeAllMenus();"
+              class="w-full px-3 py-2 text-left hover:bg-dsh-card flex items-center gap-2.5 text-xs text-dsh-text hover:text-white transition">
+              <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" stroke-width="1.8"/><path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" stroke-width="1.8"/></svg>
+              <span>Footprint Gen</span>
+            </button>
+            <button onclick="openToolInRightTab('symbol'); closeAllMenus();"
+              class="w-full px-3 py-2 text-left hover:bg-dsh-card flex items-center gap-2.5 text-xs text-dsh-text hover:text-white transition">
+              <svg class="w-4 h-4 text-emerald-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 8h4v8H4zM8 10h6a3 3 0 010 4H8M17 12h3" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <span>Symbol Gen</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- VIEW 2: WEB PROFILE (EMBEDDED IN KICAD DOCK WIDGET - UNCHANGED!)      -->
+  <!-- ===================================================================== -->
+  <div id="web-view" class="hidden flex-1 flex flex-col bg-dsh-kicadBg overflow-hidden">
+    <!-- Simulated KiCad Window Header -->
+    <div class="h-8 bg-[#2d2d2d] border-b border-black/50 px-3 flex items-center justify-between text-xs text-gray-300 shrink-0">
+      <div class="flex items-center gap-3">
+        <span class="font-medium">*complex_hierarchy — Schematic Editor (KiCad 10.0)</span>
+        <span class="px-2 py-0.5 rounded bg-rose-950/80 text-rose-300 border border-rose-700/40 text-[10px]">
+          Web Profile Mode (Unchanged)
+        </span>
+      </div>
+      <span class="text-[11px] text-gray-400">Embedded Dock Widget</span>
+    </div>
+
+    <!-- KiCad Split Layout: Left Schematic Canvas + Right DSH Dock Widget -->
+    <div class="flex-1 flex overflow-hidden">
+      <!-- Simulated KiCad Schematic Canvas -->
+      <div class="flex-1 kicad-canvas-grid relative flex items-center justify-center p-6 overflow-hidden">
+        <div class="border border-red-500/70 w-full h-full max-w-3xl max-h-[540px] relative p-6 flex items-center justify-center">
+          <div class="text-center">
+            <div class="inline-block p-4 border border-amber-400/70 bg-[#043944] rounded">
+              <div class="text-xs font-mono text-cyan-300 mb-1">U102 · ICL7660</div>
+              <div class="text-[11px] text-gray-300">KiCad Native Schematic Canvas</div>
+            </div>
+          </div>
+          <div class="absolute bottom-2 right-2 border border-red-500/70 px-3 py-1 text-[10px] font-mono text-red-300">
+            Title: Complex hierarchy, demo · Sheet 1/3
+          </div>
+        </div>
+      </div>
+
+      <!-- DSH Web Profile Dock Widget (Entrypoints remain in Left Sidebar of the Dock!) -->
+      <div class="w-[540px] max-w-[60vw] bg-dsh-kicadDock border-l border-rose-950 flex flex-col shrink-0 shadow-2xl">
+        <!-- Dock Titlebar -->
+        <div class="h-7 bg-[#251b1c] border-b border-rose-950/80 px-3 flex items-center justify-between text-[11px] text-gray-300">
+          <span>电子设计智能体 (DSH Web Dock)</span>
+          <span>×</span>
+        </div>
+
+        <div class="flex-1 flex overflow-hidden">
+          <!-- Web Dock Left Sidebar: Entrypoints STAY HERE in Web Profile -->
+          <div class="w-44 bg-[#191213] border-r border-rose-950/70 p-2.5 flex flex-col justify-between shrink-0">
+            <div class="flex flex-col gap-2">
+              <div class="flex items-center justify-between px-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-5 h-5 rounded bg-dsh-brandRed text-white font-bold text-[11px] flex items-center justify-center">H</span>
+                  <span class="text-xs font-bold text-white">华秋</span>
+                </div>
+                <span class="text-gray-400 text-xs">◫</span>
+              </div>
+
+              <button class="w-full py-1.5 px-2 rounded-md bg-dsh-kicadCard border border-rose-900/50 text-xs text-white flex items-center justify-center gap-1.5">
+                <span>⊕</span> New Session
+              </button>
+
+              <!-- Entrypoints stay in left sidebar for Web Profile -->
+              <div class="flex flex-col gap-1">
+                <button id="web-btn-footprint" onclick="switchWebDockTool('footprint')"
+                  class="w-full px-2 py-1.5 rounded-md text-left text-xs text-gray-300 hover:bg-dsh-kicadCard flex items-center gap-2 transition">
+                  <span>⚙</span> Footprint Gen
+                </button>
+                <button id="web-btn-symbol" onclick="switchWebDockTool('symbol')"
+                  class="w-full px-2 py-1.5 rounded-md text-left text-xs bg-dsh-kicadCard text-white border border-rose-800/50 flex items-center gap-2 transition">
+                  <span>⭔</span> Symbol Gen
+                </button>
+                <button id="web-btn-schematic" onclick="switchWebDockTool('schematic')"
+                  class="w-full px-2 py-1.5 rounded-md text-left text-xs text-gray-300 hover:bg-dsh-kicadCard flex items-center gap-2 transition">
+                  <span>▤</span> Schematic Gen
+                </button>
+                <button class="w-full px-2 py-1.5 rounded-md text-left text-xs text-gray-400 hover:bg-dsh-kicadCard flex items-center gap-2">
+                  <span>❖</span> Plugin Update
+                </button>
+              </div>
+
+              <div class="pt-2 border-t border-rose-950/60 text-[11px] text-gray-400 flex flex-col gap-1">
+                <div class="font-medium text-gray-300 mb-0.5">Workspaces</div>
+                <div class="truncate">📁 complex_hierarchy</div>
+                <div class="truncate">📁 Comake-Pi-D3</div>
+                <div class="truncate">📁 matched-bom</div>
+              </div>
+            </div>
+
+            <div class="text-xs text-gray-400 pt-2 border-t border-rose-950/60 flex items-center gap-2">
+              <span class="w-5 h-5 rounded-full bg-amber-700 text-white text-[10px] flex items-center justify-center">铁</span>
+              <span>老铁</span>
+            </div>
+          </div>
+
+          <!-- Web Dock Right Content Area -->
+          <div class="flex-1 p-3.5 overflow-y-auto flex flex-col gap-3">
+            <div class="flex items-center justify-between">
+              <h3 id="web-dock-title" class="text-sm font-semibold text-white">Symbol Gen</h3>
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-dsh-kicadCard border border-rose-900/50 text-[11px] text-gray-300">View history</span>
+                <span class="text-gray-400 text-xs">×</span>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-dsh-kicadCard border border-rose-900/40 p-3.5 flex flex-col gap-3">
+              <div class="rounded border border-dashed border-gray-600 p-4 text-center">
+                <p class="text-xs text-gray-300">Drop an image here, or click to upload</p>
+                <p class="text-[10px] text-gray-400 mt-0.5">Or paste with Ctrl/⌘+V</p>
+                <button class="mt-2 px-2.5 py-1 rounded bg-[#362b2c] border border-gray-600 text-xs text-white">Choose image</button>
+              </div>
+              <div>
+                <label class="text-[11px] text-gray-300 block mb-1">Optional instruction, e.g. "3-pin LDO, pin 1 is VIN"</label>
+                <input type="text" class="w-full px-2.5 py-1 rounded bg-[#1b1415] border border-gray-700 text-xs text-white" />
+              </div>
+              <div>
+                <button class="px-3 py-1.5 rounded bg-dsh-kicadAccent text-white text-xs font-medium">
+                  Generate Symbol
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toast-banner" class="fixed bottom-4 right-14 bg-dsh-sidebar border border-emerald-500/60 text-white px-3.5 py-2 rounded-lg shadow-2xl text-xs flex items-center gap-2 transform translate-y-16 opacity-0 transition-all duration-200 z-50 pointer-events-none">
+    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+    <span id="toast-message">Action triggered</span>
+  </div>
+
+  <script>
+    // State for active profile ('desktop' vs 'web') and active right tab
+    let currentProfile = 'desktop';
+    let activeRightTab = 'symbol';
+
+    /**
+     * Switch between Desktop Profile (Electron) and Web Profile (KiCad Dock)
+     */
+    function setProfileMode(mode) {
+      currentProfile = mode;
+      const desktopView = document.getElementById('desktop-view');
+      const webView = document.getElementById('web-view');
+      const btnDesktop = document.getElementById('btn-mode-desktop');
+      const btnWeb = document.getElementById('btn-mode-web');
+
+      if (mode === 'desktop') {
+        desktopView.classList.remove('hidden');
+        webView.classList.add('hidden');
+        btnDesktop.className = 'px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 bg-dsh-accent text-white shadow-sm';
+        btnWeb.className = 'px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 text-dsh-textMuted hover:text-white';
+      } else {
+        desktopView.classList.add('hidden');
+        webView.classList.remove('hidden');
+        btnWeb.className = 'px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 bg-dsh-kicadAccent text-white shadow-sm';
+        btnDesktop.className = 'px-3 py-1 rounded-md text-xs font-medium transition-all flex items-center gap-1.5 text-dsh-textMuted hover:text-white';
+      }
+    }
+
+    /**
+     * Open a generator tool (symbol | footprint | schematic) in the Right Workspace Tabs
+     */
+    function openToolInRightTab(toolKey) {
+      const tabBtn = document.getElementById(`tab-${toolKey}`);
+      if (tabBtn) {
+        tabBtn.classList.remove('hidden');
+      }
+      activateRightTab(toolKey);
+    }
+
+    /**
+     * Activate any tab in the Right Workspace Panel
+     */
+    function activateRightTab(tabKey) {
+      activeRightTab = tabKey;
+
+      // Update tab button styles
+      document.querySelectorAll('.right-tab-btn').forEach(btn => {
+        const key = btn.getAttribute('data-tab');
+        const isTool = ['symbol', 'footprint'].includes(key);
+        if (key === tabKey) {
+          btn.classList.add('bg-dsh-panel', 'border-t', 'border-x', 'border-dsh-borderLight', 'shadow-sm');
+          btn.classList.remove('text-dsh-textMuted', 'hover:bg-dsh-card/50');
+          btn.classList.add(isTool ? 'text-emerald-300' : 'text-white');
+        } else {
+          btn.classList.remove('bg-dsh-panel', 'border-t', 'border-x', 'border-dsh-borderLight', 'shadow-sm', 'text-emerald-300', 'text-white');
+          btn.classList.add('text-dsh-textMuted', 'hover:bg-dsh-card/50');
+        }
+      });
+
+      // Show matching tab panel
+      document.querySelectorAll('.right-tab-panel').forEach(panel => {
+        panel.classList.add('hidden');
+        panel.classList.remove('flex');
+      });
+
+      const targetPanel = document.getElementById(`panel-${tabKey}`);
+      if (targetPanel) {
+        targetPanel.classList.remove('hidden');
+        targetPanel.classList.add('flex');
+      }
+    }
+
+    /**
+     * Close a dynamic tool tab in the Right Workspace
+     */
+    function closeRightToolTab(event, toolKey) {
+      event.stopPropagation();
+      const tabBtn = document.getElementById(`tab-${toolKey}`);
+      if (tabBtn) {
+        tabBtn.classList.add('hidden');
+      }
+      if (activeRightTab === toolKey) {
+        activateRightTab('fab');
+      }
+    }
+
+    /**
+     * Dropdown & Popover toggles
+     */
+    function toggleTopToolsDropdown(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('top-tools-dropdown');
+      const isHidden = menu.classList.contains('hidden');
+      closeAllMenus();
+      if (isHidden) menu.classList.remove('hidden');
+    }
+
+    function toggleRightRailToolsPopover(e) {
+      e.stopPropagation();
+      const popover = document.getElementById('right-rail-tools-popover');
+      const isHidden = popover.classList.contains('hidden');
+      closeAllMenus();
+      if (isHidden) popover.classList.remove('hidden');
+    }
+
+    function toggleQuickAddTab(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('quick-add-tab-menu');
+      const isHidden = menu.classList.contains('hidden');
+      closeAllMenus();
+      if (isHidden) menu.classList.remove('hidden');
+    }
+
+    function closeAllMenus() {
+      document.getElementById('top-tools-dropdown').classList.add('hidden');
+      document.getElementById('right-rail-tools-popover').classList.add('hidden');
+      document.getElementById('quick-add-tab-menu').classList.add('hidden');
+    }
+
+    document.addEventListener('click', closeAllMenus);
+
+    /**
+     * Collapse/Expand Left Sidebar
+     */
+    function toggleLeftSidebar() {
+      const sb = document.getElementById('desktop-left-sidebar');
+      sb.classList.toggle('hidden');
+    }
+
+    /**
+     * Symbol Gen State Switcher ('empty' | 'result')
+     */
+    function setSymbolState(state) {
+      const emptyView = document.getElementById('symbol-view-empty');
+      const resultView = document.getElementById('symbol-view-result');
+      const btnEmpty = document.getElementById('sym-state-btn-empty');
+      const btnResult = document.getElementById('sym-state-btn-result');
+
+      if (state === 'empty') {
+        emptyView.classList.remove('hidden');
+        emptyView.classList.add('flex');
+        resultView.classList.add('hidden');
+        resultView.classList.remove('flex');
+        btnEmpty.className = 'px-2 py-0.5 rounded bg-dsh-accent text-white font-medium transition';
+        btnResult.className = 'px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition';
+      } else {
+        emptyView.classList.add('hidden');
+        emptyView.classList.remove('flex');
+        resultView.classList.remove('hidden');
+        resultView.classList.add('flex');
+        btnResult.className = 'px-2 py-0.5 rounded bg-dsh-accent text-white font-medium transition';
+        btnEmpty.className = 'px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition';
+      }
+    }
+
+    /**
+     * Footprint Gen 3-Phase State Switcher ('empty' | 'dimensions' | 'output')
+     */
+    function setFootprintState(state) {
+      const views = {
+        empty: document.getElementById('footprint-view-empty'),
+        dimensions: document.getElementById('footprint-view-dimensions'),
+        output: document.getElementById('footprint-view-output')
+      };
+      const btns = {
+        empty: document.getElementById('fp-state-btn-empty'),
+        dimensions: document.getElementById('fp-state-btn-dimensions'),
+        output: document.getElementById('fp-state-btn-output')
+      };
+
+      Object.keys(views).forEach(key => {
+        if (key === state) {
+          views[key].classList.remove('hidden');
+          views[key].classList.add('flex');
+          btns[key].className = 'px-2 py-0.5 rounded bg-dsh-accent text-white font-medium transition';
+        } else {
+          views[key].classList.add('hidden');
+          views[key].classList.remove('flex');
+          btns[key].className = 'px-2 py-0.5 rounded text-dsh-textMuted hover:text-white transition';
+        }
+      });
+    }
+
+    /**
+     * Toggle inline dimension editing inputs in Footprint Gen Phase 2
+     */
+    function toggleFpInlineEdit() {
+      const editor = document.getElementById('fp-inline-editor');
+      const btn = document.getElementById('btn-fp-toggle-edit');
+      const isHidden = editor.classList.contains('hidden');
+      if (isHidden) {
+        editor.classList.remove('hidden');
+        btn.textContent = 'Done Editing';
+        btn.classList.add('border-emerald-400', 'text-emerald-300');
+      } else {
+        editor.classList.add('hidden');
+        btn.textContent = 'Edit';
+        btn.classList.remove('border-emerald-400', 'text-emerald-300');
+        showToast('Saved dimension edits');
+      }
+    }
+
+    function toggleHistoryDrawer() {
+      showToast('Showing recent Symbol Gen history');
+    }
+
+    /**
+     * Interactive Chat Demo in Desktop Center Pane
+     */
+    function sendDesktopChat() {
+      const input = document.getElementById('desktop-chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+
+      const stream = document.getElementById('desktop-chat-stream');
+      const userBubble = document.createElement('div');
+      userBubble.className = 'self-end max-w-[85%]';
+      userBubble.innerHTML = `
+        <div class="bg-dsh-card border border-dsh-borderLight px-3.5 py-2.5 rounded-2xl rounded-tr-sm text-xs text-white shadow-sm">
+          ${text.replace(/</g, '&lt;')}
+        </div>
+      `;
+      stream.appendChild(userBubble);
+      input.value = '';
+      stream.scrollTop = stream.scrollHeight;
+    }
+
+    function resetChatDemo() {
+      showToast('Started new AI session (Right Tool Tabs stay open)');
+    }
+
+    /**
+     * Web Profile Dock switcher
+     */
+    function switchWebDockTool(tool) {
+      const titles = {
+        footprint: 'Footprint Gen',
+        symbol: 'Symbol Gen',
+        schematic: 'Schematic Gen'
+      };
+      document.getElementById('web-dock-title').textContent = titles[tool] || 'Symbol Gen';
+      ['footprint', 'symbol', 'schematic'].forEach(k => {
+        const btn = document.getElementById(`web-btn-${k}`);
+        if (k === tool) {
+          btn.className = 'w-full px-2 py-1.5 rounded-md text-left text-xs bg-dsh-kicadCard text-white border border-rose-800/50 flex items-center gap-2 transition';
+        } else {
+          btn.className = 'w-full px-2 py-1.5 rounded-md text-left text-xs text-gray-300 hover:bg-dsh-kicadCard flex items-center gap-2 transition';
+        }
+      });
+    }
+
+    /**
+     * Toast Feedback Helper
+     */
+    let toastTimer;
+    function showToast(msg) {
+      const banner = document.getElementById('toast-banner');
+      document.getElementById('toast-message').textContent = msg;
+      banner.classList.remove('translate-y-16', 'opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('translate-y-16', 'opacity-0');
+      }, 2800);
+    }
+  </script>
+</body>
+</html>

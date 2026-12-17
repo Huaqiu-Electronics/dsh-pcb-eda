@@ -36,9 +36,26 @@ export interface OrderPanelProps {
    * and its button reads busy while the upload runs.
    */
   readonly focus?: 'pcb' | 'smt'
+  /**
+   * Batch the Workbench BOM states for this board, carried by `Quote and order ↗`.
+   *
+   * The Order page opens at this count instead of `DEFAULT_QUANTITY`, so a board
+   * the Workbench shows at 生产套数 5 quotes and orders 5 boards — and the PCBA
+   * snapshot does not silently rewrite the BOM's assembly quantity to 20.
+   */
+  readonly assemblyQty?: number
 }
 
 const QUANTITIES = [5, 20, 100] as const
+/** The batch the page opens at when no caller named one. */
+const DEFAULT_QUANTITY = 20
+
+/** A carried assembly quantity, kept only when it is a positive whole number. */
+function carriedQuantity(assemblyQty: number | undefined): number {
+  return assemblyQty !== undefined && Number.isSafeInteger(assemblyQty) && assemblyQty > 0
+    ? assemblyQty
+    : DEFAULT_QUANTITY
+}
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`
@@ -130,12 +147,17 @@ function workflowCard(input: {
 }
 
 export function OrderPanel(props: OrderPanelProps): ReactNode {
-  const { boardPath, boardTitle, schematicPath, workspaceRoot, session, configured, focus } = props
+  const { boardPath, boardTitle, schematicPath, workspaceRoot, session, configured, focus, assemblyQty } = props
   const [config, setConfig] = useState<OrderConfigInfo>()
   const [prepared, setPrepared] = useState<FabricationProjection>()
   const [preparing, setPreparing] = useState(false)
   const [message, setMessage] = useState<string>()
-  const [quantity, setQuantity] = useState<number>(20)
+  const carried = carriedQuantity(assemblyQty)
+  const [quantity, setQuantity] = useState<number>(carried)
+  const choices = useMemo(
+    () => [...new Set<number>([...QUANTITIES, carried])].sort((a, b) => a - b),
+    [carried],
+  )
   const [placing, setPlacing] = useState<'pcb' | 'smt'>()
   const [placed, setPlaced] = useState<PlacedOrder>()
   const [copied, setCopied] = useState(false)
@@ -377,6 +399,12 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     createElement('a', {
       style: LINK, href: placed.orderUrl, target: '_blank', rel: 'noreferrer noopener',
       'data-hardware-order-url': true,
+      // Left clicks go through the same opener as the button, so the order
+      // stays in DSH's Browser tab instead of opening a separate browser window.
+      onClick: (event: { preventDefault: () => void }) => {
+        event.preventDefault()
+        openOrderPage(placed.orderUrl)
+      },
     }, placed.orderUrl),
     createElement('p', { style: { ...MUTED, fontSize: 10 } }, COPY.order.resultNote),
     createElement('div', { style: ROW },
@@ -419,7 +447,7 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
           'data-hardware-order-quantity': true,
           onChange: (event: { currentTarget: HTMLSelectElement }) => { setQuantity(Number(event.currentTarget.value)) },
         },
-        ...QUANTITIES.map(count => createElement('option', { key: count, value: count }, COPY.order.batchUnits(count))),
+        ...choices.map(count => createElement('option', { key: count, value: count }, COPY.order.batchUnits(count))),
       ),
       createElement('span', { style: { ...MUTED, ...MONO_TEXT, fontSize: 10 } }, COPY.order.quoteBasis(quantity)),
     ),

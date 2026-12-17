@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url'
 const PORT = 3080
 const PROFILE = 'web'
 const PRODUCT_BUNDLE = '@huaqiu/hardware-engineering'
+const SELECTION_BUNDLE = '@huaqiu/dsh-tool-ecad-selection'
 /** Bundles every out-of-tree profile starts from, in template order. */
 const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 /** Package directories whose `lib/` this loop rebuilds by default. */
@@ -67,8 +68,10 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
 const HARNESS_DIR = path.resolve(SCRIPT_DIR, '..', '..', 'deepseek-harness')
 const BUNDLE_DIR = path.join(REPO_ROOT, 'packages', 'hardware-engineering')
+const RENDERER_DIR = path.resolve(REPO_ROOT, '..', 'ecad-viewer', 'packages', 'ecad-renderer')
 
 const args = new Set(process.argv.slice(2))
+const withSelection = args.has('--ecad-selection')
 const buildMode = args.has('--no-build') ? 'none' : args.has('--all') ? 'all' : 'product'
 const doInstall = !args.has('--no-install')
 const keepInstallAnchor = args.has('--keep-install-anchor')
@@ -86,6 +89,60 @@ function run(cmd, cmdArgs = [], cwd = REPO_ROOT) {
 
 function dsh(cmdArgs) {
   run('pnpm', ['dsh', ...cmdArgs], HARNESS_DIR)
+}
+
+function prepareSelection() {
+  const selectionDir = path.resolve(
+    process.env.DSH_ECAD_SELECTION_DIR ||
+      path.join(REPO_ROOT, '..', 'dsh-tool-catch', 'apps', 'dsh-tool-ecad-selection'),
+  )
+  const manifestPath = path.join(selectionDir, 'package.json')
+  if (!existsSync(manifestPath)) {
+    throw new Error(
+      'ECAD Selection plugin not found. Set DSH_ECAD_SELECTION_DIR to its package directory: ' + selectionDir,
+    )
+  }
+
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+  if (manifest.name !== SELECTION_BUNDLE) {
+    throw new Error('Expected ' + SELECTION_BUNDLE + ' at DSH_ECAD_SELECTION_DIR, got ' + manifest.name)
+  }
+
+  if (buildMode === 'none') {
+    const hostEntry = path.join(selectionDir, 'lib', 'index.js')
+    const clientEntry = path.join(selectionDir, 'lib', 'client.js')
+    if (!existsSync(hostEntry) || !existsSync(clientEntry)) {
+      throw new Error('Build the ECAD Selection plugin before using --no-build: ' + selectionDir)
+    }
+    console.log('Using existing ECAD Selection build from: ' + selectionDir)
+  } else {
+    run('pnpm', ['--dir', selectionDir, 'run', 'build'])
+  }
+
+  return selectionDir
+}
+
+function prepareRenderer() {
+  const manifestPath = path.join(RENDERER_DIR, 'package.json')
+  if (!existsSync(manifestPath)) {
+    throw new Error('ecad-viewer renderer checkout not found: ' + RENDERER_DIR)
+  }
+
+  const rendererBuild = path.join(RENDERER_DIR, 'dist', 'index.js')
+  if (buildMode === 'none') {
+    if (!existsSync(rendererBuild)) {
+      throw new Error('Build ecad-renderer before using --no-build: ' + rendererBuild)
+    }
+    console.log('Using existing ecad-renderer build from: ' + rendererBuild)
+  } else {
+    run('node', ['scripts/build.js'], RENDERER_DIR)
+  }
+
+  if (!existsSync(rendererBuild)) {
+    throw new Error('ecad-renderer build did not produce: ' + rendererBuild)
+  }
+
+  process.env.HQ_ECAD_RENDERER_BUILD = rendererBuild
 }
 
 /** Kill whatever listens on the web port; a stale server would serve old code. */
@@ -173,20 +230,26 @@ function ensureProfile(dir) {
  * those layers duplicate the product bundle's row ids. Dropping them makes the
  * loop idempotent and bootable no matter what ran before.
  */
-function selectProductBundle(dir) {
+function selectProductBundle(dir, selectionDir) {
   const manifestPath = path.join(dir, 'package.json')
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   const drops = []
+  const localBundles = new Map([[PRODUCT_BUNDLE, BUNDLE_DIR]])
+  if (selectionDir !== undefined) {
+    localBundles.set(SELECTION_BUNDLE, selectionDir)
+  }
 
   const dependencies = { ...(manifest.dependencies ?? {}) }
-  const kept = new Set([PRODUCT_BUNDLE, ...PRODUCT_PLUGIN_LINKS.map(name => `@huaqiu/${name}`)])
+  const kept = new Set([...localBundles.keys(), ...PRODUCT_PLUGIN_LINKS.map(name => `@huaqiu/${name}`)])
   for (const name of Object.keys(dependencies)) {
     if (name.startsWith('@huaqiu/') && !kept.has(name)) {
       delete dependencies[name]
       drops.push(name)
     }
   }
-  dependencies[PRODUCT_BUNDLE] = `link:${BUNDLE_DIR}`
+  for (const [name, directory] of localBundles) {
+    dependencies[name] = `link:${directory}`
+  }
   for (const name of PRODUCT_PLUGIN_LINKS) {
     dependencies[`@huaqiu/${name}`] = `link:${path.join(REPO_ROOT, 'packages', name)}`
   }
@@ -287,10 +350,14 @@ function main() {
   console.log(`Using local dsh from: ${HARNESS_DIR}`)
   console.log(`Profile: ${dir}`)
 
+  const selectionDir = withSelection ? prepareSelection() : undefined
+  if (withSelection) {
+    prepareRenderer()
+  }
   build()
 
   ensureProfile(dir)
-  selectProductBundle(dir)
+  selectProductBundle(dir, selectionDir)
 
   if (doInstall) {
     dsh(['plugin', '--profile', PROFILE, 'install'])
@@ -309,8 +376,10 @@ function main() {
   console.log(`Freeing port ${PORT}…`)
   killPort(PORT)
   console.log('Starting dsh web…')
-  const child = spawn('pnpm', ['dsh', 'web'], {
-    stdio: 'inherit', cwd: HARNESS_DIR, env: childEnv(), shell: true,
+  const webArgs = args.has('--no-open') ? ['--no-open'] : []
+  const child = spawn('pnpm', ['dsh', 'web', ...webArgs], {
+    stdio: 'inherit', cwd: HARNESS_DIR, shell: true,
+    env: childEnv(),
   })
 
   child.on('exit', (code, signal) => {

@@ -293,11 +293,13 @@ export interface HardwarePreviewProps {
   readonly configured?: boolean
   /** Operation the user picked in the Place Order view, if any. */
   readonly orderKind?: 'pcb' | 'smt'
+  /** Batch the Workbench BOM states for this board, carried by `Quote and order ↗`. */
+  readonly assemblyQty?: number
 }
 
 /** Destination → preview dispatcher. */
 export function HardwarePreview({
-  destination, artifact, schematicPath, workspaceRoot, session, revision, configured = false, orderKind,
+  destination, artifact, schematicPath, workspaceRoot, session, revision, configured = false, orderKind, assemblyQty,
 }: HardwarePreviewProps): ReactNode {
   if (artifact === undefined) return null
   const key = `${destination}:${artifact.path}:${String(revision)}`
@@ -326,5 +328,6 @@ export function HardwarePreview({
     ...(session === undefined ? {} : { session }),
     configured,
     ...(orderKind === undefined ? {} : { focus: orderKind }),
+    ...(assemblyQty === undefined ? {} : { assemblyQty }),
   })
 }

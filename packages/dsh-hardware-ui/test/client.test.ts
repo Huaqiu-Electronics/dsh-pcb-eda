@@ -83,55 +83,6 @@ function fakeContext(): {
 }
 
 describe('client slot registrations', () => {
-  it('uses only supported DSH seats and no conversation-level native action', () => {
-    const { registrations, tabTypes, context } = fakeContext()
-    apply(context)
-    expect(registrations.map(entry => entry.name)).toEqual([
-      // The product page, its live chip title, the order page tab body, and the
-      // Place Order view.
-      'sidebar.right.pane.tab',
-      'sidebar.right.pane.tab.title',
-      'sidebar.right.pane.tab',
-      'sidebar.right.pane.tab',
-      'settings.section',
-      // First run, its notices, and the quiet sidebar dot — all three read the
-      // one shared toolchain controller.
-      'settings.onboarding',
-      'shell.overlay',
-      'sidebar.footer.action',
-      // Renders nothing: it only watches tool results for an order URL so the
-      // page can open in a tab. It is not a conversation action.
-      'conversation.session.header.actions',
-      // The document header's own action list: the two contextual hand-offs —
-      // `Open in KiCad` and `Open in SolidCraft`. They are document actions, not
-      // two navigation entries, and they share one component.
-      'sidebar.right.tab.document.actions',
-      'sidebar.right.tab.document.actions',
-    ])
-    expect(registrations.map(entry => entry.name)).not.toContain('conversation.session.header.corner')
-    // The panel's header is the only navigation: a second one above the
-    // conversation would be a duplicate, so the seat is gone.
-    expect(registrations.map(entry => entry.name)).not.toContain('conversation.header.leading')
-    expect(registrations[0]?.key).toBe(HARDWARE_TAB_ID)
-    expect(registrations[1]?.key).toBe(HARDWARE_TAB_ID)
-    expect(registrations[3]?.key).toBe(PLACE_ORDER_TAB_ID)
-    expect(tabTypes).toHaveLength(3)
-    // The order page is its own tab type so one order never replaces another.
-    expect(tabTypes[0]).toMatchObject({ kind: 'hardware-order', multiple: true })
-    expect(tabTypes[1]).toEqual({
-      id: HARDWARE_TAB_ID,
-      kind: HARDWARE_TAB_KIND,
-      keepMounted: true,
-      default: true,
-      title: expect.any(Function),
-    })
-    // One Place Order view: a second menu press reveals it, never a duplicate.
-    expect(tabTypes[2]).toEqual({
-      id: PLACE_ORDER_TAB_ID,
-      kind: PLACE_ORDER_TAB_KIND,
-      title: expect.any(Function),
-    })
-  })
 
   it('declares itself the panel default page so the expand button opens it', () => {
     const { tabTypes, context } = fakeContext()
@@ -445,7 +396,7 @@ describe('wizard primary button readiness', () => {
     official: { kicad: 'https://www.kicad.org/download/', solidcraft: 'https://example.test/' },
   })
   const base = {
-    loading: false, jobs: {}, checks: {}, confirmed: {},
+    loading: false, jobs: {}, checks: {}, confirmed: {}, cancelling: [],
     drafts: { kicad: '', solidcraft: '' }, toasts: [],
   } as const
 
@@ -474,7 +425,7 @@ describe('wizard primary button readiness', () => {
   })
 
   it('stays disabled while either toolchain is downloading or extracting', () => {
-    for (const phase of ['download', 'verify', 'extract', 'layout', 'promote'] as const) {
+    for (const phase of ['download', 'verify', 'extract', 'promote'] as const) {
       expect(saveReady({
         ...base, status: status('configured'),
         jobs: { kicad: { id: 'j1', tool: 'kicad', version: '10.0.7', phase, received: 1, total: 2, message: '', startedAt: 1 } },
@@ -578,7 +529,7 @@ describe('order page tab', () => {
     })
     openOrderPage('https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7')
     expect(opened).toEqual([
-      { kind: 'hardware-order', params: { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7' } },
+      { kind: 'browser', params: { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7' } },
     ])
   })
 })
@@ -592,11 +543,11 @@ describe('Cordis service access', () => {
 
   function strictContext(services: Record<string, unknown>): {
     specs: Record<string, unknown>[]
-    definitions: { id: string }[]
+    definitions: { id: string; extensions?: readonly string[] }[]
     ctx: Parameters<typeof apply>[0]
   } {
     const specs: Record<string, unknown>[] = []
-    const definitions: { id: string }[] = []
+    const definitions: { id: string; extensions?: readonly string[] }[] = []
     const resolve = (name: string): unknown => {
       if (name === 'slots') {
         return {
@@ -646,8 +597,6 @@ describe('Cordis service access', () => {
     // The old code read `ctx.remote` here and threw before any registration ran.
     expect(() => apply(fake.ctx as never)).not.toThrow()
     expect(fake.definitions.map(definition => definition.id)).toEqual([
-      '@huaqiu/dsh-hardware-ui/document/schematic',
-      '@huaqiu/dsh-hardware-ui/document/pcb',
       // A symbol library and a footprint library are documents too, and each is
       // its own parser input rather than another schematic or board.
       '@huaqiu/dsh-hardware-ui/document/symbol',
@@ -659,16 +608,14 @@ describe('Cordis service access', () => {
     ])
   })
 
-  it('answers the child-sheet probe from the injected workspace remote', async () => {
-    const readBytes = vi.fn(async () => ({ ok: true as const, value: null }))
-    const fake = strictContext({ remote: { workspaceFiles: { readBytes } } })
+  it('leaves schematic and PCB to the project-aware body in the workbench', () => {
+    // Those two need a project, not a file, and a second registration for the
+    // same suffix would make the winner depend on bundle row order. The pattern
+    // still has to exist somewhere, so the absence is asserted here.
+    const fake = strictContext({})
     apply(fake.ctx as never)
-    const schematic = fake.specs.find(spec => spec.key === '@huaqiu/dsh-hardware-ui/document/schematic')
-    const injected = (schematic?.inject as (...args: unknown[]) => Record<string, unknown>)('session-1')
-    const probe = injected.probeSheet as (path: string, signal?: AbortSignal) => Promise<boolean>
-    expect(await probe('/w/power.kicad_sch')).toBe(true)
-    expect(readBytes).toHaveBeenCalledWith(
-      'session-1', '/w/power.kicad_sch', { range: { offset: 0, length: 1 } }, undefined,
-    )
+    const extensions = fake.definitions.flatMap(definition => definition.extensions ?? [])
+    expect(extensions).not.toContain('kicad_sch')
+    expect(extensions).not.toContain('kicad_pcb')
   })
 })

@@ -5,12 +5,19 @@
  * Each package family has a background SVG (qfn.svg, bga.svg, …) plus an
  * optional side view; editable values are absolutely-positioned DataPoints on
  * top of it, joined by decorative divider ticks. Clicking a DataPoint while
- * editing swaps it for an inline input/select; extraFields sit below the
+ * editing swaps it for an inline input/select; extraFields sit beside the
  * diagram; Confirm forwards the merged payload.
+ *
+ * Layout (prototype `dsh_pcb_eda_desktop_web_profile_ui_prototype`, state 2 —
+ * Dimension edit & confirm): an 8/4 split with the annotated package diagram
+ * (plus, while `Edit` is toggled on, the inline numeric editor) on the left and
+ * the uploaded image thumbnail, pin count, Re-extract selector + Extract and
+ * the Edit / Generate action row on the right.
  */
 import { Suspense, lazy, useCallback, useMemo, useState, type ReactElement } from 'react'
 import { resolvePkgConfig, type DataPoint, type Divider, type FormData } from './config/index.js'
 import type { DimensionValues } from '../../utils/dims.js'
+import { fieldLabel } from '../../utils/labels.js'
 import type { Translate } from '../../copy/index.js'
 import { SourceImage } from '../SourceImage.js'
 import {
@@ -32,7 +39,6 @@ export interface EditFootprintProps {
   canEdit: boolean
   t: Translate
   onConfirm: (values: DimensionValues, edited: Record<string, boolean>) => void
-  onCancel: () => void
   /** Re-run extraction with a different package family (提取 button). */
   onExtract?: (pkgType: string) => void
   /** 用户上传的原始图片，展示在侧栏字段上方。 */
@@ -76,7 +82,7 @@ function toDimensionValues(data: FormData): DimensionValues {
 }
 
 export function EditFootprint(props: EditFootprintProps): ReactElement {
-  const { pkgType, dimensions, canEdit, t, onConfirm, onCancel, onExtract, sourceImage } = props
+  const { pkgType, dimensions, canEdit, t, onConfirm, onExtract, sourceImage } = props
 
   const configKey = pkgType ?? ''
   const config = useMemo(() => resolvePkgConfig(configKey), [configKey])
@@ -128,6 +134,13 @@ export function EditFootprint(props: EditFootprintProps): ReactElement {
     setExtraFormData((prev) => ({ ...prev, [name]: type === 'input' ? Number(value) : value }))
   }, [])
 
+  const toggleEditing = useCallback(() => {
+    setIsEditing((prev) => {
+      if (prev) setEditingId(null)
+      return !prev
+    })
+  }, [])
+
   const handleSubmit = useCallback((currentFormData: FormData) => {
     setIsSubmitting(true)
     try {
@@ -141,22 +154,16 @@ export function EditFootprint(props: EditFootprintProps): ReactElement {
     }
   }, [editedKeys, extraFormData, onConfirm])
 
-  const handleCancel = useCallback(() => {
-    setIsEditing(false)
-    setEditingId(null)
-    setFormData(initialFormData)
-    setExtraFormData({})
-    setEditedKeys({})
-    onCancel()
-  }, [initialFormData, onCancel])
-
   const extractSubmit = useCallback(() => {
-    const picked = extraFormData.select_pkgType
-    if (typeof picked !== 'string' || !picked) return
+    // The selector shows `pkgType` until the user changes it; the initial
+    // value must not fall through as an empty pick.
+    const chosen = extraFormData.select_pkgType
+    const picked = typeof chosen === 'string' && chosen ? chosen : (pkgType ?? '')
+    if (!picked) return
     setIsEditing(false)
     setEditingId(null)
     onExtract?.(picked)
-  }, [extraFormData, onExtract])
+  }, [extraFormData, onExtract, pkgType])
 
   const renderDataPoint = (point: DataPoint): ReactElement => {
     const value = formData[point.id] ?? point.value
@@ -212,47 +219,71 @@ export function EditFootprint(props: EditFootprintProps): ReactElement {
     />
   )
 
+  const extractButton = (
+    <button type="button" className="cga-eip__extract" onClick={extractSubmit}>
+      {t('editor.extractLabel')}
+    </button>
+  )
+
   const extraFieldsNode = extraFields.length > 0
     ? (
       <div className="cga-eip__fields">
         {extraFields.map((field) => {
           const displayValue = extraFormData[field.name] ?? field.value
-          return (
-            <div key={field.name} className="cga-eip__field">
-              <label className="cga-eip__field-label">{field.label}</label>
-              {field.type !== 'select'
-                ? (isEditing
-                  ? (
-                    <input
-                      className="cga-eip__field-input"
-                      type="number"
-                      value={String(displayValue)}
-                      onChange={(ev) => handleExtraFieldChange(field.name, ev.target.value, 'input')}
-                      required={field.required}
-                    />
-                  )
-                  : <span className="cga-eip__field-value">{String(displayValue)}</span>)
-                : null}
-              {field.type === 'select'
-                ? (
+          // Re-extract: a labelled select + Extract button, as in the prototype.
+          if (field.name === 'select_pkgType' && field.type === 'select') {
+            return (
+              <div key={field.name} className="cga-eip__reextract">
+                <span className="cga-eip__side-label">{field.label}</span>
+                <div className="cga-eip__reextract-row">
                   <select
                     className="cga-eip__field-select"
                     value={String(displayValue)}
                     onChange={(ev) => handleExtraFieldChange(field.name, ev.target.value, 'select')}
                     required={field.required}
+                    aria-label={field.label}
                   >
                     <option value="">{t('editor.selectPlaceholder')}</option>
                     {field.options?.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
                   </select>
-                )
-                : null}
-              {field.name === 'select_pkgType'
+                  {extractButton}
+                </div>
+              </div>
+            )
+          }
+          // Pin count / rows / columns: a stat row; editable while Edit is on.
+          if (field.type === 'select') {
+            return (
+              <div key={field.name} className="cga-eip__stat">
+                <span className="cga-eip__field-label">{field.label}</span>
+                <select
+                  className="cga-eip__field-select"
+                  value={String(displayValue)}
+                  onChange={(ev) => handleExtraFieldChange(field.name, ev.target.value, 'select')}
+                  required={field.required}
+                  aria-label={field.label}
+                >
+                  <option value="">{t('editor.selectPlaceholder')}</option>
+                  {field.options?.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                </select>
+              </div>
+            )
+          }
+          return (
+            <div key={field.name} className="cga-eip__stat">
+              <label className="cga-eip__field-label" htmlFor={`cga-eip-${field.name}`}>{field.label}</label>
+              {isEditing
                 ? (
-                  <button type="button" className="cga-eip__extract" onClick={extractSubmit}>
-                    {t('editor.extractLabel')}
-                  </button>
+                  <input
+                    id={`cga-eip-${field.name}`}
+                    className="cga-eip__field-input"
+                    type="number"
+                    value={String(displayValue)}
+                    onChange={(ev) => handleExtraFieldChange(field.name, ev.target.value, 'input')}
+                    required={field.required}
+                  />
                 )
-                : null}
+                : <span className="cga-eip__field-value">{String(displayValue)}</span>}
             </div>
           )
         })}
@@ -291,6 +322,27 @@ export function EditFootprint(props: EditFootprintProps): ReactElement {
             {dataPoints.map(renderDataPoint)}
             {config.dividerList.map(renderDivider)}
           </div>
+          {isEditing
+            ? (
+              <div className="cga-eip__inline" aria-label={t('editor.editLabel')}>
+                {config.DataPointList.map((point) => {
+                  const value = formData[point.id] ?? point.value
+                  return (
+                    <label key={point.id} className="cga-eip__inline-field">
+                      <span className="cga-eip__inline-label">{fieldLabel(point.id, t)}</span>
+                      <input
+                        className="cga-eip__inline-input"
+                        type="number"
+                        step="any"
+                        value={String(value)}
+                        onChange={(ev) => handleDataUpdate(point.id, ev.target.value, 'input')}
+                      />
+                    </label>
+                  )
+                })}
+              </div>
+            )
+            : null}
         </div>
         <div className="cga-eip__sidepanel">
           {sourceImage
@@ -305,35 +357,25 @@ export function EditFootprint(props: EditFootprintProps): ReactElement {
           {canEdit
             ? (
               <div className="cga-eip__actions">
-                {!isEditing
-                  ? (
-                    <>
-                      <button type="button" className="cga-btn cga-btn--outline" onClick={() => setIsEditing(true)}>
-                        {t('editor.editLabel')}
-                  </button>
-                  <button type="button" className="cga-btn cga-btn--primary" onClick={() => handleSubmit(formData)}>
-                    {t('editor.generateLabel')}
-                  </button>
-                </>
-              )
-              : (
-                <>
-                  <button type="button" className="cga-btn cga-btn--outline" onClick={handleCancel}>
-                    {t('editor.cancelLabel')}
-                  </button>
-                  <button
-                    type="button"
-                    className="cga-btn cga-btn--primary"
-                    onClick={() => handleSubmit(formData)}
-                    disabled={isSubmitting}
-                  >
-                    {isSubmitting ? t('editor.submittingLabel') : t('editor.confirmLabel')}
-                  </button>
-                </>
-              )}
-          </div>
-        )
-        : null}
+                <button
+                  type="button"
+                  className={isEditing ? 'cga-btn cga-btn--outline cga-eip__actions-active' : 'cga-btn cga-btn--outline'}
+                  aria-pressed={isEditing}
+                  onClick={toggleEditing}
+                >
+                  {t('editor.editLabel')}
+                </button>
+                <button
+                  type="button"
+                  className="cga-btn cga-btn--primary"
+                  onClick={() => handleSubmit(formData)}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? t('editor.submittingLabel') : t('editor.generateLabel')}
+                </button>
+              </div>
+            )
+            : null}
         </div>
       </div>
     </div>

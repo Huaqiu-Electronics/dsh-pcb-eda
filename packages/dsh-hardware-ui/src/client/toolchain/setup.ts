@@ -14,8 +14,8 @@
  * @module @huaqiu/dsh-hardware-ui/client/toolchain/setup
  */
 import {
-  jobPercent, jobRunning,
-  type InstallJob, type ToolStatus, type ToolchainId, type ToolchainSnapshot,
+  jobCancelling, jobPercent, jobRunning,
+  type InstallJob, type InstallPhase, type ToolStatus, type ToolchainId, type ToolchainSnapshot,
 } from '../toolchain.js'
 
 /** Both tools, in prototype order. */
@@ -29,6 +29,15 @@ export type ToolSetupState =
   | 'running'
   /** An attempt failed, or a configured root stopped validating. */
   | 'failed'
+  /**
+   * The user stopped the run.
+   *
+   * Its own state, not `failed` and not `installed`: nothing is wrong with the
+   * machine, and nothing was installed — the page offers a retry and says what
+   * happened. Reporting it as a failure would send the user to a support path
+   * for something they chose.
+   */
+  | 'cancelled'
   /** Nothing installed, nothing attempted — queued at best. */
   | 'waiting'
 
@@ -41,6 +50,11 @@ export interface ToolSetupRow {
   readonly error?: string
   /** 0-100 while a job runs, absent otherwise. */
   readonly percent?: number
+  /**
+   * The running job's stage, so the row can name it (§9): `verify` and `promote`
+   * have no percentage, and must not be described as extracting because of it.
+   */
+  readonly phase?: InstallPhase
   /** The job's own line ("下载中", "解压中…"), or the failure's. */
   readonly detail?: string
   /**
@@ -49,6 +63,8 @@ export interface ToolSetupRow {
    * subscription to repaint).
    */
   readonly jobId?: string
+  /** The user asked to stop it and the Host has not finished yet. */
+  readonly cancelling?: boolean
 }
 
 /**
@@ -64,6 +80,10 @@ export interface ToolSetupRow {
 export function toolSetupState(tool: ToolStatus | undefined, job: InstallJob | undefined): ToolSetupState {
   if (job !== undefined && job.tool === tool?.tool && jobRunning(job)) return 'running'
   if (job !== undefined && job.tool === tool?.tool && job.phase === 'failed') return 'failed'
+  // A cancellation outranks the Host's row for this attempt: the tool may well be
+  // configured (a replacement was interrupted) or plainly absent, and either way
+  // what just happened is that the user stopped it.
+  if (job !== undefined && job.tool === tool?.tool && job.phase === 'cancelled') return 'cancelled'
   if (tool === undefined) return 'waiting'
   if (tool.state === 'configured') return 'installed'
   if (tool.state === 'invalid') return 'failed'
@@ -82,15 +102,18 @@ export function setupRows(snapshot: ToolchainSnapshot): readonly ToolSetupRow[] 
     const tool = status[id]
     const job = snapshot.jobs[id]
     const state = toolSetupState(tool, job)
+    const mine = job !== undefined && job.tool === id ? job : undefined
+    const cancelling = jobCancelling(snapshot, mine)
     const percent = state === 'running' && job !== undefined ? jobPercent(job) : undefined
-    const failure = state === 'failed'
-      ? (job !== undefined && job.tool === id ? job.error : undefined) ?? tool.error
-      : undefined
+    const failure = state === 'failed' ? mine?.error ?? tool.error : undefined
+    // The row's own line is what the job says it is doing. A pending cancel is
+    // drawn from `cancelling` instead, so the copy stays in the view.
     const message = state === 'running' && job !== undefined && job.message !== '' ? job.message : undefined
     return {
       id,
       state,
-      ...(state === 'running' && job !== undefined ? { jobId: job.id } : {}),
+      ...(state === 'running' && job !== undefined ? { jobId: job.id, phase: job.phase } : {}),
+      ...(cancelling ? { cancelling } : {}),
       ...(state === 'installed' && tool.version !== undefined ? { version: tool.version } : {}),
       ...(failure === undefined ? {} : { error: failure }),
       ...(message === undefined ? {} : { detail: message }),
@@ -132,6 +155,9 @@ export function setupOutcome(rows: readonly ToolSetupRow[]): SetupOutcome {
   if (installed === rows.length) return 'complete'
   if (installed > 0) return 'partial'
   if (rows.some(row => row.state === 'failed')) return 'failed'
+  // A cancel is not a failure and it is not an installation: with nothing
+  // installed and nothing running, the page is simply idle and the user stopped
+  // it themselves, so the retry is offered rather than a diagnosis.
   return 'idle'
 }
 

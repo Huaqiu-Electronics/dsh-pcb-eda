@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/hardware-engineering",
-  "version": "0.8.12",
+  "version": "0.8.16",
   "type": "module",
   "description": "Huaqiu Hardware Engineering product bundle: the DSH plugin set that ships with the installation and activates as one profile bundle.",
   "keywords": [
@@ -39,7 +39,8 @@
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
-    "@huaqiu/dsh-tool-ecad-selection": "0.2.0",
+    "@huaqiu/dsh-tool-ecad-selection": "0.3.0",
+    "@huaqiu/dsh-hqpcb-lite": "0.1.0-20261216.2",
     "@huaqiu/dsh-tool-eda-module-search": "workspace:*",
     "@huaqiu/dsh-tool-kicad-part-selection": "workspace:*",
     "@huaqiu/dsh-tool-part-search": "workspace:*",

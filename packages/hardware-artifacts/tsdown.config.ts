@@ -1,7 +1,13 @@
 import { defineConfig } from 'tsdown'
 
 export default defineConfig({
-  entry: ['./src/index.ts', './src/service.ts', './src/routes.ts'],
+  entry: {
+    index: './src/index.ts',
+    service: './src/service.ts',
+    routes: './src/routes.ts',
+    // Flat output name: the package's `./dialog` export points at lib/dialog.mjs.
+    dialog: './src/toolchain/dialog.ts',
+  },
   format: ['esm'],
   dts: true,
   deps: { neverBundle: [/^@deepseek-ai\//] },

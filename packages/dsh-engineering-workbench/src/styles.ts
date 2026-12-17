@@ -18,17 +18,6 @@ export const styles = `
 .ew-head{min-height:32px;padding-block:3px;padding-right:76px;background:#153f35;color:#faf3df;flex:none;position:relative;z-index:90}
 .ew-head span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:40%}.ew-head select,.ew-head button{background:#204d40;border-color:#739181;color:#fff5e2}.ew-head select{max-width:48%}
 .ew-head [data-state=missing],.ew-head [data-state=moved]{color:#ffd9a8}
-.ew .ew-head .ew-review-launch{flex:none;white-space:nowrap;background:#eef6ed;color:#153f35;border-color:#adc6b5;font-weight:600}
-.ew .ew-head .ew-review-launch:hover:not(:disabled){background:#dceedd}
-.ew-review-actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-inline-start:auto}
-@container(max-width:640px){.ew-review-actions{flex-basis:100%}}
-@container(max-width:320px){.ew-review-actions{grid-auto-flow:row}}
-.ew .ecad-pcb-review-markers{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
-.ew .ecad-pcb-review-marker{position:absolute;left:0;top:0;width:24px;height:24px;display:grid;place-content:center;border:2px solid #ffdb69;border-radius:50%;color:#fff;background:#411f28c9;box-shadow:0 0 0 1px #421c26;font:700 11px system-ui}
-.ew .ecad-pcb-review-marker:empty{background:transparent}
-.ew p.ew-review-feedback{margin:0;padding:6px 12px;font-size:12px;background:var(--dsw-alias-bg-layer-2,#eef2eb)}
-.ew-review-switch{display:flex;flex:none;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:8px 12px;background:var(--dsw-alias-bg-layer-2,#eef2eb);border-bottom:1px solid var(--dsw-alias-border-l2,#c9d0c5)}
-.ew .ew-review-switch p{margin:0}.ew-review-switch button{overflow-wrap:anywhere}
 .ew-head .ew-project{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;max-width:none;overflow:visible;white-space:normal}
 /* One outline around the text and the arrow. The .ew-head span rule clips every
    span and caps it at 40%, so these selectors have to out-specify it: otherwise
@@ -44,12 +33,17 @@ export const styles = `
   color:inherit;font:inherit;outline:none;box-shadow:none;
 }
 .ew .ew-head .ew-project-field input::placeholder{color:color-mix(in srgb,currentColor 55%,transparent)}
-.ew .ew-head .ew-project-more{
+/* The folder button replaces the old dropdown arrow in the field's outline. */
+.ew .ew-head .ew-project-browse-icon{
   flex:none;display:flex;align-items:center;justify-content:center;width:20px;padding:0;
   border:0;border-inline-start:1px solid color-mix(in srgb,currentColor 22%,transparent);
-  border-radius:0 4px 4px 0;background:transparent;color:inherit;font-size:10px;line-height:1;
+  border-radius:0 4px 4px 0;background:transparent;color:inherit;
 }
-.ew .ew-head .ew-project-more:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+.ew .ew-head .ew-project-browse-icon:hover{background:color-mix(in srgb,currentColor 9%,transparent)}
+/* The folder glyph of the OS file-explorer entrypoint, from the prototype.
+   It inherits the button's ink, so it stays legible on both the dark header
+   and the light completion list; the accent colour is only for the list. */
+.ew-browse-icon{width:14px;height:14px;flex:none;align-self:center}
 /* The list is mounted in its own portal at the root of the document, not inside
    the header: a pane painted above the header is *outside* the header's stacking
    context, so a list nested in the header can be buried under it no matter what
@@ -69,8 +63,8 @@ export const styles = `
   box-shadow:0 12px 32px rgb(15 26 22 / .28);-webkit-app-region:no-drag;
   /* Everything here has to be restated: the list is portalled out of the panel,
      so it no longer inherits the panel's 13px and would show the page's default
-     16px — every option bigger than the same option in the spotlight dialog. The
-     metrics below are the spotlight's, so a project reads the same in both. */
+     16px — every option bigger than the same option in the panel itself. The
+     metrics below are the panel's, so a project reads the same in both. */
   box-sizing:border-box;font-size:13px;line-height:1.5;
 }
 /* Not scoped to the header any more: the list lives in a portal outside it. */
@@ -79,23 +73,12 @@ export const styles = `
 .ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#5d7367;font-size:12px}
 .ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
 .ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
-.ew-spotlight{
-  width:min(560px,calc(100vw - 24px));margin:11vh auto auto;padding:10px 0 0;overflow:hidden;
-  border:1px solid rgb(0 0 0 / .18);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#faf8f1);
-  color:var(--dsw-alias-label-primary,#213b30);box-shadow:0 28px 70px rgb(15 26 22 / .38);font:inherit;font-size:13px;
+/* A file on disk is not a workspace project: separate it from the list. */
+.ew-project-menu li.ew-project-browse-option{
+  margin-top:3px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l2,#abbcac);
+  border-radius:0 0 4px 4px;
 }
-.ew-spotlight::backdrop{background:rgb(15 26 22 / .34);backdrop-filter:blur(6px)}
-.ew-spotlight-title{margin:0 14px 6px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#6b7f72}
-.ew-spotlight input{
-  display:block;width:calc(100% - 28px);margin:0 14px 8px;padding:6px 2px;border:0;border-bottom:1px solid rgb(0 0 0 / .12);
-  background:transparent;font:inherit;font-size:17px;color:inherit;outline:none;
-}
-.ew-spotlight-list{margin:0;padding:4px 6px 8px;list-style:none;max-height:min(46vh,340px);overflow:auto}
-.ew-spotlight-list li{display:flex;align-items:baseline;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer}
-.ew-spotlight-list li>strong{flex:none}
-.ew-spotlight-list li>span{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#5d7367;font-size:12px}
-.ew-spotlight-list li[aria-selected=true]{background:color-mix(in srgb,#236045 16%,transparent)}
-.ew-spotlight-empty{padding:2px 16px 14px;color:#5d7367;font-size:12px}
+.ew-project-menu li.ew-project-browse-option>strong,.ew-project-menu li.ew-project-browse-option>.ew-browse-icon{color:#235642}
 .ew button[aria-pressed=true]{background:#235642;color:#fff8e9;border-color:#386c53}
 .ew-tools,.ew-files{font-size:12px;padding-block:5px}.ew-files label{max-width:100%}.ew-files select{max-width:min(240px,70cqw)}.ew-drawings{display:flex;flex:1 0 200px;min-height:200px;padding:6px;gap:5px}.ew-pane{display:flex;flex-direction:column;flex:1;min-width:0;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:5px;overflow:hidden}.ew [hidden]{display:none!important}
 .ew-stage{position:relative;flex:1;min-height:140px}.ew-surface{position:absolute;inset:0;overflow:hidden}.ew-message{position:absolute;inset:15px;display:grid;place-content:center;text-align:center;pointer-events:none}.ew-pane small,.ew-inspect small{padding:3px 8px}

@@ -2,9 +2,10 @@
  * Extract the same archive twice and print both durations.
  *
  * The end-to-end numbers in `install-real.test.ts` also contain a checksum over
- * the whole archive, a streamed download to disk and a directory promotion, which
+ * the whole archive, a transfer into `.tmp` and a directory promotion, which
  * blurs what a user actually notices: the extraction stage. This measures that
- * stage alone, with the two paths the installer can take, on whatever archive
+ * stage alone — the packaged 7-Zip path the installer uses against the built-in
+ * reader that stays in the product for other features — on whatever archive
  * `HUAQIU_TOOLCHAIN_ZIP` points at.
  *
  * Skipped unless both variables are set:
@@ -14,7 +15,7 @@
  * pnpm --filter @huaqiu/hardware-artifacts exec vitest run test/toolchain/extract-speed.test.ts
  * ```
  */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -37,6 +38,24 @@ afterAll(async () => {
   for (const root of scratchRoots) await rm(root, { recursive: true, force: true, maxRetries: 5 })
 }, 900_000)
 
+/**
+ * Count the files a tree holds.
+ *
+ * The extractor no longer reports an inventory — its exit code is its verdict —
+ * so the comparison counts what actually landed on disk. That is the stronger
+ * check anyway: it measures the bytes rather than 7-Zip's own arithmetic.
+ * @param root - directory to walk.
+ * @returns how many regular files it contains.
+ */
+async function countFiles(root: string): Promise<number> {
+  let total = 0
+  for (const entry of await readdir(root, { withFileTypes: true })) {
+    if (entry.isDirectory()) total += await countFiles(join(root, entry.name))
+    else total += 1
+  }
+  return total
+}
+
 describe.skipIf(archive === '' || executable === '')('extraction cost', () => {
   it('measures both extractors on one real archive', async () => {
     const root = await mkdtemp(join(tmpdir(), 'huaqiu-extract-speed-'))
@@ -56,21 +75,21 @@ describe.skipIf(archive === '' || executable === '')('extraction cost', () => {
 
     const withSevenZip = join(root, '7za')
     const sevenStarted = Date.now()
-    const sevenResult = await extractZipWith7za({
+    await extractZipWith7za({
       executable,
       archivePath: archive,
       targetDir: withSevenZip,
-      directory,
       ...(prefix === undefined ? {} : { stripPrefix: prefix }),
     })
     const sevenMs = Date.now() - sevenStarted
+    const sevenFiles = await countFiles(withSevenZip)
 
     console.log(`built-in reader: ${(readerMs / 1000).toFixed(1)} s (${String(readerResult.files)} files)`)
-    console.log(`7za            : ${(sevenMs / 1000).toFixed(1)} s (${String(sevenResult.files)} files)`)
+    console.log(`7za            : ${(sevenMs / 1000).toFixed(1)} s (${String(sevenFiles)} files)`)
     console.log(`speed-up       : ${(readerMs / sevenMs).toFixed(1)}x`)
 
     // Both must produce the same number of files, or the comparison means nothing.
-    expect(sevenResult.files).toBe(readerResult.files)
+    expect(sevenFiles).toBe(readerResult.files)
     await rm(withReader, { recursive: true, force: true, maxRetries: 5 })
     await rm(withSevenZip, { recursive: true, force: true, maxRetries: 5 })
   }, 1_800_000)

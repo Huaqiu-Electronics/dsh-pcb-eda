@@ -203,8 +203,17 @@ describe('dependency ledger', () => {
     }
   })
 
-  it('leaves ECAD selection activation to the profile', () => {
-    expect(HARDWARE_ENGINEERING_PLUGIN_NAMES).not.toContain('@huaqiu/dsh-tool-ecad-selection')
+  it('mirrors the published ecad-selection row exactly', () => {
+    const row = HARDWARE_ENGINEERING_PLUGINS.find((plugin) => plugin.name === '@huaqiu/dsh-tool-ecad-selection')
+    expect(row).toBeDefined()
+    const require = createRequire(import.meta.url)
+    const dir = dirname(require.resolve('@huaqiu/dsh-tool-ecad-selection/package.json'))
+    const childManifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as {
+      dsh?: { bundle?: { patch?: string } }
+    }
+    const ownPatch = parsePatch(readFileSync(join(dir, childManifest.dsh?.bundle?.patch ?? 'cordis.patch.yml'), 'utf8'))
+    expect(ownPatch.find((candidate) => candidate.name === row!.name))
+      .toMatchObject({ id: row!.id, inject: [...row!.inject] })
   })
 })
 

@@ -133,10 +133,7 @@ const BOARD_IGNORED_GROUPS: ReadonlySet<string> = new Set(['embedded_files'])
 /** `.kicad_pcb` 文本 → proto */
 export function parseBoardText(text: string): boardProto.I_KicadPCB {
   const trimmed = dropIgnoredGroups(text, BOARD_IGNORED_GROUPS)
-  // KiCad 4 leaves numeric pad labels unquoted. The parser expects pad labels as strings.
-  const normalized = trimmed.replace(/"(?:\\[\s\S]|[^"\\])*"|(\(pad\s+)([+-]?\d+(?:\.\d+)?)(?=\s+(?:smd|thru_hole|np_thru_hole|connect)\b)/g,
-    (match: string, start?: string, number?: string) => start && number ? `${start}"${number}"` : match)
-  return quietDiagnostics(() => new BoardParser().parse(normalized))
+  return quietDiagnostics(() => new BoardParser().parse(trimmed))
 }
 
 /** `.kicad_sch` 文本 → proto。原理图没有大载荷，只是同样要挡掉日志放大 */

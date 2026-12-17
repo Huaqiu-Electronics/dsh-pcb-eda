@@ -527,7 +527,7 @@ describe('plugin item version direction', () => {
       'kicad',
       'kicad-drc',
       'tool-part-search',
-      'tool-pcb-viewer',
+      'pcb-initial-placement',
       'tool-plugin-update',
       'tool-quote',
       'tool-symbol-footprint',

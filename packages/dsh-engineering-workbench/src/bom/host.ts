@@ -13,15 +13,18 @@
  */
 
 import { lstat, readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { validSnapshot, type BomSnapshot } from '../bom-snapshot'
 import { readProjectContext } from '../context/host'
+import { samePath } from '../context/paths'
+import { invalidateAgentContext } from '../context/agent-cache'
 import type { HardwareProjectInfo } from '../../../dsh-hardware-ui/src/client/model'
 import { KicadAdapter } from './adapters/kicad'
 import { UnavailableAdapter } from './adapters/fixture'
 import type { EdaAdapter } from './adapter'
 import { rebuildGroups, type BomGroup } from './grouping'
 import type { BomActor, BomDocument, CandidateRecord } from './model'
-import { BomError, parseOperations, type BomOperation } from './operations'
+import { BomError, BOM_OPERATION_KINDS, parseOperations, type BomOperation } from './operations'
 import { OrderBlockedError, type BoardPosition, type OrderSnapshot } from './order'
 import type { BomPayload } from './payload'
 import { searchCandidates, searchQueryOf } from './search'
@@ -30,6 +33,16 @@ import { toView } from './view'
 
 /** The single BOM endpoint; the operation is in the body, not the path. */
 export const BOM_ROUTE = '/api/v1/engineering-workbench/bom'
+
+/**
+ * The same document, announced rather than polled.
+ *
+ * A write by either actor — the panel or an agent tool — commits through one store,
+ * and this stream is that store's commit announcement. Without it the panel showed
+ * whatever it had read when it mounted, so an agent's edit only appeared after a
+ * manual refresh.
+ */
+export const BOM_EVENTS_ROUTE = `${BOM_ROUTE}/events`
 
 interface HostContext {
   get?: (name: string) => unknown
@@ -104,24 +117,57 @@ async function resolveProject(
     throw new BomError('invalid', 'A session or a project path is required.')
   }
   const sessionId = (options.session ?? '').trim()
-  if (sessionId === '' && options.project !== undefined) {
+  const wanted = (options.project ?? '').trim()
+  if (sessionId === '' && wanted !== '') {
     // A bare project path with no session: the agent named the project itself.
+    // The path is the file, so the discovery root is its own directory — asking
+    // discovery to walk the file answered "no project" for every path.
     const discovery = service<{ discover(cwd: string, explicit?: string): { projects: HardwareProjectInfo[] } }>(ctx, 'hardwareArtifacts')
-    const found = discovery?.discover(options.project)?.projects?.[0]
+    const found = discovery?.discover(dirname(wanted), wanted)?.projects?.[0]
     if (found !== undefined) return found
-    throw new BomError('not-found', `No project at ${options.project}.`)
+    throw new BomError('not-found', `No project at ${wanted}.`)
   }
   const view = await readProjectContext(ctx, {
     sessionId,
     ...(options.cwd === undefined ? {} : { cwdHint: options.cwd }),
   })
-  const project = options.project === undefined
-    ? view.project
-    : view.projects.find(candidate => candidate.path === options.project) ?? view.project
+  if (wanted !== '') {
+    // An explicit path is a claim, not a hint: a path this Session cannot open is
+    // refused instead of being swapped for the active project, because the caller
+    // would then read, edit and order a different board than the one it named.
+    const named = view.projects.find(candidate => samePath(candidate.path, wanted))
+      ?? confirmProject(ctx, view, wanted)
+    if (named === undefined) {
+      throw new BomError('not-found', `${wanted} is not a project this session can open${view.projectPath === undefined ? '' : ` (active: ${view.projectPath})`}.`)
+    }
+    return named
+  }
+  const project = view.project
   if (project === undefined) {
     throw new BomError('not-found', view.message ?? `No KiCad project is resolved for this session (${view.status}).`)
   }
   return project
+}
+
+/**
+ * Confirm an explicit project path that is not in the workspace's discovered list.
+ *
+ * A project the user located outside the workspace is still a project; discovery
+ * accepts an absolute path on a scope of its own, so confirming one does not
+ * rewrite the list the panel is showing.
+ */
+function confirmProject(
+  ctx: HostContext,
+  view: { cwd: string },
+  wanted: string,
+): HardwareProjectInfo | undefined {
+  const discovery = service<{ discover(cwd: string, explicit?: string, sessionId?: string): { projects: HardwareProjectInfo[] } }>(ctx, 'hardwareArtifacts')
+  if (discovery === undefined) return undefined
+  try {
+    return discovery.discover(view.cwd, wanted)?.projects?.[0]
+  } catch {
+    return undefined
+  }
 }
 
 function refOf(project: HardwareProjectInfo): ProjectRef {
@@ -163,7 +209,14 @@ export async function bomRead(
  */
 export async function bomSync(
   ctx: HostContext,
-  options: { session?: string; cwd?: string; project?: string; signal?: AbortSignal; importLegacy?: boolean },
+  options: {
+    session?: string
+    cwd?: string
+    project?: string
+    signal?: AbortSignal
+    importLegacy?: boolean
+    actor?: BomActor
+  },
 ): Promise<BomPayload> {
   const project = await resolveProject(ctx, options)
   const store = bomStore(ctx)
@@ -172,7 +225,7 @@ export async function bomSync(
   const extracted = await adapter.extractComponents(project, {
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   })
-  let document = await store.reconcile(ref, extracted, 'user')
+  let document = await store.reconcile(ref, extracted, options.actor ?? 'user')
   let warning: string | undefined
   if (options.importLegacy !== false && document.legacyImportedAt === undefined) {
     const snapshot = await readLegacySnapshot(project)
@@ -184,6 +237,8 @@ export async function bomSync(
       }
     }
   }
+  // The revision moved, so the agent's cached summary is stale.
+  invalidateAgentContext(ctx, options.session)
   return payloadOf(document, store.groups(document), {
     synced: true,
     ...(warning === undefined ? {} : { warning }),
@@ -209,6 +264,8 @@ export async function bomApply(
   const baseRevision = options.baseRevision ?? document.revision
   const operations = parseOperations(options.operations)
   const next = await store.applyOperations(ref, baseRevision, operations, options.actor ?? 'user')
+  // A committed write moves the revision, so the agent's cached summary is stale.
+  invalidateAgentContext(ctx, options.session)
   return payloadOf(next, store.groups(next), { synced: false })
 }
 
@@ -223,6 +280,7 @@ export async function bomSearch(
     query?: string
     baseRevision?: number
     signal?: AbortSignal
+    actor?: BomActor
   },
 ): Promise<{ candidates: CandidateRecord[]; payload?: BomPayload }> {
   const project = await resolveProject(ctx, options)
@@ -265,8 +323,9 @@ export async function bomSearch(
     ref,
     options.baseRevision ?? document.revision,
     [{ kind: 'setCandidates', procurementItemId: options.procurementItemId, candidates }],
-    'user',
+    options.actor ?? 'user',
   )
+  invalidateAgentContext(ctx, options.session)
   // Answer with what the document now holds, not with what the catalogue sent: the
   // stored shortlist is the cleaned one (`null` fields dropped, numbers coerced), and
   // the agent must see exactly the list the panel renders and an order would carry.
@@ -367,7 +426,10 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
     projectPath: document.projectPath,
     revision: document.revision,
     assemblyQty: document.assemblyQty,
-    designUpdatedAt: document.designUpdatedAt,
+    // Every optional field below is emitted only when it has a value: a tool result
+    // must be lossless JSON (`dsh-tools` re-serializes it and refuses an `undefined`
+    // property), and an absent key and a `null` mean different things to the agent.
+    ...(document.designUpdatedAt === undefined ? {} : { designUpdatedAt: document.designUpdatedAt }),
     unresolved: document.unresolved.map(change => ({
       extractedKey: change.extractedKey,
       designator: change.designator,
@@ -402,7 +464,7 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
           ...(candidate.huaqiuPn === undefined ? {} : { huaqiuPn: candidate.huaqiuPn }),
           offers: candidate.offers.length,
         })),
-        note: item?.note,
+        ...(item?.note === undefined ? {} : { note: item.note }),
       }
     }),
   }
@@ -413,7 +475,7 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
 // ---------------------------------------------------------------------------
 
 /**
- * Register the BOM route and the five agent tools.
+ * Register the BOM route and the six agent tools.
  *
  * One route with an `operation` field, mirroring the manufacture route: the panel
  * sends the same bodies the tools build, so a disagreement between the two is a
@@ -463,7 +525,56 @@ export function registerBom(ctx: HostContext & { inject: Function; effect: Funct
         }
       },
     }), 'engineering workbench bom'))
+  registerBomEvents(ctx)
   registerTools(ctx)
+}
+
+/**
+ * Announce commits as they happen, one event stream per open panel.
+ *
+ * Server-sent events rather than polling: the panel already knows the revision it
+ * shows, so one line per commit is enough to keep it current, and an idle project
+ * costs one keep-alive comment every 25 s instead of a request loop. The stream is
+ * loopback only for the same reason the POST route is.
+ */
+function registerBomEvents(ctx: HostContext & { inject: Function }): void {
+  ctx.inject(['webServer'], (scope: { webServer: { register(route: unknown): unknown }; effect: Function }) =>
+    scope.effect(() => scope.webServer.register({
+      kind: 'exact',
+      path: BOM_EVENTS_ROUTE,
+      async handler(req: RequestLike, res: StreamLike) {
+        if (!trusted(req)) { res.writeHead(403); res.end(); return }
+        if ((req.method ?? 'GET') !== 'GET') { res.writeHead(405, { allow: 'GET' }); res.end(); return }
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          'Cache-Control': 'no-store, no-transform',
+          Connection: 'keep-alive',
+          // A reverse proxy that buffers would hold every commit until the stream
+          // closed, which is the same as no stream at all.
+          'X-Accel-Buffering': 'no',
+        })
+        res.setTimeout?.(0)
+        res.write(': ready\n\n')
+        const stop = bomStore(ctx).subscribeCommits(commit => {
+          if (res.destroyed === true) return
+          res.write(`event: bom-commit\ndata: ${JSON.stringify(commit)}\n\n`)
+        })
+        const beat = setInterval(() => {
+          if (res.destroyed === true) return
+          res.write(': keep-alive\n\n')
+        }, 25_000)
+        beat.unref?.()
+        let closed = false
+        const close = (): void => {
+          if (closed) return
+          closed = true
+          clearInterval(beat)
+          stop()
+        }
+        res.on('close', close)
+        req.on?.('close', close)
+      },
+    }), 'engineering workbench bom events'))
 }
 
 interface RequestLike {
@@ -471,6 +582,7 @@ interface RequestLike {
   url?: string
   headers: Record<string, string | string[] | undefined>
   setEncoding(encoding: string): void
+  on?(event: string, listener: () => void): void
   [Symbol.asyncIterator](): AsyncIterator<string>
 }
 
@@ -481,6 +593,12 @@ interface ResponseLike {
   writeHead(status: number, headers?: Record<string, string>): void
   end(body?: string): void
   on(event: string, listener: () => void): void
+}
+
+/** A response that stays open: the commit stream writes after its headers. */
+interface StreamLike extends ResponseLike {
+  write(chunk: string): boolean
+  setTimeout?(milliseconds: number): void
 }
 
 /** Loopback only: a page on another origin must not write a purchasing decision. */
@@ -539,18 +657,19 @@ async function runOperation(
   const session = typeof body.session === 'string' ? body.session : undefined
   const cwd = typeof body.cwd === 'string' ? body.cwd : undefined
   const project = typeof body.project === 'string' ? body.project : undefined
+  const actor = body.actor === 'agent' || body.actor === 'user' ? body.actor : undefined
   const scope = { ...(session === undefined ? {} : { session }), ...(cwd === undefined ? {} : { cwd }), ...(project === undefined ? {} : { project }) }
   switch (operation) {
     case 'read':
       return await bomRead(ctx, scope)
     case 'sync':
-      return await bomSync(ctx, { ...scope, signal })
+      return await bomSync(ctx, { ...scope, signal, ...(actor === undefined ? {} : { actor }) })
     case 'apply':
       return await bomApply(ctx, {
         ...scope,
         ...(typeof body.baseRevision === 'number' ? { baseRevision: body.baseRevision } : {}),
         operations: body.operations,
-        ...(body.actor === 'agent' || body.actor === 'user' ? { actor: body.actor } : {}),
+        ...(actor === undefined ? {} : { actor }),
       })
     case 'search':
       return await bomSearch(ctx, {
@@ -559,6 +678,7 @@ async function runOperation(
         ...(typeof body.query === 'string' ? { query: body.query } : {}),
         ...(typeof body.baseRevision === 'number' ? { baseRevision: body.baseRevision } : {}),
         signal,
+        ...(actor === undefined ? {} : { actor }),
       })
     case 'prepare-order':
       return await bomPrepareOrder(ctx, {
@@ -575,14 +695,36 @@ async function runOperation(
   }
 }
 
-/** The five tools. One per job, not one per field. */
+/**
+ * The DSH Session one tool execution belongs to.
+ *
+ * Read from `exec.agent.id`, which is where the tool contract actually puts it
+ * (`ToolExecutionInput.agent: Agent`, `Agent.id: SessionId`). The older guesses —
+ * `exec.sessionId`, `exec.session.id`, `exec.context.sessionId` — are kept as a
+ * fallback for a Host that spells execution identity differently, because a wrong
+ * guess here silently degrades every BOM tool to "no project": the execution has
+ * no session, `resolveProject` refuses, and the agent is told to name a path the
+ * conversation already had.
+ */
+export function sessionOfExec(exec: unknown): string | undefined {
+  const scope = exec as {
+    agent?: { id?: unknown }
+    sessionId?: unknown
+    session?: { id?: unknown }
+    context?: { sessionId?: unknown }
+  } | undefined
+  const candidates = [scope?.agent?.id, scope?.sessionId, scope?.session?.id, scope?.context?.sessionId]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate.trim()
+  }
+  return undefined
+}
+
+/** One tool per job, not one per field. */
 function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Function }): void {
   const tools = ctx.tools
   if (tools === undefined || typeof tools.register !== 'function') return
-  const sessionOf = (exec: unknown): string | undefined => {
-    const scope = exec as { sessionId?: string; session?: { id?: string }; context?: { sessionId?: string } } | undefined
-    return scope?.sessionId ?? scope?.session?.id ?? scope?.context?.sessionId
-  }
+  const sessionOf = sessionOfExec
   const text = (_args: unknown, value: unknown): { type: string; text: string }[] =>
     [{ type: 'text', text: JSON.stringify(value) }]
 
@@ -604,6 +746,24 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
   }), 'bom read tool')
 
   ctx.effect(() => tools.register({
+    name: 'bom_sync',
+    description: 'Synchronize the persisted Workbench BOM with the project design: add newly drawn components, archive removed ones, and keep every existing purchase decision and manual component. The BOM stays readable and editable if the design cannot be read. Returns the updated BOM projection and revision.',
+    parameters: { type: 'object', additionalProperties: false, properties: {
+      project: { type: 'string' },
+    } },
+    output: { schema: {}, render: text },
+    async execute(args: { project?: string }, exec: unknown) {
+      const session = sessionOf(exec)
+      const payload = await bomSync(ctx, {
+        ...(session === undefined ? {} : { session }),
+        ...(args?.project === undefined ? {} : { project: args.project }),
+        actor: 'agent',
+      })
+      return describeBom(payload.document, payload.groups)
+    },
+  }), 'bom sync tool')
+
+  ctx.effect(() => tools.register({
     name: 'bom_search',
     description: 'Search the Huaqiu catalogue for one procurement item of the BOM and record the candidates on it. Returns MPN, manufacturer, Huaqiu PN and offers. Use bom_apply to select and confirm a purchase afterwards.',
     parameters: { type: 'object', additionalProperties: false, required: ['procurementItemId'], properties: {
@@ -619,6 +779,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
         ...(args?.project === undefined ? {} : { project: args.project }),
         procurementItemId: args.procurementItemId,
         ...(args?.query === undefined ? {} : { query: args.query }),
+        actor: 'agent',
       })
       return {
         candidates: result.candidates,
@@ -629,10 +790,22 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_apply',
-    description: 'Apply BOM operations: setAssemblyQty, setPurchase, clearPurchase, setCandidates, confirmPurchase, rejectCandidate, setNote, addManualComponent, editManualComponent, archiveComponent, resolveComponent. The same operations the Workbench panel uses. Send the revision from bom_read; a stale revision is refused with the current one.',
+    description: 'Apply BOM operations to the Workbench BOM — the same operations the panel uses. Every operation is an object whose discriminator is "kind" (not "type"), one operation per decision. Shapes: '
+      + '{"kind":"setAssemblyQty","value":5} · '
+      + '{"kind":"setPurchase","procurementItemId":"p_…","purchase":{"mpn":"…","manufacturer":"…","hqpn":"…"}} (choosing is not confirming) · '
+      + '{"kind":"confirmPurchase","procurementItemId":"p_…"} (needs a purchase first) · '
+      + '{"kind":"clearPurchase","procurementItemId":"p_…"} · '
+      + '{"kind":"setCandidates","procurementItemId":"p_…","candidates":[{"mpn":"…","manufacturer":"…"}]} · '
+      + '{"kind":"rejectCandidate","procurementItemId":"p_…","candidateId":"…"} · '
+      + '{"kind":"setNote","procurementItemId":"p_…","note":"…"} · '
+      + '{"kind":"addManualComponent","attributes":{"designator":"TP1","value":"…"}} · '
+      + '{"kind":"editManualComponent","componentId":"c_…","attributes":{"designator":"TP1"}} · '
+      + '{"kind":"archiveComponent","componentId":"c_…"} · '
+      + '{"kind":"resolveComponent","extractedKey":"…"}. '
+      + 'Send the revision from bom_read; a stale revision is refused with the current one. Leaving items unselected is allowed — a missing purchase does not block an order.',
     parameters: { type: 'object', additionalProperties: false, required: ['baseRevision', 'operations'], properties: {
       baseRevision: { type: 'number', description: 'Document revision this batch is based on.' },
-      operations: { type: 'array', items: { type: 'object' }, description: 'BOM operations, in order.' },
+      operations: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...BOM_OPERATION_KINDS] } } }, description: 'BOM operations, in order; each carries its own "kind".' },
       project: { type: 'string' },
     } },
     output: { schema: {}, render: text },

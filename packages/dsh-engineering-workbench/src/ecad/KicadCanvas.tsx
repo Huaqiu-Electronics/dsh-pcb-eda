@@ -24,15 +24,12 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
-import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
+import { renderPcb, renderSchematic, type CrossProbeMediator, type SchematicRenderOptions } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
 import { installNetDblclickGuard } from './net-filter'
 import { installPcbPickingFixes } from './pcb-picking-fix'
 import { prepareSchematic } from './schematic-prepare'
-import { focusReviewTarget, type SchematicFocusRequest, type SchematicFocusViewer } from './review-focus'
-import { markPcbReview, type PcbFocusRequest, type PcbFocusViewer } from './pcb-review-focus'
-import { createPcbReviewHighlighter } from './pcb-review-highlight'
 
 export type EcadCanvasKind = 'schematic' | 'pcb'
 
@@ -43,52 +40,66 @@ export type EcadCanvasKind = 'schematic' | 'pcb'
  * 这里只声明本组件真正会碰的成员，其余一概不碰——升级 renderer 时
  * 这份接口就是唯一的兼容面。
  */
-interface EcadViewer extends EventTarget, SchematicFocusViewer, PcbFocusViewer {
+interface EcadViewer extends EventTarget {
   zoom_fit_top_item?: () => void
   show_drawing_sheet?: boolean
   paint?: () => void
   draw?: () => void
-  document?: { uuid?: string }
+  document?: {
+    uuid?: string
+    /** 运行时符号节点表，按 uuid 取；属性面板要的是节点而不是 proto。 */
+    symbols?: { get(uuid: string): unknown }
+  }
   load?: (document: unknown, sheetPath?: string) => Promise<void>
   sheet_path?: string
+}
+
+/**
+ * 渲染器「选择模型」回调里的选中条目。
+ *
+ * 新渲染器把点击交给选择模型处理时**不再派发 `kicanvas:select`**，只把结果交给
+ * 宿主注册的 `onCommit`：`items` 是选中条目的元数据（`{kind, id, data}`，
+ * 不是运行时节点），`mode` 说明这次是替换、追加还是移除。
+ */
+interface CommittedSelection {
+  readonly kind?: string
+  readonly data?: { readonly uuid?: string }
 }
 
 export interface KicadCanvasProps {
   kind: EcadCanvasKind
   /** 已解析好的 proto；同一份文档请保持引用稳定，引用变了就会整块重画 */
   data: schematicProto.I_KicadSch | boardProto.I_KicadPCB
+  crossProbe?: CrossProbeMediator | undefined
   filePath?: string
   /** 层次原理图当前页的 sheet_path（仅 schematic 有效） */
   sheetPath?: string
   /** 选中变化；空白点击会收到 null */
   onSelect?: (item: unknown) => void
-  /** 双击 sheet 符号进入子图 */
+  /** 各原理图页面命中的封装数。 */
+  onProbeSheets?: (counts: ReadonlyMap<string, number>) => void
+  /** 进入子图或定位到联动目标页。 */
   onSheetChange?: (sheetfile: string, sheetPath: string) => void
   /** viewer 就绪 / 卸载（传 null），供面板直接操作 viewer */
   onReady?: (viewer: unknown | null) => void
   /** PCB 重叠命中多个图元时的候选列表，坐标是视口坐标 */
   onMultiSelect?: (items: unknown[], position: { x: number; y: number }) => void
-  reviewFocus?: SchematicFocusRequest
-  pcbFocus?: PcbFocusRequest
-  onReviewFocusUnavailable?: () => void
 }
 
 export function KicadCanvas({
   kind,
   data,
   filePath,
+  crossProbe,
   sheetPath,
   onSelect,
+  onProbeSheets,
   onSheetChange,
   onReady,
   onMultiSelect,
-  reviewFocus,
-  pcbFocus,
-  onReviewFocusUnavailable,
 }: KicadCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const pcbMarkers = useRef<HTMLDivElement | null>(null)
   const [error, setError] = useState<string | null>(null)
   /**
    * 「重新装一次」的计数器。
@@ -103,12 +114,8 @@ export function KicadCanvas({
   const retainedViewerRef = useRef(false)
 
   // 回调总拿最新的一份：effect 不该因为父级重新渲染就重建渲染器
-  const handlers = useRef({ onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, pcbFocus, onReviewFocusUnavailable })
-  handlers.current = { onSelect, onSheetChange, onReady, onMultiSelect, reviewFocus, pcbFocus, onReviewFocusUnavailable }
-  const applyReviewFocus = useRef<(() => void) | undefined>(undefined)
-
-  useEffect(() => applyReviewFocus.current?.(), [reviewFocus])
-  useEffect(() => applyReviewFocus.current?.(), [pcbFocus])
+  const handlers = useRef({ onSelect, onProbeSheets, onSheetChange, onReady, onMultiSelect })
+  handlers.current = { onSelect, onProbeSheets, onSheetChange, onReady, onMultiSelect }
 
   /**
    * 监听盒子「有没有尺寸」的翻转，从无到有时把 epoch 加一，让下面的 effect
@@ -158,6 +165,8 @@ export function KicadCanvas({
 
     const cleanup: Array<() => void> = []
     let dispose: (() => void) | null = null
+    /** 选择模型回调要按 uuid 回查运行时节点，而它比结果对象先存在，所以留一个可变引用。 */
+    let liveRef: EcadViewer | undefined
 
     const run = async () => {
       try {
@@ -165,6 +174,36 @@ export function KicadCanvas({
         if (signal.aborted) {
           return
         }
+
+        /**
+         * 选择模型宿主。
+         *
+         * 渲染器在「有人接管选择」时改用 `SchematicSelectionViewer`：点击被选择模型吃掉，
+         * `kicanvas:select` 不再派发，选中结果只经 `onCommit` 交给宿主。注册它才能拿回
+         * 「点了哪个符号」；不注册则派发事件那条老路（0.2.x）继续生效。
+         *
+         * `items` 里是 `{kind, id, data}` 元数据，而属性面板要的是运行时节点
+         * （`reference_for()`、`pins` 都在节点上），所以按 `data.uuid` 在文档模型里回查。
+         */
+        const selectionOption: { selection?: SchematicRenderOptions['selection'] } = kind !== 'schematic'
+          ? {}
+          : {
+              selection: {
+                onCommit(operation) {
+                  const first = operation.items[0] as CommittedSelection | undefined
+                  if (first === undefined) {
+                    handlers.current.onSelect?.(null)
+                    return
+                  }
+                  // 和 PCB 的候选命中同理：这次点击确实命中图元，否则下面的
+                  // 「空白点击反推」会在 commit 之后立刻再发一次 null，面板刚有数据又被清掉。
+                  hitInGesture = true
+                  const uuid = first.kind === 'sch-symbol' ? first.data?.uuid : undefined
+                  const node = uuid === undefined ? undefined : liveRef?.document?.symbols?.get(uuid)
+                  handlers.current.onSelect?.(node ?? first)
+                },
+              },
+            }
 
         const result =
           kind === 'schematic'
@@ -176,6 +215,24 @@ export function KicadCanvas({
                 {
                   canvas,
                   interactive: true,
+                  ...selectionOption,
+                  ...(crossProbe ? {
+                    crossProbe,
+                    onCrossProbeSheets(counts: ReadonlyMap<string, number>) {
+                      handlers.current.onProbeSheets?.(counts)
+                    },
+                    onCrossProbeFocus(targetPath: string) {
+                      if (signal.aborted) {
+                        return
+                      }
+                      if (targetPath !== sheetPath) {
+                        handlers.current.onSheetChange?.('', targetPath)
+                        return
+                      }
+                      // Late layout fits must not undo the renderer's component focus.
+                      userMoved = true
+                    },
+                  } : {}),
                   ...(filePath === undefined ? {} : { filePath }),
                   ...(sheetPath === undefined ? {} : { sheetPath }),
                 },
@@ -184,6 +241,7 @@ export function KicadCanvas({
                 canvas,
                 container,
                 interactive: true,
+                ...(crossProbe ? { crossProbe } : {}),
                 ...(filePath === undefined ? {} : { filePath }),
               })
 
@@ -195,6 +253,7 @@ export function KicadCanvas({
 
         dispose = result.dispose
         const live = result.viewer as EcadViewer
+        liveRef = live
 
         // 图纸边框 / 标题栏：渲染器默认关闭（它只负责文件本身），
         // 这里按 KiCad 文档视图的观感打开，并重绘一次让图框层生效。
@@ -358,43 +417,6 @@ export function KicadCanvas({
 
         retainedViewerRef.current = 'selection' in result && result.selection !== undefined
         renderedRef.current = true
-        if (kind === 'schematic') {
-          let focusedRequest: string | undefined
-          applyReviewFocus.current = () => {
-            const target = handlers.current.reviewFocus
-            if (!target || target.sheetPath !== sheetPath || target.requestId === focusedRequest || signal.aborted) return
-            focusedRequest = target.requestId
-            try {
-              if (focusReviewTarget(live, target)) {
-                userMoved = true
-                return
-              }
-            } catch {
-              // Surface an unsupported or invalid target without losing the preview.
-            }
-            handlers.current.onReviewFocusUnavailable?.()
-          }
-          cleanup.push(() => { applyReviewFocus.current = undefined })
-          applyReviewFocus.current()
-        } else {
-          let focusedRequest: string | undefined
-          let clearMarkers: (() => void) | undefined
-          let highlight: ReturnType<typeof createPcbReviewHighlighter>
-          applyReviewFocus.current = () => {
-            const target = handlers.current.pcbFocus
-            if (signal.aborted || target?.requestId === focusedRequest) return
-            focusedRequest = target?.requestId
-            clearMarkers?.()
-            clearMarkers = undefined
-            if (!target || !pcbMarkers.current) { live.draw?.(); return }
-            highlight ??= createPcbReviewHighlighter(live, data as boardProto.I_KicadPCB)
-            clearMarkers = markPcbReview(live, target, pcbMarkers.current, highlight)
-            if (clearMarkers) userMoved = true
-            else handlers.current.onReviewFocusUnavailable?.()
-          }
-          cleanup.push(() => { clearMarkers?.(); applyReviewFocus.current = undefined })
-          applyReviewFocus.current()
-        }
         handlers.current.onReady?.(live)
       } catch (cause) {
         if (signal.aborted) {
@@ -415,13 +437,12 @@ export function KicadCanvas({
       dispose?.()
       handlers.current.onReady?.(null)
     }
-  }, [epoch, kind, data, filePath, sheetPath])
+  }, [epoch, kind, data, filePath, sheetPath, crossProbe])
 
   return (
     <div className="ecad-canvas-stage" ref={containerRef}>
       {/* canvas 始终在树上：出错时也不能卸载，否则重试时 ref 为 null，effect 直接返回 */}
       <canvas className="ecad-canvas-surface" ref={canvasRef} />
-      {kind === 'pcb' && <div ref={pcbMarkers} className="ecad-pcb-review-markers" aria-hidden="true" />}
       {error !== null && (
         <div className="ecad-canvas-error" role="alert">
           Canvas render failed: {error}

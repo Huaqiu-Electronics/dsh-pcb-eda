@@ -14,9 +14,10 @@ import { Readable } from 'node:stream'
 import { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE, downloadHuaqiuArtifact, listHuaqiuOrders, openHuaqiuExternally, openHuaqiuOrders } from './orders/host.ts'
 import { attachmentDisposition, isDownloadableUrl } from './orders/download.ts'
 import {
-  PROJECT_CONTEXT_LOCATE_ROUTE, PROJECT_CONTEXT_ROUTE, PROJECT_CONTEXT_SELECT_ROUTE,
-  closeContext as closeProjectContext, locateProjectContext, readProjectContext, selectProjectContext,
+  PROJECT_CONTEXT_BROWSE_ROUTE, PROJECT_CONTEXT_LOCATE_ROUTE, PROJECT_CONTEXT_ROUTE, PROJECT_CONTEXT_SELECT_ROUTE,
+  browseProjectContext, closeContext as closeProjectContext, locateProjectContext, readProjectContext, selectProjectContext,
 } from './context/host.ts'
+import { registerAgentContext } from './context/agent.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -281,6 +282,10 @@ export function apply(ctx) {
   // the existing discovery — in that order. Nothing here is cached in the
   // renderer, and a project that no longer resolves is reported, never replaced.
   registerProjectContext(ctx)
+  // The same answer, told to the model. Registered through the Host's prompt
+  // assembly so the agent starts each turn already knowing the project and the
+  // BOM revision instead of asking or re-discovering what the panel already knows.
+  registerAgentContext(ctx)
 }
 
 /**
@@ -355,4 +360,19 @@ function registerProjectContext(ctx) {
       } catch(error) { failure(res, error) }
     },
   }), 'engineering project locate'))
+  // The OS file-explorer entrypoint of the project picker. It opens a native
+  // file dialog on the Host machine, never a browser-rendered imitation, and
+  // binds the chosen .kicad_pro through the same resolver as a list pick.
+  ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
+    kind:'exact', path:PROJECT_CONTEXT_BROWSE_ROUTE, async handler(req,res) {
+      if (!trusted(req)) { res.writeHead(403); res.end(); return }
+      if (req.method !== 'POST') { res.writeHead(405, {allow:'POST'}); res.end(); return }
+      try {
+        const asked = await readBody(req)
+        json(res, 200, await browseProjectContext(ctx, {
+          sessionId:asked?.session, cwdHint:asked?.cwd,
+        }))
+      } catch(error) { failure(res, error) }
+    },
+  }), 'engineering project browse'))
 }

@@ -45,7 +45,6 @@ import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from
 import { OrderWatcher } from './order-watcher.js'
 import type { DocumentClientContext, WorkspaceFilesRemote } from './document/contract.js'
 import type { CompanionReader } from './document/model/types.js'
-import type { ProbeSheetFile } from './document/EcadBody.js'
 
 /** Real Cordis service names this browser plugin waits for. */
 export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'configForms'] as const
@@ -152,37 +151,6 @@ interface ClientContext {
 /** Holder for a dependency that arrives after this plugin installs its renderers. */
 interface WorkspaceHolder {
   files?: WorkspaceFilesRemote
-}
-
-/**
- * Build the child-sheet probe for the document renderers.
- *
- * Existence is answered by the Host, not by this plugin: a one-byte read through
- * the session's own workspace endpoint either succeeds or reports a structured
- * failure. Nothing here decides what the workspace contains — that is precisely
- * the authority the document preview must not duplicate.
- *
- * The remote is read from a holder, not off the context: the dependency is
- * acquired by nested injection (see `apply`), which resolves after the renderers
- * are registered, and resolving it per mount means a schematic opened later still
- * gets a working probe. While it is absent the factory answers `undefined`, which
- * the body already treats as "list the references, do not claim they exist".
- * @param workspace - holder filled by nested injection once `remote` is available.
- * @returns a per-session probe factory that stays usable across a late dependency.
- */
-function sheetProbeFactory(workspace: WorkspaceHolder): (sessionId: string) => ProbeSheetFile | undefined {
-  return sessionId => {
-    const files = workspace.files
-    if (files === undefined) return undefined
-    return async (path, signal) => {
-      try {
-        const result = await files.readBytes(sessionId, path, { range: { offset: 0, length: 1 } }, signal)
-        return result.ok
-      } catch {
-        return false
-      }
-    }
-  }
 }
 
 /**
@@ -327,7 +295,11 @@ export function apply(ctx: ClientContext): void {
   // provisioning owner, which joins a second install of a component instead of
   // starting another.
   const toolchain = new ToolchainController()
-  const face = { ...controller, toolchain }
+  // The client composition's host facts (shell + native embedding), published
+  // before this plugin mounts. `nativeEmbedding` gates the HQDFM setting row —
+  // the same fact the workbench reads to expose its DFM destination.
+  const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
+  const face = { ...controller, toolchain, nativeEmbedding: host?.capabilities.nativeEmbedding === true }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
 
   // Which document this is: the workspace, or the Hardware Environment surface
@@ -368,7 +340,6 @@ export function apply(ctx: ClientContext): void {
   //
   // The shell fact decides whether that handshake exists at all: probing the
   // preload global here would make this plugin a second detector of its host.
-  const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
   if (typeof window !== 'undefined' && host?.capabilities.desktopBridge === true) {
     effect(() => {
       const unregister = window.dshDesktop?.registerPlaceOrder?.(() => controller.placeOrder())
@@ -476,14 +447,16 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({ controller: toolchain }),
   }, ToolchainToastHost)), 'hardware-ui: toolchain notices')
 
-  // An order page belongs in the panel beside its board, not in the OS browser.
-  // `browser` is DSH's own tab kind; when this Host has no sidebar or no such
-  // kind, the opener reports failure and `openOrderPage` falls back, so a placed
-  // order is never lost to a missing tab.
+  // An order page belongs in DSH's built-in Browser tab beside its board, not
+  // in an iframe of our own or the OS browser. The PCB and PCBA order forms open
+  // there from the first step, so the vendor's Next step (smt.hqchip.com) stays
+  // in the same unified Browser experience. When this Host has no sidebar, the
+  // opener reports failure and `openOrderPage` falls back, so a placed order is
+  // never lost to a missing tab.
   setOrderPageOpener(url => {
     const tabs = ctx.sidebarRight
     if (tabs === undefined) return false
-    tabs.openTab(ORDER_TAB_KIND, { params: { url }, revealIfOpened: true })
+    tabs.openTab('browser', { params: { url } })
     return true
   })
 
@@ -543,18 +516,17 @@ export function apply(ctx: ClientContext): void {
     }, OpenInApplicationAction)), `hardware-ui: open in ${entry.application} action`)
   }
 
-  // Document renderers ride DSH's own document pipeline: they contribute four
-  // registry entries and four bodies, and nothing else. Installed through a
-  // nested injection so a Host without the document-preview service loses only
-  // the ECAD previews, not the product panel.
+  // Document renderers ride DSH's own document pipeline: they contribute
+  // registry entries and bodies, and nothing else. Installed through a nested
+  // injection so a Host without the document-preview service loses only the
+  // ECAD previews, not the product panel.
   //
-  // The same applies to the child-sheet probe's dependency: `remote` is acquired
-  // in its own nested injection rather than read off `ctx` (Cordis throws on an
-  // undeclared access) or declared plugin-wide (which would take the product
-  // panel down with it on a Host without a client remote).
+  // The companion reader's dependency is acquired in its own nested injection
+  // rather than read off `ctx` (Cordis throws on an undeclared access) or
+  // declared plugin-wide (which would take the product panel down with it on a
+  // Host without a client remote).
   const workspace: WorkspaceHolder = {}
   const documentOptions = {
-    probeSheet: sheetProbeFactory(workspace),
     readCompanion: companionReaderFactory(workspace),
   }
   if (ctx.inject !== undefined) {

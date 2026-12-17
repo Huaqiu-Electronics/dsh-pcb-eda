@@ -5,7 +5,7 @@
  * them as soon as it takes focus and filters them as you type, plus one button
  * whose label follows what a click would do: `Open` while the field holds
  * something to open, `Refresh` when it is just showing the current project. The
- * arrow between them opens the whole list in a Spotlight-style dialog.
+ * folder button inside the field and the one beside it open the OS file chooser.
  *
  * Picking is always a call into the Host: this component never decides which
  * project is current (§4, §7).
@@ -15,6 +15,18 @@ import { createPortal } from 'react-dom'
 import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
 import { t } from './i18n'
 import { useLocale } from './use-locale'
+
+/**
+ * The folder glyph of the OS file-explorer entrypoint, from the prototype.
+ * Decorative: the buttons and options already carry text and a title, so the
+ * glyph must not become part of their accessible name.
+ */
+function FolderIcon() {
+  return <svg className="ew-browse-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+    strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/>
+  </svg>
+}
 
 /** What a person types and reads: the name first, the path to disambiguate. */
 export function projectLabel(project: HardwareProjectInfo): string {
@@ -34,15 +46,16 @@ interface FieldProps {
   readonly busy: boolean
   readonly onPick: (path: string) => void
   readonly onRefresh: () => void
+  /** Open the OS file explorer on a `.kicad_pro`; absent where the Host cannot. */
+  readonly onBrowse?: () => void
 }
 
-export function ProjectField({ projects, current, busy, onPick, onRefresh }: FieldProps) {
+export function ProjectField({ projects, current, busy, onPick, onRefresh, onBrowse }: FieldProps) {
   useLocale()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [moved, setMoved] = useState(false)
   const [cursor, setCursor] = useState(0)
-  const [spotlight, setSpotlight] = useState(false)
   const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const field = useRef<HTMLSpanElement>(null)
@@ -72,6 +85,19 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
     setCursor(0)
     close()
     onPick(project.path)
+  }
+
+  /**
+   * The OS file-explorer entrypoint. It is deliberately not one of the filtered
+   * projects: a file on disk is outside the workspace list, so the list has to
+   * get out of the way before the native dialog opens.
+   */
+  const browse = () => {
+    if (onBrowse === undefined) return
+    setQuery('')
+    setCursor(0)
+    close()
+    onBrowse()
   }
 
   /**
@@ -241,8 +267,9 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
           }
         }}
       />
-      <button type="button" className="ew-project-more" aria-label={t('workbench.showAllProjects')}
-        aria-haspopup="dialog" disabled={busy} onClick={() => { close(); setSpotlight(true) }}>▾</button>
+      {onBrowse !== undefined && <button type="button" className="ew-project-browse-icon"
+        aria-label={t('workbench.browseKicadProject')} title={t('workbench.browseKicadProject')}
+        disabled={busy} onClick={browse}><FolderIcon/></button>}
       {listed && layer !== undefined && createPortal(<ul ref={menu} className="ew-project-menu" id={listId} role="listbox"
         aria-label={t('workbench.matchingProjects')}
         // Reaching for an option with the pointer points the highlight at it, so
@@ -264,76 +291,22 @@ export function ProjectField({ projects, current, busy, onPick, onRefresh }: Fie
           <strong>{project.name}</strong>
           <span>{project.path}</span>
         </li>)}
+        {/* An action, not a project: it must not join the list's `option` role,
+            or arrow-key navigation would count it as one of the matches. */}
+        {onBrowse !== undefined && <li className="ew-project-browse-option"
+          title={t('workbench.browseProjectFilesInExplorer')}
+          onPointerDown={event => { if (event.button === 0) keepFocus(event) }}
+          onMouseDown={event => { if (event.button === 0) keepFocus(event) }}
+          onClick={browse}>
+          <FolderIcon/>
+          <strong>{t('workbench.browseShort')}</strong>
+          <span>{t('workbench.browseProjectFilesInExplorer')}</span>
+        </li>}
       </ul>, layer)}
     </span>
     <button type="button" disabled={busy || (opening && highlighted === undefined)}
       onClick={() => { if (opening) pick(highlighted); else onRefresh() }}>
       {opening ? t('workbench.openProject') : t('orders.refresh')}
     </button>
-    {spotlight && <ProjectSpotlight projects={projects} current={current}
-      close={() => setSpotlight(false)} pick={path => { setSpotlight(false); setQuery(''); onPick(path) }}/>}
   </span>
-}
-
-function ProjectSpotlight({ projects, current, pick, close }: {
-  readonly projects: readonly HardwareProjectInfo[]
-  readonly current: string
-  readonly pick: (path: string) => void
-  readonly close: () => void
-}) {
-  useLocale()
-  const ref = useRef<HTMLDialogElement>(null)
-  const [query, setQuery] = useState('')
-  const [cursor, setCursor] = useState(0)
-  const id = useId()
-  const matches = projectMatches(projects, query)
-  const highlighted = matches[Math.min(cursor, matches.length - 1)]
-
-  useEffect(() => {
-    const dialog = ref.current!
-    if (typeof dialog.showModal === 'function') dialog.showModal()
-    else dialog.setAttribute('open', '')
-    dialog.querySelector<HTMLInputElement>('input')?.focus()
-    return () => { if (typeof dialog.close === 'function') dialog.close() }
-  }, [])
-
-  // Portalled: the workbench panel establishes containment, which would anchor
-  // the modal inside the panel box instead of the window it is meant to cover.
-  return createPortal(<dialog ref={ref} className="ew-spotlight" aria-labelledby={id} onCancel={event => {
-    event.preventDefault()
-    close()
-  }} onClick={event => {
-    // Everything the dialog draws is inside it; a click that lands on the dialog
-    // element itself came from the backdrop, which is how Spotlight dismisses.
-    if (event.target === event.currentTarget) close()
-  }}>
-    <h3 id={id} className="ew-spotlight-title">{t('workbench.allProjects')}</h3>
-    <input type="text" className="ew-spotlight-input" autoComplete="off" spellCheck={false}
-      aria-label={t('workbench.searchProjects')} placeholder={current} value={query}
-      onChange={event => { setQuery(event.target.value); setCursor(0) }}
-      onKeyDown={event => {
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          if (matches.length === 0) return
-          event.preventDefault()
-          const step = event.key === 'ArrowDown' ? 1 : -1
-          setCursor(index => (index + step + matches.length) % matches.length)
-          return
-        }
-        if (event.key === 'Enter') {
-          event.preventDefault()
-          if (highlighted !== undefined) pick(highlighted.path)
-        }
-      }}/>
-    <ul className="ew-spotlight-list" role="listbox" aria-label={t('workbench.allProjects')}>
-      {matches.map(project => <li key={project.path} role="option" aria-selected={project === highlighted}
-        title={project.path} onMouseEnter={() => setCursor(matches.indexOf(project))}
-        onClick={() => pick(project.path)}>
-        <strong>{project.name}</strong>
-        <span>{project.path}</span>
-      </li>)}
-    </ul>
-    {matches.length === 0 && <div className="ew-spotlight-empty" role="status">
-      {projects.length === 0 ? t('workbench.noKicadProjectIsAvailable') : t('workbench.noProjectMatches')}
-    </div>}
-  </dialog>, document.body)
 }

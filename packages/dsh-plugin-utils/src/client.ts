@@ -11,7 +11,7 @@
  * @module @huaqiu/dsh-plugin-utils/client
  */
 import {
-  HostContextError, SHELL_FACT, clientHostContext, isShell, provideHost,
+  HostContextError, NATIVE_EMBEDDING_FACT, SHELL_FACT, clientHostContext, isShell, provideHost,
   type ClientHostContext, type HostContextCarrier, type HostShell,
 } from './index.js'
 
@@ -33,13 +33,22 @@ export function readShell(ctx: HostContextCarrier): HostShell {
 }
 
 /**
+ * Read whether the composition's host can embed native windows.
+ * @param ctx - Cordis context that may carry `nativeEmbedding`.
+ * @returns true only when the fact was published as exactly `true`.
+ */
+export function readNativeEmbedding(ctx: HostContextCarrier): boolean {
+  return ctx.get(NATIVE_EMBEDDING_FACT) === true
+}
+
+/**
  * Build the client host context from the composition's fact.
  * @param ctx - Cordis context.
  * @returns the context.
  * @throws HostContextError when the shell cannot be determined.
  */
 export function clientHostOf(ctx: HostContextCarrier): ClientHostContext {
-  return clientHostContext(readShell(ctx))
+  return clientHostContext(readShell(ctx), readNativeEmbedding(ctx))
 }
 
 /**

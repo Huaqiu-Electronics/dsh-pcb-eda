@@ -17,12 +17,14 @@
 
 import type { ProjectBinding, ProjectSelection } from './binding'
 import { normalizePath, samePath } from './paths'
+import { invalidateAgentContext } from './agent-cache'
 import { ProjectContextStore, type StorageFacility, type StoreWrite } from './store'
 import {
   ProjectContextError, resolveProjectContext, validationScope,
   type DiscoveryLike, type ProjectContextDeps,
 } from './resolve'
 import type { ProjectContextView, WorkspaceProjectRecord } from './contract'
+import { pickFile, type PickFileResult } from '@huaqiu/hardware-artifacts/dialog'
 
 /** The read route: one Session's resolved context. */
 export const PROJECT_CONTEXT_ROUTE = '/api/v1/engineering-workbench/project-context'
@@ -32,6 +34,18 @@ export const PROJECT_CONTEXT_SELECT_ROUTE = `${PROJECT_CONTEXT_ROUTE}/select`
 
 /** Re-point the binding at a project the user locates on disk. */
 export const PROJECT_CONTEXT_LOCATE_ROUTE = `${PROJECT_CONTEXT_ROUTE}/locate`
+
+/** Open the OS file explorer on a `.kicad_pro` and bind what the operator picks. */
+export const PROJECT_CONTEXT_BROWSE_ROUTE = `${PROJECT_CONTEXT_ROUTE}/browse`
+
+/** The file-type filter of the project chooser; one row, as the OS dialog shows it. */
+export const PROJECT_FILE_FILTERS = [{ name: 'KiCad Project (*.kicad_pro)', patterns: ['*.kicad_pro'] }] as const
+
+/** The narrow chooser shape `browseProjectContext` needs, injectable for tests. */
+export type PickProjectFile = (
+  request: { readonly title: string; readonly filters: readonly { readonly name: string; readonly patterns: readonly string[] }[]; readonly initialDirectory?: string },
+  internals: { readonly signal?: AbortSignal },
+) => Promise<PickFileResult>
 
 /** The subset of a DSH Session this module reads: its own workspace root. */
 interface SessionLike {
@@ -212,7 +226,11 @@ export async function selectProjectContext(
   }
   const cwd = await sessionRoot(ctx, sessionId) ?? clean(options.cwdHint)
   if (cwd === '') throw new ProjectContextError('this Session has no workspace directory', 'no-workspace', 409)
-  return resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: projectPath })
+  const view = await resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: projectPath })
+  // The agent's prompt context names the project; a switch must reach it before the
+  // next turn, not after the memo's window expires.
+  invalidateAgentContext(ctx, sessionId)
+  return view
 }
 
 /**
@@ -258,7 +276,63 @@ export async function locateProjectContext(
     }
     projectPath = (scan.projects[0] as { path: string }).path
   }
-  return resolveProjectContext(deps, { sessionId, cwd, explicitProject: projectPath })
+  const view = await resolveProjectContext(deps, { sessionId, cwd, explicitProject: projectPath })
+  invalidateAgentContext(ctx, sessionId)
+  return view
+}
+
+/**
+ * Open the OS file explorer on a `.kicad_pro` and bind what the operator picks.
+ *
+ * This is the real counterpart of the prototype's "Browse .kicad_pro..." button.
+ * The Host's own `directoryPicker` is directory-only, so the product's native
+ * file dialog is used first; where that mechanism is unavailable the Host's
+ * directory chooser remains a native fallback. The picked file goes through the
+ * same resolver as an explicit list selection, so a project outside the
+ * workspace is confirmed, bound and remembered exactly like one inside it
+ * (§4.1, §5.3) — the panel never decides which project is current.
+ */
+export async function browseProjectContext(
+  ctx: HostContext,
+  options: { readonly sessionId: string; readonly cwdHint?: string | null },
+  pick: PickProjectFile = pickFile,
+): Promise<ProjectContextView> {
+  const sessionId = requireSession(options.sessionId)
+  const cwd = await sessionRoot(ctx, sessionId) ?? clean(options.cwdHint)
+  if (cwd === '') throw new ProjectContextError('this Session has no workspace directory', 'no-workspace', 409)
+
+  const abort = new AbortController()
+  const timer = setTimeout(() => { abort.abort() }, 10 * 60_000)
+  timer.unref?.()
+  let outcome: PickFileResult
+  try {
+    outcome = await pick({
+      title: 'Select KiCad Project (*.kicad_pro)',
+      filters: PROJECT_FILE_FILTERS,
+      initialDirectory: cwd,
+    }, { signal: abort.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+
+  if (outcome.kind === 'unsupported') {
+    // A Host without a file dialog still has a native OS explorer: its own
+    // directory chooser, which locateProjectContext already knows how to bind.
+    return locateProjectContext(ctx, options)
+  }
+  if (outcome.kind === 'cancelled') {
+    throw new ProjectContextError('the project location was not chosen', 'cancelled', 409)
+  }
+  const picked = clean(outcome.path)
+  if (picked === '') {
+    throw new ProjectContextError('the project location was not chosen', 'cancelled', 409)
+  }
+  if (!/\.kicad_pro$/iu.test(picked)) {
+    throw new ProjectContextError('the chosen file is not a KiCad project', 'invalid-project', 400)
+  }
+  const view = await resolveProjectContext(contextDeps(ctx), { sessionId, cwd, explicitProject: picked })
+  invalidateAgentContext(ctx, sessionId)
+  return view
 }
 
 function clean(value: string | null | undefined): string {

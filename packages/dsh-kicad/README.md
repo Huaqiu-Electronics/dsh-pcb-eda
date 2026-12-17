@@ -74,6 +74,10 @@ reasoning around them. Its `references/ipc-pcb-workflows.md` holds version matri
 the public CRUD table and failure handling; `scripts/` holds the runnable templates
 the tools execute.
 
+**`skills/hardware-workspace/`** defines the workspace root for EDA files,
+`docs/` for documentation and `mechanical/` for structural parts and 3D models.
+It uses local Git commits to record verified design milestones at stable paths.
+
 **`skills/hardware-design-brief/`** — how to turn a market need into verifiable
 requirement documents: staged questioning, the `docs/01-MRD.md` →
 `docs/02-hardware-PRD.md` → `docs/03-design-brief.md` chain, and the discipline of
@@ -228,6 +232,7 @@ packages/dsh-kicad/
       agents/openai.yaml
       references/ipc-pcb-workflows.md
       scripts/*.py
+    hardware-workspace/SKILL.md
     hardware-design-brief/
       SKILL.md
       agents/openai.yaml

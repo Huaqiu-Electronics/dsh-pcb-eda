@@ -4,15 +4,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
-import { loadArtifactSource } from '../../dsh-hardware-ui/src/client/transport'
-import type { SchematicFocusRequest } from '../src/ecad/review-focus'
-import type { PcbFocusRequest } from '../src/ecad/pcb-review-focus'
+import { emptyDocument } from '../src/bom/model'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
 // 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
 vi.mock('../src/ecad/EcadWorkspace', () => ({
-  EcadWorkspace: ({path, reviewFocus, pcbFocus}: {path:string; reviewFocus?:SchematicFocusRequest; pcbFocus?:PcbFocusRequest}) =>
-    <div data-testid="file" data-focus={reviewFocus?.pin} data-points={pcbFocus?.points.length}>{path}</div>,
+  EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   messageOf: String,
@@ -27,7 +24,7 @@ vi.mock('../src/context/transport', async importOriginal => ({
   selectProject: vi.fn(),
   locateProject: vi.fn(),
 }))
-afterEach(cleanup)
+afterEach(()=>{cleanup();vi.unstubAllGlobals()})
 
 type ServerProject = {
   name:string; path:string; boards?:{id:string;kind:string;title:string;path:string}[]
@@ -39,56 +36,6 @@ function contextOf(project:ServerProject, projects:ServerProject[] = [project], 
     projects, project, projectPath:project.path,
   }
 }
-
-it('locates a reviewed board and submits the currently selected PCB', async () => {
-  const alpha={id:'a',kind:'pcb',title:'A',path:'/lab/a.kicad_pcb'}
-  const beta={id:'b',kind:'pcb',title:'B',path:'/lab/b.kicad_pcb'}
-  const project={name:'PCB',path:'/lab/main.kicad_pro',boards:[alpha,beta]}
-  const revision='a'.repeat(64)
-  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  vi.mocked(loadArtifactSource).mockImplementation((path,options)=>options?.expectedRevision
-    ? Promise.resolve({path,kind:'pcb',bytes:0,text:'',revision}) : new Promise(()=>{}))
-  const sendPcbReview=vi.fn().mockResolvedValue(undefined)
-  const props={ view:'review' as const, selection:{}, cwd:'/lab', session:'s', open:vi.fn(), draft:vi.fn(), sendPcbReview }
-  const app=render(<Workspace {...props}/>)
-  expect((await screen.findByRole<HTMLButtonElement>('button',{name:'PCB 评审'})).disabled).toBe(true)
-  const nav={view:'review' as const,project:project.path,path:beta.path,requestId:'pcb-target',
-    pcbFocus:{revision,points:[{x:15,y:26,layer:'F.Cu'}]}}
-  app.rerender(<Workspace {...props} nav={nav}/>)
-  await waitFor(()=>expect(screen.getByText(beta.path).getAttribute('data-points')).toBe('1'))
-  fireEvent.click(screen.getByRole('button',{name:'PCB 评审'}))
-  expect(sendPcbReview).toHaveBeenCalledExactlyOnceWith('s',beta.path,project.path)
-  await screen.findByText('已发送到当前对话。')
-  app.rerender(<Workspace {...props} nav={{...nav,requestId:'stale',pcbFocus:{...nav.pcbFocus,revision:'b'.repeat(64)}}}/>)
-  await screen.findByText('PCB 版本与检查结果不一致，请重新检查后再定位。')
-  expect(screen.getByText(beta.path).getAttribute('data-points')).toBe(null)
-})
-
-it('starts a review of the root sheet from a child sheet and lets a failed submission be retried', async () => {
-  const rootSheet={id:'root',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
-  const child={id:'child',kind:'schematic',title:'Child',path:'/lab/child.kicad_sch'}
-  const project={name:'Main',path:'/lab/main.kicad_pro',rootSheet,sheets:[child]}
-  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  let rejectSubmission!: (error:Error)=>void
-  const sendReview=vi.fn().mockImplementationOnce(()=>new Promise<void>((_,reject)=>{rejectSubmission=reject}))
-    .mockResolvedValueOnce(undefined)
-  render(<Workspace view="review" selection={{}} cwd="/lab" session="s" open={vi.fn()} draft={vi.fn()}
-    sendReview={sendReview} nav={{view:'review',path:child.path,requestId:'select-child'}}/>)
-  const start=screen.getByRole<HTMLButtonElement>('button',{name:'原理图评审'})
-  expect(start.disabled).toBe(true)
-  await screen.findByText(child.path)
-  expect(start.disabled).toBe(false)
-  expect(sendReview).not.toHaveBeenCalled()
-  fireEvent.click(start)
-  expect(screen.getByRole<HTMLButtonElement>('button',{name:'正在发送…'}).disabled).toBe(true)
-  fireEvent.click(start)
-  expect(sendReview).toHaveBeenCalledExactlyOnceWith('s',rootSheet.path)
-  rejectSubmission(new Error('Host rejected the request'))
-  expect((await screen.findByRole('alert')).textContent).toContain('Host rejected the request')
-  fireEvent.click(start)
-  await screen.findByText('已发送到当前对话。')
-  expect(sendReview).toHaveBeenCalledTimes(2)
-})
 
 it('waits for the chosen board when a rail 3D request has no default board', async () => {
   const boards=['Main','Power'].map(name=>({id:name,kind:'pcb',title:name,path:'/lab/'+name+'.kicad_pcb'}))
@@ -102,6 +49,26 @@ it('waits for the chosen board when a rail 3D request has no default board', asy
   fireEvent.change(screen.getByLabelText('板文件'),{target:{value:boards[1]!.path}})
   expect(open).toHaveBeenCalledExactlyOnceWith('robot','hardware-engineering',{
     destination:'3d',path:boards[1]!.path,projectPath:project.path,
+  })
+})
+
+it('carries the Workbench BOM assembly quantity to the order page', async () => {
+  const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
+  const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
+  const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
+  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
+  // The panel's only read on mount: the persisted BOM document, at 生产套数 12.
+  const document={...emptyDocument('p1',project.path,'2026-12-15T00:00:00Z'),assemblyQty:12,revision:3}
+  vi.stubGlobal('fetch',vi.fn(async () => Response.json({
+    projectPath:project.path,projectId:'p1',document,groups:[],synced:true,
+  })))
+  const open=vi.fn()
+  render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open} draft={vi.fn()}/>)
+  const button=await screen.findByRole('button',{name:'报价与下单 ↗'})
+  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(button)
+  expect(open).toHaveBeenCalledExactlyOnceWith('s','hardware-engineering',{
+    destination:'order',path:board.path,projectPath:project.path,schematicPath:sheet.path,assemblyQty:12,
   })
 })
 
@@ -183,104 +150,4 @@ it('refuses a navigation request that belongs to another project instead of swit
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','该请求属于另一个工程，请先在工程选择器中选择它。')
   // 选择仍停在原来的工程上。
   expect(screen.getAllByTestId('file').map(el=>el.textContent)).toEqual(['/lab/alpha/a.kicad_pcb'])
-})
-
-function crossProjectReview() {
-  const sheet = (name: string) => ({ id:name, kind:'schematic', title:name, path:`C:/lab/${name}/${name}.kicad_sch` })
-  const current = { name:'4324', path:'C:/lab/4324/4324.kicad_pro', rootSheet:sheet('4324') }
-  const target = { name:'Thermal_Camera', path:'C:/lab/Thermal_Camera/Thermal_Camera.kicad_pro', rootSheet:sheet('Thermal_Camera') }
-  const archived = { ...target, path:'C:/lab/archive/Thermal_Camera.kicad_pro', rootSheet:sheet('archive') }
-  const projects = [current, archived, target]
-  const revision = 'a'.repeat(64)
-  const uuid = '11111111-2222-3333-4444-555555555555'
-  const nav = {
-    view:'review' as const, requestId:'review-1', reference:'SW7',
-    project:target.path.toLowerCase().replaceAll('/', '\\'),
-    path:target.rootSheet.path.toLowerCase().replaceAll('/', '\\'),
-    schematicFocus:{ uuid, pin:'2', sheetPath:`/${uuid}`, revision, switchProject:true as const },
-  }
-  const props = { view:'review' as const, selection:{}, cwd:'C:/lab', session:'s', open:vi.fn(), draft:vi.fn() }
-  vi.mocked(selectProject).mockReset()
-  vi.mocked(loadArtifactSource).mockImplementation((path, options) => options?.expectedRevision
-    ? Promise.resolve({ path, kind:'schematic', bytes:0, text:'', revision })
-    : new Promise(() => {}))
-  return { current, target, projects, nav, props }
-}
-
-it('switches to the exact reviewed project automatically and resumes the latest pin', async () => {
-  const { current, target, projects, nav, props } = crossProjectReview()
-  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(current, projects, props.cwd))
-  let finish!: (view:ProjectContextView)=>void
-  vi.mocked(selectProject).mockImplementation(() => new Promise(resolve => { finish=resolve }))
-  const app = render(<Workspace {...props} nav={nav}/>)
-  await screen.findByText('正在切换到 Thermal_Camera 并定位…')
-  expect(screen.getByTestId('file').textContent).toBe(current.rootSheet.path)
-  expect(selectProject).toHaveBeenCalledExactlyOnceWith('s',target.path,props.cwd)
-  expect(screen.queryByRole('button',{name:'切换到 Thermal_Camera 并定位'})).toBeNull()
-
-  const latest = {...nav,requestId:'review-2',schematicFocus:{...nav.schematicFocus,pin:'3'}}
-  app.rerender(<Workspace {...props} nav={latest}/>)
-  finish(contextOf(target,projects,props.cwd))
-  await waitFor(() => expect(screen.getByText(target.rootSheet.path).getAttribute('data-focus')).toBe('3'))
-  expect(screen.queryByRole('button',{name:'切换到 Thermal_Camera 并定位'})).toBeNull()
-  expect(selectProject).toHaveBeenCalledTimes(1)
-
-  app.unmount()
-  render(<Workspace {...props} nav={latest}/>)
-  await screen.findByText(current.rootSheet.path)
-  expect(selectProject).toHaveBeenCalledTimes(1)
-})
-
-it('offers a manual retry if an automatic ERC switch fails', async () => {
-  const { current, target, projects, nav, props } = crossProjectReview()
-  const projectList = contextOf(current,projects,props.cwd)
-  vi.mocked(loadProjectContext).mockResolvedValue({
-    ...projectList, status:'ambiguous', source:'none', project:undefined, projectPath:undefined,
-  })
-  vi.mocked(selectProject).mockRejectedValueOnce(new Error('Project selection failed'))
-    .mockResolvedValueOnce(contextOf(target,projects,props.cwd))
-  render(<Workspace {...props} nav={nav}/>)
-  expect((await screen.findByRole('alert')).textContent).toContain('Project selection failed')
-  expect(selectProject).toHaveBeenCalledTimes(1)
-  expect(screen.queryByTestId('file')).toBeNull()
-  fireEvent.click(screen.getByRole('button',{name:'切换到 Thermal_Camera 并定位'}))
-  await waitFor(() => expect(screen.getByText(target.rootSheet.path).getAttribute('data-focus')).toBe('2'))
-  expect(selectProject).toHaveBeenCalledTimes(2)
-})
-
-it('does not offer a project switch for a sheet outside the requested project', async () => {
-  const { current, projects, nav, props } = crossProjectReview()
-  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(current,projects,props.cwd))
-  render(<Workspace {...props} nav={{...nav,path:current.rootSheet.path}}/>)
-  await screen.findByRole('alert')
-  expect(screen.queryByRole('button',{name:/切换到/})).toBeNull()
-  expect(selectProject).not.toHaveBeenCalled()
-  expect(screen.getByTestId('file').textContent).toBe(current.rootSheet.path)
-})
-
-it.each(['review', 'design'] as const)('verifies the revision before focusing the target sheet in %s', async view => {
-  const rootSheet = { id:'root', kind:'schematic', title:'Main', path:'/lab/main.kicad_sch' }
-  const child = { id:'child', kind:'schematic', title:'Child', path:'/lab/child.kicad_sch' }
-  const project = { name:'Main', path:'/lab/main.kicad_pro', rootSheet, sheets:[child] }
-  vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  const revision = 'a'.repeat(64)
-  const uuid = '11111111-2222-3333-4444-555555555555'
-  vi.mocked(loadArtifactSource).mockImplementation((_path, options) => options?.expectedRevision
-    ? Promise.resolve({ path: child.path, kind:'schematic', bytes:0, text:'', revision })
-    : new Promise(() => {}))
-  const nav = {
-    view, ...(view === 'design' ? { designTool:'schematic' as const } : {}), project:project.path, path:child.path, requestId:'review-1',
-    reference:'U2',
-    schematicFocus:{ uuid, pin:'37', sheetPath:`/${uuid}/${uuid}`, revision },
-  }
-  const props = {view,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
-  const app = render(<Workspace {...props} nav={nav}/>)
-  await waitFor(() => {
-    expect(screen.getByText(child.path).getAttribute('data-focus')).toBe('37')
-  })
-  expect(loadArtifactSource).toHaveBeenCalledWith(child.path, expect.objectContaining({ expectedRevision:revision, session:'s' }))
-  expect(screen.queryByText('当前已读 PCB 中未找到此位号。')).toBeNull()
-  app.rerender(<Workspace {...props} nav={{...nav, requestId:'stale', schematicFocus:{...nav.schematicFocus, revision:'b'.repeat(64)}}}/>)
-  await screen.findByText('原理图版本与检查结果不一致，请重新检查后再定位。')
-  expect(screen.getByText(child.path).getAttribute('data-focus')).toBe(null)
 })

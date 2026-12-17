@@ -4,8 +4,8 @@
  * Why structural and not imported: the DSH client packages are not installed in
  * this repository (only `@deepseek-ai/cordis` is), and the sibling packages
  * declare the same seams by shape for the same reason (`dsh-eda-selection`,
- * `dsh-huaqiu-about`, `dsh-tool-pcb-viewer/src/client/panel.tsx`). Every field
- * below is read from the framework's published contract, not guessed:
+ * `dsh-huaqiu-about`). Every field below is read from the framework's
+ * published contract, not guessed:
  *
  * - `DocumentPreviewDefinition` / `DocumentLoadMode`
  *   `@deepseek-ai/dsh-client-ui-sidebar-documentpreview/src/client/document/registry.ts:6-33`

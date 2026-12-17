@@ -29,8 +29,10 @@
  * We use (2): a fixed full-viewport backdrop (semi-transparent black) +
  * centered card (host surface bg) + the iframe (transparent inner doc,
  * card surface as element bg so Blink's white canvas never reaches the
- * user). Click on the backdrop, the × button, Escape, or the auth embed's
- * own `close_dialog` postMessage closes the dialog.
+ * user). The dialog is NON-DISMISSIBLE from the UI: there is no close
+ * button, backdrop clicks do nothing and Escape is ignored. Only the
+ * programmatic `closeLoginDialog()` (login success, dispose, logout flow)
+ * closes it.
  */
 import { LOGIN_IFRAME_HEIGHT } from './common.js'
 import { buildLoginUrl, type AuthLocale, type AuthTheme } from '../lib.js'
@@ -41,7 +43,6 @@ import { getCurrentLocale, getCurrentSurfaceColor, subscribeUiEnv, syncUiEnv } f
 export const DIALOG_OVERLAY_ATTR = 'data-hq-auth-dialog'
 export const DIALOG_CARD_ATTR = 'data-hq-auth-dialog-card'
 export const DIALOG_IFRAME_ATTR = 'data-hq-auth-dialog-iframe'
-export const DIALOG_CLOSE_ATTR = 'data-hq-auth-dialog-close'
 
 /**
  * Iframe height. Tuned to the auth.eda.cn login form's actual painted height
@@ -60,9 +61,9 @@ let onCloseRequested: (() => void) | null = null
 /**
  * Open the login dialog. Idempotent: a second call while open is a no-op
  * (mirrors the client-side `if (iframe) return` guard). `onClose` fires
- * whenever the dialog closes for ANY reason (backdrop click, Escape, close
- * button, postMessage, programmatic close) — the auth client uses it to
- * unblock its own `isOpen` state.
+ * whenever the dialog closes (programmatic close only — the UI offers no
+ * dismissal path) — the auth client uses it to unblock its own `isOpen`
+ * state.
  */
 export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme } = {}, onClose?: () => void): void {
   if (container) return
@@ -117,29 +118,6 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
   }
   applyCardColors()
 
-  const closeButton = document.createElement('button')
-  closeButton.setAttribute(DIALOG_CLOSE_ATTR, '')
-  closeButton.type = 'button'
-  closeButton.setAttribute('aria-label', translate(locale, 'dialog.close'))
-  closeButton.title = translate(locale, 'dialog.close')
-  closeButton.textContent = '×'
-  closeButton.style.cssText = [
-    'position:absolute',
-    'top:6px',
-    'right:10px',
-    'width:28px',
-    'height:28px',
-    'border:0',
-    'background:transparent',
-    'color:var(--dsw-alias-label-secondary, #5b6472)',
-    'font-size:22px',
-    'line-height:1',
-    'cursor:pointer',
-    'border-radius:6px',
-    'padding:0',
-  ].join(';')
-  closeButton.addEventListener('click', closeLoginDialog)
-
   const iframe = document.createElement('iframe')
   iframe.setAttribute(DIALOG_IFRAME_ATTR, '')
   iframe.src = buildLoginUrl({ lang: options.lang, theme: options.theme })
@@ -159,16 +137,9 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
     'flex:0 0 auto',
   ].join(';')
 
-  card.appendChild(closeButton)
   card.appendChild(iframe)
   root.appendChild(card)
   document.body.appendChild(root)
-
-  // Backdrop click: close ONLY when the click lands on the backdrop itself,
-  // not on the card. The card stops propagation in its own click handler.
-  root.addEventListener('mousedown', backdropMouseDown)
-  card.addEventListener('mousedown', stopPropagation)
-  document.addEventListener('keydown', onKeyDown)
 
   // React to theme/locale flips so the card surface + iframe background
   // track the host (a mid-session switch while the dialog is open would
@@ -177,8 +148,7 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
     if (!container) return
     applyCardColors()
     iframe.style.background = getCurrentSurfaceColor()
-    closeButton.title = translate(getCurrentLocale(), 'dialog.close')
-    closeButton.setAttribute('aria-label', closeButton.title)
+    iframe.title = translate(getCurrentLocale(), 'card.title')
   })
 
   container = root
@@ -190,7 +160,6 @@ export function closeLoginDialog(): void {
   if (!container) return
   container.remove()
   container = null
-  document.removeEventListener('keydown', onKeyDown)
   unsubscribe?.()
   unsubscribe = null
   const cb = onCloseRequested
@@ -201,19 +170,4 @@ export function closeLoginDialog(): void {
 /** True while the dialog is mounted. */
 export function isLoginDialogOpen(): boolean {
   return container !== null
-}
-
-function backdropMouseDown(event: MouseEvent): void {
-  if (event.target === container) closeLoginDialog()
-}
-
-function stopPropagation(event: MouseEvent): void {
-  event.stopPropagation()
-}
-
-function onKeyDown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    closeLoginDialog()
-  }
 }

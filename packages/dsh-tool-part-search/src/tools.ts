@@ -6,7 +6,9 @@
  * the normalized domain model as its canonical JSON value. It never touches the
  * wire protocol, `@huaqiu/part-search` internals, or any DSH host service.
  *
- * Renderers project compact views for the model. Direct tool consumers retain the full value.
+ * The agent-facing contracts (names, descriptions, snake_case parameters) are
+ * preserved verbatim from the original HQ Edge plugin so existing agent
+ * behaviors keep working after the migration.
  *
  * Error model: `PartSearchError` subclasses thrown by the service propagate to
  * the DSH tool runtime, which surfaces the message to the model as a tool
@@ -17,7 +19,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import type { EdaModels, PartIdentifier, PartSearchPage, Part, SupplyOffer } from '@huaqiu/part-search'
+import type { PartIdentifier } from '@huaqiu/part-search'
 import type { PartSearchServiceLike } from './service.js'
 
 /**
@@ -32,50 +34,10 @@ type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
  *  fetch (~15s); give headroom so `exec.signal` aborts gracefully. */
 const TOOL_TIMEOUT_MS = 30_000
 
-const FULL = { type: 'boolean', description: 'Include all result fields.' } as const
-
-/** Only the presentation changes. Full results and BOM consumers use the same canonical JSON. */
-function render<T>(compact: (value: T) => unknown) {
-  return (args: unknown, value: unknown) => {
-    const view = (args as { full?: boolean })?.full ? value : compact(value as T)
-    return [{ type: 'text' as const, text: JSON.stringify(view) }]
-  }
-}
-
-function candidates(page: PartSearchPage) {
-  return {
-    ...page,
-    items: page.items.map(({ imageUrl, datasheetUrl, category, ...part }) => ({
-      ...part, category: category?.name,
-    })),
-  }
-}
-
-function modelLinks(models: EdaModels) {
-  return Object.fromEntries(Object.entries(models).map(([kind, model]) => [
-    kind, { url: model.url, format: model.format },
-  ]))
-}
-
-function details(part: Part) {
-  const { categories, attributes, tags, images, models, ...identity } = part
-  return {
-    ...identity,
-    categories: categories.map(category => category.name),
-    attributes: attributes.map(({ name, value, group }) => ({ name, value, group })),
-    tags: tags.map(tag => tag.label),
-    models: Object.keys(models),
-  }
-}
-
-/** Preserve every offer, quantity break, zero price and currency with a quoted price. */
-function offers(items: SupplyOffer[]) {
-  return items.map(({ distributorUrl, priceBreaks, ...offer }) => ({
-    ...offer,
-    priceBreaks: priceBreaks.map(({ prices, ...range }) => ({
-      ...range, prices: Object.fromEntries(Object.entries(prices).filter(([, price]) => price != null)),
-    })),
-  }))
+/** Deterministic model content for every canonical part-search value. The value
+ *  is already the normalized domain model from `@huaqiu/part-search`. */
+function renderJson(_args: unknown, value: unknown) {
+  return [{ type: 'text' as const, text: JSON.stringify(value) }]
 }
 
 /**
@@ -93,7 +55,7 @@ function asJson<T>(value: T): Json {
 const LANGUAGE_PARAM = {
   type: 'string',
   enum: ['en', 'zh'],
-  description: 'Default zh.',
+  description: 'Response language. Default "zh".',
 } as const
 
 /**
@@ -107,12 +69,34 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
   return [
     defineTool({
       name: 'search_hqsch_parts',
-      description: 'Search HQSCH parts by keyword or MPN. Reuse manufacturer.id and exact mpn for lookups. If missing, retry with require_eda_model=false.',
+      description:
+        'Search electronic components / ICs / PCB parts by keyword through HQSCH (Huaqiu EDA). ' +
+        'This is the PRIMARY ENTRY POINT for ALL tasks related to finding electronic components ' +
+        'or retrieving electronic part information. ALWAYS start with this tool whenever the user ' +
+        'asks about an electronic component, including but not limited to: part search and selection, ' +
+        'component identification, MPN lookup, datasheet search or retrieval, electrical specifications, ' +
+        'technical parameters, pinout information, package information, manufacturer information, ' +
+        'equivalent or alternative parts, and EDA model availability. ' +
+        'IMPORTANT: Even if the user ONLY asks to find or download a datasheet for a specific MPN, ' +
+        'you MUST search HQSCH using this tool FIRST. Do NOT bypass this tool by directly using ' +
+        'general-purpose web search or internet search tools to find datasheets. ' +
+        'Returns candidate parts with MPN, manufacturer, package, description, and EDA-model ' +
+        'availability flags. By default only parts with available EDA models (schematic symbol / PCB footprint) are ' +
+        'returned. If the required part or information is not found, retry with require_eda_model=false ' +
+        'before considering external search. ' +
+        'After identifying the target part, use get_hqsch_part to retrieve its canonical detailed ' +
+        'information, including attributes, technical specifications, documents and datasheet metadata. ' +
+        'For EDA model URLs, use get_hqsch_part_models. For procurement and availability information, ' +
+        'use get_hqsch_supply_chain. ' +
+        'Recommended workflow: search_hqsch_parts → get_hqsch_part → get_hqsch_part_models / get_hqsch_supply_chain.',
       parameters: {
         query: {
           type: 'string',
           required: true,
-          description: 'Fuzzy MPN or description, up to 200 characters.',
+          description:
+            'Search keyword: a partial MPN (e.g. "STM32F103"), a description ' +
+            '("32-bit microcontroller 72MHz"), or a combined value ("0402 10k resistor"). ' +
+            'Max 200 characters. Matching is fuzzy — related models may appear.',
         },
         page: {
           type: 'integer',
@@ -124,12 +108,16 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
         },
         require_eda_model: {
           type: 'boolean',
-          description: 'Require any EDA model. Default true.',
+          description:
+            'When true (default), only return parts that have any EDA model. ' +
+            'Set false to search across all parts (e.g. for research).',
         },
         requirements: {
           type: 'object',
           additionalProperties: false,
-          description: 'Required model or supplier data.',
+          description:
+            'Fine-grained model requirements. All optional booleans: ' +
+            '{ symbol, footprint, model3d, simulation, supplier }.',
           properties: {
             symbol: { type: 'boolean', description: 'Require a schematic symbol.' },
             footprint: { type: 'boolean', description: 'Require a PCB footprint.' },
@@ -139,9 +127,8 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
           },
         },
         language: LANGUAGE_PARAM,
-        full: FULL,
       },
-      output: { schema: { type: 'json' }, render: render(candidates) },
+      output: { schema: { type: 'json' }, render: renderJson },
       timeoutMs: TOOL_TIMEOUT_MS,
       async execute(args) {
         const page = await service.searchParts({
@@ -158,22 +145,26 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
 
     defineTool({
       name: 'get_hqsch_part',
-      description: 'Inspect one HQSCH part, including specs, lifecycle and documents. Use get_hqsch_part_models for model URLs.',
+      description:
+        'Get the canonical detailed part from HQSCH (Huaqiu EDA) by manufacturer id + MPN. ' +
+        'Returns attributes, categories, documents (datasheets), images, EDA-model metadata ' +
+        '(symbol/footprint/3D/simulation URLs), and tags. Use this after ' +
+        'search_hqsch_parts to inspect a specific candidate. The part MUST be identified by ' +
+        'both manufacturerId and mpn — partial identifiers are not accepted.',
       parameters: {
         manufacturer_id: {
           type: 'string',
           required: true,
-          description: 'HQSCH manufacturer.id.',
+          description: 'Huaqiu manufacturer id (e.g. "7189" for STMicroelectronics).',
         },
         mpn: {
           type: 'string',
           required: true,
-          description: 'Exact MPN.',
+          description: 'Manufacturer part number (e.g. "STM32F410T8Y6TR").',
         },
         language: LANGUAGE_PARAM,
-        full: FULL,
       },
-      output: { schema: { type: 'json' }, render: render(details) },
+      output: { schema: { type: 'json' }, render: renderJson },
       timeoutMs: TOOL_TIMEOUT_MS,
       async execute(args) {
         const identifier = toPartIdentifier(args)
@@ -183,22 +174,25 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
 
     defineTool({
       name: 'get_hqsch_part_models',
-      description: 'Get symbol, footprint, 3D and simulation URLs and formats without downloading files.',
+      description:
+        'Get EDA model metadata (schematic symbol / PCB footprint / 3D / simulation) for a ' +
+        'HQSCH (Huaqiu EDA) part by manufacturer id + MPN. Returns URLs and format hints — ' +
+        'does NOT download the model files. Use this when you need to know which models exist ' +
+        'and where to fetch them, without retrieving the full part detail.',
       parameters: {
         manufacturer_id: {
           type: 'string',
           required: true,
-          description: 'HQSCH manufacturer.id.',
+          description: 'Huaqiu manufacturer id (e.g. "7189" for STMicroelectronics).',
         },
         mpn: {
           type: 'string',
           required: true,
-          description: 'Exact MPN.',
+          description: 'Manufacturer part number (e.g. "STM32F410T8Y6TR").',
         },
         language: LANGUAGE_PARAM,
-        full: FULL,
       },
-      output: { schema: { type: 'json' }, render: render(modelLinks) },
+      output: { schema: { type: 'json' }, render: renderJson },
       timeoutMs: TOOL_TIMEOUT_MS,
       async execute(args) {
         const identifier = toPartIdentifier(args)
@@ -208,12 +202,17 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
 
     defineTool({
       name: 'get_hqsch_supply_chain',
-      description: 'Batch lookup of vendor stock, MOQ, lead times and price tiers by part.',
+      description:
+        'Get supply-chain offers (vendor, stock, MOQ, lead time, price breaks, distributor ' +
+        'URL) for one or more HQSCH (Huaqiu EDA) parts by manufacturer id + MPN. Batched ' +
+        'lookup is supported — pass an array of parts. Use this AFTER identifying a specific ' +
+        'part via search_hqsch_parts / get_hqsch_part, when procurement or availability ' +
+        'information is needed.',
       parameters: {
         parts: {
           type: 'array',
           required: true,
-          description: 'Exact part identities.',
+          description: 'Array of parts to look up supply-chain offers for.',
           items: {
             type: 'object',
             additionalProperties: false,
@@ -223,9 +222,8 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
             },
           },
         },
-        full: FULL,
       },
-      output: { schema: { type: 'json' }, render: render(offers) },
+      output: { schema: { type: 'json' }, render: renderJson },
       timeoutMs: TOOL_TIMEOUT_MS,
       async execute(args) {
         const parts: PartIdentifier[] = args.parts.map((part) => ({

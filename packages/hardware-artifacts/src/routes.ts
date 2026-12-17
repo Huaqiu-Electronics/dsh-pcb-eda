@@ -1,6 +1,7 @@
 /** Read-only HTTP surface for the Hardware Engineering client. */
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
 import type { ArtifactKind, HardwareArtifactService, NativeApplication } from './service.js'
 import type { ToolchainId, ToolchainManager } from './toolchain/index.js'
 
@@ -65,6 +66,37 @@ function sessionOf(url: URL, body?: unknown): string | undefined {
     ? undefined
     : asString((body as Record<string, unknown>).session)
   return fromBody ?? asString(url.searchParams.get('session') ?? undefined)
+}
+
+/**
+ * Resolve the Host path a client named, before a route uses it as a file.
+ *
+ * The workbench discovers models through `workspaceFiles.list(session, ...)`,
+ * which returns paths relative to the session's workspace. The Host process's
+ * own cwd is unrelated to that workspace, so a relative path resolved there
+ * fails with `missing-artifact` even though the file is present. Absolute paths
+ * are passed through untouched — the service still canonicalizes and verifies
+ * them, and there is deliberately no workspace fence here (see `authorize`).
+ * @param artifactPath - an absolute path or one relative to the session workspace.
+ * @param sessionId - the DSH session naming that workspace, when the client sent one.
+ * @param resolveWorkspace - the Host's session → workspace resolver.
+ * @returns an absolute path for the service to verify and launch.
+ */
+async function hostPathOf(
+  artifactPath: string,
+  sessionId: string | undefined,
+  resolveWorkspace: WorkspaceResolver | undefined,
+): Promise<string> {
+  if (isAbsolute(artifactPath)) return artifactPath
+  let workspace: string | undefined
+  if (sessionId !== undefined && resolveWorkspace !== undefined) {
+    try {
+      workspace = await resolveWorkspace(sessionId)
+    } catch {
+      workspace = undefined
+    }
+  }
+  return resolve(workspace ?? process.cwd(), artifactPath)
 }
 
 /** Narrow one request field to a toolchain id. */
@@ -303,6 +335,40 @@ export function createHardwareHandler(
           }
           return
         }
+        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/dfm/export`) {
+          // One fresh Gerber dataset for the embedded DFM application: the board
+          // is plotted into a directory nothing else reuses, and the caller passes
+          // that directory to HQDFM before releasing it again.
+          const body = await readJson(req) as Record<string, unknown>
+          const artifactPath = asString(body.path)
+          if (artifactPath === undefined) {
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'path is required' } })
+            return
+          }
+          const sessionId = sessionOf(url, body)
+          try {
+            const boardPath = await hostPathOf(artifactPath, sessionId, options.resolveWorkspace)
+            const dataset = await service.exportGerberDataset({
+              boardPath,
+              ...(sessionId === undefined ? {} : { sessionId }),
+            })
+            sendJson(res, 200, { ok: true, dataset })
+          } catch (error) {
+            const { status, body: failureBody } = failure(error)
+            sendJson(res, status, failureBody)
+          }
+          return
+        }
+        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/dfm/release`) {
+          const body = await readJson(req) as Record<string, unknown>
+          const datasetId = asString(body.datasetId)
+          if (datasetId === undefined) {
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'datasetId is required' } })
+            return
+          }
+          sendJson(res, 200, { ok: true, released: service.releaseGerberDataset(datasetId) })
+          return
+        }
         if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/order/pcb`) {
           // No confirmation flag: the user's click on the order card is the
           // request, and the panel shows the package before it appears. The
@@ -447,10 +513,13 @@ export function createHardwareHandler(
           try {
             // Which formats each application accepts is decided by the service,
             // from the same configuration everything else reads: this route is a
-            // transport, never a second policy.
+            // transport, never a second policy. A workbench model path is relative
+            // to the session's workspace, not the Host process, so resolve it with
+            // the same session authority the other routes use before launching.
+            const sessionId = sessionOf(url, body)
             const opened = await service.open({
               application: application as NativeApplication,
-              artifactPath,
+              artifactPath: await hostPathOf(artifactPath, sessionId, options.resolveWorkspace),
               kind: kind as ArtifactKind,
               ...(asString(body.projectPath) === undefined ? {} : { projectPath: asString(body.projectPath) as string }),
             })

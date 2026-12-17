@@ -1,4 +1,4 @@
-import { demandFor, descriptionOf, modelOf, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
+import { demandFor, descriptionOf, huaqiuPnOf, modelOf, originalMpn, referencesLabel, rowKey, type BomLine } from './bom-rows'
 import { BOM_HEADERS, csvStatus, rowState, searchedMatch } from './bom-contract'
 import { t } from './i18n'
 import { basket, identity, type MatchTable } from './procurement'
@@ -29,7 +29,7 @@ export function bomCsv(rows:readonly BomLine[],matches:MatchTable,quantity:numbe
     const status=csvStatus(state)
     const searchNotes=[match?.error,row.dnp?t('bom.notAssembled'):''].filter(Boolean).join(' · ')
     table.push([referencesLabel(row),modelOf(row),row.footprint,originalMpn(row),row.quantity,quantity,demandFor(row,quantity),status,
-      part?.mpn,part?.manufacturer,part?.huaqiuPn,price?.offer.vendor,price?.offer.sku,price?.offer.stock,
+      part?.mpn,part?.manufacturer,huaqiuPnOf(row)||part?.huaqiuPn,price?.offer.vendor,price?.offer.sku,price?.offer.stock,
       price && (price.offer.moq||1),price?.unit,first?price?.count:'',first && price?Number(price.cost.toFixed(6)):'',
       !part?match?.candidates.map(c=>c.mpn).join(' / '):'',queriedAt,searchNotes,descriptionOf(row),part?.description])
   }

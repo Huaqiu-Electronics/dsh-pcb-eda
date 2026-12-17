@@ -174,6 +174,11 @@ export interface HardwareInstallationConfig {
    * reason about than it was worth.
    */
   readonly toolchainSetup?: 'deferred' | 'complete'
+  /**
+   * HQDFM executable embedded by the DFM workbench destination. Persisted only:
+   * no validation, no version probe, not part of the toolchain state machine.
+   */
+  readonly hqdfmExecutable?: string
 }
 
 /** Parameters carried by one `sidebar.right.openTab` navigation. */
@@ -202,6 +207,16 @@ export interface ViewerNavigationParams {
    * board's PCBA with the old project's BOM and positions.
    */
   readonly schematicPath?: string
+  /**
+   * The batch the Workbench BOM states for this board (its `assemblyQty`).
+   *
+   * `Quote and order ↗` carries it so the Order page opens at the count the
+   * Workbench's 生产套数 already shows instead of the page's own default — and
+   * so placing PCBA there snapshots the same batch the Workbench displays
+   * rather than silently rewriting the BOM's quantity. Absent when the page was
+   * reached from somewhere other than the Workbench.
+   */
+  readonly assemblyQty?: number
   /** Monotonic navigation counter: increments even when params are unchanged. */
   readonly navigationRevision: number
 }

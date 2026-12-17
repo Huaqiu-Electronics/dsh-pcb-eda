@@ -24,7 +24,7 @@ export {
   type ToolDiscovery,
 } from './discovery.js'
 export {
-  ToolchainInstaller, expectedLayout,
+  ToolchainInstaller,
   type InstallErrorCode, type InstallJobSnapshot, type InstallOutcome, type InstallPhase,
 } from './install.js'
 export {
