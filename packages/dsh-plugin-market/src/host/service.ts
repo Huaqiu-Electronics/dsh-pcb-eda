@@ -146,6 +146,59 @@ export interface ServiceOptions {
 
 const CATALOG_WARNING_KINDS = new Set(['network', 'timeout', 'server', 'contract', 'rejected', 'rate-limited'])
 
+/** A version in one of these states already has an application on the server. */
+const ACTIVE_SUBMISSION_STATUSES: ReadonlySet<MarketSubmission['status']> = new Set([
+  'submitted',
+  'under_review',
+  'approved',
+])
+
+/** The API's refusal when the same version is already pending or published. */
+const DUPLICATE_SUBMISSION_MESSAGE = /正在审核|重复提交/
+
+/**
+ * A detail view for an installed plugin the public catalog does not list yet.
+ *
+ * A version under review (or one whose application is still pending) is not a
+ * published catalog entry, so `GET /plugins/{name}` answers 插件不存在. The
+ * Installed list still has to open: its local metadata plus the last known
+ * application carry the whole detail view.
+ */
+function localDetailView(plugin: InstalledPlugin, record: PendingRecord | null): PluginDetailView {
+  const version = plugin.version
+  const submission = record?.submission ?? null
+  const dsh = record === null ? undefined : declaredDshRange(record.manifest)
+  const compatibility = dsh === undefined ? {} : { dsh }
+  return {
+    name: plugin.name,
+    displayName: plugin.displayName,
+    description: record?.description ?? '',
+    category: record?.category ?? 'other',
+    iconUrl: null,
+    publisher: { id: '', name: '' },
+    ...(version === null ? {} : { latestVersion: version }),
+    compatibility,
+    updatedAt: submission?.updatedAt ?? null,
+    repositoryUrl: null,
+    createdAt: submission?.submittedAt ?? null,
+    versions: version === null
+      ? []
+      : [{
+        version,
+        description: null,
+        compatibility,
+        publishedAt: submission?.publishedAt ?? null,
+      }],
+    installedVersion: version,
+    installState: installStateOf(version, {
+      ...(version === null ? {} : { latestVersion: version }),
+      compatible: true,
+    }),
+    eligibility: plugin.eligibility,
+    submission,
+  }
+}
+
 /** Word-for-word why a catalog entry cannot be installed on this Host. */
 function incompatibilityOf(entry: MarketPluginSummary, options: ServiceOptions): string | null {
   const dsh = entry.compatibility?.dsh
@@ -194,6 +247,38 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
   async function submissionFor(name: string): Promise<MarketSubmission | null> {
     const record = await pending.latest(name)
     return record?.submission ?? null
+  }
+
+  /** Refresh the local snapshot of the last known application, if any. */
+  async function refreshLatest(previous: PendingRecord | null): Promise<MarketSubmission | null> {
+    const knownId = previous?.submissionId
+    if (previous === null || knownId === undefined) return null
+    const latest = await client.getSubmission(knownId).catch((error: unknown) => {
+      // An application the server no longer knows is treated as absent;
+      // any other failure (network, server) is the caller's to see.
+      if (error instanceof MarketError && error.kind === 'not-found') return null
+      throw error
+    })
+    if (latest !== null) await pending.save({ ...previous, submission: latest, lastError: undefined })
+    return latest
+  }
+
+  /**
+   * The server's own record of an active application for this version.
+   *
+   * Used only when a submission was refused as a duplicate: the local store
+   * may have been cleared or the application made from another machine, and
+   * the server list recovers the authoritative id.
+   */
+  async function findActiveSubmission(name: string, version: Version): Promise<MarketSubmission | null> {
+    try {
+      const page = await client.listSubmissions({ page: 1, pageSize: 50, keyword: name })
+      return page.items.find(
+        (item) => item.pluginName === name && item.version === version && ACTIVE_SUBMISSION_STATUSES.has(item.status),
+      ) ?? null
+    } catch {
+      return null
+    }
   }
 
   /**
@@ -292,13 +377,25 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       return { ...page, items }
     },
 
-    installed() {
-      return lifecycle.list()
+    async installed() {
+      const items = await lifecycle.list()
+      return Promise.all(items.map(async (plugin) => ({
+        ...plugin,
+        submission: (await pending.latest(plugin.name))?.submission ?? null,
+      })))
     },
 
     async detail(name) {
-      const detail: MarketPluginDetail = await client.getPlugin(name)
       const local = await lifecycle.find(name)
+      let detail: MarketPluginDetail
+      try {
+        detail = await client.getPlugin(name)
+      } catch (error) {
+        if (local !== null && error instanceof MarketError && error.kind === 'not-found') {
+          return localDetailView(local, await pending.latest(name))
+        }
+        throw error
+      }
       const latest = detail.latestVersion ?? detail.versions[0]?.version
       const compatible = isCompatible(detail, options)
       const incompatibility = incompatibilityOf(detail, options)
@@ -381,25 +478,16 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       const token = await options.auth.token()
       if (token === null) throw new MarketError('unauthorized', 'sign in to Huaqiu before sharing a plugin')
 
-      const prepared: PreparedShare = await packages.prepare(input.name, plugin.version)
-
-      // Refresh the last known application when there is one. A rejected
-      // application of this same version can only be re-opened through
-      // `POST /submissions/{id}/resubmit` with a freshly uploaded archive, and
-      // whether it is rejected is only knowable from its current server state.
+      // Refresh the last known application before packaging or uploading: an
+      // active one for this same version means there is nothing to submit, and
+      // a rejected one is re-opened rather than duplicated.
       const previous = await pending.latest(input.name)
-      const knownId = previous?.submissionId ?? null
-      const latest = knownId === null
-        ? null
-        : await client.getSubmission(knownId).catch((error: unknown) => {
-          // An application the server no longer knows is treated as absent;
-          // any other failure (network, server) is the caller's to see.
-          if (error instanceof MarketError && error.kind === 'not-found') return null
-          throw error
-        })
-      if (previous !== null && latest !== null) {
-        await pending.save({ ...previous, submission: latest, lastError: undefined })
+      const latest = await refreshLatest(previous)
+      if (latest !== null && latest.version === plugin.version && ACTIVE_SUBMISSION_STATUSES.has(latest.status)) {
+        return { submission: latest, uploaded: false }
       }
+
+      const prepared: PreparedShare = await packages.prepare(input.name, plugin.version)
       const resubmitOf = latest !== null && latest.status === 'rejected' && latest.version === prepared.version
         ? latest
         : null
@@ -479,12 +567,33 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         // application id, new upload. `releaseNotes` is sent explicitly because
         // omitting it clears the version's notes under the API's current
         // behaviour.
-        const submission = resubmitOf === null
-          ? await client.createSubmission(body)
-          : await client.resubmitSubmission(resubmitOf.id, {
+        let submission: MarketSubmission
+        if (resubmitOf !== null) {
+          submission = await client.resubmitSubmission(resubmitOf.id, {
             uploadId: record.uploadId,
             releaseNotes: input.releaseNotes ?? '',
           })
+        } else {
+          try {
+            submission = await client.createSubmission(body)
+          } catch (error) {
+            // The server may already hold an active application this machine
+            // has no record of (another machine, or a cleared store). Recover
+            // it rather than reporting "do not submit again" as a failure.
+            if (
+              error instanceof MarketError
+              && error.kind === 'rejected'
+              && DUPLICATE_SUBMISSION_MESSAGE.test(error.message)
+            ) {
+              const existing = await findActiveSubmission(input.name, plugin.version)
+              if (existing !== null) {
+                await pending.save({ ...record, submissionId: existing.id, submission: existing, lastError: undefined })
+                return { submission: existing, uploaded }
+              }
+            }
+            throw error
+          }
+        }
         await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
         return { submission, uploaded }
       } catch (error) {
@@ -524,18 +633,34 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
           await pending.save({ ...record, submission: current, lastError: undefined })
           return { submission: current, uploaded: false }
         }
-        const submission = await client.createSubmission({
-          uploadId: record.uploadId,
-          name: record.name,
-          version: record.version,
-          displayName: record.displayName,
-          description: record.description,
-          category: record.category,
-          ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
-          manifest: record.manifest,
-          compatibility: compatibilityOfSubmission(record.manifest),
-          source: { kind: 'local' },
-        })
+        let submission: MarketSubmission
+        try {
+          submission = await client.createSubmission({
+            uploadId: record.uploadId,
+            name: record.name,
+            version: record.version,
+            displayName: record.displayName,
+            description: record.description,
+            category: record.category,
+            ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
+            manifest: record.manifest,
+            compatibility: compatibilityOfSubmission(record.manifest),
+            source: { kind: 'local' },
+          })
+        } catch (error) {
+          if (
+            error instanceof MarketError
+            && error.kind === 'rejected'
+            && DUPLICATE_SUBMISSION_MESSAGE.test(error.message)
+          ) {
+            const existing = await findActiveSubmission(record.name, record.version)
+            if (existing !== null) {
+              await pending.save({ ...record, submissionId: existing.id, submission: existing, lastError: undefined })
+              return { submission: existing, uploaded: false }
+            }
+          }
+          throw error
+        }
         await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
         return { submission, uploaded: false }
       } catch (error) {

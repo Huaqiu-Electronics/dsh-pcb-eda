@@ -129,6 +129,16 @@ never the installation directory wholesale.
 7. **If the submission fails after the upload**, the upload id, artifact URL,
    digest and metadata are kept in `<DSH_HOME>/plugin-market/pending-submissions.json`
    so a retry does not upload a second copy. No credential is ever written there.
+8. **A version already under review is not submitted again.** A share whose
+   last known application is `submitted`, `under_review` or `approved` returns
+   that application without uploading. If the server still refuses as a duplicate
+   (local state lost, or another machine submitted), the client looks the user's
+   application up through `GET /submissions` and recovers it.
+9. **Unpublished plugins still open in the Installed list.** A version under
+   review is not a public catalog entry, so `GET /plugins/{name}` answers
+   `插件不存在`; the Host falls back to local metadata plus the last known
+   application for the detail view, and the Installed row shows the review
+   status.
 
 ## Credentials
 
@@ -161,13 +171,14 @@ schedule, so a genuinely dead credential heals there.
 
 ## Tests
 
-`pnpm test` in this package runs 115 cases: SemVer parity with the marketplace,
+`pnpm test` in this package runs 120 cases: SemVer parity with the marketplace,
 eligibility classification, packaging policy and determinism, symlink escape,
 URL/redirect refusals, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
 idempotence, uninstall cleanup and its failure path, submission retry without
-re-upload, the `/api/plugin` wire contract (envelopes, paging, upload, resubmit),
-and the route table's status mapping.
+re-upload, active/submitted application reuse, the `/api/plugin` wire contract
+(envelopes, paging, upload, resubmit, submission list), the local detail
+fallback, and the route table's status mapping.
 
 ## Installed list
 

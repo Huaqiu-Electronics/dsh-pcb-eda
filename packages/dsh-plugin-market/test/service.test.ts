@@ -10,7 +10,7 @@ import { MarketError, type CreateSubmissionInput, type MarketplaceClient } from 
 import type { PackageService, PreparedShare } from '../src/host/package-service'
 import { createPendingStore } from '../src/host/pending'
 import { createPluginMarketService, ServiceError } from '../src/host/service'
-import type { InstalledPlugin, MarketPluginList, MarketSubmission, MarketUpload } from '../src/shared/contracts'
+import type { InstalledPlugin, MarketPluginList, MarketSubmission, MarketSubmissionList, MarketUpload } from '../src/shared/contracts'
 
 let root: string
 let pendingFile: string
@@ -89,6 +89,7 @@ function harness(options: {
   readonly plugin?: InstalledPlugin
   readonly token?: string | null
   readonly submit?: (input: CreateSubmissionInput) => Promise<MarketSubmission>
+  readonly listSubmissions?: () => Promise<MarketSubmissionList>
   readonly resubmit?: (id: string, uploadId: string, releaseNotes: string | undefined) => Promise<MarketSubmission>
   readonly getSubmission?: (id: string) => Promise<MarketSubmission>
   readonly upload?: () => Promise<MarketUpload>
@@ -143,6 +144,7 @@ function harness(options: {
     },
     createSubmission: options.submit ?? (async () => submission()),
     getSubmission: options.getSubmission ?? (async () => submission()),
+    listSubmissions: options.listSubmissions ?? (async () => ({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 0 })),
     resubmitSubmission: async (id: string, input: { uploadId: string; releaseNotes?: string }) =>
       options.resubmit === undefined
         ? submission({ id, uploadId: input.uploadId })
@@ -325,6 +327,69 @@ describe('shareSubmit', () => {
 
     await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'contract' })
     expect(submitted).toBe(false)
+  })
+
+  it('returns an existing application for a version already under review', async () => {
+    let created = 0
+    const { service, uploads } = harness({
+      token: 'sekret',
+      getSubmission: async () => submission({ status: 'under_review' }),
+      submit: async () => {
+        created += 1
+        return submission()
+      },
+    })
+    await service.shareSubmit({ name: '@fixture/plugin' })
+    const second = await service.shareSubmit({ name: '@fixture/plugin' })
+
+    expect(second).toMatchObject({
+      uploaded: false,
+      submission: { id: 's1', status: 'under_review' },
+    })
+    expect(created).toBe(1)
+    expect(uploads).toHaveLength(1)
+  })
+
+  it('recovers the server application when a duplicate submission is refused', async () => {
+    const active = submission({ id: 's9', status: 'under_review' })
+    const { service, uploads } = harness({
+      token: 'sekret',
+      submit: async () => {
+        throw new MarketError('rejected', 'the marketplace refused the request: 该版本正在审核，请勿重复提交')
+      },
+      listSubmissions: async () => ({ items: [active], page: 1, pageSize: 50, total: 1, totalPages: 1 }),
+    })
+
+    const result = await service.shareSubmit({ name: '@fixture/plugin' })
+    expect(result).toMatchObject({ uploaded: true, submission: { id: 's9', status: 'under_review' } })
+    expect(uploads).toHaveLength(1)
+  })
+})
+
+describe('local detail and installed rows', () => {
+  it('opens detail for an installed plugin the public catalog does not list yet', async () => {
+    const { service } = harness({ token: 'sekret' })
+    await service.shareSubmit({ name: '@fixture/plugin', category: 'pcb', releaseNotes: 'notes' })
+
+    // The harness' getPlugin always answers not-found, like the test env does
+    // for a version still under review.
+    const detail = await service.detail('@fixture/plugin')
+    expect(detail).toMatchObject({
+      name: '@fixture/plugin',
+      displayName: 'Fixture',
+      category: 'pcb',
+      installedVersion: '1.0.0',
+      installState: 'installed',
+      submission: { id: 's1' },
+    })
+    expect(detail.versions.map((version) => version.version)).toEqual(['1.0.0'])
+  })
+
+  it('attaches the last known application to installed rows', async () => {
+    const { service } = harness({ token: 'sekret' })
+    await service.shareSubmit({ name: '@fixture/plugin' })
+    const installed = await service.installed()
+    expect(installed[0]).toMatchObject({ name: '@fixture/plugin', submission: { id: 's1' } })
   })
 })
 

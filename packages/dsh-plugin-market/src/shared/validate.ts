@@ -29,6 +29,7 @@ import type {
   MarketPluginSummary,
   MarketReviewView,
   MarketSubmission,
+  MarketSubmissionList,
   MarketSubmissionStatus,
   MarketUpload,
   MarketVersionSummary,
@@ -305,23 +306,50 @@ function review(value: unknown, path: string): MarketReviewView {
   }
 }
 
+/** Decode one submission object (the `result` of an envelope or a list row). */
+function submissionObject(value: unknown, path: string): MarketSubmission {
+  const source = record(value, path)
+  return {
+    id: idText(source.id, `${path}.id`),
+    uploadId: idText(source.uploadId, `${path}.uploadId`),
+    status: submissionStatus(source.status, `${path}.status`),
+    pluginName: nullableText(source.pluginName, `${path}.pluginName`),
+    version: text(source.version, `${path}.version`),
+    submitter: nullableText(source.submitter, `${path}.submitter`),
+    artifact: artifact(source.artifact, `${path}.artifact`),
+    releaseNotes: nullableText(source.releaseNotes, `${path}.releaseNotes`),
+    submittedAt: timestamp(source.submittedAt, `${path}.submittedAt`),
+    updatedAt: timestamp(source.updateTime, `${path}.updateTime`),
+    publishedAt: timestamp(source.publishedAt, `${path}.publishedAt`),
+    rejectionReason: nullableText(source.rejectionReason, `${path}.rejectionReason`),
+    reviews: list(source.reviews ?? [], `${path}.reviews`, review),
+  }
+}
+
 /** Decode a submission object (`POST /submissions`, `GET /submissions/:id`, resubmit). */
 export function decodeSubmission(value: unknown): MarketSubmission {
-  const source = resultOf(value, 'submission')
+  return submissionObject(resultOf(value, 'submission'), 'submission')
+}
+
+/**
+ * Decode `GET /api/plugin/submissions` — paginated at the top level, rows in
+ * `result` (nullable).
+ */
+export function decodeSubmissionList(
+  value: unknown,
+  fallback: { readonly page?: number; readonly pageSize?: number } = {},
+): MarketSubmissionList {
+  const source = envelope(value, 'submissionList')
+  const raw = source.result
+  const items = raw === null || raw === undefined ? [] : list(raw, 'submissionList.result', submissionObject)
+  const pageNum = nonNegativeInteger(source.pageNum ?? 1, 'submissionList.pageNum')
+  const pageSize = nonNegativeInteger(source.pageSize ?? 0, 'submissionList.pageSize')
   return {
-    id: idText(source.id, 'submission.id'),
-    uploadId: idText(source.uploadId, 'submission.uploadId'),
-    status: submissionStatus(source.status, 'submission.status'),
-    pluginName: nullableText(source.pluginName, 'submission.pluginName'),
-    version: text(source.version, 'submission.version'),
-    submitter: nullableText(source.submitter, 'submission.submitter'),
-    artifact: artifact(source.artifact, 'submission.artifact'),
-    releaseNotes: nullableText(source.releaseNotes, 'submission.releaseNotes'),
-    submittedAt: timestamp(source.submittedAt, 'submission.submittedAt'),
-    updatedAt: timestamp(source.updateTime, 'submission.updateTime'),
-    publishedAt: timestamp(source.publishedAt, 'submission.publishedAt'),
-    rejectionReason: nullableText(source.rejectionReason, 'submission.rejectionReason'),
-    reviews: list(source.reviews ?? [], 'submission.reviews', review),
+    items,
+    page: pageNum >= 1 ? pageNum : (fallback.page ?? 1),
+    pageSize: pageSize >= 1 ? pageSize : (fallback.pageSize ?? items.length),
+    total: nonNegativeInteger(source.total ?? 0, 'submissionList.total'),
+    totalPages: nonNegativeInteger(source.pages ?? 0, 'submissionList.pages'),
   }
 }
 

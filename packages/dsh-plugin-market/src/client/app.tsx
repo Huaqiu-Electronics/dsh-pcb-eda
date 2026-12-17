@@ -26,6 +26,7 @@ import type {
   InstalledPlugin,
   InstallState,
   MarketStatus,
+  MarketSubmissionStatus,
   PluginDetailView,
   SharePreview,
   SubmissionResult,
@@ -46,6 +47,21 @@ export interface MarketPanelProps {
 function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message
   return error instanceof Error ? error.message : String(error)
+}
+
+function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy): string {
+  switch (status) {
+    case 'submitted':
+      return copy.statusSubmitted
+    case 'under_review':
+      return copy.statusUnderReview
+    case 'approved':
+      return copy.statusApproved
+    case 'rejected':
+      return copy.statusRejected
+    default:
+      return copy.statusWithdrawn
+  }
 }
 
 function stateLabel(state: InstallState, copy: MarketCopy): string {
@@ -132,6 +148,13 @@ function InstalledRow(props: {
         plugin.version === null ? null : h('span', { className: 'hqpm-chip' }, `v${plugin.version}`),
         h('span', { className: 'hqpm-chip' }, plugin.enabled ? copy.enable : copy.disable),
         h('span', { className: 'hqpm-chip' }, `${plugin.rowCount} rows`),
+        plugin.submission === undefined || plugin.submission === null || plugin.submission.version !== plugin.version
+          ? null
+          : h(
+            'span',
+            { className: `hqpm-chip hqpm-chip--${plugin.submission.status}` },
+            submissionStatusLabel(plugin.submission.status, copy),
+          ),
         plugin.eligibility.eligible
           ? h('span', { className: 'hqpm-chip hqpm-chip--installed' }, copy.share)
           : h('span', { className: 'hqpm-chip' }, plugin.sourceKind),
@@ -360,7 +383,7 @@ function DetailView(props: {
         'div',
         { className: 'hqpm-submission' },
         h('h3', { className: 'hqpm-label' }, copy.submissionStatus),
-        h('p', null, `${detail.submission.version} · ${detail.submission.status}`),
+        h('p', null, `${detail.submission.version} · ${submissionStatusLabel(detail.submission.status, copy)}`),
         h('p', { className: 'hqpm-muted' }, `${copy.submittedAt} ${detail.submission.submittedAt ?? '—'}`),
         detail.submission.rejectionReason === null
           ? null
@@ -587,7 +610,8 @@ export function MarketPanel(props: MarketPanelProps): ReactElement {
         onClose: () => setShareFor(null),
         onSubmitted: (result: SubmissionResult) => {
           setShareFor(null)
-          setNotice(`${copy.shareSubmitted}: ${result.submission.status}`)
+          const label = submissionStatusLabel(result.submission.status, copy)
+          setNotice(result.submission.status === 'submitted' ? copy.shareSubmitted : `${copy.submissionStatus}: ${label}`)
           void refresh()
         },
       }),

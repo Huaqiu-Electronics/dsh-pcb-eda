@@ -41,6 +41,8 @@ import type {
   MarketPluginDetail,
   MarketPluginList,
   MarketSubmission,
+  MarketSubmissionList,
+  MarketSubmissionStatus,
   MarketUpload,
   MarketVersionSummary,
   Version,
@@ -52,6 +54,7 @@ import {
   decodePluginDetail,
   decodePluginList,
   decodeSubmission,
+  decodeSubmissionList,
   decodeUpload,
   decodeVersionList,
   failureMessageOf,
@@ -125,6 +128,14 @@ export interface ResubmitInput {
   readonly releaseNotes?: string
 }
 
+/** Query for the signed-in user's applications; the wire status is uppercase. */
+export interface SubmissionListQuery {
+  readonly page?: number
+  readonly pageSize?: number
+  readonly status?: Uppercase<MarketSubmissionStatus>
+  readonly keyword?: string
+}
+
 /** The bytes to upload as a plugin artifact. */
 export interface UploadArchiveInput {
   readonly bytes: Uint8Array
@@ -165,6 +176,8 @@ export interface MarketplaceClient {
   uploadArchive(input: UploadArchiveInput, signal?: AbortSignal): Promise<MarketUpload>
   createSubmission(input: CreateSubmissionInput, signal?: AbortSignal): Promise<MarketSubmission>
   getSubmission(id: string, signal?: AbortSignal): Promise<MarketSubmission>
+  /** `GET /submissions` — only the signed-in user's applications. */
+  listSubmissions(query?: SubmissionListQuery, signal?: AbortSignal): Promise<MarketSubmissionList>
   /** `POST /submissions/:id/resubmit` — only for an application in `rejected`. */
   resubmitSubmission(id: string, input: ResubmitInput, signal?: AbortSignal): Promise<MarketSubmission>
 }
@@ -392,6 +405,24 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
           ...(signal === undefined ? {} : { signal }),
         },
         decodeSubmission,
+      )
+    },
+
+    listSubmissions(query = {}, signal) {
+      return request(
+        {
+          method: 'GET',
+          path: '/submissions',
+          query: {
+            pageNum: query.page,
+            pageSize: query.pageSize,
+            status: query.status,
+            keyword: query.keyword,
+          },
+          authenticated: true,
+          ...(signal === undefined ? {} : { signal }),
+        },
+        (value) => decodeSubmissionList(value, { page: query.page ?? 1, pageSize: query.pageSize ?? 10 }),
       )
     },
 

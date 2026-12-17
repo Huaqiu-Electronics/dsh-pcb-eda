@@ -127,6 +127,15 @@ export interface MarketSubmission {
   readonly reviews: readonly MarketReviewView[]
 }
 
+/** One page of the signed-in user's applications (`GET /submissions`). */
+export interface MarketSubmissionList {
+  readonly items: readonly MarketSubmission[]
+  readonly page: number
+  readonly pageSize: number
+  readonly total: number
+  readonly totalPages: number
+}
+
 // ── Plugin-local wire ────────────────────────────────────────────────────────
 
 /** How an installed bundle got here, as DSH's own source metadata reports it. */
@@ -156,6 +165,8 @@ export interface InstalledPlugin {
   readonly rowCount: number
   readonly sourceKind: BundleSourceKind
   readonly eligibility: ShareEligibility
+  /** Last known marketplace application for this package, when one exists. */
+  readonly submission?: MarketSubmission | null
 }
 
 /** Install state of one catalog entry, as the Discover list shows it. */

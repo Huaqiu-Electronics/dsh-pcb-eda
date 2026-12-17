@@ -378,3 +378,46 @@ describe('listVersions', () => {
     ])
   })
 })
+
+describe('listSubmissions', () => {
+  it('lists the signed-in user’s applications with uppercase status and top-level paging', async () => {
+    const artifact = { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 }
+    const row = {
+      id: 201,
+      uploadId: 101,
+      status: 'under_review',
+      pluginName: '@fixture/plugin',
+      version: '1.0.0',
+      submitter: 'Fixture',
+      artifact,
+      releaseNotes: null,
+      submittedAt: T0,
+      updateTime: T0,
+      publishedAt: null,
+      rejectionReason: null,
+      reviews: [],
+    }
+    const body = JSON.stringify({
+      code: 200000,
+      message: 'success',
+      pageNum: 1,
+      pageSize: 10,
+      pages: 1,
+      total: 1,
+      result: [row],
+    })
+    const submissions = await client(
+      { [`${api}/submissions?pageNum=1&pageSize=10&status=UNDER_REVIEW&keyword=fixture`]: { body } },
+      async () => 'sekret',
+    ).listSubmissions({ page: 1, pageSize: 10, status: 'UNDER_REVIEW', keyword: 'fixture' })
+
+    expect(submissions).toMatchObject({ page: 1, pageSize: 10, total: 1, totalPages: 1 })
+    expect(submissions.items[0]).toMatchObject({
+      id: '201',
+      uploadId: '101',
+      status: 'under_review',
+      pluginName: '@fixture/plugin',
+      version: '1.0.0',
+    })
+  })
+})

@@ -166,6 +166,9 @@ const STYLE_TEXT = `
 .hqpm-chip--installed { color: var(--dsw-alias-state-business-primary, #3b82f6); }
 .hqpm-chip--update_available { color: var(--dsw-alias-state-warning-primary, #d97706); }
 .hqpm-chip--incompatible { color: var(--dsw-alias-state-error-primary, #dc2626); }
+.hqpm-chip--submitted, .hqpm-chip--under_review { color: var(--dsw-alias-state-warning-primary, #d97706); }
+.hqpm-chip--approved { color: var(--dsw-alias-state-business-primary, #3b82f6); }
+.hqpm-chip--rejected { color: var(--dsw-alias-state-error-primary, #dc2626); }
 .hqpm-button {
   padding: 5px 12px; border-radius: 8px; cursor: pointer; font: inherit;
   border: 1px solid var(--dsw-alias-state-business-primary, #3b82f6);
