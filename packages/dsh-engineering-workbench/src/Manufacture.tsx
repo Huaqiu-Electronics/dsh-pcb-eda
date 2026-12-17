@@ -10,10 +10,9 @@ import type { BomPayload } from './bom/payload'
 import { toView, type BomViewRow } from './bom/view'
 import { applyBom, BomRequestError, readBom, searchBomItem, subscribeBomCommits, syncBom } from './bom/client'
 import type { BomOperationInput } from './bom/operations'
-import { basename } from './files'
 import {
-  loadOrderConfig, messageOf, placeOrder, placeSmtOrder,
-  type BoardFactsInfo, type OrderConfigInfo,
+  messageOf, placeOrder, placeSmtOrder,
+  type BoardFactsInfo,
 } from '../../dsh-hardware-ui/src/client/transport'
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
 
@@ -44,9 +43,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const [saving,setSaving] = useState(false)
   const [quotes,setQuotes] = useState({pcb:UNQUOTED,smt:UNQUOTED})
   const [facts,setFacts] = useState<BoardFactsInfo>()
-  const [orderKind,setOrderKind] = useState<OrderKind>()
-  const [orderConfig,setOrderConfig] = useState<OrderConfigInfo|null>()
-  const [placingOrder,setPlacingOrder] = useState(false)
+  const [placingKind,setPlacingKind] = useState<OrderKind>()
   const placingOrderRef = useRef(false)
   const [orderError,setOrderError] = useState('')
   const [placedOrder,setPlacedOrder] = useState<{kind:OrderKind;url:string}>()
@@ -197,58 +194,32 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     return () => controller.abort()
   },[board])
 
-  /** Ask the order service whether this account can place an order, when the dialog opens. */
-  useEffect(() => {
-    if (orderKind === undefined) return
-    let live = true
-    setOrderConfig(undefined)
-    setOrderError('')
-    loadOrderConfig()
-      .then(config => { if (live) setOrderConfig(config) })
-      .catch(() => { if (live) setOrderConfig(null) })
-    return () => { live = false }
-  },[orderKind])
-
   const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : t('mfg.noQuotedItemsYet')
   const querying = busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
-  const canOrder = Boolean(board) && payload!==undefined && !saving
-
-  function openOrder(kind:OrderKind) {
-    if (!canOrder) return
-    setPlacedOrder(undefined)
-    setOrderError('')
-    setOrderKind(kind)
-  }
-
-  function closeOrder() {
-    if (placingOrderRef.current) return
-    setOrderKind(undefined)
-    setOrderError('')
-  }
+  const canOrder = Boolean(board) && payload!==undefined && !saving && placingKind===undefined
 
   /**
    * Place the order from the panel itself through the same endpoints the Order
    * destination uses, then show its page in the built-in Browser tab.
    */
-  async function submitOrder() {
-    if (orderKind === undefined || placingOrderRef.current) return
+  async function placeOrderNow(kind:OrderKind) {
+    if (!canOrder || placingOrderRef.current) return
     if (!board) { setOrderError(t('mfg.selectABoardFile')); return }
-    const kind = orderKind
     placingOrderRef.current = true
-    setPlacingOrder(true)
+    setPlacingKind(kind)
     setOrderError('')
+    setPlacedOrder(undefined)
     try {
       const placed = kind === 'pcb'
         ? await placeOrder('pcb', { path: board, cwd, session, quantity })
         : await placeSmtOrder({ board, cwd, session, quantity })
       setPlacedOrder({ kind, url: placed.orderUrl })
-      setOrderKind(undefined)
       openOrderPage(placed.orderUrl)
     } catch (error) {
       setOrderError(messageOf(error))
     } finally {
       placingOrderRef.current = false
-      setPlacingOrder(false)
+      setPlacingKind(undefined)
     }
   }
 
@@ -347,7 +318,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       <div className="ew-price-card" data-kind="pcb">
         <dt><span className="ew-price-badge" data-kind="pcb">PCB</span><span>{t('mfg.barePcb')}</span></dt>
         <dd className="ew-price-quote">{quotes.pcb}</dd>
-        {board && <small className="ew-price-meta" title={board}>{basename(board)}</small>}
         <div className="ew-price-params">
           <span className="ew-price-factcue" tabIndex={0} aria-describedby={facts ? factTipId : undefined}>{t('mfg.hoverPcbFacts')}</span>
           {facts && <div className="ew-price-popover" role="tooltip" id={factTipId}>
@@ -362,19 +332,23 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
             </div>
           </div>}
         </div>
-        <button type="button" className="ew-price-order" data-order-kind="pcb" disabled={!canOrder} onClick={()=>openOrder('pcb')}>{t('mfg.orderPcb')}</button>
+        <button type="button" className="ew-price-order" data-order-kind="pcb" disabled={!canOrder} onClick={()=>{void placeOrderNow('pcb')}}>
+          {placingKind==='pcb' ? t('mfg.submittingOrder') : t('mfg.orderPcb')}
+        </button>
       </div>
       <div className="ew-price-card" data-kind="smt">
         <dt><span className="ew-price-badge" data-kind="smt">PCBA</span><span>{t('mfg.smtAssembly')}</span></dt>
         <dd className="ew-price-quote">{quotes.smt}</dd>
-        <p className="ew-price-hint">{t('mfg.smtCellHint')}</p>
-        <button type="button" className="ew-price-order" data-order-kind="smt" disabled={!canOrder} onClick={()=>openOrder('smt')}>{t('mfg.orderSmt')}</button>
+        <button type="button" className="ew-price-order" data-order-kind="smt" disabled={!canOrder} onClick={()=>{void placeOrderNow('smt')}}>
+          {placingKind==='smt' ? t('mfg.submittingOrder') : t('mfg.orderSmt')}
+        </button>
       </div>
     </dl>
     {placedOrder && <p className="ew-order-placed" role="status">
       <span>{placedOrder.kind==='pcb' ? t('mfg.pcbOrderPlaced') : t('mfg.smtOrderPlaced')}</span>
       <button type="button" onClick={()=>openOrderPage(placedOrder.url)}>{t('mfg.openOrderPage')}</button>
     </p>}
+    {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
       {message && <p role="status">{message}</p>}
       <div className="ew-files">
@@ -391,58 +365,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
         <span>{location || t('mfg.noPositionMatchedOnThe')}</span><button onClick={ask}>{t('mfg.askAssistant')}</button></footer>}
     </>}
-    {orderKind && <OrderDialog kind={orderKind} board={board} quantity={quantity}
-      estimate={orderKind==='pcb' ? quotes.pcb : quotes.smt} config={orderConfig}
-      submitting={placingOrder} error={orderError} onCancel={closeOrder} onSubmit={()=>{void submitOrder()}}/>}
   </section>
-}
-
-interface OrderDialogProps {
-  kind:OrderKind; board:string; quantity:number; estimate:string
-  config:OrderConfigInfo|null|undefined; submitting:boolean; error:string
-  onCancel:()=>void; onSubmit:()=>void
-}
-
-/** The small confirmation shown before a PCB or PCBA order is placed in-panel. */
-function OrderDialog({kind,board,quantity,estimate,config,submitting,error,onCancel,onSubmit}:OrderDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    if (typeof dialog.showModal === 'function') {
-      if (!dialog.open) dialog.showModal()
-    } else dialog.setAttribute('open','')
-    return () => { if (typeof dialog.close === 'function' && dialog.open) dialog.close() }
-  },[])
-  const checking = config === undefined
-  const needsSignIn = config?.hasToken === false
-  const title = kind==='pcb' ? t('mfg.orderPcbTitle') : t('mfg.orderSmtTitle')
-  return <dialog ref={ref} className="ew-order-dialog" data-kind={kind} aria-labelledby={titleId}
-    onCancel={event=>{ event.preventDefault(); if (!submitting) onCancel() }}
-    onClick={event=>{ if (event.target===ref.current && !submitting) onCancel() }}>
-    <div className="ew-order-dialog-head">
-      <h3 id={titleId}><span className="ew-order-dot" aria-hidden="true"/>{title}</h3>
-      <button type="button" className="ew-order-close" aria-label={t('mfg.close')} disabled={submitting} onClick={onCancel}>×</button>
-    </div>
-    <div className="ew-order-dialog-body">
-      <dl className="ew-order-summary">
-        <div><dt>{t('common.boardFile')}</dt><dd title={board}>{basename(board)}</dd></div>
-        <div><dt>{t('mfg.quantityLabel')}</dt><dd>{kind==='pcb' ? t('mfg.quantityPcs',{count:quantity}) : t('mfg.quantitySets',{count:quantity})}</dd></div>
-        <div><dt>{t('mfg.serviceType')}</dt><dd>{kind==='pcb' ? t('mfg.pcbService') : t('mfg.smtService')}</dd></div>
-        <div className="ew-order-summary-total"><dt>{t('mfg.estimatedTotal')}</dt><dd>{estimate}</dd></div>
-      </dl>
-      <p className="ew-order-dialog-desc">{t('mfg.orderDialogDesc')}</p>
-      {needsSignIn && <p className="ew-order-dialog-warn" role="status">{t('mfg.signInToOrder')}</p>}
-      {error && <p className="ew-order-dialog-error" role="alert">{error}</p>}
-    </div>
-    <div className="ew-order-dialog-actions">
-      <button type="button" disabled={submitting} onClick={onCancel}>{t('mfg.cancel')}</button>
-      <button type="button" className="ew-order-submit" disabled={submitting || checking || needsSignIn} onClick={onSubmit}>
-        {submitting ? t('mfg.submittingOrder') : kind==='pcb' ? t('mfg.orderPcbDirectly') : t('mfg.orderSmtDirectly')}
-      </button>
-    </div>
-  </dialog>
 }
 
 /** A grid row's attributes, for the manual-edit operation. */

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { loadProjectContext, locateProject, selectProject } from '../src/context/transport'
 import { emptyDocument } from '../src/bom/model'
+import { placeOrder } from '../../dsh-hardware-ui/src/client/transport'
 
 // 画布本身换成只回显文件路径的桩：这一组测试验的是 Workbench 的选择 / 导航逻辑，
 // 不涉及真实工程读取。原先这里桩的是 `Drawings`，现在画布是 `EcadWorkspace`。
@@ -15,7 +16,6 @@ vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   messageOf: String,
   // `useProjectModel` 会用它拉工程文件；挂起即可，画布已经被上面的桩替换
   loadArtifactSource: vi.fn(() => new Promise(() => {})),
-  loadOrderConfig: vi.fn(async () => ({ configured: true, baseUrl: 'https://www.eda.cn', hasToken: true, provider: 'huaqiu' })),
   placeOrder: vi.fn(),
   placeSmtOrder: vi.fn(),
 }))
@@ -56,25 +56,31 @@ it('waits for the chosen board when a rail 3D request has no default board', asy
   })
 })
 
-it('opens direct ordering at the Workbench BOM assembly quantity instead of navigating away', async () => {
+it('places the direct order at the Workbench BOM assembly quantity instead of navigating away', async () => {
   const board={id:'pcb',kind:'pcb',title:'Main',path:'/lab/main.kicad_pcb'}
   const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
   const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  // The persisted BOM document states 生产套数 12; the direct order dialog must
-  // show and submit that batch, not a default.
+  // The persisted BOM document states 生产套数 12; the direct order must submit
+  // that batch, not a default, without opening a confirmation dialog.
   const document={...emptyDocument('p1',project.path,'2026-12-15T00:00:00Z'),assemblyQty:12,revision:3}
   vi.stubGlobal('fetch',vi.fn(async (url:string) => String(url).includes('/manufacture')
     ? Response.json({facts:{layers:2,widthMm:100.7,heightMm:80.2,thicknessMm:1.6,outerOz:1}})
     : Response.json({projectPath:project.path,projectId:'p1',document,groups:[],synced:true})))
+  vi.mocked(placeOrder).mockResolvedValue({
+    kind:'pcb',orderUrl:'https://order.example/pcb/1',responseUrl:'https://order.example/pcb/1',
+    launched:false,status:'ready',message:'Placed',endpoint:'/openapi/api/order',
+    archive:{zipName:'main.zip',zipBytes:12,files:[]},
+  })
   const open=vi.fn()
   render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open} draft={vi.fn()}/>)
   const button=await screen.findByRole('button',{name:'下单 PCB'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
-  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
-  expect(dialog.getByText('main.kicad_pcb')).toBeTruthy()
-  expect(dialog.getByText('12 片')).toBeTruthy()
+  await waitFor(()=>expect(vi.mocked(placeOrder)).toHaveBeenCalledExactlyOnceWith('pcb',{
+    path:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',quantity:12,
+  }))
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(open).not.toHaveBeenCalled()
 })
 

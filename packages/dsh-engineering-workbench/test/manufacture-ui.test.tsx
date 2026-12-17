@@ -231,7 +231,7 @@ it('names the row a price sweep is matching and counts its place in the queue',a
   expect(screen.getByText('R1').closest('tr')?.getAttribute('data-matching')).toBeNull()
 })
 
-it('opens the direct PCB order dialog and submits the BOM batch in-panel',async()=>{
+it('places the PCB order directly at the BOM batch and reports it in-panel',async()=>{
   const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')],12))
   render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
@@ -240,21 +240,14 @@ it('opens the direct PCB order dialog and submits the BOM batch in-panel',async(
   const button=screen.getByRole('button',{name:'下单 PCB'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
-  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
-  expect(dialog.getByText('main.kicad_pcb')).toBeTruthy()
-  expect(dialog.getByText('12 片')).toBeTruthy()
-  expect(dialog.getByText('裸板 PCB 制作')).toBeTruthy()
-  expect(dialog.getByText('待查询')).toBeTruthy()
-  const submit=dialog.getByRole('button',{name:'直接下单 PCB'})
-  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
-  fireEvent.click(submit)
+  // No confirmation dialog: the click itself places the order.
+  expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(()=>expect(openOrderPage).toHaveBeenCalledExactlyOnceWith('https://order.example/pcb/1'))
   const call=host.api.mock.calls.find(([url])=>url==='/api/v1/hardware/order/pcb')
   expect(call).toBeTruthy()
   expect(JSON.parse(String((call![1] as RequestInit).body))).toEqual({
     path:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',quantity:12,
   })
-  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
   expect(screen.getByText('PCB 订单已提交')).toBeTruthy()
 })
 
@@ -265,12 +258,7 @@ it('places a PCBA order directly from the stored BOM',async()=>{
   const button=screen.getByRole('button',{name:'下单贴片'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
-  const dialog=within(await screen.findByRole('dialog',{name:'下 PCBA（SMT）订单'}))
-  expect(dialog.getByText('12 套')).toBeTruthy()
-  expect(dialog.getByText('SMT 贴装 + 裸板 PCB')).toBeTruthy()
-  const submit=dialog.getByRole('button',{name:'直接下单 PCBA'})
-  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
-  fireEvent.click(submit)
+  expect(screen.queryByRole('dialog')).toBeNull()
   await waitFor(()=>expect(openOrderPage).toHaveBeenCalledExactlyOnceWith('https://order.example/smt/1'))
   const prepare=host.api.mock.calls.find(([,init])=>String((init as RequestInit|undefined)?.body).includes('"prepare-order"'))
   expect(prepare).toBeTruthy()
@@ -279,6 +267,21 @@ it('places a PCBA order directly from the stored BOM',async()=>{
   })
   expect(host.api.mock.calls.some(([,init])=>String((init as RequestInit|undefined)?.body).includes('"submit-order"'))).toBe(true)
   expect(screen.getByText('PCBA（SMT）订单已提交')).toBeTruthy()
+})
+
+it('keeps duplicated file and BOM-source copy out of the PCB and PCBA cells',async()=>{
+  fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
+  render(<Manufacture {...props} tab="BOM"/>)
+  await screen.findByText('10k')
+  // The board filename is not repeated under the Bare PCB quote…
+  expect(screen.queryByText('main.kicad_pcb')).toBeNull()
+  // …nor is the BOM-provenance sentence repeated under the PCBA quote.
+  expect(screen.queryByText(/从工程工作台 BOM 下单|Orders from the engineering workbench BOM/)).toBeNull()
+  expect(screen.getByText('PCB 裸板')).toBeTruthy()
+  expect(screen.getByText('SMT 贴装')).toBeTruthy()
+  // The hover cue and the BOM hint that belong to their cells stay.
+  expect(screen.getByText('悬停查看 PCB 参数')).toBeTruthy()
+  expect(screen.getByText('在下方匹配并确认物料后计入 PCBA 报价。')).toBeTruthy()
 })
 
 it('disables direct ordering until the BOM and its batch have been read, and lists PCB facts on hover',async()=>{
@@ -302,30 +305,17 @@ it('disables direct ordering until the BOM and its batch have been read, and lis
   expect(within(facts).getByText('1 oz')).toBeTruthy()
 })
 
-it('blocks submitting from the dialog while the account is signed out, and keeps errors inside the dialog',async()=>{
-  fakeHost(documentWith([component('c1','R1','10k','R_0603')]),{hasToken:false})
-  render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
-  fireEvent.click(screen.getByRole('button',{name:'下单 PCB'}))
-  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
-  await waitFor(()=>expect(dialog.getByText(/请先登录华秋账号再下单/)).toBeTruthy())
-  expect(dialog.getByRole('button',{name:'直接下单 PCB'}).hasAttribute('disabled')).toBe(true)
-  fireEvent.click(dialog.getByRole('button',{name:'取消'}))
-  await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull())
-})
-
-it('shows a failed direct order inside the dialog',async()=>{
+it('shows a failed direct order inline, without a dialog',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603')]),{orderError:'下单服务不可用'})
   render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  fireEvent.click(screen.getByRole('button',{name:'下单 PCB'}))
-  const dialog=within(await screen.findByRole('dialog',{name:'下裸板 PCB 订单'}))
-  const submit=dialog.getByRole('button',{name:'直接下单 PCB'})
-  await waitFor(()=>expect(submit.hasAttribute('disabled')).toBe(false))
-  fireEvent.click(submit)
-  expect(await dialog.findByRole('alert')).toHaveProperty('textContent','下单服务不可用')
-  expect(screen.getByRole('dialog',{name:'下裸板 PCB 订单'})).toBeTruthy()
+  const button=screen.getByRole('button',{name:'下单 PCB'})
+  await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
+  fireEvent.click(button)
+  expect((await screen.findByRole('alert')).textContent).toBe('下单服务不可用')
+  expect(screen.queryByRole('dialog')).toBeNull()
   expect(openOrderPage).not.toHaveBeenCalled()
+  expect(button.hasAttribute('disabled')).toBe(false)
 })
 
 it('applies the part picked in the search dialog, then asks for one confirmation',async()=>{
