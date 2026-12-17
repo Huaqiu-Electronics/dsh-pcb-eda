@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
-import { renderPcb, renderSchematic, type CrossProbeMediator, type SchematicRenderOptions } from '@huaqiu/ecad-renderer'
+import { renderPcb, renderSchematic, type CrossProbeMediator } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
 import { installNetDblclickGuard } from './net-filter'
@@ -48,22 +48,10 @@ interface EcadViewer extends EventTarget {
   document?: {
     uuid?: string
     /** 运行时符号节点表，按 uuid 取；属性面板要的是节点而不是 proto。 */
-    symbols?: { get(uuid: string): unknown }
+    symbols?: Map<string, unknown>
   }
   load?: (document: unknown, sheetPath?: string) => Promise<void>
   sheet_path?: string
-}
-
-/**
- * 渲染器「选择模型」回调里的选中条目。
- *
- * 新渲染器把点击交给选择模型处理时**不再派发 `kicanvas:select`**，只把结果交给
- * 宿主注册的 `onCommit`：`items` 是选中条目的元数据（`{kind, id, data}`，
- * 不是运行时节点），`mode` 说明这次是替换、追加还是移除。
- */
-interface CommittedSelection {
-  readonly kind?: string
-  readonly data?: { readonly uuid?: string }
 }
 
 export interface KicadCanvasProps {
@@ -165,8 +153,48 @@ export function KicadCanvas({
 
     const cleanup: Array<() => void> = []
     let dispose: (() => void) | null = null
-    /** 选择模型回调要按 uuid 回查运行时节点，而它比结果对象先存在，所以留一个可变引用。 */
-    let liveRef: EcadViewer | undefined
+
+    const onSelectNow = (item: unknown) => handlers.current.onSelect?.(item)
+    /**
+     * 原理图显式走 renderer 的 selection 协议后，画布不再被全局
+     * `ecad-viewer:selection-v1` 插件接管，但 renderer 的
+     * SchematicSelectionViewer 也不再派发 kicanvas:select。onCommit 拿到的是
+     * `{kind, id, data}` 形态的 SelectionItem，而下面的属性面板按渲染器文档
+     * 对象（SchematicSymbol 等）分发，所以这里把它映回文档里的那个对象。
+     */
+    let schematicSymbols: Map<string, unknown> | undefined
+    const legacySchematicItem = (item: unknown): unknown => {
+      const raw = item as {
+        kind?: string
+        data?: { uuid?: string }
+        sheetFile?: string
+      } | null | undefined
+      if (raw == null) return null
+      if (raw.kind === 'sch-symbol') {
+        const legacy = raw.data?.uuid === undefined ? undefined : schematicSymbols?.get(raw.data.uuid)
+        if (legacy !== undefined) return legacy
+      }
+      // sheet 符号靠 sheetfile + uuid 进子图，老事件用的就是这两个字段
+      if (raw.kind === 'sch-sheet' && raw.data?.uuid !== undefined) {
+        return { uuid: raw.data.uuid, sheetfile: raw.sheetFile }
+      }
+      return item
+    }
+
+    /** kicanvas:select 和 selection.onCommit 共用的选中处理 */
+    const selectSchematic = (item: unknown) => {
+      const value = item as { sheetfile?: string; uuid?: string } | null | undefined
+      if (value?.sheetfile !== undefined && value.uuid !== undefined) {
+        const documentUuid = (data as schematicProto.I_KicadSch).uuid
+        const parent = sheetPath ?? (documentUuid ? `/${documentUuid}` : undefined)
+        if (parent !== undefined) {
+          handlers.current.onSheetChange?.(value.sheetfile, `${parent}/${value.uuid}`)
+          return
+        }
+      }
+      if (value) hitInGesture = true
+      onSelectNow(value ?? null)
+    }
 
     const run = async () => {
       try {
@@ -174,36 +202,6 @@ export function KicadCanvas({
         if (signal.aborted) {
           return
         }
-
-        /**
-         * 选择模型宿主。
-         *
-         * 渲染器在「有人接管选择」时改用 `SchematicSelectionViewer`：点击被选择模型吃掉，
-         * `kicanvas:select` 不再派发，选中结果只经 `onCommit` 交给宿主。注册它才能拿回
-         * 「点了哪个符号」；不注册则派发事件那条老路（0.2.x）继续生效。
-         *
-         * `items` 里是 `{kind, id, data}` 元数据，而属性面板要的是运行时节点
-         * （`reference_for()`、`pins` 都在节点上），所以按 `data.uuid` 在文档模型里回查。
-         */
-        const selectionOption: { selection?: SchematicRenderOptions['selection'] } = kind !== 'schematic'
-          ? {}
-          : {
-              selection: {
-                onCommit(operation) {
-                  const first = operation.items[0] as CommittedSelection | undefined
-                  if (first === undefined) {
-                    handlers.current.onSelect?.(null)
-                    return
-                  }
-                  // 和 PCB 的候选命中同理：这次点击确实命中图元，否则下面的
-                  // 「空白点击反推」会在 commit 之后立刻再发一次 null，面板刚有数据又被清掉。
-                  hitInGesture = true
-                  const uuid = first.kind === 'sch-symbol' ? first.data?.uuid : undefined
-                  const node = uuid === undefined ? undefined : liveRef?.document?.symbols?.get(uuid)
-                  handlers.current.onSelect?.(node ?? first)
-                },
-              },
-            }
 
         const result =
           kind === 'schematic'
@@ -215,7 +213,6 @@ export function KicadCanvas({
                 {
                   canvas,
                   interactive: true,
-                  ...selectionOption,
                   ...(crossProbe ? {
                     crossProbe,
                     onCrossProbeSheets(counts: ReadonlyMap<string, number>) {
@@ -235,6 +232,19 @@ export function KicadCanvas({
                   } : {}),
                   ...(filePath === undefined ? {} : { filePath }),
                   ...(sheetPath === undefined ? {} : { sheetPath }),
+                  // 显式接管本画布的选中：不传的话 renderer 会发
+                  // ecad-viewer:selection-v1 让全局选中插件接管，而新协议的
+                  // SchematicSelectionViewer 不再派发 kicanvas:select，属性面板
+                  // 就永远收不到点击的图元（点 MCU 没属性的那个问题）。
+                  selection: {
+                    onCommit(operation: { mode: string; items: readonly unknown[] }) {
+                      if (operation.mode === 'remove') {
+                        selectSchematic(null)
+                        return
+                      }
+                      selectSchematic(legacySchematicItem(operation.items[0]))
+                    },
+                  },
                 },
               )
             : await renderPcb(data as boardProto.I_KicadPCB, {
@@ -253,7 +263,7 @@ export function KicadCanvas({
 
         dispose = result.dispose
         const live = result.viewer as EcadViewer
-        liveRef = live
+        if (kind === 'schematic') schematicSymbols = live.document?.symbols
 
         // 图纸边框 / 标题栏：渲染器默认关闭（它只负责文件本身），
         // 这里按 KiCad 文档视图的观感打开，并重绘一次让图框层生效。
@@ -288,26 +298,14 @@ export function KicadCanvas({
           live.draw()
         }
 
-        const onSelectNow = (item: unknown) => handlers.current.onSelect?.(item)
-
         const onSelectEvent = (event: Event) => {
           const detail = (event as CustomEvent<{ item?: unknown }>).detail
-          const item = detail?.item as { sheetfile?: string; uuid?: string } | undefined
-
-          // sheet 符号：点一下就直接进它的子图。
-          // 渲染器只在双击时自己导航（on_dblclick），单击只派发 select；
-          // 这里按它双击那套算法自己拼路径：父页路径 + 该 sheet 的 uuid。
-          if (kind === 'schematic' && item?.sheetfile !== undefined && item.uuid !== undefined) {
-            const documentUuid = (data as schematicProto.I_KicadSch).uuid
-            const parent = sheetPath ?? (documentUuid ? `/${documentUuid}` : undefined)
-            if (parent !== undefined) {
-              handlers.current.onSheetChange?.(item.sheetfile, `${parent}/${item.uuid}`)
-              return
-            }
+          if (kind === 'schematic') {
+            selectSchematic(detail?.item ?? null)
+            return
           }
-
           if (detail?.item) hitInGesture = true
-          handlers.current.onSelect?.(detail?.item ?? null)
+          onSelectNow(detail?.item ?? null)
         }
         live.addEventListener('kicanvas:select', onSelectEvent as EventListener)
         cleanup.push(() => live.removeEventListener('kicanvas:select', onSelectEvent as EventListener))
@@ -362,7 +360,11 @@ export function KicadCanvas({
           if (!start || start.button !== 0) return
           // 拖动画布平移不算点击
           if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5) return
-          if (!hitInGesture) onSelectNow(null)
+          // 渲染器的 kicanvas:select 可能在同一个点击事件循环的稍后派发，
+          // 延后两帧检查标志，确保渲染器事件已处理完毕且未命中图元时再清空选中
+          window.setTimeout(() => {
+            if (!hitInGesture) onSelectNow(null)
+          }, 50)
         }
         canvas.addEventListener('pointerdown', onPointerDown)
         canvas.addEventListener('pointerdown', onGestureDown, true)

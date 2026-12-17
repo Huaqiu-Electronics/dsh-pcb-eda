@@ -8,6 +8,7 @@
  */
 import { createElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { isAbortError, mountEcad } from './ecad.js'
+import type { SelectionItem } from './model.js'
 import { mountGlb } from './glb.js'
 import { messageOf, prepareBoardGlb } from './transport.js'
 import { OrderPanel } from './order.js'
@@ -106,12 +107,13 @@ function Stage(props: {
   )
 }
 
-function EcadStage({ kind, path, revision, session, cwd }: {
+function EcadStage({ kind, path, revision, session, cwd, onSelectionChange }: {
   kind: 'schematic' | 'pcb'
   path: string
   revision?: string
   session?: string
   cwd?: string
+  onSelectionChange?: (items: readonly SelectionItem[], kind: 'schematic' | 'pcb') => void
 }): ReactNode {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
@@ -134,6 +136,7 @@ function EcadStage({ kind, path, revision, session, cwd }: {
       ...(revision === undefined ? {} : { revision }),
       ...(session === undefined ? {} : { session }),
       ...(cwd === undefined ? {} : { cwd }),
+      ...(onSelectionChange === undefined ? {} : { onSelectionChange }),
     })
       .then((result) => {
         if (!live) {
@@ -295,11 +298,14 @@ export interface HardwarePreviewProps {
   readonly orderKind?: 'pcb' | 'smt'
   /** Batch the Workbench BOM states for this board, carried by `Quote and order ↗`. */
   readonly assemblyQty?: number
+  /** Fires whenever the renderer's selection changes on the current canvas. */
+  readonly onSelectionChange?: (items: readonly SelectionItem[], kind: 'schematic' | 'pcb') => void
 }
 
 /** Destination → preview dispatcher. */
 export function HardwarePreview({
   destination, artifact, schematicPath, workspaceRoot, session, revision, configured = false, orderKind, assemblyQty,
+  onSelectionChange,
 }: HardwarePreviewProps): ReactNode {
   if (artifact === undefined) return null
   const key = `${destination}:${artifact.path}:${String(revision)}`
@@ -311,6 +317,7 @@ export function HardwarePreview({
       ...(artifact.revision === undefined ? {} : { revision: artifact.revision }),
       ...(session === undefined ? {} : { session }),
       ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
+      ...(onSelectionChange === undefined ? {} : { onSelectionChange }),
     })
   }
   if (destination === '3d') {

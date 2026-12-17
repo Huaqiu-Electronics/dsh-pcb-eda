@@ -21,7 +21,7 @@
  *   因为渲染器内部按 document 缓存，换页等于换文档。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { t } from '../i18n'
 import { useLocale } from '../use-locale'
 
@@ -39,8 +39,6 @@ import { PropertiesPanel } from './PropertiesPanel'
 import { ECAD_SCOPE_CLASS, ecadStyles } from './theme'
 import type { ProjectModel } from './adapters/project-model'
 
-type DrawerTab = 'hierarchy' | 'layer' | 'props'
-
 export interface EcadWorkspaceProps {
   /** 由 `useProjectModel` 建好的工程模型；undefined 表示还没读完或读失败 */
   model?: ProjectModel
@@ -52,6 +50,19 @@ export interface EcadWorkspaceProps {
   /** 这个 pane 要显示的文件的绝对路径 */
   path: string
 }
+
+/**
+ * 预览区域窄到这个宽度（含）就按移动端处理：层次面板和属性面板都不展示。
+ *
+ * 量的是 `.ecad-root` 容器自己的宽度，不是 window.innerWidth：dsh 里预览 pane
+ * 可以分栏、侧栏也能收起，视口宽不等于画布实际拿到的宽。超过它才启用两块
+ * 悬浮面板（层次恒显、属性仅在有选中信息时显）。
+ *
+ * 768 是常用的移动端/平板断点。注意实测 1280 / 1920 视口下这个预览 pane
+ * 分别只有约 531 / 595px，都落在隐藏分支；要看到两块悬浮面板需要把预览区
+ * 加宽（例如全屏）到 768px 以上。改断点只动这里。
+ */
+const COMPACT_BREAKPOINT = 768
 
 /** 在层次树里找「对应这个文件」的节点；找不到就退回根节点 */
 function nodeForFile(
@@ -147,15 +158,35 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
     )
   }
 
-  const [tab, setTab] = useState<DrawerTab>(kind === 'schematic' ? 'hierarchy' : 'layer')
-  // 默认收起：右侧 pane 本来就不宽，抽屉（层次树 / 层列表）一展开就吃掉
-  // 三成宽度，板子直接缩成一小块。收起后画布吃满，把手留在左上角随时可开。
-  const [drawerOpen, setDrawerOpen] = useState(false)
+  // 按预览区域自己的宽度切换移动端模式；同步取初值，避免窄屏首帧闪出面板
+  const rootRef = useRef<HTMLDivElement | null>(null)
+  const [compact, setCompact] = useState(false)
+  // 移动端层次面板默认收起，点左上角悬浮按钮才展开
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false)
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    if (root === null) return
+    const update = (width: number) => {
+      const nextCompact = width <= COMPACT_BREAKPOINT
+      setCompact(nextCompact)
+      // 回到宽屏就收回移动端临时展开的抽屉，免得下次变窄时它自己弹出来
+      if (!nextCompact) setMobileDrawerOpen(false)
+    }
+    update(root.clientWidth)
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry !== undefined) update(entry.contentRect.width)
+    })
+    observer.observe(root)
+    return () => observer.disconnect()
+  }, [])
+
   // 原理图和 PCB 各记一套宽度：PCB 的层名比层次树的节点名长，分开更合用
   const drawer = useDrawerWidth(
     `ecad.drawer.width.${kind}`,
     kind === 'pcb' ? 300 : 268,
   )
+  const propsPanel = useDrawerWidth(`ecad.propsPanel.width.${kind}`, 280, 220, 560)
   const [selectedItem, setSelectedItem] = useState<unknown>(null)
   // 重叠命中的候选菜单：坐标是相对画布容器的
   const [candidates, setCandidates] = useState<{
@@ -250,8 +281,7 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
         if (live !== null && currentNetFilter(live) !== null) applyNetFilter(live, null)
       }
       setSelectedItem(item)
-      // 选中就说明想看属性；取消选中不往回跳，避免面板来回闪
-      if (item) setTab('props')
+      // 右侧面板只在有选中信息时悬浮展示；空白点击 item=null 就隐藏
       // 画布上点中封装（或封装里的焊盘/走线）：只高亮，不动视图
       if (kind === 'pcb') focusItem(item)
     },
@@ -275,8 +305,8 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
 
       const primary = (items[0] as { item?: unknown } | undefined)?.item ?? items[0]
       if (primary !== undefined && primary !== null) {
+        // 渲染器在给候选列表前先发过一次 select(null)，这里补回真正的选中项
         setSelectedItem(primary)
-        setTab('props')
         if (kind === 'pcb') focusItem(primary)
       }
 
@@ -293,14 +323,12 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
     const item = (candidate as { item?: unknown }).item ?? candidate
     setCandidates(null)
     setSelectedItem(item)
-    setTab('props')
   }, [])
 
   /** 属性面板里点「所属封装」/ 封装列表点一行：选中 + 画布跳过去 + 高亮 */
   const onSelectRelated = useCallback(
     (item: unknown) => {
       setSelectedItem(item)
-      setTab('props')
       focusItem(item)
     },
     [focusItem],
@@ -359,21 +387,44 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
     ? Array.from(model?.schematics ?? []).find(([, sheet]) => sheet === page.document)?.[0]
     : path
 
-  const tabs: { id: DrawerTab; label: string }[] =
-    kind === 'schematic'
-      ? [
-          { id: 'hierarchy', label: t('ecad.hierarchy') },
-          { id: 'props', label: t('ecad.properties') },
-        ]
-      : [
-          { id: 'layer', label: t('ecad.layer') },
-          { id: 'props', label: t('ecad.properties') },
-        ]
-
   return (
-    <div className={ECAD_SCOPE_CLASS}>
+    <div className={ECAD_SCOPE_CLASS} ref={rootRef}>
       <style>{ecadStyles}</style>
 
+      {/* 左侧：层次树 / 层列表。宽屏下恒显的浮层（不占列宽，画布尺寸不受影响）；
+          移动端默认收起，点左上角悬浮按钮才展开 */}
+      {(!compact || mobileDrawerOpen) && (
+        <aside className="ecad-drawer" aria-label={t('ecad.ecadPanel')} style={{ width: drawer.width }}>
+          <DrawerResizeHandle drawer={drawer} />
+          <header className="ecad-drawer-head">
+            {compact && (
+              <button
+                type="button"
+                className="ecad-drawer-collapse"
+                onClick={() => setMobileDrawerOpen(false)}
+                title={t('ecad.collapsePanel')}
+              >
+                <span aria-hidden>‹</span>
+              </button>
+            )}
+            <span className="ecad-drawer-title">{kind === 'schematic' ? t('workbench.schematic') : 'PCB'}</span>
+          </header>
+
+          <div className="ecad-drawer-body" data-flush={kind === 'pcb' ? 'true' : undefined}>
+            {kind === 'schematic' ? (
+              hierarchy.length > 0 ? (
+                <HierarchyTree nodes={hierarchy} activePath={page?.sheetPath} onSelect={onSelectNode} />
+              ) : (
+                <div className="tree-empty">{t('ecad.thisProjectHasNoHierarchy')}</div>
+              )
+            ) : (
+              <PcbLeftPanel viewer={viewer} nets={pcb?.nets ?? []} />
+            )}
+          </div>
+        </aside>
+      )}
+
+      {/* 中间：canvas 主区（吃满剩余空间） */}
       <div className="ecad-root-canvas" ref={hostRef}>
         {canvasData !== undefined && (
           <KicadCanvas
@@ -445,12 +496,12 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
           </div>
         )}
 
-        {/* 抽屉收起时，把手是唯一入口；展开后把手移进抽屉标题栏，避免压住内容 */}
-        {!drawerOpen && (
+        {/* 移动端：层次面板收起时，左上角留一个悬浮入口把它叫回来 */}
+        {compact && !mobileDrawerOpen && (
           <button
             type="button"
-            className="home-button ecad-drawer-toggle"
-            onClick={() => setDrawerOpen(true)}
+            className="home-button"
+            onClick={() => setMobileDrawerOpen(true)}
             title={t('ecad.expandPanel')}
           >
             <span aria-hidden className="home-button-chevron">›</span>
@@ -459,63 +510,21 @@ export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, cr
         )}
       </div>
 
-      {drawerOpen && (
-        <aside className="ecad-drawer" aria-label={t('ecad.ecadPanel')} style={{ width: drawer.width }}>
-          <DrawerResizeHandle drawer={drawer} />
-          <header className="ecad-drawer-head">
-            <button
-              type="button"
-              className="ecad-drawer-collapse"
-              onClick={() => setDrawerOpen(false)}
-              title={t('ecad.collapsePanel')}
-            >
-              <span aria-hidden>‹</span>
-            </button>
-            <span className="ecad-drawer-title">{kind === 'schematic' ? t('workbench.schematic') : 'PCB'}</span>
+      {/* 右侧：属性面板只在有选中信息（点了图元）时悬浮出现，不占列宽；
+          点空白清掉选中即隐藏，移动端临界以下一律不展示 */}
+      {!compact && selectedItem != null && (
+        <aside className="ecad-props-panel" style={{ width: propsPanel.width }} aria-label={t('ecad.properties')}>
+          <DrawerResizeHandle drawer={propsPanel} side="right" className="ecad-props-resize" />
+          <header className="ecad-props-head">
+            <span className="ecad-props-title">{t('ecad.properties')}</span>
           </header>
-
-          <div className="pcb-panel-tabs" role="tablist">
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === item.id}
-                className="pcb-panel-tab"
-                data-active={tab === item.id}
-                onClick={() => setTab(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            className="ecad-drawer-body"
-            data-flush={tab === 'layer' || tab === 'props'}
-          >
-            {tab === 'hierarchy' && (
-              <>
-                {hierarchy.length > 0 ? (
-                  <HierarchyTree nodes={hierarchy} activePath={page?.sheetPath} onSelect={onSelectNode} />
-                ) : (
-                  <div className="tree-empty">{t('ecad.thisProjectHasNoHierarchy')}</div>
-                )}
-              </>
-            )}
-
-            {tab === 'layer' && (
-              <PcbLeftPanel viewer={viewer} nets={pcb?.nets ?? []} />
-            )}
-
-            {tab === 'props' && (
-              <PropertiesPanel
-                selectedItem={selectedItem}
-                {...(kind === 'schematic' && page !== undefined ? { sheetPath: page.sheetPath } : {})}
-                viewer={viewer}
-                onSelectRelated={onSelectRelated}
-              />
-            )}
+          <div className="ecad-props-body">
+            <PropertiesPanel
+              selectedItem={selectedItem}
+              {...(kind === 'schematic' && page !== undefined ? { sheetPath: page.sheetPath } : {})}
+              viewer={viewer}
+              onSelectRelated={onSelectRelated}
+            />
           </div>
         </aside>
       )}
