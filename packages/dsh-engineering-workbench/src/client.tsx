@@ -8,6 +8,7 @@ import { Dfm } from './Dfm'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
+import { installProjectDocumentViews, type ProbeRemote, type ProjectDocumentContext } from './document'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { t } from './i18n'
@@ -67,6 +68,8 @@ interface Client {
   remote?:{workspaceFiles:WorkspaceModels}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
+  /** Nested injection; older hosts may lack it, then the seat is installed directly. */
+  inject?:(dependencies:readonly string[],callback:(scope:Client)=>void)=>void
   sessions:{binding:(id:string)=>object}
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
@@ -189,4 +192,18 @@ export function apply(ctx:Client) {
   ctx.effect(()=>ctx.slots.inject('conversation.session.header.actions',()=>ctx.slots.register({
     name:'conversation.session.header.actions',id:'engineering-workbench-launch',order:60,inject:()=>({open}),
   },(p:HeaderProps)=><ConversationNavigation key={p.sessionId} {...p}/>)), 'engineering workbench launcher')
+  /**
+   * `.kicad_sch` / `.kicad_pcb` 的文档预览。
+   *
+   * 文件浏览器的每一次点击都落在一个 `text` tab 上，能改的只有"这个后缀由谁画"，
+   * 而这两个后缀要的是一个工程，不是一个文件——所以由本包注册，hardware-ui 让出。
+   * 嵌套注入是为了让没有文档预览服务的宿主只少这两种预览，不丢整个工作台。
+   */
+  const installDocuments=(scope:Client)=>{
+    // `WorkspaceModels.readBytes` 与探针只需要的那一个方法形状不同（前者把 options
+    // 写成空对象），这里做一次转换；调用的语义仍是 DSH 自己的工作区读取。
+    installProjectDocumentViews(scope as unknown as ProjectDocumentContext, scope.remote?.workspaceFiles as unknown as ProbeRemote|undefined)
+  }
+  if(ctx.inject!==undefined)ctx.inject(['documentPreviews'],installDocuments)
+  else installDocuments(ctx)
 }

@@ -25,7 +25,7 @@ vi.mock('three/addons/controls/OrbitControls.js', () => ({ OrbitControls: class 
 vi.mock('occt-import-js', () => ({ default: async () => ({ ReadStepFile: () => ({ success: false, meshes: [] }) }) }))
 
 import {
-  FOOTPRINT_BODY_ID, FOOTPRINT_EXTENSIONS, MESH_EXTENSIONS, MODEL_BODY_ID, PCB_BODY_ID, SCHEMATIC_BODY_ID,
+  FOOTPRINT_BODY_ID, FOOTPRINT_EXTENSIONS, MESH_EXTENSIONS, MODEL_BODY_ID,
   STEP_BODY_ID, STEP_EXTENSIONS, SYMBOL_BODY_ID, SYMBOL_EXTENSIONS,
   documentPreviewDefinitions, installDocumentPreviews,
 } from '../src/client/document/index.js'
@@ -88,9 +88,9 @@ describe('documentPreviewDefinitions', () => {
   it('claims every required suffix with an external-band priority and whole-byte reads', () => {
     const definitions = documentPreviewDefinitions()
     expect(definitions.map(definition => definition.id))
-      .toEqual([SCHEMATIC_BODY_ID, PCB_BODY_ID, SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
+      .toEqual([SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
     expect(definitions.map(definition => definition.extensions)).toEqual([
-      ['kicad_sch'], ['kicad_pcb'], ['kicad_sym'], ['kicad_mod'], ['step', 'stp'], MESH_EXTENSIONS,
+      ['kicad_sym'], ['kicad_mod'], ['step', 'stp'], MESH_EXTENSIONS,
     ])
     for (const definition of definitions) {
       // 'extension' is what puts the graphic viewer ahead of the plain-text
@@ -99,6 +99,15 @@ describe('documentPreviewDefinitions', () => {
       expect(definition.loading).toBe('bytes-complete')
       expect(definition.wrap).toBe(false)
     }
+  })
+
+  it('leaves schematic and PCB to the project-aware body', () => {
+    // A sheet hierarchy is a project, not a file: those two suffixes belong to
+    // the engineering workbench, and registering them here as well would make
+    // the winner depend on bundle row order.
+    const claimed = documentPreviewDefinitions().flatMap(definition => definition.extensions)
+    expect(claimed).not.toContain('kicad_sch')
+    expect(claimed).not.toContain('kicad_pcb')
   })
 
   it('covers every format the task requires, and nothing it excludes', () => {
@@ -119,7 +128,7 @@ describe('documentPreviewDefinitions', () => {
 
   it('labels each viewer for the document toolbar', () => {
     expect(documentPreviewDefinitions().map(definition => definition.title()))
-      .toEqual(['原理图', 'PCB', '符号', '封装', '3D 模型', '3D 模型'])
+      .toEqual(['符号', '封装', '3D 模型', '3D 模型'])
   })
 
   it('returns a fresh list, so installing twice cannot share mutation', () => {
@@ -133,21 +142,17 @@ describe('installDocumentPreviews', () => {
     installDocumentPreviews(fake.ctx)
 
     expect(fake.definitions.map(definition => definition.id))
-      .toEqual([SCHEMATIC_BODY_ID, PCB_BODY_ID, SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
-    expect(fake.bodies).toEqual(Array.from({ length: 6 }, () => 'sidebar.right.tab.document'))
+      .toEqual([SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
+    expect(fake.bodies).toEqual(Array.from({ length: 4 }, () => 'sidebar.right.tab.document'))
     expect(fake.slots.map(entry => entry.spec.key))
-      .toEqual([SCHEMATIC_BODY_ID, PCB_BODY_ID, SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
+      .toEqual([SYMBOL_BODY_ID, FOOTPRINT_BODY_ID, STEP_BODY_ID, MODEL_BODY_ID])
     expect(fake.slots.every(entry => entry.spec.name === 'sidebar.right.tab.document')).toBe(true)
     // A body is useless without its definition, so both live under one effect label each.
     expect(fake.effects).toEqual([
-      `hardware-ui: document ${SCHEMATIC_BODY_ID}`,
-      `hardware-ui: document ${PCB_BODY_ID}`,
       `hardware-ui: document ${SYMBOL_BODY_ID}`,
       `hardware-ui: document ${FOOTPRINT_BODY_ID}`,
       `hardware-ui: document ${STEP_BODY_ID}`,
       `hardware-ui: document ${MODEL_BODY_ID}`,
-      `hardware-ui: document body ${SCHEMATIC_BODY_ID}`,
-      `hardware-ui: document body ${PCB_BODY_ID}`,
       `hardware-ui: document body ${SYMBOL_BODY_ID}`,
       `hardware-ui: document body ${FOOTPRINT_BODY_ID}`,
       `hardware-ui: document body ${STEP_BODY_ID}`,
@@ -158,42 +163,29 @@ describe('installDocumentPreviews', () => {
   it('injects the kind each ECAD body renders', () => {
     const fake = fakeContext()
     installDocumentPreviews(fake.ctx)
-    expect(fake.slots[0]?.spec.inject?.('session-1')).toEqual({ kind: 'schematic' })
-    expect(fake.slots[1]?.spec.inject?.('session-1')).toEqual({ kind: 'pcb' })
-    expect(fake.slots[2]?.spec.inject?.('session-1')).toEqual({ kind: 'symbol' })
-    expect(fake.slots[3]?.spec.inject?.('session-1')).toEqual({ kind: 'footprint' })
-  })
-
-  it('passes the sheet probe through when the host provides one', () => {
-    const fake = fakeContext()
-    const probe = async (): Promise<boolean> => true
-    installDocumentPreviews(fake.ctx, { probeSheet: () => probe })
-    expect(fake.slots[0]?.spec.inject?.('session-1')).toEqual({ kind: 'schematic', probeSheet: probe })
-    // One body serves all four ECAD kinds, so the probe rides along with each;
-    // a library declares no sheets, so it never calls one.
-    expect(fake.slots[2]?.spec.inject?.('session-1')).toEqual({ kind: 'symbol', probeSheet: probe })
-    expect(fake.slots[3]?.spec.inject?.('session-1')).toEqual({ kind: 'footprint', probeSheet: probe })
+    expect(fake.slots[0]?.spec.inject?.('session-1')).toEqual({ kind: 'symbol' })
+    expect(fake.slots[1]?.spec.inject?.('session-1')).toEqual({ kind: 'footprint' })
   })
 
   it('takes the reader URL from the host when one is supplied', () => {
     const fake = fakeContext()
     installDocumentPreviews(fake.ctx, { stepWasmUrl: '/custom/occt.wasm' })
-    expect(fake.slots[4]?.spec.inject?.()).toEqual({ wasmUrl: '/custom/occt.wasm' })
+    expect(fake.slots[2]?.spec.inject?.()).toEqual({ wasmUrl: '/custom/occt.wasm' })
   })
 
   it('injects the companion reader into the mesh body, and nothing when it is absent', () => {
     const read = async (): Promise<Uint8Array | undefined> => undefined
     const fake = fakeContext()
     installDocumentPreviews(fake.ctx, { readCompanion: sessionId => (sessionId === 'session-1' ? read : undefined) })
-    expect(fake.slots[5]?.spec.inject?.('session-1')).toEqual({ readCompanion: read })
+    expect(fake.slots[3]?.spec.inject?.('session-1')).toEqual({ readCompanion: read })
     // The reader is per session, so a different tab cannot borrow another's.
-    expect(fake.slots[5]?.spec.inject?.('session-2')).toEqual({})
+    expect(fake.slots[3]?.spec.inject?.('session-2')).toEqual({})
 
     const bare = fakeContext()
     installDocumentPreviews(bare.ctx)
     // Absent, not a stub that fails: the adapters then report every companion as
     // unreadable instead of pretending they tried.
-    expect(bare.slots[5]?.spec.inject?.('session-1')).toEqual({})
+    expect(bare.slots[3]?.spec.inject?.('session-1')).toEqual({})
   })
 
   it('registers nothing when the Host has no document seats, instead of throwing', () => {
@@ -208,7 +200,7 @@ describe('installDocumentPreviews', () => {
   it('retires every registration when the plugin unloads', () => {
     const fake = fakeContext()
     installDocumentPreviews(fake.ctx)
-    expect(fake.definitions).toHaveLength(6)
+    expect(fake.definitions).toHaveLength(4)
     fake.disposeAll()
     expect(fake.definitions).toHaveLength(0)
     expect(fake.slots).toHaveLength(0)

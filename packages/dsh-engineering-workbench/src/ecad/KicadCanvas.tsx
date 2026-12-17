@@ -24,7 +24,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
-import { renderPcb, renderSchematic, type CrossProbeMediator } from '@huaqiu/ecad-renderer'
+import { renderPcb, renderSchematic, type CrossProbeMediator, type SchematicRenderOptions } from '@huaqiu/ecad-renderer'
 
 import { waitForLayout } from '../../../dsh-hardware-ui/src/client/document/mount'
 import { installNetDblclickGuard } from './net-filter'
@@ -45,9 +45,25 @@ interface EcadViewer extends EventTarget {
   show_drawing_sheet?: boolean
   paint?: () => void
   draw?: () => void
-  document?: { uuid?: string }
+  document?: {
+    uuid?: string
+    /** 运行时符号节点表，按 uuid 取；属性面板要的是节点而不是 proto。 */
+    symbols?: { get(uuid: string): unknown }
+  }
   load?: (document: unknown, sheetPath?: string) => Promise<void>
   sheet_path?: string
+}
+
+/**
+ * 渲染器「选择模型」回调里的选中条目。
+ *
+ * 新渲染器把点击交给选择模型处理时**不再派发 `kicanvas:select`**，只把结果交给
+ * 宿主注册的 `onCommit`：`items` 是选中条目的元数据（`{kind, id, data}`，
+ * 不是运行时节点），`mode` 说明这次是替换、追加还是移除。
+ */
+interface CommittedSelection {
+  readonly kind?: string
+  readonly data?: { readonly uuid?: string }
 }
 
 export interface KicadCanvasProps {
@@ -149,6 +165,8 @@ export function KicadCanvas({
 
     const cleanup: Array<() => void> = []
     let dispose: (() => void) | null = null
+    /** 选择模型回调要按 uuid 回查运行时节点，而它比结果对象先存在，所以留一个可变引用。 */
+    let liveRef: EcadViewer | undefined
 
     const run = async () => {
       try {
@@ -156,6 +174,36 @@ export function KicadCanvas({
         if (signal.aborted) {
           return
         }
+
+        /**
+         * 选择模型宿主。
+         *
+         * 渲染器在「有人接管选择」时改用 `SchematicSelectionViewer`：点击被选择模型吃掉，
+         * `kicanvas:select` 不再派发，选中结果只经 `onCommit` 交给宿主。注册它才能拿回
+         * 「点了哪个符号」；不注册则派发事件那条老路（0.2.x）继续生效。
+         *
+         * `items` 里是 `{kind, id, data}` 元数据，而属性面板要的是运行时节点
+         * （`reference_for()`、`pins` 都在节点上），所以按 `data.uuid` 在文档模型里回查。
+         */
+        const selectionOption: { selection?: SchematicRenderOptions['selection'] } = kind !== 'schematic'
+          ? {}
+          : {
+              selection: {
+                onCommit(operation) {
+                  const first = operation.items[0] as CommittedSelection | undefined
+                  if (first === undefined) {
+                    handlers.current.onSelect?.(null)
+                    return
+                  }
+                  // 和 PCB 的候选命中同理：这次点击确实命中图元，否则下面的
+                  // 「空白点击反推」会在 commit 之后立刻再发一次 null，面板刚有数据又被清掉。
+                  hitInGesture = true
+                  const uuid = first.kind === 'sch-symbol' ? first.data?.uuid : undefined
+                  const node = uuid === undefined ? undefined : liveRef?.document?.symbols?.get(uuid)
+                  handlers.current.onSelect?.(node ?? first)
+                },
+              },
+            }
 
         const result =
           kind === 'schematic'
@@ -167,6 +215,7 @@ export function KicadCanvas({
                 {
                   canvas,
                   interactive: true,
+                  ...selectionOption,
                   ...(crossProbe ? {
                     crossProbe,
                     onCrossProbeSheets(counts: ReadonlyMap<string, number>) {
@@ -204,6 +253,7 @@ export function KicadCanvas({
 
         dispose = result.dispose
         const live = result.viewer as EcadViewer
+        liveRef = live
 
         // 图纸边框 / 标题栏：渲染器默认关闭（它只负责文件本身），
         // 这里按 KiCad 文档视图的观感打开，并重绘一次让图框层生效。

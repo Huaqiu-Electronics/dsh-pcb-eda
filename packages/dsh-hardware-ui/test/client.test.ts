@@ -543,11 +543,11 @@ describe('Cordis service access', () => {
 
   function strictContext(services: Record<string, unknown>): {
     specs: Record<string, unknown>[]
-    definitions: { id: string }[]
+    definitions: { id: string; extensions?: readonly string[] }[]
     ctx: Parameters<typeof apply>[0]
   } {
     const specs: Record<string, unknown>[] = []
-    const definitions: { id: string }[] = []
+    const definitions: { id: string; extensions?: readonly string[] }[] = []
     const resolve = (name: string): unknown => {
       if (name === 'slots') {
         return {
@@ -597,8 +597,6 @@ describe('Cordis service access', () => {
     // The old code read `ctx.remote` here and threw before any registration ran.
     expect(() => apply(fake.ctx as never)).not.toThrow()
     expect(fake.definitions.map(definition => definition.id)).toEqual([
-      '@huaqiu/dsh-hardware-ui/document/schematic',
-      '@huaqiu/dsh-hardware-ui/document/pcb',
       // A symbol library and a footprint library are documents too, and each is
       // its own parser input rather than another schematic or board.
       '@huaqiu/dsh-hardware-ui/document/symbol',
@@ -610,16 +608,14 @@ describe('Cordis service access', () => {
     ])
   })
 
-  it('answers the child-sheet probe from the injected workspace remote', async () => {
-    const readBytes = vi.fn(async () => ({ ok: true as const, value: null }))
-    const fake = strictContext({ remote: { workspaceFiles: { readBytes } } })
+  it('leaves schematic and PCB to the project-aware body in the workbench', () => {
+    // Those two need a project, not a file, and a second registration for the
+    // same suffix would make the winner depend on bundle row order. The pattern
+    // still has to exist somewhere, so the absence is asserted here.
+    const fake = strictContext({})
     apply(fake.ctx as never)
-    const schematic = fake.specs.find(spec => spec.key === '@huaqiu/dsh-hardware-ui/document/schematic')
-    const injected = (schematic?.inject as (...args: unknown[]) => Record<string, unknown>)('session-1')
-    const probe = injected.probeSheet as (path: string, signal?: AbortSignal) => Promise<boolean>
-    expect(await probe('/w/power.kicad_sch')).toBe(true)
-    expect(readBytes).toHaveBeenCalledWith(
-      'session-1', '/w/power.kicad_sch', { range: { offset: 0, length: 1 } }, undefined,
-    )
+    const extensions = fake.definitions.flatMap(definition => definition.extensions ?? [])
+    expect(extensions).not.toContain('kicad_sch')
+    expect(extensions).not.toContain('kicad_pcb')
   })
 })
