@@ -29,6 +29,8 @@ export function useProjectModel(
   project: HardwareProjectInfo | undefined,
   session: string,
   cwd: string,
+  /** 用户是从哪个文件进来的；在模型里存在时它成为入口，否则仍用工程默认入口 */
+  preferPath?: string,
 ): ProjectModelState {
   const [state, setState] = useState<ProjectModelState>({ loading: true })
 
@@ -42,7 +44,7 @@ export function useProjectModel(
     let live = true
     setState({ loading: true })
 
-    buildProjectModel(project, { session, cwd, signal: controller.signal })
+    buildProjectModel(project, { session, cwd, signal: controller.signal, preferPath })
       .then((model) => {
         if (!live) return
         setState({ loading: false, model })
@@ -57,7 +59,7 @@ export function useProjectModel(
       live = false
       controller.abort()
     }
-  }, [project, session, cwd])
+  }, [project, session, cwd, preferPath])
 
   return state
 }

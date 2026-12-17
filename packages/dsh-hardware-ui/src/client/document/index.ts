@@ -9,16 +9,22 @@
  * the panel layout: the MDI decides *when* a document opens, we only decide
  * *how* these types are drawn.
  *
- * One body per *kind*, not per format: schematic, PCB, symbol library,
- * footprint, STEP and "any other 3D model". The two library kinds share the
- * ECAD body because they share its lifecycle; the mesh formats share a body
- * because they share a scene, a camera rig and a disposal path (§3.3 of the
- * 3D/SolidCraft task). Adding STL or 3MF means adding an adapter under
- * `./model/adapters/`, not another registration.
+ * Schematic and PCB are deliberately **not** here: a sheet hierarchy is a
+ * project, not a file, so those two suffixes belong to the engineering
+ * workbench's project-aware body (which renders this module's `EcadBody`
+ * when the file has no same-named project). This module keeps what a single
+ * file can answer on its own — symbol libraries, footprints, STEP and the mesh
+ * formats.
+ *
+ * One body per *kind*, not per format. The two library kinds share the ECAD
+ * body because they share its lifecycle; the mesh formats share a body because
+ * they share a scene, a camera rig and a disposal path (§3.3 of the 3D/SolidCraft
+ * task). Adding STL or 3MF means adding an adapter under `./model/adapters/`,
+ * not another registration.
  *
  * Priority is `'extension'` (a plugin implementation) rather than `'builtin'`,
  * which is what makes the ECAD viewer, not the plain-text view, the default for
- * a `.kicad_sch`. The text view stays available in the document's viewer menu
+ * a `.kicad_sym`. The text view stays available in the document's viewer menu
  * because the owner keeps every matching definition as a candidate — being able
  * to read the raw S-expression of the file you are looking at is a feature, not
  * a fallback.
@@ -35,12 +41,7 @@ import { ModelBody, type ModelBodyInjected } from './ModelBody.js'
 import { StepBody, type StepBodyInjected } from './StepBody.js'
 import { MODEL_EXTENSIONS } from './model/index.js'
 import type { CompanionReader } from './model/types.js'
-import type { ProbeSheetFile } from './EcadBody.js'
 
-/** Implementation identity of the schematic body; also its document slot key. */
-export const SCHEMATIC_BODY_ID = '@huaqiu/dsh-hardware-ui/document/schematic'
-/** Implementation identity of the PCB body; also its document slot key. */
-export const PCB_BODY_ID = '@huaqiu/dsh-hardware-ui/document/pcb'
 /** Implementation identity of the symbol-library body; also its document slot key. */
 export const SYMBOL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/symbol'
 /** Implementation identity of the footprint body; also its document slot key. */
@@ -51,8 +52,6 @@ export const STEP_BODY_ID = '@huaqiu/dsh-hardware-ui/document/step'
 export const MODEL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/model'
 
 /** Suffixes each registration claims. Matching is case-insensitive in the registry. */
-export const SCHEMATIC_EXTENSIONS = ['kicad_sch'] as const
-export const PCB_EXTENSIONS = ['kicad_pcb'] as const
 export const SYMBOL_EXTENSIONS = ['kicad_sym'] as const
 export const FOOTPRINT_EXTENSIONS = ['kicad_mod'] as const
 export const STEP_EXTENSIONS = ['step', 'stp'] as const
@@ -71,25 +70,6 @@ export const MESH_EXTENSIONS: readonly string[] = MODEL_EXTENSIONS
  */
 export function documentPreviewDefinitions(): readonly DocumentPreviewDefinition[] {
   return [
-    {
-      id: SCHEMATIC_BODY_ID,
-      extensions: SCHEMATIC_EXTENSIONS,
-      priority: 'extension',
-      title: () => DOCUMENT_COPY.viewer.schematic,
-      // Both ECAD formats are read whole before parsing: the parser needs the
-      // complete S-expression tree, and a board or schematic is far below the
-      // Host's complete-read cap.
-      loading: 'bytes-complete',
-      wrap: false,
-    },
-    {
-      id: PCB_BODY_ID,
-      extensions: PCB_EXTENSIONS,
-      priority: 'extension',
-      title: () => DOCUMENT_COPY.viewer.pcb,
-      loading: 'bytes-complete',
-      wrap: false,
-    },
     {
       // A library file is one document per *file*: the symbols inside are its
       // content, not sibling documents. That is why this is a definition of its
@@ -135,12 +115,6 @@ export function documentPreviewDefinitions(): readonly DocumentPreviewDefinition
 
 /** What the host half of the product can contribute to the document surfaces. */
 export interface DocumentPreviewOptions {
-  /**
-   * Build the child-sheet probe for one session, or return undefined when the
-   * workspace remote is unavailable. Absent means "disclose the references
-   * without claiming to know whether they exist".
-   */
-  readonly probeSheet?: (sessionId: string) => ProbeSheetFile | undefined
   /** Same-origin URL of the packaged STEP reader; defaults to the host route. */
   readonly stepWasmUrl?: string
   /**
@@ -184,16 +158,11 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
       locale: HARDWARE_UI_NS,
       // The injected slice is what the body reads; the framework calls this
       // once per mount with the enclosing session.
-      inject: (sessionId: unknown): EcadBodyInjected => {
-        const probe = options.probeSheet?.(String(sessionId))
-        return { kind, ...(probe === undefined ? {} : { probeSheet: probe }) }
-      },
+      inject: (): EcadBodyInjected => ({ kind }),
     }, EcadBody)), `hardware-ui: document body ${id}`)
   }
-  ecad('schematic', SCHEMATIC_BODY_ID)
-  ecad('pcb', PCB_BODY_ID)
-  // One body for four kinds: the differences are the parser/renderer pair and
-  // whether a library needs a picker, not four lifecycles (§3 of the 3D task
+  // One body for both kinds: the differences are the parser/renderer pair and
+  // whether a library needs a picker, not two lifecycles (§3 of the 3D task
   // keeps the same rule for the mesh formats).
   ecad('symbol', SYMBOL_BODY_ID)
   ecad('footprint', FOOTPRINT_BODY_ID)

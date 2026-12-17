@@ -82,3 +82,26 @@ export function extensionOf(p: string): string {
   const i = name.lastIndexOf('.')
   return i <= 0 ? '' : name.slice(i).toLowerCase()
 }
+
+/** 能对应一个工程的 KiCad 文档后缀 */
+const PROJECT_DOCUMENTS = new Set(['.kicad_sch', '.kicad_pcb'])
+
+/**
+ * 这份 KiCad 文档同目录、同名的 `.kicad_pro`。
+ *
+ * 只认命名约定（`video.kicad_sch` → `video.kicad_pro`）：这里不碰文件系统，
+ * 工程是否存在由 Host 的 `/projects?project=` 回答，前端不自己猜目录里有什么。
+ *
+ * 「同名」指去掉后缀后的文件名相同，大小写按 KiCad 自己的写法保留；
+ * 返回的是候选路径，不是「存在」的断言。
+ * @param p - 文档绝对路径；分隔符与盘符原样保留。
+ * @returns 候选工程路径；不是 `.kicad_sch`/`.kicad_pcb`，或只有后缀、没有文件名时返回 undefined。
+ */
+export function siblingProject(p: string): string | undefined {
+  const path = p.trim()
+  // 目录不是文档：`a.kicad_sch/` 的 basename 一样匹配，去掉后缀会得到错的路径
+  if (path === '' || /[\\/]$/.test(path)) return undefined
+  const extension = extensionOf(path)
+  if (!PROJECT_DOCUMENTS.has(extension)) return undefined
+  return `${path.slice(0, path.length - extension.length)}.kicad_pro`
+}
