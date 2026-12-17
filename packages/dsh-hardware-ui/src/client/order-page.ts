@@ -20,11 +20,24 @@ import { openOrderUrl } from './transport.js'
 /** One way to put a URL in front of the user; `true` means it succeeded. */
 export type OrderPageOpener = (url: string) => boolean
 
-let opener: OrderPageOpener | undefined
+/**
+ * The opener lives on the window's global object, not in a module local.
+ *
+ * `dsh-hardware-ui` and `dsh-engineering-workbench` are separate client bundles,
+ * and both import this module. A workbench bundle only calls `openOrderPage`, so
+ * a module-local opener is tree-shaken out of that copy and always falls back to
+ * the host route (which opens the OS browser). The shared global is visible from
+ * every bundle in the same renderer no matter how each one was optimized.
+ */
+const OPENER_KEY = Symbol.for('@huaqiu/dsh-hardware-ui.order-page-opener')
+interface OpenerGlobal {
+  [OPENER_KEY]?: OrderPageOpener
+}
+const openerStore = globalThis as OpenerGlobal
 
 /** Install the client's own opener. Called once, from `apply`. */
 export function setOrderPageOpener(next: OrderPageOpener): void {
-  opener = next
+  openerStore[OPENER_KEY] = next
 }
 
 /**
@@ -34,7 +47,7 @@ export function setOrderPageOpener(next: OrderPageOpener): void {
 export function openOrderPage(url: string): void {
   if (url === '') return
   try {
-    if (opener?.(url) === true) return
+    if (openerStore[OPENER_KEY]?.(url) === true) return
   } catch {
     // A tab that will not open is not a reason to lose the page.
   }
