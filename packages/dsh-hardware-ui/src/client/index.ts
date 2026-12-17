@@ -479,14 +479,16 @@ export function apply(ctx: ClientContext): void {
     inject: () => ({ controller: toolchain }),
   }, ToolchainToastHost)), 'hardware-ui: toolchain notices')
 
-  // An order page belongs in the panel beside its board, not in the OS browser.
-  // `browser` is DSH's own tab kind; when this Host has no sidebar or no such
-  // kind, the opener reports failure and `openOrderPage` falls back, so a placed
-  // order is never lost to a missing tab.
+  // An order page belongs in DSH's built-in Browser tab beside its board, not
+  // in an iframe of our own or the OS browser. The PCB and PCBA order forms open
+  // there from the first step, so the vendor's Next step (smt.hqchip.com) stays
+  // in the same unified Browser experience. When this Host has no sidebar, the
+  // opener reports failure and `openOrderPage` falls back, so a placed order is
+  // never lost to a missing tab.
   setOrderPageOpener(url => {
     const tabs = ctx.sidebarRight
     if (tabs === undefined) return false
-    tabs.openTab(ORDER_TAB_KIND, { params: { url }, revealIfOpened: true })
+    tabs.openTab('browser', { params: { url } })
     return true
   })
 

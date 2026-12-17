@@ -529,7 +529,7 @@ describe('order page tab', () => {
     })
     openOrderPage('https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7')
     expect(opened).toEqual([
-      { kind: 'hardware-order', params: { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7' } },
+      { kind: 'browser', params: { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7' } },
     ])
   })
 })

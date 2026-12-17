@@ -399,6 +399,12 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     createElement('a', {
       style: LINK, href: placed.orderUrl, target: '_blank', rel: 'noreferrer noopener',
       'data-hardware-order-url': true,
+      // Left clicks go through the same opener as the button, so the order
+      // stays in DSH's Browser tab instead of opening a separate browser window.
+      onClick: (event: { preventDefault: () => void }) => {
+        event.preventDefault()
+        openOrderPage(placed.orderUrl)
+      },
     }, placed.orderUrl),
     createElement('p', { style: { ...MUTED, fontSize: 10 } }, COPY.order.resultNote),
     createElement('div', { style: ROW },

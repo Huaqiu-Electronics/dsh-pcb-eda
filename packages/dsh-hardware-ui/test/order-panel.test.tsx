@@ -118,6 +118,12 @@ describe('one-click upload', () => {
     // The backend's URL, shown where the user is working.
     expect(orderApi.openOrderPage).toHaveBeenCalledExactlyOnceWith(PLACED.orderUrl)
     expect(panel.querySelector('[data-hardware-order-url]')?.textContent).toBe(PLACED.orderUrl)
+    // Clicking the URL itself takes the same DSH Browser tab route, not a new window.
+    await act(async () => {
+      panel.querySelector<HTMLAnchorElement>('[data-hardware-order-url]')!.click()
+      await Promise.resolve()
+    })
+    expect(orderApi.openOrderPage).toHaveBeenCalledTimes(2)
   })
 
   it('orders PCBA from the stored BOM document, never from a fresh schematic export', async () => {
