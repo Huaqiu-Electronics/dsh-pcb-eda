@@ -46,7 +46,8 @@ export interface MarketPluginSummary {
   readonly publisher: MarketPublisher
   readonly latestVersion?: Version
   readonly compatibility?: MarketCompatibility
-  readonly updatedAt: string
+  /** ISO string; the wire field `updateTime` is a millisecond timestamp. */
+  readonly updatedAt: string | null
 }
 
 export interface MarketPluginList {
@@ -61,12 +62,12 @@ export interface MarketVersionSummary {
   readonly version: Version
   readonly description: string | null
   readonly compatibility: MarketCompatibility
-  readonly publishedAt: string
+  readonly publishedAt: string | null
 }
 
 export interface MarketPluginDetail extends MarketPluginSummary {
   readonly repositoryUrl: string | null
-  readonly createdAt: string
+  readonly createdAt: string | null
   readonly versions: readonly MarketVersionSummary[]
 }
 
@@ -74,6 +75,19 @@ export interface MarketArtifact {
   readonly url: string
   readonly sha512: string
   readonly size: number
+}
+
+/**
+ * A file uploaded to `POST /uploads`.
+ *
+ * `uploadId` is the upload record the submission references; it is a different
+ * identifier from the artifact URL and from the submission id.
+ */
+export interface MarketUpload {
+  readonly uploadId: string
+  readonly fileName: string
+  readonly artifact: MarketArtifact
+  readonly createdAt: string | null
 }
 
 export interface MarketInstallationMetadata {
@@ -84,28 +98,30 @@ export interface MarketInstallationMetadata {
   readonly artifact: MarketArtifact
   readonly compatibility: MarketCompatibility
   readonly manifest: Readonly<Record<string, unknown>>
-  readonly publishedAt: string
+  readonly publishedAt: string | null
 }
 
 export interface MarketReviewView {
   readonly decision: 'approve' | 'reject' | 'withdraw' | 'request_changes'
   readonly comment: string | null
   readonly reviewer: string | null
-  readonly createdAt: string
+  readonly createdAt: string | null
 }
 
 export type MarketSubmissionStatus = 'submitted' | 'under_review' | 'approved' | 'rejected' | 'withdrawn'
 
 export interface MarketSubmission {
   readonly id: string
+  /** The upload record this submission currently references. */
+  readonly uploadId: string
   readonly status: MarketSubmissionStatus
   readonly pluginName: string | null
   readonly version: Version
-  readonly submitter: string
+  readonly submitter: string | null
   readonly artifact: MarketArtifact
   readonly releaseNotes: string | null
-  readonly submittedAt: string
-  readonly updatedAt: string
+  readonly submittedAt: string | null
+  readonly updatedAt: string | null
   readonly publishedAt: string | null
   readonly rejectionReason: string | null
   readonly reviews: readonly MarketReviewView[]

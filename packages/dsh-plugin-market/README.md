@@ -38,8 +38,8 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 
 | key | default | meaning |
 | --- | --- | --- |
-| `marketBaseUrl` | `https://market.eda.cn` | the marketplace origin |
-| `artifactAllowedHosts` | `www.eda.cn`, `file.eda.cn`, `eda.cn` | hosts an artifact URL may point at (`*.suffix` covers subdomains) |
+| `marketBaseUrl` | `http://www.fdatasheets.com` | the marketplace origin; the user API lives under `{origin}/api/plugin` |
+| `artifactAllowedHosts` | `www.eda.cn`, `file.eda.cn`, `eda.cn`, `*.fdatasheets.com`, `fdatasheets.com` | hosts an artifact URL may point at (`*.suffix` covers subdomains) |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |
@@ -49,8 +49,12 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 Environment fallbacks: `HUAQIU_PLUGIN_MARKET_URL`,
 `HUAQIU_PLUGIN_MARKET_ARTIFACT_HOSTS`.
 
-`http` is accepted only on a loopback host, so the marketplace's own `pnpm dev`
-(`http://127.0.0.1:3090`) works without weakening production.
+`marketBaseUrl` accepts either the origin or a URL that already ends in
+`/api/plugin`. Plain `http` is accepted on loopback and on an allow-listed host,
+because the shipped test deployment (`www.fdatasheets.com`) is plain HTTP; a
+foreign host still requires HTTPS. Artifact URLs may use `http` only when the
+configured marketplace itself is `http` (and their host is allow-listed) —
+otherwise HTTPS is required.
 
 ## Install pipeline
 
@@ -112,12 +116,19 @@ never the installation directory wholesale.
    declared.
 4. **The ZIP is deterministic**: STORE entries, fixed timestamps, sorted names, so
    the same package always produces the same bytes and the same digest.
-5. **Upload** sends the finished archive verbatim through `uploadArchive` (an
-   HTTP success *and* business code `200000` are both required), so the size and
-   digest the submission declares are the ones the marketplace fetches.
-6. **If the submission fails after the upload**, the artifact URL, digest and
-   metadata are kept in `<DSH_HOME>/plugin-market/pending-submissions.json` so a
-   retry does not upload a second copy. No credential is ever written there.
+5. **Upload** sends the finished archive verbatim as multipart (`file` field) to
+   `POST /api/plugin/uploads`; the reply's `result.id` is the `uploadId` the
+   submission references, and HTTP success plus business code `200000` are both
+   required. The recorded artifact digest and size must match the prepared
+   archive, or the share fails at the boundary.
+6. **The submission** posts `uploadId`, metadata and manifest — not artifact URL,
+   digest or size. If the same version's last application is `rejected`, the
+   share re-opens it with `POST /submissions/{id}/resubmit` after a fresh upload,
+   always sending `releaseNotes` explicitly (omitting it clears the version's
+   notes on the server).
+7. **If the submission fails after the upload**, the upload id, artifact URL,
+   digest and metadata are kept in `<DSH_HOME>/plugin-market/pending-submissions.json`
+   so a retry does not upload a second copy. No credential is ever written there.
 
 ## Credentials
 
@@ -127,15 +138,11 @@ token. It is attached to authenticated marketplace requests inside
 config file and no manifest. There is no second login system, and no token is
 sent to artifact storage.
 
-Two headers go out on an authenticated request, because the marketplace cannot
-derive one from the other:
+An authenticated request carries the credential in the `X-Token` header; the
+server derives the user from the token, so the client sends no user id. The
+test env answers business code `40002` when no valid token is supplied.
 
-- `x-user-token` — the credential;
-- `x-huaqiu-user` (+ percent-encoded `x-huaqiu-nickname`) — who holds it, from
-  the same session. Huaqiu's token endpoint answers `result: boolean` and no user
-  id, so this is what gives a submission an owner.
-
-A `401` from the marketplace is reported as-is and **does not invalidate the
+A `401` (or `40002`) from the marketplace is reported as-is and **does not invalidate the
 Huaqiu session**: the marketplace is one consumer of the credential, not its
 authority, and signing the person out of it would also drop ordering and every
 other Huaqiu surface. `dsh-auth` re-validates the token upstream on its own
@@ -145,20 +152,22 @@ schedule, so a genuinely dead credential heals there.
 
 - The renderer never touches the filesystem: every request lands on
   `/api/v1/huaqiu/plugin-market/*` and is served by the Host.
-- Artifact URLs are `https` (or loopback `http`), credential-free, allow-listed,
-  and **every redirect hop is re-validated** — a redirect into a private address
-  is refused by the host allow-list itself.
+- Artifact URLs are `https` (or loopback `http`, or `http` over an allow-listed
+  host only when the marketplace base itself is `http`), credential-free,
+  allow-listed, and **every redirect hop is re-validated** — a redirect into a
+  private address is refused by the host allow-list itself.
 - Responses are validated against the published contract before anything reads
   them, so a drifted marketplace fails at the boundary.
 
 ## Tests
 
-`pnpm test` in this package runs 109 cases: SemVer parity with the marketplace,
+`pnpm test` in this package runs 115 cases: SemVer parity with the marketplace,
 eligibility classification, packaging policy and determinism, symlink escape,
 URL/redirect refusals, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
 idempotence, uninstall cleanup and its failure path, submission retry without
-re-upload, and the route table's status mapping.
+re-upload, the `/api/plugin` wire contract (envelopes, paging, upload, resubmit),
+and the route table's status mapping.
 
 ## Installed list
 
@@ -193,6 +202,6 @@ harness restores the pin.
 
 Point the row at a local marketplace with `HUAQIU_PLUGIN_MARKET_URL=http://127.0.0.1:3090`
 while `huaqiu-plugin-market` runs `pnpm dev`. The artifact host allow-list is
-`HUAQIU_PLUGIN_MARKET_ARTIFACT_HOSTS`; a loopback marketplace still has to serve
-its artifacts over `https` (the metadata contract requires an `https` artifact
-URL), so a local stub needs `NODE_EXTRA_CA_CERTS` for its own certificate.
+`HUAQIU_PLUGIN_MARKET_ARTIFACT_HOSTS`; a loopback marketplace may serve its
+artifacts over `http` (as the test deployment does), while an `https`
+marketplace still requires `https` artifact URLs.

@@ -26,7 +26,6 @@ import { join, resolve, sep } from 'node:path'
 import {
   createZip,
   selectDistributablePluginFiles,
-  uploadArchive,
   type ArchiveEntry,
   type PluginArchiveEntry,
 } from '@huaqiu/dsh-plugin-utils/huaqiu-upload'
@@ -63,18 +62,9 @@ export class ShareError extends Error {
   }
 }
 
-/** Upload transport; injectable so tests never touch the network. */
-export interface UploadPort {
-  (bytes: Uint8Array, filename: string, signal?: AbortSignal): Promise<{ readonly url: string }>
-}
-
 export interface PackageServiceOptions {
   /** Resolve the absolute package directory DSH uses for this bundle. */
   readonly locatePackage: (name: string) => Promise<string | undefined>
-  /** Upload transport; defaults to the shared Datastream utility. */
-  readonly upload?: UploadPort
-  /** Injectable `fetch` for the default transport, so a test can inspect the request. */
-  readonly uploadFetch?: typeof fetch
   readonly maxFiles?: number
   readonly maxBytes?: number
 }
@@ -96,12 +86,14 @@ export interface PackageService {
   /**
    * Resolve, walk, filter, zip and digest one installed plugin.
    *
+   * Opening the upload (`POST /uploads` on the marketplace) is the marketplace
+   * client's step, not this one: it needs the Host credential and the API base,
+   * and this module holds neither.
+   *
    * @throws ShareError when the plugin is not a distributable package, exceeds
    *   a limit, or contains something that must not be shipped.
    */
   prepare(name: string, version: Version): Promise<PreparedShare>
-  /** Upload a prepared archive through Datastream. */
-  upload(prepared: PreparedShare, signal?: AbortSignal): Promise<{ readonly url: string }>
 }
 
 /** `sha512-<base64>` is what npm shows; the marketplace wants lowercase hex. */
@@ -257,27 +249,6 @@ async function readManifestAt(dir: string, name: string): Promise<Record<string,
 export function createPackageService(options: PackageServiceOptions): PackageService {
   const maxFiles = options.maxFiles ?? DEFAULT_MAX_SHARE_FILES
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_SHARE_BYTES
-  const upload: UploadPort = options.upload
-    ?? (async (bytes, filename, signal) => {
-      // The shared Datastream utility owns transport: it refuses ZIP-slip entry
-      // names, requires both HTTP success *and* business code 200000, and never
-      // treats an HTTP 200 alone as success.
-      //
-      // `uploadArchive`, not `uploadZip`: the bytes are already the finished
-      // artifact, and the digest and size the submission declares were computed
-      // from exactly them. Wrapping them in a second ZIP — `uploadZip([{ name:
-      // filename, data: bytes }])` — uploads a zip *containing* a zip, whose
-      // length and digest match nothing the marketplace was told to expect, so
-      // every share was refused with "the artifact size does not match the
-      // submission".
-      const result = await uploadArchive(bytes, {
-        filename,
-        contentType: 'application/zip',
-        ...(options.uploadFetch === undefined ? {} : { fetchImpl: options.uploadFetch }),
-        ...(signal === undefined ? {} : { signal }),
-      })
-      return { url: result.url }
-    })
 
   async function prepareFor(name: string, version: Version): Promise<PreparedShare> {
     const packageDir = await options.locatePackage(name)
@@ -363,8 +334,5 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
 
   return {
     prepare: prepareFor,
-    async upload(prepared, signal) {
-      return upload(prepared.archive, artifactFilename(prepared.name, prepared.version), signal)
-    },
   }
 }

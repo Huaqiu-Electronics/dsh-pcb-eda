@@ -6,8 +6,9 @@
  * whatever that CDN decides to do. So every hop is re-validated against the
  * same rules as the first:
  *
- * - `https` in production (loopback `http` only for local development, matching
- *   `resolveConfig`);
+ * - `https` in production (plain `http` only for loopback or, when the
+ *   marketplace itself is the plain-HTTP test deployment, for an allow-listed
+ *   artifact host — see `resolveConfig().allowHttp`);
  * - no credentials in the URL;
  * - a host on the configured allow-list — which is also what prevents a
  *   redirect into `169.254.169.254` or `localhost`: neither is allow-listed;
@@ -32,6 +33,11 @@ export interface DownloadLimits {
   readonly timeoutMs: number
   /** Redirects followed before the chain is declared abusive. */
   readonly maxRedirects?: number
+  /**
+   * Permit plain `http` artifact URLs on an allow-listed host. Set only when
+   * the configured marketplace itself is plain HTTP (the test deployment).
+   */
+  readonly allowHttp?: boolean
 }
 
 export interface DownloadDeps {
@@ -70,13 +76,18 @@ export function assertArtifactUrl(value: string, limits: DownloadLimits): URL {
     throw new ArtifactUrlError('the artifact URL carries credentials, which are neither needed nor allowed')
   }
   const loopback = LOOPBACK_HOST.test(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+  const hostIsAllowed = hostAllowed(url.hostname, limits.allowedHosts)
+  // Plain HTTP is only kept for the two cases the deployment decided on: a
+  // loopback dev server, or the plain-HTTP test marketplace fetching from its
+  // own allow-listed artifact host.
+  const plainPermitted = url.protocol === 'http:' && (loopback || (limits.allowHttp === true && hostIsAllowed))
+  if (url.protocol !== 'https:' && !plainPermitted) {
     throw new ArtifactUrlError(`the artifact URL must use https (got ${url.protocol}//)`)
   }
   if (IP_LITERAL.test(url.hostname) && !loopback) {
     throw new ArtifactUrlError('the artifact URL points at a bare IP address, which is not a marketplace artifact host')
   }
-  if (!loopback && !hostAllowed(url.hostname, limits.allowedHosts)) {
+  if (!loopback && !hostIsAllowed) {
     throw new ArtifactUrlError(
       `the artifact host ${url.hostname} is not one of the permitted artifact hosts (${limits.allowedHosts.join(', ')})`,
     )

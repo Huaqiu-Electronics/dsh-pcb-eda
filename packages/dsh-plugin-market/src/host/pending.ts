@@ -5,10 +5,10 @@
  * non-sensitive local context to let the user retry submission without
  * unnecessarily re-uploading the artifact."
  *
- * What is preserved is exactly that: the artifact URL, its digest, its size,
- * and the metadata a submission needs. There is no token, no cookie and no
- * credential in this file — restarting the Host must not resurrect a session,
- * and a support screenshot of it must not leak one.
+ * What is preserved is exactly that: the upload record id, the artifact URL,
+ * its digest, its size, and the metadata a submission needs. There is no token,
+ * no cookie and no credential in this file — restarting the Host must not
+ * resurrect a session, and a support screenshot of it must not leak one.
  *
  * The file is written atomically (temp file + rename), so a crash mid-write
  * leaves the previous generation intact rather than a truncated JSON document.
@@ -25,6 +25,8 @@ export interface PendingRecord {
   readonly id: string
   readonly name: string
   readonly version: Version
+  /** The marketplace's upload record id (`POST /uploads` → `result.id`). */
+  readonly uploadId: string
   readonly artifactUrl: string
   readonly sha512: string
   readonly artifactSize: number
@@ -67,6 +69,7 @@ function isRecord(value: unknown): value is PendingRecord {
   return typeof record.id === 'string'
     && typeof record.name === 'string'
     && typeof record.version === 'string'
+    && typeof record.uploadId === 'string'
     && typeof record.artifactUrl === 'string'
     && typeof record.sha512 === 'string'
     && typeof record.artifactSize === 'number'

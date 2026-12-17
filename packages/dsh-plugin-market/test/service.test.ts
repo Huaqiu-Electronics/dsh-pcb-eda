@@ -10,7 +10,7 @@ import { MarketError, type CreateSubmissionInput, type MarketplaceClient } from 
 import type { PackageService, PreparedShare } from '../src/host/package-service'
 import { createPendingStore } from '../src/host/pending'
 import { createPluginMarketService, ServiceError } from '../src/host/service'
-import type { InstalledPlugin, MarketPluginList, MarketSubmission } from '../src/shared/contracts'
+import type { InstalledPlugin, MarketPluginList, MarketSubmission, MarketUpload } from '../src/shared/contracts'
 
 let root: string
 let pendingFile: string
@@ -27,6 +27,7 @@ afterEach(async () => {
 const config: ResolvedConfig = {
   marketBaseUrl: 'https://market.example.cn',
   artifactAllowedHosts: ['www.eda.cn'],
+  allowHttp: false,
   requestTimeoutMs: 1_000,
   maxArtifactBytes: 1024,
   maxArchiveEntries: 10,
@@ -61,6 +62,7 @@ const fixtureBundle: BundleInfoLike = {
 
 const submission = (overrides: Partial<MarketSubmission> = {}): MarketSubmission => ({
   id: 's1',
+  uploadId: '101',
   status: 'submitted',
   pluginName: '@fixture/plugin',
   version: '1.0.0',
@@ -75,12 +77,21 @@ const submission = (overrides: Partial<MarketSubmission> = {}): MarketSubmission
   ...overrides,
 })
 
+/** What the default upload reply reports: the prepared fixture's own digest and size. */
+const defaultUpload = (): MarketUpload => ({
+  uploadId: '101',
+  fileName: 'fixture-plugin-1.0.0.zip',
+  artifact: { url: 'https://www.eda.cn/datastream/x.zip', sha512: 'b'.repeat(128), size: 3 },
+  createdAt: null,
+})
+
 function harness(options: {
   readonly plugin?: InstalledPlugin
   readonly token?: string | null
   readonly submit?: (input: CreateSubmissionInput) => Promise<MarketSubmission>
+  readonly resubmit?: (id: string, uploadId: string, releaseNotes: string | undefined) => Promise<MarketSubmission>
   readonly getSubmission?: (id: string) => Promise<MarketSubmission>
-  readonly upload?: () => Promise<{ url: string }>
+  readonly upload?: () => Promise<MarketUpload>
   readonly catalog?: () => Promise<MarketPluginList>
   readonly uninstallApplication?: 'applied' | 'restart-required' | 'failed' | 'cancelled'
   readonly bundle?: BundleInfoLike | null
@@ -116,10 +127,6 @@ function harness(options: {
   }
   const packages: PackageService = {
     prepare: async () => prepared,
-    upload: async () => {
-      uploads.push('upload')
-      return options.upload === undefined ? { url: 'https://www.eda.cn/datastream/x.zip' } : options.upload()
-    },
   }
   const client = {
     listPlugins: options.catalog ?? (async () => ({ items: [], page: 1, pageSize: 24, total: 0, totalPages: 0 })),
@@ -130,8 +137,16 @@ function harness(options: {
     getVersion: async () => {
       throw new MarketError('not-found', 'no such version')
     },
+    uploadArchive: async () => {
+      uploads.push('upload')
+      return options.upload === undefined ? defaultUpload() : options.upload()
+    },
     createSubmission: options.submit ?? (async () => submission()),
     getSubmission: options.getSubmission ?? (async () => submission()),
+    resubmitSubmission: async (id: string, input: { uploadId: string; releaseNotes?: string }) =>
+      options.resubmit === undefined
+        ? submission({ id, uploadId: input.uploadId })
+        : options.resubmit(id, input.uploadId, input.releaseNotes),
   } as unknown as MarketplaceClient
   const auth: AuthBridge = {
     available: true,
@@ -265,6 +280,52 @@ describe('shareSubmit', () => {
     expect(second).toMatchObject({ uploaded: false })
     expect(uploads).toHaveLength(1)
   })
+
+  it('re-opens a rejected application of the same version with a fresh upload', async () => {
+    const calls: { id: string; uploadId: string; releaseNotes: string | undefined }[] = []
+    let uploadAttempt = 0
+    const { service, uploads } = harness({
+      token: 'sekret',
+      getSubmission: async () => submission({ status: 'rejected', rejectionReason: 'bad manifest' }),
+      upload: async () => {
+        uploadAttempt += 1
+        return uploadAttempt === 1
+          ? defaultUpload()
+          : { ...defaultUpload(), uploadId: '102' }
+      },
+      resubmit: async (id, uploadId, releaseNotes) => {
+        calls.push({ id, uploadId, releaseNotes })
+        return submission({ id, uploadId, status: 'submitted' })
+      },
+    })
+
+    await service.shareSubmit({ name: '@fixture/plugin', releaseNotes: 'original notes' })
+    const result = await service.shareSubmit({ name: '@fixture/plugin', releaseNotes: 'updated notes' })
+
+    expect(result.uploaded).toBe(true)
+    // The rejected application is re-opened, never duplicated, and its notes
+    // are sent explicitly because omission would clear them.
+    expect(calls).toEqual([{ id: 's1', uploadId: '102', releaseNotes: 'updated notes' }])
+    expect(uploads).toHaveLength(2)
+  })
+
+  it('refuses an upload whose recorded digest or size differs from the bytes sent', async () => {
+    let submitted = false
+    const { service } = harness({
+      token: 'sekret',
+      upload: async () => ({
+        ...defaultUpload(),
+        artifact: { url: 'https://www.eda.cn/datastream/x.zip', sha512: 'c'.repeat(128), size: 3 },
+      }),
+      submit: async () => {
+        submitted = true
+        return submission()
+      },
+    })
+
+    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'contract' })
+    expect(submitted).toBe(false)
+  })
 })
 
 describe('retrySubmission', () => {
@@ -282,6 +343,24 @@ describe('retrySubmission', () => {
   it('refuses an id it does not know', async () => {
     const { service } = harness({ token: 'sekret' })
     await expect(service.retrySubmission('nope')).rejects.toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('resends the stored upload when the server still holds the old rejected one', async () => {
+    const resubmitted: { id: string; uploadId: string; releaseNotes: string | undefined }[] = []
+    const { service, uploads } = harness({
+      token: 'sekret',
+      getSubmission: async () => submission({ status: 'rejected', uploadId: '99' }),
+      resubmit: async (id, uploadId, releaseNotes) => {
+        resubmitted.push({ id, uploadId, releaseNotes })
+        return submission({ id, uploadId, status: 'submitted' })
+      },
+    })
+    const first = await service.shareSubmit({ name: '@fixture/plugin' })
+    const retried = await service.retrySubmission(first.submission.id)
+
+    expect(retried).toMatchObject({ uploaded: false, submission: { status: 'submitted' } })
+    expect(resubmitted).toEqual([{ id: 's1', uploadId: '101', releaseNotes: '' }])
+    expect(uploads).toHaveLength(1)
   })
 })
 

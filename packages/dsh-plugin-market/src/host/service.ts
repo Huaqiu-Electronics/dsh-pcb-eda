@@ -36,6 +36,7 @@ import { installStateOf } from './lifecycle'
 import type { InstallService } from './install-service'
 import { InstallError, declaredDshRange } from './install-service'
 import { MarketError, type CreateSubmissionInput, type MarketplaceClient, type PluginListQuery } from './marketplace-client'
+import { artifactFilename } from './package-service'
 import type { PackageService, PreparedShare } from './package-service'
 import { ShareError } from './package-service'
 import type { PendingRecord, PendingStore } from './pending'
@@ -382,21 +383,61 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
 
       const prepared: PreparedShare = await packages.prepare(input.name, plugin.version)
 
-      // A digest-identical artifact from an earlier attempt is already hosted;
-      // re-uploading it would just create a second copy of the same bytes.
+      // Refresh the last known application when there is one. A rejected
+      // application of this same version can only be re-opened through
+      // `POST /submissions/{id}/resubmit` with a freshly uploaded archive, and
+      // whether it is rejected is only knowable from its current server state.
       const previous = await pending.latest(input.name)
-      const reuse = previous !== null
+      const knownId = previous?.submissionId ?? null
+      const latest = knownId === null
+        ? null
+        : await client.getSubmission(knownId).catch((error: unknown) => {
+          // An application the server no longer knows is treated as absent;
+          // any other failure (network, server) is the caller's to see.
+          if (error instanceof MarketError && error.kind === 'not-found') return null
+          throw error
+        })
+      if (previous !== null && latest !== null) {
+        await pending.save({ ...previous, submission: latest, lastError: undefined })
+      }
+      const resubmitOf = latest !== null && latest.status === 'rejected' && latest.version === prepared.version
+        ? latest
+        : null
+
+      // A digest-identical artifact from an earlier attempt is already hosted;
+      // re-uploading it would just create a second copy of the same bytes. Not
+      // when resubmitting a rejected application: the API's flow is a fresh
+      // upload against the same application id.
+      const reuse = resubmitOf === null
+        && previous !== null
         && previous.version === prepared.version
         && previous.sha512 === prepared.preview.sha512
         && input.reuseUpload !== false
 
+      let uploadId: string
       let artifactUrl: string
+      let artifactSize: number
       let uploaded = false
       if (reuse && previous !== null) {
+        uploadId = previous.uploadId
         artifactUrl = previous.artifactUrl
+        artifactSize = previous.artifactSize
       } else {
-        const uploadedArtifact = await packages.upload(prepared)
-        artifactUrl = uploadedArtifact.url
+        const upload = await client.uploadArchive({
+          bytes: prepared.archive,
+          filename: artifactFilename(prepared.name, prepared.version),
+        })
+        // The submission references the upload record, so the record must
+        // describe the bytes this Host packaged — not something else.
+        if (upload.artifact.sha512 !== prepared.preview.sha512 || upload.artifact.size !== prepared.preview.byteSize) {
+          throw new MarketError(
+            'contract',
+            'the marketplace recorded a different artifact than the bytes that were uploaded',
+          )
+        }
+        uploadId = upload.uploadId
+        artifactUrl = upload.artifact.url
+        artifactSize = upload.artifact.size
         uploaded = true
       }
 
@@ -404,21 +445,24 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         id: reuse && previous !== null ? previous.id : newPendingId(),
         name: prepared.name,
         version: prepared.version,
+        uploadId,
         artifactUrl,
         sha512: prepared.preview.sha512,
-        artifactSize: prepared.preview.byteSize,
+        artifactSize,
         displayName: input.displayName ?? displayNameOfManifest(prepared.manifest) ?? prepared.name,
         description: input.description ?? descriptionOfManifest(prepared.manifest) ?? '',
         category: input.category ?? 'other',
         ...(input.releaseNotes === undefined ? {} : { releaseNotes: input.releaseNotes }),
         manifest: prepared.manifest,
         createdAt: reuse && previous !== null ? previous.createdAt : new Date().toISOString(),
+        ...(resubmitOf === null ? {} : { submissionId: resubmitOf.id, submission: resubmitOf }),
       }
       // Persisted *before* the submission call: if the process dies between the
       // upload and the submission, the uploaded artifact is still recoverable.
       await pending.save(record)
 
       const body: CreateSubmissionInput = {
+        uploadId: record.uploadId,
         name: record.name,
         version: record.version,
         displayName: record.displayName,
@@ -426,16 +470,22 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         category: record.category,
         ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
         manifest: record.manifest,
-        artifactUrl: record.artifactUrl,
-        sha512: record.sha512,
-        artifactSize: record.artifactSize,
         compatibility: compatibilityOfSubmission(record.manifest),
         source: { kind: 'local' },
       }
 
       try {
-        const submission = await client.createSubmission(body)
-        await pending.save({ ...record, submissionId: submission.id, submission })
+        // A rejected application is re-opened, never duplicated: same
+        // application id, new upload. `releaseNotes` is sent explicitly because
+        // omitting it clears the version's notes under the API's current
+        // behaviour.
+        const submission = resubmitOf === null
+          ? await client.createSubmission(body)
+          : await client.resubmitSubmission(resubmitOf.id, {
+            uploadId: record.uploadId,
+            releaseNotes: input.releaseNotes ?? '',
+          })
+        await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
         return { submission, uploaded }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
@@ -459,11 +509,23 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       if (record === null) throw new ServiceError('invalid_input', `unknown pending submission ${id}`)
       try {
         if (record.submissionId !== undefined) {
-          const submission = await client.getSubmission(record.submissionId)
-          await pending.save({ ...record, submission, lastError: undefined })
-          return { submission, uploaded: false }
+          const current = await client.getSubmission(record.submissionId)
+          // A rejected application whose stored upload is no longer the one the
+          // server holds means the resubmission itself failed: send the new
+          // upload again instead of reporting the stale rejection.
+          if (current.status === 'rejected' && current.uploadId !== record.uploadId) {
+            const submission = await client.resubmitSubmission(current.id, {
+              uploadId: record.uploadId,
+              releaseNotes: record.releaseNotes ?? '',
+            })
+            await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
+            return { submission, uploaded: false }
+          }
+          await pending.save({ ...record, submission: current, lastError: undefined })
+          return { submission: current, uploaded: false }
         }
         const submission = await client.createSubmission({
+          uploadId: record.uploadId,
           name: record.name,
           version: record.version,
           displayName: record.displayName,
@@ -471,9 +533,6 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
           category: record.category,
           ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
           manifest: record.manifest,
-          artifactUrl: record.artifactUrl,
-          sha512: record.sha512,
-          artifactSize: record.artifactSize,
           compatibility: compatibilityOfSubmission(record.manifest),
           source: { kind: 'local' },
         })

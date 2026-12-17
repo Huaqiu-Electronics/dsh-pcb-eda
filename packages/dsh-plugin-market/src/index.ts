@@ -188,9 +188,6 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     baseUrl: config.marketBaseUrl,
     timeoutMs: config.requestTimeoutMs,
     token: tokenResolverOf(auth),
-    // The marketplace's token check is boolean, so it needs the caller named.
-    // Both values come from the one session dsh-auth owns.
-    identity: () => auth.user(),
     userAgent: `@huaqiu/dsh-plugin-market/${resolveManagerVersion() ?? '0.0.0'}`,
   })
 
@@ -211,6 +208,9 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
           maxBytes: config.maxArtifactBytes,
           timeoutMs: config.requestTimeoutMs,
           maxRedirects: 3,
+          // Only a plain-HTTP marketplace (the test deployment) may hand out
+          // plain-HTTP artifact URLs, and only from an allow-listed host.
+          allowHttp: config.allowHttp,
         },
       },
       pluginManager: managerPort,

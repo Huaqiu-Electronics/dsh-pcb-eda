@@ -361,7 +361,7 @@ function DetailView(props: {
         { className: 'hqpm-submission' },
         h('h3', { className: 'hqpm-label' }, copy.submissionStatus),
         h('p', null, `${detail.submission.version} · ${detail.submission.status}`),
-        h('p', { className: 'hqpm-muted' }, `${copy.submittedAt} ${detail.submission.submittedAt}`),
+        h('p', { className: 'hqpm-muted' }, `${copy.submittedAt} ${detail.submission.submittedAt ?? '—'}`),
         detail.submission.rejectionReason === null
           ? null
           : h('p', { className: 'hqpm-error' }, `${copy.rejectionReason}: ${detail.submission.rejectionReason}`),
