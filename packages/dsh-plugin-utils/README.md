@@ -136,7 +136,8 @@ silent override.
 ## Desktop native tools
 
 Programs the Windows Desktop package installs outside `app.asar` — the Xiaoqiu
-window and the optional `gltfpack` GLB optimizer — are resolved by the Desktop
+window, the optional `gltfpack` GLB optimizer, and the optional Windows x64
+`kicadOpenPoc` one-click KiCad launch helper — are resolved by the Desktop
 Host, which publishes them as the `desktopNativeTools` Cordis service before any
 row mounts. A plugin reads that service instead of deriving an Electron
 installation path:

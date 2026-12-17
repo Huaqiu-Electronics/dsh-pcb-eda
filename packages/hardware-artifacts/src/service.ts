@@ -20,6 +20,7 @@ import {
   type BoardFacts,
 } from './order.js'
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
+import { kicadOpenPocArgs, resolveKicadOpenPocTarget } from './kicad-open-poc.js'
 import type { NativeToolName, NativeToolRegistry, ServerHostContext } from '@huaqiu/dsh-plugin-utils'
 import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
 import {
@@ -483,6 +484,10 @@ export interface HardwareArtifactsOptions {
    * optimization, which must never become a requirement of the preview pipeline.
    */
   readonly nativeTools?: () => NativeToolRegistry | undefined
+  /** Runtime platform; injectable so the non-Windows fallback stays testable. */
+  readonly platform?: NodeJS.Platform
+  /** Runtime architecture; kicad-open-poc is staged only for Windows x64. */
+  readonly architecture?: string
   /** Warning sink for an optional step that was skipped; defaults to the console. */
   readonly warn?: (message: string) => void
   /** Source text limit; protects the host from pathological files. */
@@ -789,6 +794,8 @@ export class HardwareArtifactService {
   private readonly cacheRoot: string
   private readonly glbTimeoutMs: number
   private readonly maxSourceBytes: number
+  private readonly platform: NodeJS.Platform
+  private readonly architecture: string
   /**
    * DFM datasets exported by this Host and not released yet: what a shutdown
    * must remove when the renderer never got to send its own release.
@@ -826,6 +833,8 @@ export class HardwareArtifactService {
     this.cacheRoot = canonical(config.cacheRoot ?? join(tmpdir(), 'huaqiu-hardware-artifacts'))
     this.glbTimeoutMs = config.glbTimeoutMs ?? 120_000
     this.maxSourceBytes = config.maxSourceBytes ?? 32 * 1024 * 1024
+    this.platform = config.platform ?? process.platform
+    this.architecture = config.architecture ?? process.arch
   }
 
   /** Configured roots, read live so a settings write is visible immediately. */
@@ -1208,6 +1217,15 @@ export class HardwareArtifactService {
       if (!isKicadInput(path)) {
         throw errorWithCode(`unsupported KiCad artifact: ${ext}`, 'unsupported-artifact', 415)
       }
+      if (!isFile(path)) {
+        throw errorWithCode(`artifact disappeared before launch: ${path}`, 'missing-artifact', 404)
+      }
+      // The project-aware helper is tried first on Windows x64 when the packaged
+      // build carries it. It is optional at every level: ineligible projects,
+      // missing helper/native-tools, or a helper that cannot be started all keep
+      // the existing direct editor launch below.
+      const opened = await this.openWithKicadHelper(request, path, installed)
+      if (opened !== undefined) return opened
       if (ext === '.kicad_sch') command = installed.kicad.schematicEditor
       else if (ext === '.kicad_pcb') command = installed.kicad.pcbEditor
       else command = installed.kicad.projectManager
@@ -1231,6 +1249,63 @@ export class HardwareArtifactService {
     }
     const pid = await this.launch(command, [path], settings)
     return { launched: true, command, args: [path], cwd: settings.cwd, ...(pid === undefined ? {} : { pid }) }
+  }
+
+  /**
+   * Open a KiCad project through the optional packaged `kicad-open-poc` helper.
+   *
+   * The helper runs to completion (it leaves KiCad open) so its exit code can
+   * distinguish success from a failed editor activation. It has its own wait
+   * budget; the Host deliberately sets no shorter timeout. A helper that cannot
+   * start returns `undefined` so the caller keeps the direct launch; a helper
+   * that starts and exits non-zero is a reported failure, never silently retried.
+   * @param request - original open request, including any project context.
+   * @param artifactPath - canonical existing artifact path.
+   * @param installed - current installation resolution.
+   * @returns the helper launch result, or `undefined` for direct launch.
+   */
+  private async openWithKicadHelper(
+    request: OpenArtifactRequest,
+    artifactPath: string,
+    installed: Installations,
+  ): Promise<OpenArtifactResult | undefined> {
+    if (this.platform !== 'win32' || this.architecture !== 'x64') return undefined
+    const target = resolveKicadOpenPocTarget({ ...request, artifactPath })
+    if (target === undefined) return undefined
+    const kicadExecutable = installed.kicad.projectManager
+    if (kicadExecutable === undefined || !isFile(kicadExecutable)) return undefined
+    const helper = await this.nativeTool('kicadOpenPoc', 'KiCad open falls back to the direct editor launch')
+    if (helper === undefined || !isFile(helper.executablePath)) return undefined
+    const args = kicadOpenPocArgs(target.editor, kicadExecutable, target.projectPath)
+    const cwd = dirname(target.projectPath)
+    let result: { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean }
+    try {
+      result = await this.options.runCommand(helper.executablePath, args, { cwd, timeoutMs: 0 })
+    } catch {
+      // The executable could not be started (for example it disappeared after
+      // resolution): preserve the existing direct launch rather than failing.
+      return undefined
+    }
+    if (result.timedOut) {
+      throw errorWithCode(
+        `kicad-open-poc timed out opening ${target.editor}: ${target.projectPath}`,
+        'launch-failed',
+        500,
+      )
+    }
+    if (result.exitCode !== 0) {
+      const output = [result.stderr, result.stdout]
+        .map(part => part.trim())
+        .filter(part => part !== '')
+        .join('\n')
+      const detail = output === '' ? 'no diagnostic output' : output.length > 2000 ? `${output.slice(0, 2000)}...` : output
+      throw errorWithCode(
+        `kicad-open-poc failed for ${target.editor} (exit ${String(result.exitCode)}): ${detail}`,
+        'launch-failed',
+        500,
+      )
+    }
+    return { launched: true, command: helper.executablePath, args, cwd }
   }
 
   /**
@@ -1490,7 +1565,10 @@ export class HardwareArtifactService {
    * @param name - logical tool name.
    * @returns the descriptor, or `undefined` when the tool cannot be used.
    */
-  private nativeTool(name: NativeToolName): Promise<{ executablePath: string } | undefined> {
+  private nativeTool(
+    name: NativeToolName,
+    consequence = 'the preview keeps the KiCad GLB',
+  ): Promise<{ executablePath: string } | undefined> {
     let registry: NativeToolRegistry | undefined
     try {
       registry = this.config.nativeTools?.()
@@ -1504,7 +1582,7 @@ export class HardwareArtifactService {
         ? { executablePath: descriptor.executablePath }
         : undefined),
       (error: unknown) => {
-        this.warn(`hardware-artifacts: could not resolve ${name} (${messageOf(error)}); the preview keeps the KiCad GLB`)
+        this.warn(`hardware-artifacts: could not resolve ${name} (${messageOf(error)}); ${consequence}`)
         return undefined
       },
     )

@@ -517,11 +517,15 @@ export function createHardwareHandler(
             // to the session's workspace, not the Host process, so resolve it with
             // the same session authority the other routes use before launching.
             const sessionId = sessionOf(url, body)
+            const requestedProject = asString(body.projectPath)
+            const projectPath = requestedProject === undefined
+              ? undefined
+              : await hostPathOf(requestedProject, sessionId, options.resolveWorkspace)
             const opened = await service.open({
               application: application as NativeApplication,
               artifactPath: await hostPathOf(artifactPath, sessionId, options.resolveWorkspace),
               kind: kind as ArtifactKind,
-              ...(asString(body.projectPath) === undefined ? {} : { projectPath: asString(body.projectPath) as string }),
+              ...(projectPath === undefined ? {} : { projectPath }),
             })
             sendJson(res, 200, { ok: true, ...opened })
           } catch (error) {

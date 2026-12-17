@@ -121,7 +121,7 @@ export const NATIVE_EMBEDDING_FACT = 'nativeEmbedding'
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the Desktop package may install. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc'
 
 /** One installed program, as the Desktop Host describes it. */
 export interface NativeToolDescriptor {

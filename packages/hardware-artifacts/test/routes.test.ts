@@ -238,6 +238,27 @@ describe('native open resolves a workbench model against its session', () => {
       .toBe(join(workspaceB, 'model.step'))
   })
 
+  it('resolves a relative KiCad project path against the same session workspace', async () => {
+    const { handler, open } = opened()
+    const reply = await call(handler, '/api/v1/hardware/open', {
+      method: 'POST',
+      body: {
+        application: 'kicad',
+        artifactPath: 'board/power.kicad_sch',
+        projectPath: 'board/Controller.kicad_pro',
+        kind: 'schematic',
+        session: 'session-a',
+      },
+    })
+    expect(reply.status).toBe(200)
+    expect(open).toHaveBeenCalledWith({
+      application: 'kicad',
+      artifactPath: join(workspaceA, 'board', 'power.kicad_sch'),
+      projectPath: join(workspaceA, 'board', 'Controller.kicad_pro'),
+      kind: 'schematic',
+    })
+  })
+
   it('leaves an absolute path untouched', async () => {
     const { handler, open } = opened()
     const absolute = join(workspaceB, 'model.step')
