@@ -172,7 +172,7 @@ function localDetailView(plugin: InstalledPlugin, record: PendingRecord | null):
   return {
     name: plugin.name,
     displayName: plugin.displayName,
-    description: record?.description ?? '',
+    description: record?.description ?? plugin.description ?? '',
     category: record?.category ?? 'other',
     iconUrl: null,
     publisher: { id: '', name: '' },

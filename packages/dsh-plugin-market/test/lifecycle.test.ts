@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BundleInfoLike } from '../src/host/install-service'
-import { createLifecycle, inProfile } from '../src/host/lifecycle'
+import { createLifecycle, descriptionOf, inProfile, toInstalledPlugin } from '../src/host/lifecycle'
 import { fakePluginManager } from './support/host'
 
 function bundle(name: string, overrides: Partial<BundleInfoLike> = {}): BundleInfoLike {
@@ -49,5 +49,31 @@ describe('createLifecycle', () => {
     const lifecycle = createLifecycle({ pluginManager: manager })
     expect(await lifecycle.find('@deepseek-ai/dsh-experimental-unused')).not.toBeNull()
     expect(await lifecycle.bundle('@deepseek-ai/dsh-experimental-unused')).not.toBeNull()
+  })
+})
+
+describe('descriptionOf and installed-row descriptions', () => {
+  it("prefers DSH's localized meta.description over the raw package description", () => {
+    const described = {
+      ...bundle('@fixture/described', { description: 'raw package description' }),
+      meta: { description: { zh: '中文描述', en: 'English description' } },
+    }
+    expect(descriptionOf(described)).toBe('English description')
+    const chineseOnly = {
+      ...bundle('@fixture/chinese', { description: 'raw package description' }),
+      meta: { description: { zh: '中文描述' } },
+    }
+    expect(descriptionOf(chineseOnly)).toBe('中文描述')
+  })
+
+  it('falls back to a trimmed raw description and omits blank ones', () => {
+    expect(descriptionOf(bundle('@fixture/raw', { description: '  raw text  ' }))).toBe('raw text')
+    expect(descriptionOf(bundle('@fixture/blank', { description: '   ' }))).toBeUndefined()
+    expect(descriptionOf(bundle('@fixture/none'))).toBeUndefined()
+  })
+
+  it('carries the description on the installed row only when there is one', () => {
+    expect(toInstalledPlugin(bundle('@fixture/raw', { description: 'raw text' })).description).toBe('raw text')
+    expect('description' in toInstalledPlugin(bundle('@fixture/none'))).toBe(false)
   })
 })

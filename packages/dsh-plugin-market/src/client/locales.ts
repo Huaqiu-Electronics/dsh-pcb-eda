@@ -1,7 +1,7 @@
 /**
- * Copy for the plugin-market panel.
+ * Copy for the plugin-market workspace page.
  *
- * Both languages live here, side by side, because the panel is small enough
+ * Both languages live here, side by side, because the page is small enough
  * that a missing key is visible immediately — and because a LookupKey-driven
  * locale registration would need the host's locale namespace plumbing for a
  * string count this size.
@@ -14,7 +14,10 @@ export const zh = {
   title: '插件市场',
   tabDiscover: '发现',
   tabInstalled: '已安装',
+  installedHeading: '已安装插件',
   search: '搜索插件',
+  installedSearchPlaceholder: '搜索已安装插件...',
+  discoverSearchPlaceholder: '在插件市场中搜索...',
   categoryAll: '全部',
   categoryPcb: 'PCB',
   categorySchematic: '原理图',
@@ -23,11 +26,18 @@ export const zh = {
   categoryWorkflow: '工作流',
   categoryOther: '其他',
   refresh: '刷新',
+  synced: '已与插件市场同步',
   loading: '正在加载…',
   emptyCatalog: '市场暂无可安装的插件',
   emptyInstalled: '当前配置没有安装任何可选插件',
+  emptyInstalledMatch: '没有与“{query}”匹配的已安装插件',
+  emptyDiscoverMatch: '没有符合筛选条件的可安装插件',
   notReachable: '无法连接插件市场',
   signInNeeded: '需要登录华秋账号才能提交插件',
+  signInShort: '需登录华秋账号方可分享',
+  addPlugin: '添加插件',
+  openPluginManager: '在 DSH 插件管理中安装第三方插件',
+  openMarket: '在浏览器中打开插件市场',
   installed: '已安装',
   updateAvailable: '可更新',
   notInstalled: '未安装',
@@ -37,6 +47,11 @@ export const zh = {
   remove: '卸载',
   enable: '启用',
   disable: '禁用',
+  enabledState: '已启用',
+  disabledState: '已禁用',
+  enabledToast: '{name} 已启用',
+  disabledToast: '{name} 已禁用',
+  installToast: '已安装 {name} {version}',
   share: '分享',
   shareTitle: '分享插件',
   shareFiles: '将打包以下文件',
@@ -46,7 +61,14 @@ export const zh = {
   shareUploading: '正在上传…',
   shareSubmitted: '已提交，等待审核',
   shareRetry: '重新提交',
+  shareHint: '分享：该插件来自 {source} 包，可打包并提交至华秋 DSH 插件市场。',
+  shareBlocked: '暂不可分享：{reason}',
+  notInstalledHint: '该插件尚未安装，请在下方选择一个版本安装。',
+  notSubmittedHint: '尚未提交到插件市场。点击“分享”即可打包并提交审核。',
+  filesCount: '{count} 个文件',
+  bytesCount: '{count} 字节',
   releaseNotes: '版本说明',
+  releaseNotesPlaceholder: '说明这次改动或这个插件的用途…',
   category: '分类',
   submissionStatus: '审核状态',
   statusSubmitted: '已提交',
@@ -55,13 +77,18 @@ export const zh = {
   statusRejected: '已驳回',
   statusWithdrawn: '已撤回',
   submittedAt: '提交时间',
+  submittedOn: '提交于 {date}',
   rejectionReason: '驳回原因',
   compatibility: '版本要求',
   versions: '版本',
+  latest: '最新',
+  noVersions: '暂无版本信息',
+  noDescription: '暂无描述',
   detailBack: '返回',
   close: '关闭',
   dangerRestart: '需要重启 DSH 后生效',
   showAll: '显示全部',
+  publishedOn: '发布于 {date}',
 }
 
 export type MarketCopy = Record<keyof typeof zh, string>
@@ -72,7 +99,10 @@ export const en: MarketCopy = {
   title: 'Plugin Market',
   tabDiscover: 'Discover',
   tabInstalled: 'Installed',
+  installedHeading: 'Installed plugins',
   search: 'Search plugins',
+  installedSearchPlaceholder: 'Search installed plugins...',
+  discoverSearchPlaceholder: 'Search plugins in the market...',
   categoryAll: 'All',
   categoryPcb: 'PCB',
   categorySchematic: 'Schematic',
@@ -81,11 +111,18 @@ export const en: MarketCopy = {
   categoryWorkflow: 'Workflow',
   categoryOther: 'Other',
   refresh: 'Refresh',
+  synced: 'Plugin registry synced',
   loading: 'Loading…',
   emptyCatalog: 'No installable plugins in the market yet',
   emptyInstalled: 'No optional plugins are installed in this profile',
+  emptyInstalledMatch: 'No installed plugins match “{query}”.',
+  emptyDiscoverMatch: 'No installable plugins match your filter.',
   notReachable: 'The plugin market is unreachable',
   signInNeeded: 'Sign in to Huaqiu to submit a plugin',
+  signInShort: 'Sign in to share',
+  addPlugin: 'Add plugin',
+  openPluginManager: 'Install third-party plugins in DSH plugin manager',
+  openMarket: 'Open the plugin market in your browser',
   installed: 'Installed',
   updateAvailable: 'Update available',
   notInstalled: 'Not installed',
@@ -95,6 +132,11 @@ export const en: MarketCopy = {
   remove: 'Uninstall',
   enable: 'Enable',
   disable: 'Disable',
+  enabledState: 'Enabled',
+  disabledState: 'Disabled',
+  enabledToast: '{name} enabled',
+  disabledToast: '{name} disabled',
+  installToast: 'Installed {name} {version}',
   share: 'Share',
   shareTitle: 'Share plugin',
   shareFiles: 'Files that will be packaged',
@@ -104,7 +146,14 @@ export const en: MarketCopy = {
   shareUploading: 'Uploading…',
   shareSubmitted: 'Submitted for review',
   shareRetry: 'Submit again',
+  shareHint: 'Share: installed from a {source} package, which can be packaged and submitted to the Huaqiu DSH Plugin Market.',
+  shareBlocked: 'Sharing unavailable: {reason}',
+  notInstalledHint: 'This plugin is not installed yet. Choose a version below to install it.',
+  notSubmittedHint: 'Not yet submitted to the Plugin Market. Click Share to package and submit for review.',
+  filesCount: '{count} files',
+  bytesCount: '{count} bytes',
   releaseNotes: 'Release notes',
+  releaseNotesPlaceholder: 'Describe what changed or why this plugin is useful...',
   category: 'Category',
   submissionStatus: 'Review status',
   statusSubmitted: 'Submitted',
@@ -113,17 +162,27 @@ export const en: MarketCopy = {
   statusRejected: 'Rejected',
   statusWithdrawn: 'Withdrawn',
   submittedAt: 'Submitted',
+  submittedOn: 'Submitted {date}',
   rejectionReason: 'Rejection reason',
   compatibility: 'Requirements',
   versions: 'Versions',
+  latest: 'Latest',
+  noVersions: 'No version information yet',
+  noDescription: 'No description',
   detailBack: 'Back',
   close: 'Close',
   dangerRestart: 'Takes effect after DSH restarts',
   showAll: 'Show all',
+  publishedOn: 'Published {date}',
 }
 
 export type MarketLanguage = 'zh' | 'en'
 
 export function copyFor(language: MarketLanguage): MarketCopy {
   return language === 'en' ? en : zh
+}
+
+/** Fill `{name}` placeholders in one copy string. */
+export function formatCopy(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match)
 }

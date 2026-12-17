@@ -1,10 +1,11 @@
 /**
- * The plugin-market panel: Discover, Installed, Detail and Share.
+ * The Plugin Market workspace page: Installed, Discover, Plugin Detail and
+ * Share, rendered inside DSH's main column.
  *
- * Deliberately one component file. The four experiences share one selection
- * state and one "what am I waiting for" flag; splitting them into four modules
- * would only spread that state across files without making any of them
- * simpler.
+ * Deliberately one component tree. The four experiences share one selection
+ * state, one search query and one "what am I waiting for" flag; splitting them
+ * into four modules would only spread that state across files without making
+ * any of them simpler.
  *
  * Three rules the UI follows:
  *
@@ -20,11 +21,11 @@
  *
  * @module @huaqiu/dsh-plugin-market/client/app
  */
-import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import type {
   DiscoverItem,
+  DiscoverResult,
   InstalledPlugin,
-  InstallState,
   MarketStatus,
   MarketSubmissionStatus,
   PluginDetailView,
@@ -32,16 +33,52 @@ import type {
   SubmissionResult,
 } from '../shared/contracts'
 import { ApiError, api } from './api'
-import type { MarketCopy } from './locales'
-
-const h = createElement
+import {
+  AlertCircleIcon,
+  ArrowUpRightIcon,
+  CheckCircleIcon,
+  ChevronLeftIcon,
+  ClockIcon,
+  FileTextIcon,
+  InfoIcon,
+  PackageIcon,
+  PlusIcon,
+  RefreshIcon,
+  SearchIcon,
+  ShareIcon,
+  XIcon,
+} from './icons'
+import { formatCopy, type MarketCopy, type MarketLanguage } from './locales'
 
 export type PanelTab = 'discover' | 'installed'
 
-export interface MarketPanelProps {
+export interface MarketPageProps {
   readonly copy: MarketCopy
-  readonly onClose: () => void
+  readonly language?: MarketLanguage
+  /** Open DSH's native Plugins panel; false when that panel is unavailable. */
+  readonly onOpenPluginManager?: () => boolean
 }
+
+/** Category pills for Discover, matching the marketplace's public taxonomy. */
+const DISCOVER_CATEGORIES = [
+  'All',
+  'Tools & Capabilities',
+  'Workflow & Automation',
+  'Development & Runtime',
+  'Docs & Rendering',
+  'Memory',
+  'Models & Providers',
+  'Security & Permissions',
+  'Themes & Appearance',
+  'UI Enhancements',
+  'Usage & Billing',
+  'Just for Fun',
+] as const
+
+/** Categories the Host accepts on `POST /share/submit`. */
+const SHARE_CATEGORIES = ['pcb', 'schematic', 'library', 'manufacturing', 'workflow', 'other'] as const
+
+const DISCOVER_PAGE_SIZE = 48
 
 /** Human message for any failure, preferring the Host's own sentence. */
 function errorMessage(error: unknown): string {
@@ -64,67 +101,123 @@ function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy)
   }
 }
 
-function stateLabel(state: InstallState, copy: MarketCopy): string {
-  switch (state) {
-    case 'installed':
-      return copy.installed
-    case 'update_available':
-      return copy.updateAvailable
-    case 'incompatible':
-      return copy.incompatible
+function shareCategoryLabel(value: string, copy: MarketCopy): string {
+  switch (value) {
+    case 'pcb':
+      return copy.categoryPcb
+    case 'schematic':
+      return copy.categorySchematic
+    case 'library':
+      return copy.categoryLibrary
+    case 'manufacturing':
+      return copy.categoryManufacturing
+    case 'workflow':
+      return copy.categoryWorkflow
     default:
-      return copy.notInstalled
+      return copy.categoryOther
   }
 }
 
-/** One catalog card. */
-function DiscoverCard(props: {
-  readonly item: DiscoverItem
-  readonly copy: MarketCopy
-  readonly busy: boolean
-  readonly onOpen: () => void
-  readonly onInstall: () => void
+function intlLocale(language: MarketLanguage): string {
+  return language === 'zh' ? 'zh-CN' : 'en-US'
+}
+
+function formatDate(value: string | null | undefined, language: MarketLanguage): string {
+  if (value === null || value === undefined || value === '') return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  try {
+    return new Intl.DateTimeFormat(intlLocale(language), { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+  } catch {
+    return value
+  }
+}
+
+function formatDateTime(value: string | null | undefined, language: MarketLanguage): string {
+  if (value === null || value === undefined || value === '') return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  try {
+    return new Intl.DateTimeFormat(intlLocale(language), {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date)
+  } catch {
+    return value
+  }
+}
+
+function InlineAlert(props: {
+  readonly tone: 'error' | 'warning'
+  readonly children: ReactNode
+  readonly onDismiss?: () => void
+  readonly dismissLabel?: string
 }) {
-  const { item, copy, busy } = props
-  const compatible = item.compatible
-  const actionLabel = item.installState === 'update_available' ? copy.update : copy.install
-  return h(
-    'li',
-    { className: 'hqpm-card' },
-    h(
-      'button',
-      { className: 'hqpm-card__main', type: 'button', onClick: props.onOpen },
-      h('span', { className: 'hqpm-card__title' }, item.displayName),
-      h('span', { className: 'hqpm-card__name' }, item.name),
-      h('span', { className: 'hqpm-card__desc' }, item.description),
-      h(
-        'span',
-        { className: 'hqpm-card__meta' },
-        h('span', { className: 'hqpm-chip' }, item.category),
-        item.installedVersion === null
-          ? null
-          : h('span', { className: 'hqpm-chip hqpm-chip--installed' }, `v${item.installedVersion}`),
-        h(
-          'span',
-          { className: `hqpm-chip hqpm-chip--${item.installState}` },
-          stateLabel(item.installState, copy),
-        ),
-      ),
-    ),
-    h(
-      'button',
-      {
-        className: 'hqpm-button',
-        type: 'button',
-        disabled: busy || !compatible || item.installState === 'installed',
-        onClick: props.onInstall,
-      },
-      actionLabel,
-    ),
+  const Icon = props.tone === 'error' ? AlertCircleIcon : InfoIcon
+  return (
+    <div className={`hqpm-alert hqpm-alert--${props.tone}`} role={props.tone === 'error' ? 'alert' : 'status'}>
+      <Icon size={16} className="hqpm-alert__icon" />
+      <span className="hqpm-alert__body">{props.children}</span>
+      {props.onDismiss === undefined
+        ? null
+        : (
+          <button
+            type="button"
+            className="hqpm-alert__close"
+            aria-label={props.dismissLabel ?? 'Dismiss'}
+            onClick={props.onDismiss}
+          >
+            <XIcon size={14} />
+          </button>
+        )}
+    </div>
   )
 }
 
-/** One installed-plugin row. */
+/** The rounded blue plugin mark from the market prototype. */
+function PluginGlyph({ size = 'md' }: { readonly size?: 'md' | 'lg' }) {
+  const px = size === 'lg' ? 24 : 20
+  return (
+    <span className={`hqpm-glyph hqpm-glyph--${size}`} aria-hidden="true">
+      <svg viewBox="0 0 24 24" width={px} height={px} fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12 2L14.5 9.5L22 12L14.5 14.5L12 22L9.5 14.5L2 12L9.5 9.5L12 2Z" fill="currentColor" fillOpacity="0.15" />
+        <circle cx="8" cy="8" r="1.5" fill="currentColor" stroke="none" />
+        <circle cx="16" cy="8" r="1.5" fill="currentColor" stroke="none" />
+        <circle cx="8" cy="16" r="1.5" fill="currentColor" stroke="none" />
+        <circle cx="16" cy="16" r="1.5" fill="currentColor" stroke="none" />
+      </svg>
+    </span>
+  )
+}
+
+function ToggleSwitch(props: {
+  readonly checked: boolean
+  readonly onChange: () => void
+  readonly label: string
+  readonly disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={props.checked}
+      aria-label={props.label}
+      disabled={props.disabled === true}
+      className="hqpm-switch"
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onChange()
+      }}
+    >
+      <span className="hqpm-switch__knob" aria-hidden="true" />
+    </button>
+  )
+}
+
+/** One installed-plugin row in the Installed tab. */
 function InstalledRow(props: {
   readonly plugin: InstalledPlugin
   readonly copy: MarketCopy
@@ -134,53 +227,310 @@ function InstalledRow(props: {
   readonly onShare: () => void
 }) {
   const { plugin, copy, busy } = props
-  return h(
-    'li',
-    { className: 'hqpm-card' },
-    h(
-      'button',
-      { className: 'hqpm-card__main', type: 'button', onClick: props.onOpen },
-      h('span', { className: 'hqpm-card__title' }, plugin.displayName),
-      h('span', { className: 'hqpm-card__name' }, plugin.name),
-      h(
-        'span',
-        { className: 'hqpm-card__meta' },
-        plugin.version === null ? null : h('span', { className: 'hqpm-chip' }, `v${plugin.version}`),
-        h('span', { className: 'hqpm-chip' }, plugin.enabled ? copy.enable : copy.disable),
-        h('span', { className: 'hqpm-chip' }, `${plugin.rowCount} rows`),
-        plugin.submission === undefined || plugin.submission === null || plugin.submission.version !== plugin.version
+  const submission = plugin.submission ?? null
+  const showSubmission = submission !== null && submission.version === plugin.version
+  const eligible = plugin.eligibility.eligible
+  const description = plugin.description ?? ''
+  return (
+    <li className="hqpm-row">
+      <button type="button" className="hqpm-row__main" onClick={props.onOpen}>
+        <PluginGlyph />
+        <span className="hqpm-row__body">
+          <span className="hqpm-row__headline">
+            <span className="hqpm-row__title">{plugin.displayName}</span>
+            {plugin.version === null ? null : <span className="hqpm-tag hqpm-tag--mono">v{plugin.version}</span>}
+            {plugin.sourceKind === 'bundled'
+              ? <span className="hqpm-tag hqpm-tag--bundled">{plugin.sourceKind}</span>
+              : null}
+            {showSubmission
+              ? (
+                <span className={`hqpm-tag hqpm-tag--${submission.status}`}>
+                  {submissionStatusLabel(submission.status, copy)}
+                </span>
+              )
+              : null}
+          </span>
+          {description === '' ? null : <span className="hqpm-row__desc">{description}</span>}
+        </span>
+      </button>
+      <div className="hqpm-row__actions">
+        <div className="hqpm-row__share-group">
+          {eligible
+            ? null
+            : <span className="hqpm-row__reason" title={plugin.eligibility.reason}>{plugin.eligibility.reason}</span>}
+          <button
+            type="button"
+            className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-row__share"
+            disabled={busy || !eligible}
+            title={eligible ? copy.share : plugin.eligibility.reason}
+            onClick={props.onShare}
+          >
+            <ShareIcon size={13} />
+            {copy.share}
+          </button>
+        </div>
+        <ToggleSwitch
+          checked={plugin.enabled}
+          disabled={busy}
+          onChange={props.onToggle}
+          label={plugin.enabled ? `${copy.disable} ${plugin.displayName}` : `${copy.enable} ${plugin.displayName}`}
+        />
+      </div>
+    </li>
+  )
+}
+
+/** One catalog row in the Discover tab. */
+function DiscoverRow(props: {
+  readonly item: DiscoverItem
+  readonly copy: MarketCopy
+  readonly language: MarketLanguage
+  readonly busy: boolean
+  readonly onOpen: () => void
+  readonly onInstall: () => void
+}) {
+  const { item, copy, language, busy } = props
+  const isInstalled = item.installState === 'installed'
+  const isUpdate = item.installState === 'update_available'
+  const blocked = !item.compatible || item.installState === 'incompatible'
+  const actionLabel = isInstalled
+    ? copy.installed
+    : blocked
+      ? copy.incompatible
+      : isUpdate ? copy.update : copy.install
+  const buttonClass = isInstalled || blocked
+    ? 'hqpm-btn hqpm-btn--muted hqpm-btn--sm'
+    : isUpdate ? 'hqpm-btn hqpm-btn--outline hqpm-btn--sm hqpm-btn--accent' : 'hqpm-btn hqpm-btn--outline hqpm-btn--sm'
+  const date = formatDate(item.updatedAt, language)
+  const requirement = item.compatibility?.dsh
+  const blockedTitle = requirement === undefined || requirement.trim() === ''
+    ? copy.incompatible
+    : `${copy.compatibility}: DSH ${requirement}`
+  const showPackageName = item.name !== item.displayName
+  return (
+    <li className="hqpm-row">
+      <button type="button" className="hqpm-row__main" onClick={props.onOpen}>
+        <PluginGlyph />
+        <span className="hqpm-row__body">
+          <span className="hqpm-row__headline">
+            <span className="hqpm-row__title">{item.displayName}</span>
+            <span className="hqpm-tag hqpm-tag--category">{item.category}</span>
+          </span>
+          {item.description.trim() === '' ? null : <span className="hqpm-row__desc">{item.description}</span>}
+          <span className="hqpm-row__meta">
+            {showPackageName ? <span className="hqpm-mono">{item.name}</span> : null}
+            {showPackageName && (item.latestVersion !== undefined || date !== '') ? <span className="hqpm-row__dot">·</span> : null}
+            {item.latestVersion === undefined ? null : <span>{item.latestVersion}</span>}
+            {item.latestVersion !== undefined && date !== '' ? <span className="hqpm-row__dot">·</span> : null}
+            {date === '' ? null : <span>{date}</span>}
+          </span>
+        </span>
+      </button>
+      <button
+        type="button"
+        className={buttonClass}
+        disabled={busy || isInstalled || blocked}
+        title={blocked ? blockedTitle : isInstalled ? copy.installed : undefined}
+        onClick={props.onInstall}
+      >
+        {actionLabel}
+      </button>
+    </li>
+  )
+}
+
+/** The detail view for one catalog or installed plugin. */
+function DetailView(props: {
+  readonly detail: PluginDetailView
+  readonly installedItem: InstalledPlugin | null
+  readonly copy: MarketCopy
+  readonly language: MarketLanguage
+  readonly busy: boolean
+  readonly onBack: () => void
+  readonly onInstall: (version: string) => void
+  readonly onToggle: () => void
+  readonly onShare: () => void
+}) {
+  const { detail, installedItem, copy, language, busy } = props
+  const installed = detail.installedVersion !== null
+  const enabled = installedItem?.enabled ?? false
+  const submission = detail.submission
+  const requirements = [detail.compatibility.dsh, detail.compatibility.minManagerVersion]
+    .filter((value): value is string => typeof value === 'string' && value !== '')
+  const requirementText = requirements.join(' · ')
+  const eligibility = detail.eligibility
+  const sourceKind = eligibility?.kind ?? installedItem?.sourceKind ?? 'local'
+  const latestVersion = detail.latestVersion ?? detail.versions[0]?.version
+  const compatible = detail.installState !== 'incompatible'
+  const shareBlocked = eligibility !== null && !eligibility.eligible
+  const blocked = shareBlocked || (!installed && !compatible)
+  let hint: string
+  if (installed && shareBlocked) {
+    hint = formatCopy(copy.shareBlocked, { reason: eligibility.reason })
+  } else if (installed) {
+    hint = formatCopy(copy.shareHint, { source: sourceKind })
+  } else if (!compatible) {
+    hint = requirementText === '' ? copy.incompatible : `${copy.compatibility}: ${requirementText}`
+  } else if (requirementText !== '') {
+    hint = `${copy.compatibility}: ${requirementText}`
+  } else {
+    hint = copy.notInstalledHint
+  }
+  const submittedOn = submission === null ? '' : formatDateTime(submission.submittedAt, language)
+  return (
+    <div className="hqpm-detail">
+      <div className="hqpm-detail__top">
+        <button type="button" className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm" onClick={props.onBack}>
+          <ChevronLeftIcon size={16} />
+          {copy.detailBack}
+        </button>
+        {installed ? <span className="hqpm-tag hqpm-tag--state">{copy.installed}</span> : null}
+        {submission === null
           ? null
-          : h(
-            'span',
-            { className: `hqpm-chip hqpm-chip--${plugin.submission.status}` },
-            submissionStatusLabel(plugin.submission.status, copy),
-          ),
-        plugin.eligibility.eligible
-          ? h('span', { className: 'hqpm-chip hqpm-chip--installed' }, copy.share)
-          : h('span', { className: 'hqpm-chip' }, plugin.sourceKind),
-      ),
-    ),
-    h(
-      'span',
-      { className: 'hqpm-card__actions' },
-      h(
-        'button',
-        { className: 'hqpm-button hqpm-button--ghost', type: 'button', disabled: busy, onClick: props.onToggle },
-        plugin.enabled ? copy.disable : copy.enable,
-      ),
-      h(
-        'button',
-        {
-          className: 'hqpm-button hqpm-button--ghost',
-          type: 'button',
-          disabled: busy || !plugin.eligibility.eligible,
-          // The Host's own reason, always visible next to a disabled button.
-          title: plugin.eligibility.reason,
-          onClick: props.onShare,
-        },
-        copy.share,
-      ),
-    ),
+          : (
+            <span className={`hqpm-tag hqpm-tag--${submission.status}`}>
+              {submissionStatusLabel(submission.status, copy)}
+            </span>
+          )}
+        {installed || detail.category === '' ? null : <span className="hqpm-tag hqpm-tag--category">{detail.category}</span>}
+      </div>
+
+      <section className="hqpm-detail__card">
+        <div className="hqpm-detail__head">
+          <div className="hqpm-detail__identity">
+            <PluginGlyph size="lg" />
+            <div className="hqpm-detail__titles">
+              <h1 className="hqpm-detail__title">{detail.displayName}</h1>
+              <p className="hqpm-detail__pkg">{detail.name}</p>
+              <p className="hqpm-detail__desc">{detail.description === '' ? copy.noDescription : detail.description}</p>
+            </div>
+          </div>
+          <div className="hqpm-detail__actions">
+            {installed
+              ? (
+                <>
+                  <div className="hqpm-detail__toggle">
+                    <span className="hqpm-detail__toggle-label">
+                      {enabled ? copy.enabledState : copy.disabledState}
+                    </span>
+                    <ToggleSwitch
+                      checked={enabled}
+                      disabled={busy || installedItem === null}
+                      onChange={props.onToggle}
+                      label={enabled ? `${copy.disable} ${detail.displayName}` : `${copy.enable} ${detail.displayName}`}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
+                    disabled={busy || shareBlocked}
+                    title={shareBlocked && eligibility !== null ? eligibility.reason : copy.share}
+                    onClick={props.onShare}
+                  >
+                    <ShareIcon size={14} />
+                    {copy.share}
+                  </button>
+                </>
+              )
+              : latestVersion === undefined
+                ? null
+                : (
+                  <button
+                    type="button"
+                    className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                    disabled={busy || !compatible}
+                    title={!compatible ? hint : undefined}
+                    onClick={() => props.onInstall(latestVersion)}
+                  >
+                    <PackageIcon size={14} />
+                    {detail.installState === 'update_available' ? copy.update : copy.install}
+                  </button>
+                )}
+          </div>
+        </div>
+
+        <div className={`hqpm-detail__banner${blocked ? ' hqpm-detail__banner--warning' : ''}`}>
+          <InfoIcon size={16} className="hqpm-detail__banner-icon" />
+          <span>{hint}</span>
+        </div>
+
+        <div className="hqpm-section">
+          <h2 className="hqpm-section__title">{copy.versions}</h2>
+          {detail.versions.length === 0
+            ? <div className="hqpm-dashed">{copy.noVersions}</div>
+            : (
+              <ul className="hqpm-versions">
+                {detail.versions.map((version) => {
+                  const rowInstalled = version.version === detail.installedVersion
+                  const isLatest = version.version === detail.latestVersion
+                  const published = formatDate(version.publishedAt, language)
+                  const versionRequirements = [version.compatibility.dsh, version.compatibility.minManagerVersion]
+                    .filter((value): value is string => typeof value === 'string' && value !== '')
+                    .join(' · ')
+                  const isUpdateTarget = detail.installState === 'update_available' && isLatest
+                  return (
+                    <li className="hqpm-version" key={version.version}>
+                      <div className="hqpm-version__main">
+                        <span className="hqpm-version__num">{version.version}</span>
+                        {rowInstalled ? <span className="hqpm-tag hqpm-tag--state">{copy.installed}</span> : null}
+                        {isLatest && !rowInstalled
+                          ? <span className="hqpm-tag hqpm-tag--category">{copy.latest}</span>
+                          : null}
+                      </div>
+                      <div className="hqpm-version__side">
+                        {versionRequirements === ''
+                          ? null
+                          : <span className="hqpm-version__compat">{versionRequirements}</span>}
+                        {published === '' ? null : <span className="hqpm-version__date">{published}</span>}
+                        {rowInstalled
+                          ? null
+                          : (
+                            <button
+                              type="button"
+                              className="hqpm-btn hqpm-btn--ghost hqpm-btn--xs"
+                              disabled={busy || !compatible}
+                              onClick={() => props.onInstall(version.version)}
+                            >
+                              {isUpdateTarget ? copy.update : copy.install}
+                            </button>
+                          )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+        </div>
+
+        {installed || submission !== null
+          ? (
+            <div className="hqpm-section">
+              <h2 className="hqpm-section__title">{copy.submissionStatus}</h2>
+              {submission === null
+                ? <div className="hqpm-dashed">{copy.notSubmittedHint}</div>
+                : (
+                  <div className="hqpm-review">
+                    <div className="hqpm-review__head">
+                      <ClockIcon size={16} className="hqpm-review__icon" />
+                      <span>{submission.version} · {submissionStatusLabel(submission.status, copy)}</span>
+                    </div>
+                    {submittedOn === ''
+                      ? null
+                      : <p className="hqpm-review__date">{formatCopy(copy.submittedOn, { date: submittedOn })}</p>}
+                    {submission.rejectionReason === null || submission.rejectionReason === ''
+                      ? null
+                      : (
+                        <p className="hqpm-review__rejection">
+                          {copy.rejectionReason}: {submission.rejectionReason}
+                        </p>
+                      )}
+                  </div>
+                )}
+            </div>
+          )
+          : null}
+      </section>
+    </div>
   )
 }
 
@@ -191,7 +541,7 @@ function ShareDialog(props: {
   readonly onClose: () => void
   readonly onSubmitted: (result: SubmissionResult) => void
 }) {
-  const { copy, name } = props
+  const { copy, name, onClose, onSubmitted } = props
   const [preview, setPreview] = useState<SharePreview | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -212,6 +562,14 @@ function ShareDialog(props: {
     }
   }, [name])
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape' && !busy) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => { window.removeEventListener('keydown', onKeyDown) }
+  }, [busy, onClose])
+
   const submit = useCallback(async () => {
     setBusy(true)
     setFailure(null)
@@ -221,399 +579,614 @@ function ShareDialog(props: {
         category,
         ...(releaseNotes.trim() === '' ? {} : { releaseNotes: releaseNotes.trim() }),
       })
-      props.onSubmitted(result)
+      onSubmitted(result)
     } catch (error) {
       setFailure(errorMessage(error))
     } finally {
       setBusy(false)
     }
-  }, [category, name, releaseNotes, props])
+  }, [category, name, onSubmitted, releaseNotes])
 
-  return h(
-    'div',
-    { className: 'hqpm-scrim', role: 'presentation' },
-    h(
-      'div',
-      { className: 'hqpm-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': copy.shareTitle },
-      h('div', { className: 'hqpm-dialog__header' }, copy.shareTitle),
-      h(
-        'div',
-        { className: 'hqpm-dialog__body' },
-        failure === null ? null : h('p', { className: 'hqpm-error' }, failure),
-        preview === null
-          ? h('p', { className: 'hqpm-muted' }, copy.loading)
-          : h(
-            'div',
-            null,
-            h('p', { className: 'hqpm-muted' }, `${preview.name}@${preview.version} · ${preview.fileCount} files · ${preview.byteSize} bytes`),
-            h('p', { className: 'hqpm-muted' }, `${copy.shareDigest} ${preview.sha512.slice(0, 16)}…`),
-            h('p', { className: 'hqpm-label' }, copy.shareFiles),
-            h(
-              'ul',
-              { className: 'hqpm-filelist' },
-              ...preview.files.slice(0, 200).map((file) => h('li', { key: file }, file)),
-            ),
-            preview.excluded.length === 0
-              ? null
-              : h(
-                'details',
-                { className: 'hqpm-details' },
-                h('summary', null, copy.shareExcluded),
-                h(
-                  'ul',
-                  { className: 'hqpm-filelist' },
-                  ...preview.excluded.slice(0, 200).map((file) => h('li', { key: file }, file)),
-                ),
-              ),
-            preview.warnings.length === 0
-              ? null
-              : h(
-                'ul',
-                { className: 'hqpm-warnings' },
-                ...preview.warnings.map((warning) => h('li', { key: warning }, warning)),
-              ),
-            h(
-              'label',
-              { className: 'hqpm-field' },
-              h('span', null, copy.category),
-              h(
-                'select',
-                { value: category, onChange: (event: Event) => setCategory((event.target as HTMLSelectElement).value) },
-                ...['pcb', 'schematic', 'library', 'manufacturing', 'workflow', 'other'].map((value) =>
-                  h('option', { key: value, value }, value)),
-              ),
-            ),
-            h(
-              'label',
-              { className: 'hqpm-field' },
-              h('span', null, copy.releaseNotes),
-              h('textarea', {
-                rows: 3,
-                value: releaseNotes,
-                onChange: (event: Event) => setReleaseNotes((event.target as HTMLTextAreaElement).value),
-              }),
-            ),
-          ),
-      ),
-      h(
-        'div',
-        { className: 'hqpm-dialog__footer' },
-        h(
-          'button',
-          { className: 'hqpm-button hqpm-button--ghost', type: 'button', onClick: props.onClose },
-          copy.close,
-        ),
-        h(
-          'button',
-          {
-            className: 'hqpm-button',
-            type: 'button',
-            disabled: busy || preview === null,
-            onClick: () => void submit(),
-          },
-          busy ? copy.shareUploading : copy.shareConfirm,
-        ),
-      ),
-    ),
-  )
-}
+  return (
+    <div
+      className="hqpm-scrim"
+      role="presentation"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !busy) onClose()
+      }}
+    >
+      <div className="hqpm-dialog" role="dialog" aria-modal="true" aria-label={copy.shareTitle}>
+        <div className="hqpm-dialog__header">
+          <h2 className="hqpm-dialog__title">{copy.shareTitle}</h2>
+          <button
+            type="button"
+            className="hqpm-icon-btn"
+            aria-label={copy.close}
+            disabled={busy}
+            onClick={onClose}
+          >
+            <XIcon size={16} />
+          </button>
+        </div>
 
-/** The detail view for one catalog plugin. */
-function DetailView(props: {
-  readonly detail: PluginDetailView
-  readonly copy: MarketCopy
-  readonly busy: boolean
-  readonly onBack: () => void
-  readonly onInstall: (version: string) => void
-  readonly onShare: () => void
-}) {
-  const { detail, copy, busy } = props
-  const requirements = [detail.compatibility.dsh, detail.compatibility.minManagerVersion]
-    .filter((value): value is string => typeof value === 'string' && value !== '')
-  return h(
-    'div',
-    { className: 'hqpm-detail' },
-    h(
-      'div',
-      { className: 'hqpm-detail__head' },
-      h('button', { className: 'hqpm-button hqpm-button--ghost', type: 'button', onClick: props.onBack }, copy.detailBack),
-      h('span', { className: 'hqpm-chip hqpm-chip--' + detail.installState }, stateLabel(detail.installState, copy)),
-    ),
-    h('h2', { className: 'hqpm-detail__title' }, detail.displayName),
-    h('p', { className: 'hqpm-muted' }, detail.name),
-    h('p', null, detail.description),
-    requirements.length === 0
-      ? null
-      : h('p', { className: 'hqpm-muted' }, `${copy.compatibility}: ${requirements.join(' · ')}`),
-    detail.eligibility === null
-      ? null
-      : h(
-        'p',
-        { className: 'hqpm-muted' },
-        `${copy.share}: ${detail.eligibility.reason}`,
-      ),
-    h('h3', { className: 'hqpm-label' }, copy.versions),
-    h(
-      'ul',
-      { className: 'hqpm-versions' },
-      ...detail.versions.map((version) =>
-        h(
-          'li',
-          { key: version.version, className: 'hqpm-version' },
-          h('span', null, version.version),
-          h('span', { className: 'hqpm-muted' }, version.compatibility.dsh ?? ''),
-          h(
-            'button',
-            {
-              className: 'hqpm-button',
-              type: 'button',
-              disabled: busy || version.version === detail.installedVersion,
-              onClick: () => props.onInstall(version.version),
-            },
-            version.version === detail.installedVersion
-              ? copy.installed
-              : detail.installedVersion === null ? copy.install : copy.update,
-          ),
-        ),
-      ),
-    ),
-    detail.submission === null
-      ? null
-      : h(
-        'div',
-        { className: 'hqpm-submission' },
-        h('h3', { className: 'hqpm-label' }, copy.submissionStatus),
-        h('p', null, `${detail.submission.version} · ${submissionStatusLabel(detail.submission.status, copy)}`),
-        h('p', { className: 'hqpm-muted' }, `${copy.submittedAt} ${detail.submission.submittedAt ?? '—'}`),
-        detail.submission.rejectionReason === null
-          ? null
-          : h('p', { className: 'hqpm-error' }, `${copy.rejectionReason}: ${detail.submission.rejectionReason}`),
-      ),
+        <div className="hqpm-dialog__body">
+          {failure === null ? null : <InlineAlert tone="error">{failure}</InlineAlert>}
+          {preview === null
+            ? (failure === null ? <p className="hqpm-muted">{copy.loading}</p> : null)
+            : (
+              <>
+                <div className="hqpm-share-meta">
+                  <div className="hqpm-share-meta__line">
+                    <PackageIcon size={14} className="hqpm-share-meta__icon" />
+                    <span>
+                      {preview.name}@{preview.version} ·{' '}
+                      {formatCopy(copy.filesCount, { count: String(preview.fileCount) })} ·{' '}
+                      {formatCopy(copy.bytesCount, { count: String(preview.byteSize) })}
+                    </span>
+                  </div>
+                  <div className="hqpm-share-meta__digest" title={preview.sha512}>
+                    {copy.shareDigest} {preview.sha512.slice(0, 16)}…
+                  </div>
+                </div>
+
+                <div className="hqpm-field">
+                  <span className="hqpm-field__label">{copy.shareFiles}</span>
+                  <div className="hqpm-filebox">
+                    {preview.files.length === 0
+                      ? <span className="hqpm-muted">—</span>
+                      : preview.files.slice(0, 200).map((file) => (
+                        <div className="hqpm-fileline" key={file}>
+                          <FileTextIcon size={12} />
+                          <span>{file}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                {preview.excluded.length === 0
+                  ? null
+                  : (
+                    <details className="hqpm-details">
+                      <summary>{copy.shareExcluded} ({preview.excluded.length})</summary>
+                      <div className="hqpm-filebox hqpm-filebox--excluded">
+                        {preview.excluded.slice(0, 200).map((file) => (
+                          <div className="hqpm-fileline" key={file}>
+                            <FileTextIcon size={12} />
+                            <span>{file}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+
+                {preview.warnings.length === 0
+                  ? null
+                  : (
+                    <ul className="hqpm-warnings">
+                      {preview.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                    </ul>
+                  )}
+              </>
+            )}
+
+          <div className="hqpm-field">
+            <label className="hqpm-field__label" htmlFor="hqpm-share-category">{copy.category}</label>
+            <select
+              id="hqpm-share-category"
+              className="hqpm-select"
+              value={category}
+              disabled={busy}
+              onChange={(event) => setCategory(event.target.value)}
+            >
+              {SHARE_CATEGORIES.map((value) => (
+                <option key={value} value={value}>{shareCategoryLabel(value, copy)}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="hqpm-field">
+            <label className="hqpm-field__label" htmlFor="hqpm-share-notes">{copy.releaseNotes}</label>
+            <textarea
+              id="hqpm-share-notes"
+              className="hqpm-textarea"
+              rows={3}
+              value={releaseNotes}
+              placeholder={copy.releaseNotesPlaceholder}
+              disabled={busy}
+              onChange={(event) => setReleaseNotes(event.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="hqpm-dialog__footer">
+          <button type="button" className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm" disabled={busy} onClick={onClose}>
+            {copy.close}
+          </button>
+          <button
+            type="button"
+            className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+            disabled={busy || preview === null}
+            onClick={() => { void submit() }}
+          >
+            {busy ? copy.shareUploading : copy.shareConfirm}
+          </button>
+        </div>
+      </div>
+    </div>
   )
 }
 
 /**
- * The panel root.
+ * The workspace page root.
  *
- * @param props - copy plus the close callback the mount owns.
+ * @param props - copy, the resolved UI language, and optional navigation to the
+ *   native plugin manager.
  */
-export function MarketPanel(props: MarketPanelProps): ReactElement {
-  const { copy } = props
-  const [tab, setTab] = useState<PanelTab>('discover')
+export function MarketPage(props: MarketPageProps): ReactElement {
+  const { copy, onOpenPluginManager } = props
+  const language: MarketLanguage = props.language ?? 'en'
+  const [tab, setTab] = useState<PanelTab>('installed')
   const [status, setStatus] = useState<MarketStatus | null>(null)
   const [catalog, setCatalog] = useState<DiscoverItem[] | null>(null)
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null)
   const [detail, setDetail] = useState<PluginDetailView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
+  const [warning, setWarning] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<string>('All')
   const [shareFor, setShareFor] = useState<string | null>(null)
+
   const mounted = useRef(true)
+  const started = useRef(false)
+  const catalogSeq = useRef(0)
+  const detailSeq = useRef(0)
 
   useEffect(() => {
     mounted.current = true
     return () => {
       mounted.current = false
-    }
-  }, [])
-
-  const loadInstalled = useCallback(async () => {
-    try {
-      const items = await api.installed()
-      if (mounted.current) setInstalled(items)
-    } catch (error) {
-      if (mounted.current) setFailure(errorMessage(error))
-    }
-  }, [])
-
-  const loadCatalog = useCallback(async (text: string) => {
-    try {
-      const result = await api.discover({ pageSize: 48, ...(text === '' ? {} : { q: text }) })
-      if (!mounted.current) return
-      setCatalog([...result.items])
-      if (result.warning !== undefined) setNotice(result.warning)
-    } catch (error) {
-      if (mounted.current) setFailure(errorMessage(error))
+      catalogSeq.current += 1
+      detailSeq.current += 1
     }
   }, [])
 
   useEffect(() => {
-    api.status()
-      .then((value) => {
-        if (mounted.current) setStatus(value)
-      })
-      .catch((error: unknown) => {
-        if (mounted.current) setFailure(errorMessage(error))
-      })
-    void loadInstalled()
-    void loadCatalog('')
-  }, [loadCatalog, loadInstalled])
+    if (notice === null) return
+    const timer = window.setTimeout(() => {
+      if (mounted.current) setNotice(null)
+    }, 3600)
+    return () => { window.clearTimeout(timer) }
+  }, [notice])
+
+  const queryCatalog = useCallback(async (text: string, selectedCategory: string): Promise<DiscoverResult> => {
+    const trimmed = text.trim()
+    return api.discover({
+      pageSize: DISCOVER_PAGE_SIZE,
+      ...(trimmed === '' ? {} : { q: trimmed }),
+      ...(selectedCategory === 'All' ? {} : { category: selectedCategory }),
+    })
+  }, [])
+
+  const refreshAll = useCallback(async (
+    options: { readonly announce?: boolean; readonly text?: string; readonly selectedCategory?: string } = {},
+  ): Promise<boolean> => {
+    const text = options.text ?? query
+    const selectedCategory = options.selectedCategory ?? category
+    const seq = ++catalogSeq.current
+    const [statusResult, installedResult, catalogResult] = await Promise.allSettled([
+      api.status(),
+      api.installed(),
+      queryCatalog(text, selectedCategory),
+    ])
+    if (!mounted.current) return false
+    let firstError: unknown = null
+    if (statusResult.status === 'fulfilled') setStatus(statusResult.value)
+    else firstError = statusResult.reason
+    if (installedResult.status === 'fulfilled') setInstalled(installedResult.value)
+    else firstError ??= installedResult.reason
+    if (seq === catalogSeq.current) {
+      if (catalogResult.status === 'fulfilled') {
+        setCatalog([...catalogResult.value.items])
+        setWarning(catalogResult.value.warning ?? null)
+      } else {
+        firstError ??= catalogResult.reason
+      }
+    }
+    if (firstError !== null) {
+      setFailure(errorMessage(firstError))
+      return false
+    }
+    setFailure(null)
+    if (options.announce === true) setNotice(copy.synced)
+    return true
+  }, [category, copy.synced, query, queryCatalog])
+
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    void refreshAll()
+  }, [refreshAll])
+
+  useEffect(() => {
+    if (tab !== 'discover') return
+    const text = query.trim()
+    const seq = ++catalogSeq.current
+    const timer = window.setTimeout(() => {
+      void queryCatalog(text, category)
+        .then((result) => {
+          if (!mounted.current || seq !== catalogSeq.current) return
+          setCatalog([...result.items])
+          setWarning(result.warning ?? null)
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current || seq !== catalogSeq.current) return
+          setFailure(errorMessage(error))
+        })
+    }, 250)
+    return () => { window.clearTimeout(timer) }
+  }, [category, query, queryCatalog, tab])
 
   const refresh = useCallback(async () => {
-    setFailure(null)
-    setNotice(null)
-    await Promise.all([loadInstalled(), loadCatalog(query)])
-  }, [loadCatalog, loadInstalled, query])
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await refreshAll({ announce: true })
+    } finally {
+      if (mounted.current) setRefreshing(false)
+    }
+  }, [refreshAll, refreshing])
 
-  const run = useCallback(async (action: () => Promise<string | null>) => {
+  const openDetail = useCallback(async (name: string) => {
+    const seq = ++detailSeq.current
+    setFailure(null)
+    try {
+      const value = await api.detail(name)
+      if (mounted.current && seq === detailSeq.current) setDetail(value)
+    } catch (error) {
+      if (mounted.current && seq === detailSeq.current) setFailure(errorMessage(error))
+    }
+  }, [])
+
+  const closeDetail = useCallback(() => {
+    detailSeq.current += 1
+    setDetail(null)
+  }, [])
+
+  const switchTab = useCallback((next: PanelTab) => {
+    detailSeq.current += 1
+    setDetail(null)
+    setTab(next)
+  }, [])
+
+  const reloadDetail = useCallback(async (name: string) => {
+    const value = await api.detail(name)
+    if (mounted.current) {
+      setDetail((current) => current !== null && current.name === name ? value : current)
+    }
+  }, [])
+
+  const installPlugin = useCallback(async (name: string, version: string, reloadAfter: boolean) => {
     setBusy(true)
     setFailure(null)
-    setNotice(null)
     try {
-      const message = await action()
-      if (message !== null && mounted.current) setNotice(message)
-      await refresh()
+      const result = await api.install(name, version)
+      if (!mounted.current) return
+      setNotice(formatCopy(copy.installToast, { name, version }))
+      await refreshAll()
+      if (reloadAfter) {
+        try {
+          await reloadDetail(name)
+        } catch (error) {
+          if (mounted.current) setFailure(errorMessage(error))
+        }
+      }
+      if (result.warnings.length > 0 && mounted.current) setNotice(result.warnings.join(' · '))
     } catch (error) {
       if (mounted.current) setFailure(errorMessage(error))
     } finally {
       if (mounted.current) setBusy(false)
     }
-  }, [refresh])
+  }, [copy.installToast, refreshAll, reloadDetail])
 
-  const openDetail = useCallback(async (name: string) => {
+  const togglePlugin = useCallback(async (plugin: InstalledPlugin) => {
+    setBusy(true)
     setFailure(null)
     try {
-      setDetail(await api.detail(name))
+      const result = await api.setEnabled(plugin.name, !plugin.enabled)
+      if (!mounted.current) return
+      const template = !plugin.enabled ? copy.enabledToast : copy.disabledToast
+      setNotice(result.restartRequired ? copy.dangerRestart : formatCopy(template, { name: plugin.displayName }))
+      await refreshAll()
+      if (detail !== null && detail.name === plugin.name) {
+        try {
+          await reloadDetail(plugin.name)
+        } catch (error) {
+          if (mounted.current) setFailure(errorMessage(error))
+        }
+      }
     } catch (error) {
-      // A locally installed plugin the catalog does not list is normal: the
-      // Installed list must stay usable while the detail view says why it has
-      // no catalog entry.
-      setFailure(errorMessage(error))
+      if (mounted.current) setFailure(errorMessage(error))
+    } finally {
+      if (mounted.current) setBusy(false)
     }
+  }, [copy.dangerRestart, copy.disabledToast, copy.enabledToast, detail, refreshAll, reloadDetail])
+
+  const openShare = useCallback((name: string) => {
+    setFailure(null)
+    setShareFor(name)
   }, [])
 
-  const body = useMemo(() => {
-    if (detail !== null) {
-      return h(DetailView, {
-        detail,
-        copy,
-        busy,
-        onBack: () => setDetail(null),
-        onInstall: (version: string) => {
-          void run(async () => {
-            const result = await api.install(detail.name, version)
-            return result.warnings.length === 0 ? null : result.warnings.join(' · ')
-          })
-          setDetail(null)
-        },
-        onShare: () => {
-          setShareFor(detail.name)
-          setDetail(null)
-        },
-      })
-    }
+  const handleSubmitted = useCallback((result: SubmissionResult) => {
+    const submittedName = shareFor
+    setShareFor(null)
+    const label = submissionStatusLabel(result.submission.status, copy)
+    setNotice(result.submission.status === 'submitted' ? copy.shareSubmitted : `${copy.submissionStatus}: ${label}`)
+    void (async () => {
+      await refreshAll()
+      if (submittedName !== null && detail !== null && detail.name === submittedName) {
+        try {
+          await reloadDetail(submittedName)
+        } catch (error) {
+          if (mounted.current) setFailure(errorMessage(error))
+        }
+      }
+    })()
+  }, [copy, detail, refreshAll, reloadDetail, shareFor])
 
-    if (tab === 'installed') {
-      if (installed === null) return h('p', { className: 'hqpm-muted' }, copy.loading)
-      if (installed.length === 0) return h('p', { className: 'hqpm-muted' }, copy.emptyInstalled)
-      return h(
-        'ul',
-        { className: 'hqpm-list' },
-        ...installed.map((plugin) =>
-          h(InstalledRow, {
-            key: plugin.name,
-            plugin,
-            copy,
-            busy,
-            onOpen: () => void openDetail(plugin.name),
-            onToggle: () => {
-              void run(async () => {
-                const result = await api.setEnabled(plugin.name, !plugin.enabled)
-                return result.restartRequired ? copy.dangerRestart : null
-              })
-            },
-            onShare: () => setShareFor(plugin.name),
-          })),
-      )
-    }
+  const filteredInstalled = useMemo(() => {
+    const list = installed ?? []
+    const q = query.trim().toLowerCase()
+    if (q === '') return list
+    return list.filter((plugin) =>
+      plugin.displayName.toLowerCase().includes(q) ||
+      plugin.name.toLowerCase().includes(q) ||
+      (plugin.description ?? '').toLowerCase().includes(q))
+  }, [installed, query])
 
-    if (catalog === null) return h('p', { className: 'hqpm-muted' }, copy.loading)
-    if (catalog.length === 0) {
-      return h('p', { className: 'hqpm-muted' }, status?.reachable === false ? copy.notReachable : copy.emptyCatalog)
-    }
-    return h(
-      'ul',
-      { className: 'hqpm-list' },
-      ...catalog.map((item) =>
-        h(DiscoverCard, {
-          key: item.name,
-          item,
-          copy,
-          busy,
-          onOpen: () => void openDetail(item.name),
-          onInstall: () => {
-            void run(async () => {
-              if (item.latestVersion === undefined) return null
-              const result = await api.install(item.name, item.latestVersion)
-              return result.warnings.length === 0 ? null : result.warnings.join(' · ')
-            })
-          },
-        })),
+  const installedByName = useMemo(
+    () => new Map((installed ?? []).map((plugin) => [plugin.name, plugin])),
+    [installed],
+  )
+  const detailInstalled = detail === null ? null : installedByName.get(detail.name) ?? null
+
+  const openAddPlugin = useCallback(() => {
+    if (onOpenPluginManager !== undefined && onOpenPluginManager()) return
+    switchTab('discover')
+  }, [onOpenPluginManager, switchTab])
+
+  let content: ReactNode
+  if (detail !== null) {
+    content = (
+      <DetailView
+        detail={detail}
+        installedItem={detailInstalled}
+        copy={copy}
+        language={language}
+        busy={busy}
+        onBack={closeDetail}
+        onInstall={(version) => { void installPlugin(detail.name, version, true) }}
+        onToggle={() => { if (detailInstalled !== null) void togglePlugin(detailInstalled) }}
+        onShare={() => openShare(detail.name)}
+      />
     )
-  }, [busy, catalog, copy, detail, installed, openDetail, run, status, tab])
+  } else if (tab === 'installed') {
+    content = (
+      <div className="hqpm-tabbody">
+        <div className="hqpm-section-head">
+          <h2 className="hqpm-section-title">{copy.installedHeading}</h2>
+          <label className="hqpm-search">
+            <SearchIcon size={14} className="hqpm-search__icon" />
+            <input
+              type="search"
+              className="hqpm-input"
+              value={query}
+              placeholder={copy.installedSearchPlaceholder}
+              aria-label={copy.installedSearchPlaceholder}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="hqpm-list-card">
+          {installed === null
+            ? <p className="hqpm-empty">{copy.loading}</p>
+            : filteredInstalled.length === 0
+              ? (
+                <p className="hqpm-empty">
+                  {installed.length === 0
+                    ? copy.emptyInstalled
+                    : formatCopy(copy.emptyInstalledMatch, { query: query.trim() })}
+                </p>
+              )
+              : (
+                <ul className="hqpm-list">
+                  {filteredInstalled.map((plugin) => (
+                    <InstalledRow
+                      key={plugin.name}
+                      plugin={plugin}
+                      copy={copy}
+                      busy={busy}
+                      onOpen={() => { void openDetail(plugin.name) }}
+                      onToggle={() => { void togglePlugin(plugin) }}
+                      onShare={() => openShare(plugin.name)}
+                    />
+                  ))}
+                </ul>
+              )}
+        </div>
+      </div>
+    )
+  } else {
+    content = (
+      <div className="hqpm-tabbody">
+        <label className="hqpm-search hqpm-search--wide">
+          <SearchIcon size={15} className="hqpm-search__icon" />
+          <input
+            type="search"
+            className="hqpm-input hqpm-input--lg"
+            value={query}
+            placeholder={copy.discoverSearchPlaceholder}
+            aria-label={copy.discoverSearchPlaceholder}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </label>
+        <div className="hqpm-pills" role="group" aria-label={copy.category}>
+          {DISCOVER_CATEGORIES.map((option) => {
+            const active = category === option
+            return (
+              <button
+                key={option}
+                type="button"
+                className={`hqpm-pill${active ? ' hqpm-pill--active' : ''}`}
+                aria-pressed={active}
+                onClick={() => setCategory(option)}
+              >
+                {option === 'All' ? copy.categoryAll : option}
+              </button>
+            )
+          })}
+        </div>
+        <div className="hqpm-list-card">
+          {catalog === null
+            ? <p className="hqpm-empty">{copy.loading}</p>
+            : catalog.length === 0
+              ? (
+                <p className="hqpm-empty">
+                  {status?.reachable === false && query.trim() === '' && category === 'All'
+                    ? copy.notReachable
+                    : query.trim() !== '' || category !== 'All'
+                      ? copy.emptyDiscoverMatch
+                      : copy.emptyCatalog}
+                </p>
+              )
+              : (
+                <ul className="hqpm-list">
+                  {catalog.map((item) => (
+                    <DiscoverRow
+                      key={item.name}
+                      item={item}
+                      copy={copy}
+                      language={language}
+                      busy={busy}
+                      onOpen={() => { void openDetail(item.name) }}
+                      onInstall={() => {
+                        if (item.latestVersion !== undefined) {
+                          void installPlugin(item.name, item.latestVersion, false)
+                        }
+                      }}
+                    />
+                  ))}
+                </ul>
+              )}
+        </div>
+      </div>
+    )
+  }
 
-  return h(
-    'div',
-    { className: 'hqpm-root' },
-    h(
-      'div',
-      { className: 'hqpm-header' },
-      h('span', { className: 'hqpm-header__title' }, copy.title),
-      h(
-        'span',
-        { className: 'hqpm-tabs' },
-        h(
-          'button',
-          { className: `hqpm-tab${tab === 'discover' && detail === null ? ' hqpm-tab--active' : ''}`, type: 'button', onClick: () => { setDetail(null); setTab('discover') } },
-          copy.tabDiscover,
-        ),
-        h(
-          'button',
-          { className: `hqpm-tab${tab === 'installed' && detail === null ? ' hqpm-tab--active' : ''}`, type: 'button', onClick: () => { setDetail(null); setTab('installed') } },
-          copy.tabInstalled,
-        ),
-      ),
-      h('button', { className: 'hqpm-button hqpm-button--ghost', type: 'button', onClick: () => void refresh() }, copy.refresh),
-      h('button', { className: 'hqpm-button hqpm-button--ghost', type: 'button', onClick: props.onClose }, copy.close),
-    ),
-    h(
-      'div',
-      { className: 'hqpm-toolbar' },
-      h('input', {
-        className: 'hqpm-input',
-        type: 'search',
-        placeholder: copy.search,
-        value: query,
-        onInput: (event: Event) => setQuery((event.target as HTMLInputElement).value),
-        onKeyDown: (event: Event) => {
-          if ((event as KeyboardEvent).key === 'Enter') void loadCatalog(query)
-        },
-      }),
-      status === null
+  return (
+    <div className="hqpm-page">
+      <header className="hqpm-header">
+        <div className="hqpm-header__left">
+          <div className="hqpm-tabs" role="tablist" aria-label={copy.title}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'installed'}
+              className={`hqpm-tab${tab === 'installed' ? ' hqpm-tab--active' : ''}`}
+              onClick={() => switchTab('installed')}
+            >
+              {copy.tabInstalled}
+              {installed === null ? null : <span className="hqpm-tab__count">{installed.length}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'discover'}
+              className={`hqpm-tab${tab === 'discover' ? ' hqpm-tab--active' : ''}`}
+              onClick={() => switchTab('discover')}
+            >
+              {copy.tabDiscover}
+            </button>
+          </div>
+          {status === null
+            ? null
+            : (
+              <a
+                className="hqpm-source"
+                href={status.marketBaseUrl}
+                target="_blank"
+                rel="noreferrer noopener"
+                title={copy.openMarket}
+              >
+                <span className="hqpm-source__url">{status.marketBaseUrl}</span>
+                <ArrowUpRightIcon size={12} />
+                {status.authenticated
+                  ? null
+                  : <span className="hqpm-source__auth" title={copy.signInNeeded}>{copy.signInShort}</span>}
+              </a>
+            )}
+        </div>
+        <div className="hqpm-header__actions">
+          <button
+            type="button"
+            className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
+            disabled={refreshing}
+            onClick={() => { void refresh() }}
+          >
+            <RefreshIcon size={14} className={refreshing ? 'hqpm-spin' : undefined} />
+            {copy.refresh}
+          </button>
+          <button
+            type="button"
+            className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+            title={copy.openPluginManager}
+            onClick={openAddPlugin}
+          >
+            <PlusIcon size={14} />
+            {copy.addPlugin}
+          </button>
+        </div>
+      </header>
+
+      <div className="hqpm-scroll">
+        <div className="hqpm-shell">
+          {failure === null
+            ? null
+            : (
+              <InlineAlert tone="error" onDismiss={() => setFailure(null)} dismissLabel={copy.close}>
+                {failure}
+              </InlineAlert>
+            )}
+          {warning === null || warning === failure ? null : <InlineAlert tone="warning">{warning}</InlineAlert>}
+          {content}
+        </div>
+      </div>
+
+      {shareFor === null
         ? null
-        : h(
-          'span',
-          { className: 'hqpm-status' },
-          status.marketBaseUrl,
-          status.authenticated ? '' : ' · ' + copy.signInNeeded,
-        ),
-    ),
-    failure === null ? null : h('p', { className: 'hqpm-error' }, failure),
-    notice === null ? null : h('p', { className: 'hqpm-notice' }, notice),
-    h('div', { className: 'hqpm-content' }, body),
-    shareFor === null
-      ? null
-      : h(ShareDialog, {
-        name: shareFor,
-        copy,
-        onClose: () => setShareFor(null),
-        onSubmitted: (result: SubmissionResult) => {
-          setShareFor(null)
-          const label = submissionStatusLabel(result.submission.status, copy)
-          setNotice(result.submission.status === 'submitted' ? copy.shareSubmitted : `${copy.submissionStatus}: ${label}`)
-          void refresh()
-        },
-      }),
+        : (
+          <ShareDialog
+            key={shareFor}
+            name={shareFor}
+            copy={copy}
+            onClose={() => setShareFor(null)}
+            onSubmitted={handleSubmitted}
+          />
+        )}
+
+      {notice === null
+        ? null
+        : (
+          <div className="hqpm-toast" role="status">
+            <CheckCircleIcon size={16} className="hqpm-toast__icon" />
+            <span>{notice}</span>
+          </div>
+        )}
+    </div>
   )
 }
+
+/** Backwards-compatible alias for the old panel export name. */
+export const MarketPanel = MarketPage

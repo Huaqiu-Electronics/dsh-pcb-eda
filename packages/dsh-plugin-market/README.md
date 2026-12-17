@@ -1,12 +1,48 @@
 # @huaqiu/dsh-plugin-market
 
-The Huaqiu Plugin Market for DSH: a sidebar entry that lets a person **discover**
-approved plugins, **install** them from their immutable ZIP URLs, manage what is
-installed locally, and **share** an installed plugin as a distributable
-artifact.
+The Huaqiu Plugin Market for DSH: a panel inside the main workspace with a row
+in DSH's own sidebar. It lets a person **discover** approved plugins, **install**
+them from their immutable ZIP URLs, manage what is installed locally, and
+**share** an installed plugin as a distributable artifact.
 
 It is one bundle row in `@huaqiu/hardware-engineering`, so a desktop installation
 ships it without any first-launch work.
+
+## Workspace UI
+
+The page lives in DSH's native slots rather than in an overlay:
+
+- `main` keyed `plugin-market` renders the full page in the center column when
+  the panel is selected. Installed, Discover, Plugin Detail and Share are views
+  of one component tree sharing one selection, query and busy state.
+- `sidebar.panellist` id `plugin-market` contributes the sidebar row. DSH owns
+  its geometry, hover, pin, collapse rail and `aria-current` state; the page's
+  stylesheet only adds the trailing check mark on the active row (scoped by
+  `:has(.hqpm-nav-icon)` so no other panel is touched), which gives way to the
+  unpin control on hover and hides in the collapsed rail.
+- **Add plugin** selects DSH's native `plugins` panel through the layout service
+  (falling back to the Discover tab when that panel is not registered).
+- Copy follows `<html lang>` (`zh`/`en`) and re-renders on host language changes.
+- The page is styled from `--dsw-alias-*` tokens with dark-theme overrides, so
+  it follows DSH's light/dark theme and the `dsh-green-workbench` palette.
+
+### Installed, Discover, Detail, Share
+
+- **Installed** lists the profile's plugins with glyph, version and tags, a
+  one-line description, the Share button (disabled with the Host's own reason
+  when ineligible), and the Enable/Disable switch. Search filters the list.
+- **Discover** searches the marketplace (`GET /plugins`), filters by category
+  pill, and shows Install/Update for compatible entries; incompatible entries
+  are disabled with their requirement range as the tooltip. An entry the Host
+  reports installed shows *Installed*.
+- **Detail** shows the plugin's identity, version history with compatibility and
+  publish dates, the submission's review status and rejection reason, and the
+  same Enable/Disable and Install/Update actions as the rows.
+  A locally installed plugin the catalog does not list yet still opens, using
+  its bundle description and last submission.
+- **Share** opens a dialog that previews the deterministic archive (file list,
+  excluded content, warnings, SHA-512), collects category and release notes,
+  then uploads and submits.
 
 ## What it owns — and what it does not
 
@@ -171,14 +207,16 @@ schedule, so a genuinely dead credential heals there.
 
 ## Tests
 
-`pnpm test` in this package runs 120 cases: SemVer parity with the marketplace,
+`pnpm test` in this package runs 132 cases: SemVer parity with the marketplace,
 eligibility classification, packaging policy and determinism, symlink escape,
 URL/redirect refusals, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
 idempotence, uninstall cleanup and its failure path, submission retry without
 re-upload, active/submitted application reuse, the `/api/plugin` wire contract
 (envelopes, paging, upload, resubmit, submission list), the local detail
-fallback, and the route table's status mapping.
+fallback (including the installed bundle's description), the route table's
+status mapping, and client slot registration (main + sidebar ids, localized
+label, active-row stylesheet, disposal, Add plugin navigation).
 
 ## Installed list
 

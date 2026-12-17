@@ -385,6 +385,18 @@ describe('local detail and installed rows', () => {
     expect(detail.versions.map((version) => version.version)).toEqual(['1.0.0'])
   })
 
+  it('uses the installed bundle description for a local-only detail', async () => {
+    const { service } = harness({ plugin: { ...eligible, description: 'Blinks an LED on GP0' } })
+    // No submission exists yet: the public catalog has nothing to answer with,
+    // so the detail view falls back to the installed row's own description.
+    const detail = await service.detail('@fixture/plugin')
+    expect(detail).toMatchObject({
+      name: '@fixture/plugin',
+      description: 'Blinks an LED on GP0',
+      submission: null,
+    })
+  })
+
   it('attaches the last known application to installed rows', async () => {
     const { service } = harness({ token: 'sekret' })
     await service.shareSubmit({ name: '@fixture/plugin' })

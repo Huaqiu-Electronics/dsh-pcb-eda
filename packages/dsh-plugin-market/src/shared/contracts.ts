@@ -163,6 +163,8 @@ export interface InstalledPlugin {
   readonly removable: boolean
   /** Rows the bundle's patch inserts, as a size hint for the detail view. */
   readonly rowCount: number
+  /** Package description from DSH's bundle metadata, when one is available. */
+  readonly description?: string | null
   readonly sourceKind: BundleSourceKind
   readonly eligibility: ShareEligibility
   /** Last known marketplace application for this package, when one exists. */

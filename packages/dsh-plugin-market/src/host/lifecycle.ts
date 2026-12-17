@@ -39,6 +39,15 @@ export function displayNameOf(bundle: BundleInfoLike): string {
   return localized(meta?.title) ?? bundle.name
 }
 
+/** The bundle's description, preferring DSH's localized metadata over package.json. */
+export function descriptionOf(bundle: BundleInfoLike): string | undefined {
+  const meta = (bundle as { meta?: { description?: LocalizedText } }).meta
+  const localizedDescription = localized(meta?.description)
+  if (localizedDescription !== undefined) return localizedDescription
+  const raw = typeof bundle.description === 'string' ? bundle.description.trim() : ''
+  return raw === '' ? undefined : raw
+}
+
 /** Read one bundle's eligibility facts out of DSH's own metadata. */
 export function factsOf(bundle: BundleInfoLike): EligibilityFacts {
   return {
@@ -54,6 +63,7 @@ export function factsOf(bundle: BundleInfoLike): EligibilityFacts {
 /** Project one bundle into the plugin-local wire shape. */
 export function toInstalledPlugin(bundle: BundleInfoLike): InstalledPlugin {
   const eligibility = evaluateShareEligibility(factsOf(bundle))
+  const description = descriptionOf(bundle)
   return {
     name: bundle.name,
     displayName: displayNameOf(bundle),
@@ -63,6 +73,7 @@ export function toInstalledPlugin(bundle: BundleInfoLike): InstalledPlugin {
     official: bundle.official,
     removable: bundle.removable,
     rowCount: Array.isArray(bundle.rows) ? bundle.rows.length : 0,
+    ...(description === undefined ? {} : { description }),
     sourceKind: eligibility.kind,
     eligibility,
   }
