@@ -491,8 +491,8 @@ ${S} .ecad-status.is-error {
 
 /* ===== 抽屉（方案 A：画布吃满 pane，面板浮在上面） ===== */
 
-/* 抽屉不占列宽，所以画布尺寸不随开关变化，渲染器也就不用重新 fit。
-   层级压在画布之上、把手之下：z-index 20，把手的 .home-button 是 10。 */
+/* 抽屉不占列宽，所以画布尺寸不受面板显隐影响，渲染器也不用重新 fit。
+   层级压在画布之上：z-index 20。 */
 ${S} .ecad-drawer {
   position: absolute;
   top: 0;
@@ -554,6 +554,7 @@ ${S} .ecad-drawer-title {
   text-transform: uppercase;
 }
 
+/* 移动端展开抽屉后的收起按钮；宽屏抽屉恒显，不渲染它 */
 ${S} .ecad-drawer-collapse {
   flex: none;
   display: inline-flex;
@@ -570,7 +571,6 @@ ${S} .ecad-drawer-collapse {
   line-height: 1;
   cursor: pointer;
 }
-
 ${S} .ecad-drawer-collapse:hover { background: var(--panel-hover); color: var(--panel-text); }
 ${S} .ecad-drawer-collapse:focus-visible { outline: 2px solid var(--panel-accent); outline-offset: 1px; }
 
@@ -745,5 +745,78 @@ ${S} .pcb-panel-netnumber {
   width: 34px;
   color: var(--panel-text-faint);
   text-align: right;
+}
+
+/* ===== 右侧属性面板（悬浮在画布右缘，出现/隐藏都不改变画布尺寸） ===== */
+
+${S} .ecad-props-panel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--panel-base);
+  border-left: 1px solid var(--panel-line-strong);
+  box-shadow: -2px 0 12px rgba(0, 0, 0, 0.35);
+}
+
+${S} .ecad-props-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 6px 10px;
+  border-bottom: 1px solid var(--panel-line);
+}
+
+${S} .ecad-props-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--panel-text-dim);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 面板内部滚动：标题栏固定在顶部，属性行自己滚 */
+${S} .ecad-props-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 拖拽条落在面板左缘（右侧面板往左拖才是变宽） */
+${S} .ecad-props-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 2;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+${S} .ecad-props-resize::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+${S} .ecad-props-resize:hover::after,
+${S} .ecad-props-resize[data-dragging='true']::after {
+  background: var(--panel-accent);
+  opacity: 0.6;
+}
+${S} .ecad-props-resize:focus-visible {
+  outline: 2px solid var(--panel-accent);
+  outline-offset: -2px;
 }
 `

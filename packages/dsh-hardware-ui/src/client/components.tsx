@@ -18,9 +18,10 @@ import {
   applicationFor, DESTINATIONS, DESTINATION_LABELS,
   type ConfigFormLike, type HardwareActions, type HardwareArtifactInfo, type HardwareController,
   type HardwareDestination, type HardwareInstallationConfig, type HardwareState,
-  type ViewerNavigationParams,
+  type ViewerNavigationParams, type SelectionItem,
 } from './model.js'
 import { HardwarePreview } from './preview.js'
+import { PropertiesPanel } from './properties-panel.js'
 import { ToolchainCard, useToolchain } from './toolchain-view.js'
 import { HqdfmCard, useHqdfmForm } from './hqdfm-card.js'
 import type { ToolchainController } from './toolchain.js'
@@ -273,6 +274,10 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
   const artifact = useStore(state => selectedArtifact(state, active))
   const missing = useStore(state => missingState(state, active))
   const workspaceRoot = useStore(state => state.workspaceRoot)
+  const selection = useStore(state => state.selection)
+  const selectionKind = useStore(state => state.selectionKind)
+  /** Whether the current destination renders an ECAD canvas that can select items. */
+  const hasEcadCanvas = active === 'schematic' || active === 'pcb'
   /** Operation the Place Order view picked, if this navigation came from it. */
   const orderKind = params?.orderKind
   /** Batch carried from the Workbench BOM; the Order page starts at it. */
@@ -409,6 +414,60 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
           }))]),
   )
 
+  const onSelectionChange = (items: readonly SelectionItem[], kind: 'schematic' | 'pcb'): void => {
+    if (items.length === 0) actions.setSelection(undefined)
+    else actions.setSelection(items, kind)
+  }
+
+  // Shared BODY content. When the target is ECAD the canvas and properties
+  // panel are laid out side-by-side (flexDirection: 'row').
+  const ecadBody = (missing === undefined
+    ? [createElement(HardwarePreview, {
+        key: `preview:${info.tab.id}:${String(navRevision)}:${active}:${artifact?.path ?? ''}`,
+        destination: active,
+        artifact,
+        ...(schematicPath === undefined ? {} : { schematicPath }),
+        ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
+        ...(sessionId === undefined ? {} : { session: sessionId }),
+        revision: navRevision,
+        configured: kicadConfigured,
+        ...(orderKind === undefined ? {} : { orderKind }),
+        ...(assemblyQty === undefined ? {} : { assemblyQty }),
+        ...(hasEcadCanvas ? { onSelectionChange } : {}),
+      })]
+    : [createElement('div', {
+        key: 'missing',
+        style: cardStyle({ alignItems: 'center', justifyContent: 'center', flex: '1 1 0', gap: 6, padding: 20 }),
+        'data-hardware-state': 'missing',
+      },
+      createElement('span', { style: pillStyle('warn') }, missing.title),
+      createElement('p', {
+        role: 'status',
+        style: { ...MUTED, fontSize: 11.5, textAlign: 'center', maxWidth: 320 },
+      }, missing.reason),
+      ...(missing.guidance === undefined
+        ? []
+        : [createElement('p', {
+            key: 'guidance',
+            'data-hardware-guidance': true,
+            style: { ...MUTED, color: C.text2, fontSize: 10.5, lineHeight: 1.6, textAlign: 'center', maxWidth: 360 },
+          }, missing.guidance)]))])
+
+  const bodyContent: ReactNode[] = []
+  if (hasEcadCanvas) {
+    // Canvas on the left, fixed-width properties panel on the right.
+    bodyContent.push(createElement('div', {
+      key: 'canvas',
+      style: { flex: '1 1 0', minWidth: 0, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 8 },
+    }, ...ecadBody))
+    bodyContent.push(createElement('div', {
+      key: 'props',
+      style: { flex: '0 0 248px', minWidth: 0, height: '100%' },
+    }, createElement(PropertiesPanel, { selection, selectionKind })))
+  } else {
+    bodyContent.push(...ecadBody)
+  }
+
   return createElement(
     'div',
     { style: PANEL_ROOT, 'data-hardware-destination': active },
@@ -420,37 +479,15 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       : createElement('div', { style: { padding: '6px 10px 0' } }, banner),
     createElement(
       'div',
-      { style: { ...BODY, overflow: active === 'order' ? 'auto' : 'hidden' } },
-      ...(missing === undefined
-        ? [createElement(HardwarePreview, {
-            key: `preview:${info.tab.id}:${String(navRevision)}:${active}:${artifact?.path ?? ''}`,
-            destination: active,
-            artifact,
-            ...(schematicPath === undefined ? {} : { schematicPath }),
-            ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
-            ...(sessionId === undefined ? {} : { session: sessionId }),
-            revision: navRevision,
-            configured: kicadConfigured,
-            ...(orderKind === undefined ? {} : { orderKind }),
-            ...(assemblyQty === undefined ? {} : { assemblyQty }),
-          })]
-        : [createElement('div', {
-            key: 'missing',
-            style: cardStyle({ alignItems: 'center', justifyContent: 'center', flex: '1 1 0', gap: 6, padding: 20 }),
-            'data-hardware-state': 'missing',
-          },
-          createElement('span', { style: pillStyle('warn') }, missing.title),
-          createElement('p', {
-            role: 'status',
-            style: { ...MUTED, fontSize: 11.5, textAlign: 'center', maxWidth: 320 },
-          }, missing.reason),
-          ...(missing.guidance === undefined
-            ? []
-            : [createElement('p', {
-                key: 'guidance',
-                'data-hardware-guidance': true,
-                style: { ...MUTED, color: C.text2, fontSize: 10.5, lineHeight: 1.6, textAlign: 'center', maxWidth: 360 },
-              }, missing.guidance)]))]),
+      {
+        style: {
+          ...BODY,
+          flexDirection: hasEcadCanvas ? 'row' : 'column',
+          gap: 8,
+          overflow: active === 'order' ? 'auto' : 'hidden',
+        },
+      },
+      ...bodyContent,
     ),
   )
 }

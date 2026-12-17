@@ -5,10 +5,19 @@
  * `@huaqiu/kicad-sexpr-parser` and renders with `@huaqiu/ecad-renderer`'s
  * documented main-thread API. No renderer worker is used: the current worker
  * protocol is parser-only/stubbed in the published renderer.
+ *
+ * Selection flow: the renderer owns hit-testing and calls selection.onCommit
+ * with a RendererSelectionOperation (replace/add/remove). `operation.items` is
+ * already the complete SelectionItem[] for that operation, so we hand it
+ * straight to the caller's onSelectionChange; no listItems() round-trip.
  */
 import { BoardParser, SchematicParser, type boardProto } from '@huaqiu/kicad-sexpr-parser'
+import type {
+  PcbRenderResult, SchematicRenderResult,
+} from '@huaqiu/ecad-renderer'
 import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 import { loadArtifactSource, type ArtifactSource } from './transport.js'
+import type { SelectionItem } from './model.js'
 import { COPY } from './copy.js'
 import { mountPcbLayerSelector } from './pcb-layer-selector.js'
 
@@ -43,6 +52,8 @@ export async function mountEcad(
     readonly signal: AbortSignal
     readonly revision?: string
     readonly session?: string
+    /** Fires whenever the renderer's selection changes (click or box). */
+    readonly onSelectionChange?: (items: readonly SelectionItem[], kind: 'schematic' | 'pcb') => void
   },
 ): Promise<MountedEcad> {
   const source = await loadArtifactSource(artifactPath, {
@@ -72,18 +83,44 @@ export async function mountEcad(
     filePath: source.path,
   }
 
-  let rendered
+  let rendered: PcbRenderResult | SchematicRenderResult
   let boardLayers: readonly boardProto.I_Layer[] | undefined
   try {
     if (kind === 'schematic') {
-      rendered = await renderSchematic(new SchematicParser().parse(source.text), target)
+      rendered = await renderSchematic(new SchematicParser().parse(source.text), {
+        ...target,
+        selection: options.onSelectionChange === undefined
+          ? undefined
+          : {
+              onCommit(operation: { mode: string; items: readonly unknown[] }) {
+                // operation.items 就是本次操作选中的完整 SelectionItem[]
+                // （每个元素带 kind/id/reference/value/data 等）
+                options.onSelectionChange?.(
+                  operation.items as readonly SelectionItem[],
+                  'schematic',
+                )
+              },
+            },
+      })
     } else {
       const board = new BoardParser().parse(source.text)
       boardLayers = board.layers ?? []
       if (options.signal.aborted) {
         throw aborted(options.signal)
       }
-      rendered = await renderPcb(board, target)
+      rendered = await renderPcb(board, {
+        ...target,
+        selection: options.onSelectionChange === undefined
+          ? undefined
+          : {
+              onCommit(operation: { mode: string; items: readonly unknown[] }) {
+                options.onSelectionChange?.(
+                  operation.items as readonly SelectionItem[],
+                  'pcb',
+                )
+              },
+            },
+      })
     }
   } catch (error) {
     canvas.remove()
@@ -94,6 +131,21 @@ export async function mountEcad(
     rendered.dispose()
     canvas.remove()
     throw aborted(options.signal)
+  }
+
+  // Enable box selection on both renderers — multi-select is the natural way
+  // users inspect a cluster of pads or a bus of symbols at once. Click
+  // selection kinds are the renderer's default (all clickable kinds).
+  if (kind === 'schematic') {
+    const sc = (rendered as SchematicRenderResult).selection
+    sc?.setBoxSelectionKinds([
+      'sch-symbol', 'sch-wire', 'sch-bus', 'sch-label', 'sch-junction', 'sch-no-connect', 'sch-sheet',
+    ])
+  } else {
+    const sc = (rendered as PcbRenderResult).selection
+    sc?.setBoxSelectionKinds([
+      'pcb-footprint', 'pcb-track', 'pcb-pad', 'pcb-via',
+    ])
   }
 
   // The viewer fits once during `load()`, before React has finished laying the

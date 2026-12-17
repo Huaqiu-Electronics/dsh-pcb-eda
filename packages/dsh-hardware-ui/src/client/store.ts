@@ -11,7 +11,7 @@
  */
 import type {
   HardwareActions, HardwareDestination, HardwareState, DiscoveryInfo, InstallationsInfo,
-  ViewerNavigationParams,
+  ViewerNavigationParams, SelectionItem,
 } from './model.js'
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
@@ -107,6 +107,10 @@ const mutators = {
         draft.pcbPath = params.path
       }
     }
+    // A navigation may swap the renderer underneath — the old selection
+    // references are meaningless for a different file.
+    delete draft.selection
+    delete draft.selectionKind
     draft.revision += 1
   },
   setInstallations(draft: Mutable<HardwareState>, installations: InstallationsInfo): void {
@@ -119,6 +123,19 @@ const mutators = {
   },
   refresh(draft: Mutable<HardwareState>): void {
     draft.revision += 1
+  },
+  setSelection(
+    draft: Mutable<HardwareState>,
+    items: readonly SelectionItem[] | undefined,
+    kind?: 'schematic' | 'pcb',
+  ): void {
+    if (items === undefined || items.length === 0) {
+      delete draft.selection
+      delete draft.selectionKind
+    } else {
+      draft.selection = items as SelectionItem[]
+      if (kind !== undefined) draft.selectionKind = kind
+    }
   },
 }
 
@@ -146,6 +163,7 @@ export function createHardwareStore(): HardwareStoreHandle {
           setInstallations: installations => commit(draft => mutators.setInstallations(draft, installations)),
           setNotice: notice => commit(draft => mutators.setNotice(draft, notice)),
           refresh: () => commit(draft => mutators.refresh(draft)),
+          setSelection: (items, kind) => commit(draft => mutators.setSelection(draft, items, kind)),
         },
         getSnapshot: () => snapshot,
         subscribe(listener) {
