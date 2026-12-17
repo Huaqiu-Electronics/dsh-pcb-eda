@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { apply, inject, name } from '../src/index.js'
 
 describe('@huaqiu/dsh-tool-part-search plugin', () => {
@@ -29,6 +30,27 @@ describe('@huaqiu/dsh-tool-part-search plugin', () => {
     ])
     // disposer is a function (tool unregistration path)
     expect(typeof dispose).toBe('function')
+  })
+
+  it('releases catalog tools on Cordis unload before a remount', async () => {
+    const ctx = new Context()
+    const names = new Set<string>()
+    ctx.provide('tools', { register(tool: { name: string }) {
+      expect(names.has(tool.name)).toBe(false)
+      names.add(tool.name)
+      return () => { names.delete(tool.name) }
+    } })
+    try {
+      for (let i = 0; i < 2; i++) {
+        const mount = ctx.plugin({ name, inject, apply })
+        await mount
+        expect(names.size).toBe(4)
+        await mount.dispose()
+        expect(names.size).toBe(0)
+      }
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it('throws loudly when the tools service is missing', () => {

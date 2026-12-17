@@ -140,3 +140,61 @@ describe('createPartSearchTools', () => {
     )
   })
 })
+
+describe('part result views', () => {
+  const { service } = createStubService()
+  const tools = createPartSearchTools(service)
+  function display(index: number, result: unknown, full = false) {
+    const tool = tools[index]!
+    const [block] = tool.output.render({ full }, result as never)
+    if (block?.type !== 'text') throw new Error('expected a text block')
+    return JSON.parse(block.text)
+  }
+
+  it('keeps page identity, flags and every candidate in the compact search view', async () => {
+    const item = {
+      mpn: 'X', manufacturer: { id: '0001', name: 'Vendor' }, package: 'SOT23',
+      description: '3.3 V', hasSymbol: true, hasFootprint: false, has3dModel: false, hasSimulationModel: false,
+    }
+    const page = { page: 2, pages: 3, pageSize: 1, total: 3, items: [
+      { ...item, imageUrl: 'image', datasheetUrl: 'pdf', category: { name: 'LDO', id: '300' } },
+    ] }
+    const { service, calls } = createStubService()
+    service.searchParts = async options => {
+      calls.push(JSON.stringify(options))
+      return page
+    }
+    const canonical = await (createPartSearchTools(service)[0]! as unknown as Tool).execute({ query: 'X', full: true })
+    expect(canonical).toEqual(page)
+    expect(calls).toEqual(['{"query":"X"}'])
+    expect(display(0, canonical)).toEqual({ ...page, items: [{ ...item, category: 'LDO' }] })
+    expect(display(0, canonical, true)).toEqual(page)
+  })
+
+  it('preserves technical evidence, direct model URLs and exact price tiers', () => {
+    const models = { symbol: { url: 'https://example.test/x', format: 'kicad_sym', vendorId: 32, fileName: 'x' } }
+    const part = {
+      mpn: 'X', manufacturer: { id: '1', name: 'Demo' }, package: 'QFN', lifecycle: 'active',
+      categories: [{ name: 'IC' }], attributes: [{ name: 'Max', value: '0 V', shortName: 'max' }],
+      tags: [{ label: 'test' }], models, documents: [{ type: 'datasheet', url: 'pdf' }], images: [{ url: 'image' }],
+    }
+    expect(display(1, part)).toMatchObject({
+      attributes: [{ name: 'Max', value: '0 V' }], documents: part.documents, models: ['symbol'], lifecycle: 'active',
+    })
+    expect(display(2, models)).toEqual({ symbol: { url: models.symbol.url, format: 'kicad_sym' } })
+    const offer = {
+      manufacturerId: '1', mpn: 'X', vendor: 'V', stock: 0, moq: 1, distributorUrl: 'store',
+      priceBreaks: [{ breakMin: 1, breakMax: null, prices: { usd: 0, cny: 0.62, cad: null } }],
+    }
+    expect(display(3, [offer])).toEqual([{
+      manufacturerId: '1', mpn: 'X', vendor: 'V', stock: 0, moq: 1,
+      priceBreaks: [{ breakMin: 1, breakMax: null, prices: { usd: 0, cny: 0.62 } }],
+    }])
+    for (const [index, result] of [null, part, models, [offer]].entries()) {
+      if (!result) continue
+      expect(display(index, result, true)).toEqual(result)
+      expect(JSON.stringify(display(index, result)).length).toBeLessThan(JSON.stringify(result).length)
+    }
+    for (const tool of tools) expect(tool.description.length).toBeLessThan(160)
+  })
+})

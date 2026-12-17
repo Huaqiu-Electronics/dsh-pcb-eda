@@ -1,0 +1,35 @@
+{
+  "name": "@huaqiu/kicad-plugin-utils",
+  "version": "0.8.12",
+  "description": "Shared KiCad model parsing and DSH skill registration",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "kicad-sexpr-parser": "1.5.3"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.2"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-skill": "0.0.1-rc.1"
+  },
+  "private": true
+}

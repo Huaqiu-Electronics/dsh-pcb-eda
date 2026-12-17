@@ -16,8 +16,7 @@
  *
  * The row is plain DOM (no React tree) so it can never disturb the shell's
  * reconciliation. What the row DOES on click is entirely the caller's: open a
- * `shell.overlay` workspace (component-gen) or act on the DSH composer
- * (kicad-schematic-gen).
+ * `shell.overlay` workspace (component-gen) or act on the DSH composer.
  *
  * @module @huaqiu/dsh-sidebar-entry
  */
@@ -336,7 +335,6 @@ export function mountSidebarEntry(options: SidebarEntryOptions): () => void {
 export const HUAQIU_SIDEBAR_ENTRY_FAMILY: readonly string[] = [
   '[data-hqcg-footprint-entry]',
   '[data-hqcg-symbol-entry]',
-  '[data-hqcg-schematic-entry]',
   '[data-hq-dummy-entry]',
   // Plugin Updates closes the family block: it carries the actionable-update
   // badge, so it sits at the horizontal end of the toolbutton set.

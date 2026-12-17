@@ -56,7 +56,9 @@ describe('isTrackedTool', () => {
   })
 
   it('includes in-repo tools declared as direct tool definitions', () => {
-    expect(isTrackedTool('analyze_kicad_module')).toBe(true)
+    expect(isTrackedTool('eda_module_rag_search')).toBe(true)
+    expect(isTrackedTool('get_kicad_datasheet')).toBe(true)
+    expect(isTrackedTool('analyze_kicad_module')).toBe(false)
   })
 
   it('includes every in-repo tool the generated allowlist discovered', () => {

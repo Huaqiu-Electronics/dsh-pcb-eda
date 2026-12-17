@@ -67,8 +67,9 @@ export function apply(ctx: Context): () => void {
 
   log().info('registered agent tools', { tools: disposers.length })
 
-  return function dispose() {
-    for (const disposeTool of disposers) {
+  // Cordis uses effects for cleanup. Direct callers can also dispose explicitly.
+  function dispose() {
+    for (const disposeTool of disposers.splice(0)) {
       try {
         disposeTool()
       } catch {
@@ -76,4 +77,6 @@ export function apply(ctx: Context): () => void {
       }
     }
   }
+  ctx.effect?.(() => dispose)
+  return dispose
 }

@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-tool-kicad-part-selection
+      name: '@huaqiu/dsh-tool-kicad-part-selection'
+      inject: ['tools', 'fs', 'sandboxPolicy', 'skills']

@@ -63,9 +63,16 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
 
   Object.freeze({ id: 'huaqiu-dsh-kicad', name: '@huaqiu/dsh-kicad', inject: ['skills', 'tools'], provides: [], role: 'capability' }),
   Object.freeze({
-    id: 'dsh-tool-kicad-schematic-gen',
-    name: '@huaqiu/dsh-tool-kicad-schematic-gen',
-    inject: ['tools', 'fs', 'sandboxPolicy', 'skills', 'webServer'],
+    id: 'dsh-tool-eda-module-search',
+    name: '@huaqiu/dsh-tool-eda-module-search',
+    inject: ['tools', 'fs', 'sandboxPolicy', 'skills'],
+    provides: [],
+    role: 'capability',
+  }),
+  Object.freeze({
+    id: 'dsh-tool-kicad-part-selection',
+    name: '@huaqiu/dsh-tool-kicad-part-selection',
+    inject: ['tools', 'fs', 'sandboxPolicy', 'skills'],
     provides: [],
     role: 'capability',
   }),

@@ -8,6 +8,11 @@ without HQ Edge. The green and engineering workbench plugins and the Xiaoqiu
 desktop companion are bundled here too; `@huaqiu/dsh-ui-theme-huaqiu` stays an
 independent catalog plugin and is no longer mounted by this bundle.
 
+The bundle includes circuit module search (`eda-module-search`) and component
+selection (`kicad-part-selection`). Catalog and supply-chain queries remain in
+`@huaqiu/dsh-tool-part-search`. Module download requires a live KiCad HQ Edge
+project. These plugins provide no schematic generation or preview engine.
+
 Install `@huaqiu/dsh-tool-ecad-selection` as a separate profile bundle when PCB selection is needed.
 
 ```jsonc

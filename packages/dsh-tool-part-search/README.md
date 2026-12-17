@@ -10,6 +10,13 @@ public part-search API as four agent-visible tools:
 | `get_hqsch_part_models` | `PartSearchService.getEdaModels` |
 | `get_hqsch_supply_chain` | `PartSearchService.getSupplyChain` |
 
+All four tools return their full structured values to programmatic callers.
+The default model views omit secondary metadata. Search keeps all candidates
+and availability flags. Details retain specifications and documents. Model
+lookups keep URLs and format hints. Offers keep all price tiers and quoted
+currencies. Use `full: true` for the original fields, including file metadata
+and distributor links.
+
 ## Architecture
 
 - **Phase 1** — the first published DSH plugin. It is the smallest vertical
