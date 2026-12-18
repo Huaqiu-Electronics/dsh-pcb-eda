@@ -22,4 +22,6 @@ test('the design brief delegates file locations to the bundled workspace skill',
   const brief = read('hardware-design-brief')
   expect(brief).toContain(id)
   expect(brief).toContain('docs/project-brief.md')
+  expect(brief).toContain('hardware-design-workflow')
+  expect(brief).not.toMatch(/kicad-schematic-design|run-design\.mjs/)
 })

@@ -162,6 +162,21 @@
         "从 KiCad 集成插件中拆分，可独立安装"
       ]
     },
+    "@huaqiu/dsh-tool-eda-module-search": {
+      "version": "0.8.12",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "电路模块搜索",
+      "description": "按功能、分类或关键词查找电路模块。在 HQ Edge 中打开 KiCad 工程后可下载参考原理图。",
+      "changes": [
+        "从原理图生成插件中拆分，支持独立检索和下载电路模块"
+      ]
+    },
     "@huaqiu/dsh-tool-freerouting": {
       "version": "0.7.0",
       "hosts": [
@@ -178,20 +193,19 @@
         "修复了一些问题"
       ]
     },
-    "@huaqiu/dsh-tool-kicad-schematic-gen": {
-      "version": "0.8.16",
+    "@huaqiu/dsh-tool-kicad-part-selection": {
+      "version": "0.8.12",
       "hosts": [
-        "all"
+        "kicad"
       ],
       "requiresHqEdge": false,
       "minHqEdge": null,
       "maxHqEdge": null,
       "minDsh": null,
-      "displayName": "原理图生成",
-      "description": "由网表自动生成 KiCad 原理图",
-      "sizeBytes": 398740,
+      "displayName": "KiCad 器件选型",
+      "description": "核对器件手册、符号和封装，检查引脚与焊盘编号，按需导入 KiCad 工程库。",
       "changes": [
-        "生成速度提升"
+        "从原理图生成插件中拆分，支持器件选型与工程库导入"
       ]
     },
     "@huaqiu/dsh-tool-part-search": {
@@ -209,6 +223,22 @@
       "changes": [
         "支持按封装类型筛选",
         "搜索结果排序优化"
+      ]
+    },
+    "@huaqiu/dsh-tool-pcb-viewer": {
+      "version": "0.8.12",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "PCB 预览",
+      "description": "PCB 3D 与布局预览",
+      "sizeBytes": 872115,
+      "changes": [
+        "大文件预览内存占用优化"
       ]
     },
     "@huaqiu/dsh-tool-plugin-update": {

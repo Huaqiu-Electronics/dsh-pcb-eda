@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Link every local DSH plugin into the INSTALLED KiCad HQ Edge runtime.
+ * Link individual DSH plugins into the installed KiCad HQ Edge runtime.
  *
  * This is the ONLY supported dev loop. It replaced the old
  * `update-bundled-plugins:kicad` script, which called
@@ -13,7 +13,7 @@
  *   2. Locates the installed KiCad `dsh` shim and asks it for `installRoot`
  *      (`dsh --hq-paths`), with HQ_TARGET_HOST=kicad so the handshake matches
  *      the launcher's.
- *   3. Runs the runtime's OWN `bin/hq-edge-plugins link --packages <this>/packages`,
+ *   3. Runs the runtime's own link tool on a KiCad-only package selection,
  *      which junctions each plugin into the user-owned plugin root
  *      (`<HQ Edge home>/dev-plugins`). That root is writable without elevation
  *      — unlike the install tree under `C:\Program Files`.
@@ -43,9 +43,10 @@
 
 import { execSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { repoRoot } from './utils/packages.mjs'
+import { discoverPackages, repoRoot } from './utils/packages.mjs'
+import { prepareKiCadLinks, retireBundleLink } from './utils/kicad-links.mjs'
 
 /** Child environment: kicad host, no inherited DSH_HOME override. */
 function childEnv() {
@@ -129,7 +130,7 @@ function pluginsCliPath(installRoot) {
   return full
 }
 
-function main() {
+async function main() {
   const argv = process.argv.slice(2)
   const command = argv.includes('--unlink') ? 'unlink' : argv.includes('--status') ? 'status' : 'link'
 
@@ -138,27 +139,34 @@ function main() {
   console.log(`   kicad DSH home: ${dshHome}\n`)
 
   const cli = pluginsCliPath(installRoot)
+  const pluginsDir = path.resolve(process.env.DSH_PLUGINS_DIR ||
+    path.join(process.env.HQ_EDGE_HOME || path.join(homedir(), '.hq-edge'), 'dev-plugins'))
+  const target = ['--runtime', installRoot, '--plugins-dir', pluginsDir]
 
   if (command === 'status') {
-    run(cli, ['status', '--runtime', installRoot])
+    run(cli, ['status', ...target])
     return
   }
 
   if (command === 'unlink') {
     console.log('== Removing local plugin links ==')
-    run(cli, ['unlink', '--runtime', installRoot])
+    run(cli, ['unlink', ...target])
     console.log('\nDone. Restart DSH to return to the released plugin set.')
     return
   }
 
-  console.log('== Building all workspace packages (latest lib/ output) ==')
-  run('pnpm', ['-r', 'build'])
+  if (!argv.includes('--skip-build')) {
+    console.log('== Building all workspace packages (latest lib/ output) ==')
+    run('pnpm', ['-r', 'build'])
+  }
 
-  console.log('\n== Linking packages/ into the user-owned plugin root ==')
-  run(cli, ['link', '--packages', path.join(repoRoot, 'packages'), '--runtime', installRoot])
+  const packagesDir = await prepareKiCadLinks(discoverPackages(), repoRoot, installRoot, pluginsDir)
+  console.log('\n== Linking KiCad plugins into the user-owned plugin root ==')
+  run(cli, ['link', '--packages', packagesDir, ...target])
+  retireBundleLink(pluginsDir, repoRoot)
 
-  console.log('\nDone. Restart DSH (KiCad → Reset DSH) to load the linked build.')
+  console.log('\nDone. Save your project and reopen KiCad to load the linked build.')
   console.log('Undo with: pnpm unlink-plugins:kicad')
 }
 
-main()
+await main()

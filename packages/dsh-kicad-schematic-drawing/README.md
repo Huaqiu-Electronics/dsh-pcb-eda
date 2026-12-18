@@ -13,10 +13,13 @@ Install the local tarball and select it as a bundle in a DSH profile with
 the `skills` service. The plugin registers no tools, UI or global prompt.
 The skill has no built-in editing engine or preview renderer.
 
-- Use this skill with a fixed netlist, a checked connection table or an
-  existing schematic. A BOM alone does not define the wiring.
-- Use the editing and preview capabilities available in the session. If
-  editing is unavailable, provide a layout proposal and report missing inputs.
+- For a new sheet, use a BOM, a fixed netlist or equivalent connection
+  table, and checked libraries. For layout changes, use the original
+  schematic as the baseline.
+- Edit a copy directly or write and run a project-specific script. When
+  writing is unavailable, provide a layout proposal. Follow the
+  [verification guide](skills/kicad-schematic-drawing/references/verification.md)
+  to compare exported data and inspect the preview after changes.
 - When available, `hardware-design-workflow` uses the skill at stage 07.
   The drawing task ends at the candidate. Report which checks actually ran.
 

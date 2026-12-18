@@ -19,9 +19,10 @@ Enable `hardware-design-brief` from `@huaqiu/dsh-kicad` for requirements.
 At 03, use `@huaqiu/dsh-tool-eda-module-search` for reference designs.
 At 04 and 06, use `@huaqiu/dsh-tool-part-search` for catalog data and
 `@huaqiu/dsh-tool-kicad-part-selection` for selection and local libraries.
-At 07, `kicad-schematic-drawing` guides layout, wiring and readability.
-Creating a candidate requires a separate editing capability in the session.
-When unavailable, report the layout proposal without claiming a saved file.
+At 05, the model records a [per-reference BOM and pin-level netlist](skills/hardware-design-workflow/references/connectivity.md).
+At 06, check the actual symbol and footprint mappings against that revision.
+At 07, `kicad-schematic-drawing` guides the model through editing a copy
+with general file tools or a project script and checking the exported results.
 
 ## Checks
 

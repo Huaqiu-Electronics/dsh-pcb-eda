@@ -63,9 +63,15 @@ test('Cordis can mount, unload and remount the drawing guide without an EDA host
         assert.ok(guide.content.length <= 1000)
         assert.match(guide.content, /布局[\s\S]*布线[\s\S]*美化/)
         assert.match(guide.content, /不发布工程/)
-        assert.ok(guide.content.includes('(references/kicad.md)'))
-        const reference = read(join(dir, 'references/kicad.md'))
-        assert.match(reference, /有网表时按位号与脚号比较网络分组/)
+        for (const topic of ['kicad', 'layout', 'routing', 'aesthetics', 'verification']) {
+          const file = `references/${topic}.md`
+          assert.ok(guide.content.includes(`(${file})`))
+          assert.ok(read(join(dir, file)).trim())
+        }
+        const checks = read(join(dir, 'references/verification.md'))
+        for (const format of ['bom', 'netlist', 'svg']) {
+          assert.ok(checks.includes(`kicad-cli sch export ${format}`))
+        }
         assert.ok(!guide.content.includes('render_kicad_module_preview'))
 
         const signal = AbortSignal.abort()
