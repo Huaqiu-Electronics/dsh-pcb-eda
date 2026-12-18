@@ -78,6 +78,12 @@ export interface ChangeResultLike {
   readonly application: 'applied' | 'restart-required' | 'overridden' | 'failed' | 'cancelled'
   readonly error?: { readonly code: string; readonly diagnostic?: string }
   readonly version?: string
+  readonly bundle?: string
+  readonly enabled?: boolean
+  readonly restartReason?: string
+  readonly pendingBuilds?: readonly string[]
+  readonly packageResult?: { readonly output?: string }
+  readonly logPath?: string
 }
 
 /** The `BundleInfo` fields this plugin reads. */
@@ -107,7 +113,12 @@ export interface PluginManagerPort {
   listBundles(): Promise<readonly BundleInfoLike[]>
   installBundle(
     spec: string,
-    options?: { readonly enabled?: boolean; readonly saveExact?: boolean },
+    options?: {
+      readonly enabled?: boolean
+      readonly saveExact?: boolean
+      readonly registry?: string | null
+      readonly approvedBuilds?: readonly string[]
+    },
   ): Promise<ChangeResultLike>
   removeBundle(name: string): Promise<ChangeResultLike>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResultLike>

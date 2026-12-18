@@ -12,6 +12,9 @@
  * GET  /plugins/<name>
  * GET  /plugins/<name>/versions/<version>        → installation metadata
  * POST /install          { name, version, enable? }
+ * POST /add/inspect      { spec, registry? }
+ * POST /add/install      { spec, registry?, enable?, approvedBuilds? }
+ * GET  /add/registries
  * POST /enable           { name, enabled }
  * POST /uninstall        { name }
  * POST /share/preview    { name }
@@ -201,6 +204,7 @@ const KNOWN_HEADS = new Set([
   'installed',
   'plugins',
   'install',
+  'add',
   'enable',
   'uninstall',
   'share',
@@ -272,6 +276,40 @@ export function createMarketHandler(
           version: text(body.version, 'version') as string,
           ...(bool(body.enable, 'enable') === undefined ? {} : { enable: bool(body.enable, 'enable') as boolean }),
         }))
+      }
+
+      if (head === 'add' && segments.length === 2) {
+        const action = segments[1]
+        if (action === 'registries') {
+          if (method !== 'GET') return methodNotAllowed(res, req.method, path.raw)
+          return sendJson(res, 200, await service.addRegistries())
+        }
+        if (action === 'inspect' || action === 'install') {
+          if (method !== 'POST') return methodNotAllowed(res, req.method, path.raw)
+          const body = await readJsonBody(req)
+          const spec = text(body.spec, 'spec') as string
+          const registry = text(body.registry, 'registry', { optional: true })
+          if (action === 'inspect') {
+            return sendJson(res, 200, await service.addInspect({
+              spec,
+              ...(registry === undefined ? {} : { registry }),
+            }))
+          }
+          const enable = bool(body.enable, 'enable')
+          let approvedBuilds: string[] | undefined
+          if (body.approvedBuilds !== undefined) {
+            if (!Array.isArray(body.approvedBuilds) || body.approvedBuilds.some((item) => typeof item !== 'string' || item === '')) {
+              throw new ServiceError('invalid_input', 'approvedBuilds must be a list of package names')
+            }
+            approvedBuilds = [...body.approvedBuilds] as string[]
+          }
+          return sendJson(res, 200, await service.addInstall({
+            spec,
+            ...(registry === undefined ? {} : { registry }),
+            ...(enable === undefined ? {} : { enable }),
+            ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+          }))
+        }
       }
 
       if (head === 'enable' && segments.length === 1) {

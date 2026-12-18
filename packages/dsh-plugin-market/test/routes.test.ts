@@ -117,6 +117,9 @@ function stubService(overrides: Partial<PluginMarketService> = {}): PluginMarket
       manifest: {},
       publishedAt: '2026-01-01T00:00:00.000Z',
     }),
+    addInspect: async () => ({ status: 'refused', problem: 'unknown', reason: 'stub' }),
+    addInstall: async () => ({ changed: false, application: 'failed' }),
+    addRegistries: async () => ({ defaultUrl: null, urls: [] }),
   }
   return { ...base, ...overrides }
 }
@@ -194,6 +197,63 @@ describe('routing', () => {
     })
     await handler(req, res)
     expect(captured().status).toBe(400)
+  })
+})
+
+describe('add plugin routes', () => {
+  it('answers the install sources route', async () => {
+    const service = stubService({
+      addRegistries: async () => ({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] }),
+    })
+    const result = await call(service, 'GET', '/add/registries')
+    expect(result.status).toBe(200)
+    expect(result.body).toEqual({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] })
+  })
+
+  it('checks and installs a spec with its optional registry and approved scripts', async () => {
+    const seen: unknown[] = []
+    const service = stubService({
+      addInspect: async (input) => {
+        seen.push(['inspect', input])
+        return { status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.0.0' }
+      },
+      addInstall: async (input) => {
+        seen.push(['install', input])
+        return { changed: true, application: 'applied', bundle: '@fixture/added' }
+      },
+    })
+
+    const inspected = await call(service, 'POST', '/add/inspect', {
+      spec: '@fixture/added',
+      registry: 'https://registry.npmmirror.com/',
+    })
+    expect(inspected.status).toBe(200)
+    expect(inspected.body).toMatchObject({ status: 'accepted', name: '@fixture/added' })
+
+    const installed = await call(service, 'POST', '/add/install', {
+      spec: '@fixture/added',
+      approvedBuilds: ['esbuild'],
+      enable: true,
+    })
+    expect(installed.status).toBe(200)
+    expect(installed.body).toMatchObject({ application: 'applied' })
+
+    expect(seen).toEqual([
+      ['inspect', { spec: '@fixture/added', registry: 'https://registry.npmmirror.com/' }],
+      ['install', { spec: '@fixture/added', enable: true, approvedBuilds: ['esbuild'] }],
+    ])
+  })
+
+  it('refuses a missing spec, a malformed approvedBuilds list, and wrong methods', async () => {
+    const missing = await call(stubService(), 'POST', '/add/inspect', {})
+    expect(missing.status).toBe(400)
+    expect(missing.body).toMatchObject({ error: { code: 'invalid_input' } })
+
+    const badApproval = await call(stubService(), 'POST', '/add/install', { spec: '@fixture/added', approvedBuilds: [1] })
+    expect(badApproval.status).toBe(400)
+
+    expect((await call(stubService(), 'GET', '/add/inspect')).status).toBe(405)
+    expect((await call(stubService(), 'POST', '/add/registries')).status).toBe(405)
   })
 })
 

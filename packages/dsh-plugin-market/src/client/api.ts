@@ -9,6 +9,9 @@
  * @module @huaqiu/dsh-plugin-market/client/api
  */
 import type {
+  AddInspection,
+  AddInstallResult,
+  AddRegistries,
   DiscoverResult,
   ErrorBody,
   InstallResult,
@@ -112,6 +115,18 @@ export const api = {
 
   install: (name: string, version: Version, enable = true) =>
     post<InstallResult>('/install', { name, version, enable }),
+
+  addRegistries: () => request<AddRegistries>('/add/registries'),
+
+  addInspect: (input: { spec: string; registry?: string }) =>
+    post<AddInspection>('/add/inspect', input),
+
+  addInstall: (input: {
+    spec: string
+    registry?: string
+    enable?: boolean
+    approvedBuilds?: readonly string[]
+  }) => post<AddInstallResult>('/add/install', input),
 
   setEnabled: (name: string, enabled: boolean) =>
     post<{ name: string; enabled: boolean; restartRequired: boolean; detail?: string }>('/enable', { name, enabled }),

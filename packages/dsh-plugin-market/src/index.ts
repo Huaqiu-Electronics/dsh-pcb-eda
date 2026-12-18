@@ -38,6 +38,15 @@ import type { HuaqiuAuthServiceLike } from './host/auth'
 import { createAuthBridge, tokenResolverOf } from './host/auth'
 import { resolveConfig, type RawPluginConfig } from './host/config'
 import type { BundleInfoLike, ChangeResultLike, PluginManagerPort } from './host/install-service'
+import {
+  managementFailureResult,
+  toAddInspection,
+  toAddInstallResult,
+  toAddRegistries,
+  type AddPluginPort,
+  type RawInspection,
+  type RawRegistries,
+} from './host/add-service'
 import { createInstallService } from './host/install-service'
 import { createLifecycle } from './host/lifecycle'
 import { createMarketplaceClient } from './host/marketplace-client'
@@ -70,9 +79,20 @@ export const inject = ['webServer'] as const
 /** The `pluginManager` methods this plugin drives. */
 interface PluginManagerLike extends PluginManagerPort {
   listBundles(): Promise<readonly BundleInfoLike[]>
-  installBundle(spec: string, options?: { enabled?: boolean; saveExact?: boolean }): Promise<ChangeResultLike>
+  installBundle(
+    spec: string,
+    options?: {
+      enabled?: boolean
+      saveExact?: boolean
+      registry?: string | null
+      approvedBuilds?: readonly string[]
+    },
+  ): Promise<ChangeResultLike>
   removeBundle(name: string): Promise<ChangeResultLike>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResultLike>
+  /** Native DSH plugin managers offer spec inspection and registry discovery. */
+  inspect?(spec: string, options?: { readonly registry?: string | null }): Promise<RawInspection>
+  registries?(): Promise<RawRegistries>
 }
 
 /** The package resolver DSH publishes in a profile. */
@@ -184,6 +204,44 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     setBundleEnabled: async (name, enabled) => manager().setBundleEnabled(name, enabled),
   }
 
+  /**
+   * The Add plugin dialog's host calls: DSH's own plugin manager inspects and
+   * installs the spec, so npm packages, git URLs, tarballs, and local paths
+   * all follow the same profile rules as the native dialog.
+   */
+  const addPort: AddPluginPort = {
+    async inspect(spec, registry) {
+      const current = manager()
+      if (typeof current.inspect !== 'function') {
+        throw new ServiceError('manager_unavailable', 'this DSH build cannot inspect plugin specs, so plugins cannot be added by package name here')
+      }
+      const raw = await current.inspect(spec, registry === undefined ? undefined : { registry })
+      return toAddInspection(raw)
+    },
+    async install(spec, registry, options) {
+      const current = manager()
+      try {
+        const raw = await current.installBundle(spec, {
+          enabled: options.enable,
+          ...(registry === undefined ? {} : { registry }),
+          ...(options.approvedBuilds === undefined ? {} : { approvedBuilds: [...options.approvedBuilds] }),
+        })
+        return toAddInstallResult(raw)
+      } catch (error) {
+        // A management refusal (already installed, incompatible, …) is an
+        // outcome the dialog narrates, not a transport failure.
+        const refusal = managementFailureResult(error)
+        if (refusal !== null) return refusal
+        throw error
+      }
+    },
+    async registries() {
+      const current = manager()
+      if (typeof current.registries !== 'function') return { defaultUrl: null, urls: [] }
+      return toAddRegistries(await current.registries())
+    },
+  }
+
   const client = createMarketplaceClient({
     baseUrl: config.marketBaseUrl,
     timeoutMs: config.requestTimeoutMs,
@@ -232,6 +290,7 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     auth,
     lifecycle,
     installer,
+    add: addPort,
     packages,
     pending,
     dshVersion: resolveDshVersion(),

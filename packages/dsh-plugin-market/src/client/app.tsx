@@ -33,6 +33,7 @@ import type {
   SubmissionResult,
 } from '../shared/contracts'
 import { ApiError, api } from './api'
+import { AddPluginDialog } from './add-dialog'
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
@@ -49,15 +50,12 @@ import {
   XIcon,
 } from './icons'
 import { formatCopy, type MarketCopy, type MarketLanguage } from './locales'
-import { subscribeMarketView, takePendingMarketView } from './navigation'
 
 export type PanelTab = 'discover' | 'installed'
 
 export interface MarketPageProps {
   readonly copy: MarketCopy
   readonly language?: MarketLanguage
-  /** Open DSH's native Plugins panel; false when that panel is unavailable. */
-  readonly onOpenPluginManager?: () => boolean
 }
 
 /** Category pills for Discover, matching the marketplace's public taxonomy. */
@@ -724,7 +722,7 @@ function ShareDialog(props: {
  *   native plugin manager.
  */
 export function MarketPage(props: MarketPageProps): ReactElement {
-  const { copy, onOpenPluginManager } = props
+  const { copy } = props
   const language: MarketLanguage = props.language ?? 'en'
   const [tab, setTab] = useState<PanelTab>('installed')
   const [status, setStatus] = useState<MarketStatus | null>(null)
@@ -739,6 +737,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<string>('All')
   const [shareFor, setShareFor] = useState<string | null>(null)
+  const [addOpen, setAddOpen] = useState(false)
 
   const mounted = useRef(true)
   const started = useRef(false)
@@ -862,18 +861,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setTab(next)
   }, [])
 
-  // External entry points (DSH's native Add plugin menu) ask for a view by
-  // name; a mounted page switches at once, a page mounted afterwards picks up
-  // the request that was parked for it.
-  useEffect(() => subscribeMarketView((view) => {
-    if (view === 'discover' || view === 'installed') switchTab(view)
-  }), [switchTab])
-
-  useEffect(() => {
-    const pending = takePendingMarketView()
-    if (pending !== null) switchTab(pending)
-  }, [switchTab])
-
   const reloadDetail = useCallback(async (name: string) => {
     const value = await api.detail(name)
     if (mounted.current) {
@@ -966,9 +953,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const detailInstalled = detail === null ? null : installedByName.get(detail.name) ?? null
 
   const openAddPlugin = useCallback(() => {
-    if (onOpenPluginManager !== undefined && onOpenPluginManager()) return
-    switchTab('discover')
-  }, [onOpenPluginManager, switchTab])
+    setFailure(null)
+    setAddOpen(true)
+  }, [])
 
   let content: ReactNode
   if (detail !== null) {
@@ -1154,7 +1141,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           <button
             type="button"
             className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
-            title={copy.openPluginManager}
+            title={copy.addPlugin}
             onClick={openAddPlugin}
           >
             <PlusIcon size={14} />
@@ -1176,6 +1163,17 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           {content}
         </div>
       </div>
+
+      {addOpen
+        ? (
+          <AddPluginDialog
+            copy={copy}
+            onClose={() => setAddOpen(false)}
+            onChanged={() => { void refreshAll() }}
+            onNotice={(text) => setNotice(text)}
+          />
+        )
+        : null}
 
       {shareFor === null
         ? null

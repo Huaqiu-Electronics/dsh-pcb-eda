@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { AddPluginPort } from '../src/host/add-service'
 import type { AuthBridge } from '../src/host/auth'
 import type { ResolvedConfig } from '../src/host/config'
 import type { BundleInfoLike, InstallService } from '../src/host/install-service'
@@ -96,7 +97,8 @@ function harness(options: {
   readonly catalog?: () => Promise<MarketPluginList>
   readonly uninstallApplication?: 'applied' | 'restart-required' | 'failed' | 'cancelled'
   readonly bundle?: BundleInfoLike | null
-}) {
+  readonly add?: Partial<AddPluginPort>
+} = {}) {
   const plugin = options.plugin ?? eligible
   const uploads: string[] = []
   const discarded: string[] = []
@@ -169,12 +171,19 @@ function harness(options: {
     isStored: async () => false,
   } as unknown as InstallService
 
+  const add: AddPluginPort = {
+    inspect: options.add?.inspect ?? (async () => ({ status: 'refused', problem: 'unknown', reason: 'not stubbed' })),
+    install: options.add?.install ?? (async () => ({ changed: false, application: 'failed' })),
+    registries: options.add?.registries ?? (async () => ({ defaultUrl: null, urls: [] })),
+  }
+
   const service = createPluginMarketService({
     config,
     client,
     auth,
     lifecycle,
     installer,
+    add,
     packages,
     pending: createPendingStore(pendingFile),
     dshVersion: '0.2.2-rc.1',
@@ -563,5 +572,65 @@ describe('a marketplace refusal is not a credential verdict', () => {
     // 401 there must not log the person out of every other Huaqiu surface
     // (ordering included). It is usually the marketplace's own config anyway.
     expect(invalidations()).toBe(0)
+  })
+})
+
+describe('add plugin', () => {
+  it('checks a trimmed spec with its registry through DSH plugin manager', async () => {
+    const seen: unknown[][] = []
+    const { service } = harness({
+      add: {
+        inspect: async (spec, registry) => {
+          seen.push([spec, registry])
+          return { status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.0.0' }
+        },
+      },
+    })
+    const result = await service.addInspect({ spec: '  @fixture/added  ', registry: '  https://registry.npmmirror.com/  ' })
+    expect(result).toMatchObject({ status: 'accepted', name: '@fixture/added' })
+    expect(seen).toEqual([['@fixture/added', 'https://registry.npmmirror.com/']])
+  })
+
+  it('refuses an empty spec and a registry that is not an http(s) URL', async () => {
+    const { service } = harness()
+    await expect(service.addInspect({ spec: '   ' })).rejects.toMatchObject({ code: 'invalid_input' })
+    await expect(service.addInstall({ spec: '@fixture/added', registry: 'ftp://wrong.example' }))
+      .rejects.toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('installs disabled by default, passes approvals through, and leaves enable explicit', async () => {
+    const calls: unknown[] = []
+    const { service } = harness({
+      add: {
+        install: async (spec, registry, options) => {
+          calls.push([spec, registry, options])
+          return { changed: true, application: 'applied', bundle: spec, enabled: options.enable }
+        },
+      },
+    })
+    const first = await service.addInstall({ spec: '@fixture/added' })
+    expect(first.application).toBe('applied')
+    expect(first.enabled).toBe(false)
+
+    await service.addInstall({
+      spec: '@fixture/added',
+      registry: 'https://registry.npmjs.org/',
+      enable: true,
+      approvedBuilds: ['esbuild'],
+    })
+    expect(calls).toEqual([
+      ['@fixture/added', undefined, { enable: false }],
+      ['@fixture/added', 'https://registry.npmjs.org/', { enable: true, approvedBuilds: ['esbuild'] }],
+    ])
+  })
+
+  it('reports the install sources DSH offers', async () => {
+    const { service } = harness({
+      add: { registries: async () => ({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] }) },
+    })
+    await expect(service.addRegistries()).resolves.toEqual({
+      defaultUrl: 'https://registry.npmjs.org/',
+      urls: ['https://registry.npmmirror.com/'],
+    })
   })
 })

@@ -20,15 +20,15 @@ The page lives in DSH's native slots rather than in an overlay:
   stylesheet only adds the trailing check mark on the active row (scoped by
   `:has(.hqpm-nav-icon)` so no other panel is touched), which gives way to the
   unpin control on hover and hides in the collapsed rail.
-- **Add plugin** selects DSH's native `plugins` panel through the layout service
-  (falling back to the Discover tab when that panel is not registered).
-- `plugins.add.actions` adds **Browse the Plugin Market** (从插件市场安装) to
-  the native Plugins page's **Add plugin** menu. Choosing it closes that menu,
-  selects this panel, and switches it to Discover — whether the page is already
-  mounted or gets mounted by the selection. On a shell where this plugin
-  replaces the native Plugins page, that slot does not exist and the injection
-  stays dormant. The row uses the host's `MenuItemButton` primitive when the
-  shell provides it, with a styled `role="menuitem"` fallback.
+- **Add plugin** opens this plugin's own Add plugin dialog, which mirrors DSH's
+  official one (package name, GitHub URL or local path → inspect → install →
+  installed/failed, with the example guide, install source, script approval and
+  **Enable now**). The Host drives it through DSH's live `pluginManager`
+  service (`inspect`, `registries`, `installBundle`), so it behaves the same
+  without depending on the native Plugins page — which the fork release
+  disables. The new routes are `GET /add/registries`, `POST /add/inspect`
+  `{ spec, registry? }` and `POST /add/install` `{ spec, registry?,
+  enable?, approvedBuilds? }`.
 - Copy follows `<html lang>` (`zh`/`en`) and re-renders on host language changes.
 - The page is styled from `--dsw-alias-*` tokens with dark-theme overrides, so
   it follows DSH's light/dark theme and the `dsh-green-workbench` palette.
@@ -214,7 +214,7 @@ schedule, so a genuinely dead credential heals there.
 
 ## Tests
 
-`pnpm test` in this package runs 142 cases: SemVer parity with the marketplace,
+`pnpm test` in this package runs 149 cases: SemVer parity with the marketplace,
 eligibility classification, packaging policy and determinism, symlink escape,
 URL/redirect refusals, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
@@ -223,9 +223,12 @@ re-upload, active/submitted application reuse, the `/api/plugin` wire contract
 (envelopes, paging, upload, resubmit, submission list), the local detail
 fallback (including the installed bundle's description), the route table's
 status mapping, client slot registration (main + sidebar ids, localized
-label, active-row stylesheet, disposal, Add plugin navigation), and the native
-Add plugin menu contribution (slot id, Discover hand-off for mounted and
-not-yet-mounted pages, host primitive and fallback rendering).
+label, active-row stylesheet, disposal, the Add plugin dialog form), the Add
+plugin Host service and routes (spec/registry validation, default
+`enable: false`, `approvedBuilds` passthrough, registry normalization, inspection
+and install-result mapping), and the dialog's interactive flows against a stubbed
+API (inspect → install → **Enable now**, refused spec shown under the field,
+script-approval retry with `approvedBuilds`, custom registry validation).
 
 ## Installed list
 

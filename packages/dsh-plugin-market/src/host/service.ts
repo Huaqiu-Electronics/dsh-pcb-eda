@@ -15,6 +15,9 @@
  * @module @huaqiu/dsh-plugin-market/host/service
  */
 import type {
+  AddInspection,
+  AddInstallResult,
+  AddRegistries,
   DiscoverItem,
   DiscoverResult,
   InstallResult,
@@ -29,6 +32,7 @@ import type {
   SubmissionResult,
   Version,
 } from '../shared/contracts'
+import { isRegistryUrl, type AddPluginPort } from './add-service'
 import type { AuthBridge } from './auth'
 import type { ResolvedConfig } from './config'
 import type { Lifecycle } from './lifecycle'
@@ -118,6 +122,25 @@ export interface PluginMarketService {
   submission(id: string): Promise<MarketSubmission>
   /** Metadata for one version, used by the install button before it commits. */
   metadata(name: string, version: Version): Promise<MarketInstallationMetadata>
+  /** Check what an arbitrary install spec names through DSH's plugin manager. */
+  addInspect(input: AddInspectInput): Promise<AddInspection>
+  /** Install an arbitrary spec (npm package, git URL, tarball, local path) through DSH's plugin manager. */
+  addInstall(input: AddInstallInput): Promise<AddInstallResult>
+  /** The install sources DSH's plugin manager offers. */
+  addRegistries(): Promise<AddRegistries>
+}
+
+export interface AddInspectInput {
+  readonly spec: string
+  /** Registry asked first; an http(s) URL. Absent keeps the Host's configured source. */
+  readonly registry?: string
+}
+
+export interface AddInstallInput extends AddInspectInput {
+  /** Activate the installed bundle; defaults to false so the dialog offers Enable now, as DSH's does. */
+  readonly enable?: boolean
+  /** Pending install-script packages the person approved for this attempt. */
+  readonly approvedBuilds?: readonly string[]
 }
 
 export interface ServiceOptions {
@@ -126,6 +149,7 @@ export interface ServiceOptions {
   readonly auth: AuthBridge
   readonly lifecycle: Lifecycle
   readonly installer: InstallService
+  readonly add: AddPluginPort
   readonly packages: PackageService
   readonly pending: PendingStore
   readonly dshVersion: string | null
@@ -227,6 +251,23 @@ function isCompatible(entry: MarketPluginSummary, options: ServiceOptions): bool
  */
 export function createPluginMarketService(options: ServiceOptions): PluginMarketService {
   const { client, lifecycle, installer, packages, pending } = options
+
+  /** Validate the optional registry request shared by inspect and install. */
+  function addRegistryOf(registry: string | undefined): string | undefined {
+    if (registry === undefined) return undefined
+    const trimmed = registry.trim()
+    if (trimmed === '') return undefined
+    if (!isRegistryUrl(trimmed)) {
+      throw new ServiceError('invalid_input', 'registry must be an http:// or https:// URL')
+    }
+    return trimmed
+  }
+
+  function addSpecOf(spec: string): string {
+    const trimmed = spec.trim()
+    if (trimmed === '') throw new ServiceError('invalid_input', 'spec is required')
+    return trimmed
+  }
 
   /**
    * The installed set, as a lookup.
@@ -418,6 +459,28 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         version: input.version,
         ...(input.enable === undefined ? {} : { enable: input.enable }),
       })
+    },
+
+    async addInspect(input) {
+      const spec = addSpecOf(input.spec)
+      const registry = addRegistryOf(input.registry)
+      return options.add.inspect(spec, registry)
+    },
+
+    async addInstall(input) {
+      const spec = addSpecOf(input.spec)
+      const registry = addRegistryOf(input.registry)
+      const approvedBuilds = input.approvedBuilds === undefined || input.approvedBuilds.length === 0
+        ? undefined
+        : [...input.approvedBuilds]
+      return options.add.install(spec, registry, {
+        enable: input.enable === true,
+        ...(approvedBuilds === undefined ? {} : { approvedBuilds }),
+      })
+    },
+
+    addRegistries() {
+      return options.add.registries()
     },
 
     async setEnabled(name, enabled) {

@@ -955,57 +955,249 @@ body[data-ds-dark-theme] .hqpm-scrim { background: rgba(0, 0, 0, 0.55); }
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ── Native Add plugin menu row ─────────────────────────────────────────── */
+/* ── Add plugin dialog ─────────────────────────────────────────────────── */
 
-/* Rendered inside DSH's own menu surface (portalled outside .hqpm-page), so
-   these rules read the shell tokens directly instead of the --hqpm-* layer. */
-.hqpm-addmenu__copy {
+.hqpm-spinner {
+  display: inline-block;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: hqpm-spin 0.8s linear infinite;
+}
+.hqpm-add-dialog { width: min(560px, 100%); }
+.hqpm-add { display: flex; flex-direction: column; min-width: 0; }
+.hqpm-add__desc {
+  margin: 0 0 4px;
+  color: var(--hqpm-text-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.hqpm-add__error {
+  margin: 0;
+  color: var(--hqpm-danger);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__hint {
+  margin: 0;
+  color: var(--hqpm-text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.hqpm-add__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+.hqpm-add__guide-toggle {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hqpm-text-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  text-decoration: underline;
+  text-decoration-color: var(--hqpm-border-2);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.hqpm-add__guide-toggle:hover:not(:disabled) { color: var(--hqpm-text); }
+.hqpm-add__guide-toggle:disabled { opacity: 0.5; cursor: default; }
+.hqpm-add__registry {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--hqpm-text-3);
+  font-size: 12px;
+}
+.hqpm-add__registry .hqpm-select--inline { width: auto; max-width: 220px; }
+.hqpm-select--inline { padding: 3px 8px; border-radius: 7px; font-size: 12px; }
+.hqpm-add__custom {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 5px;
+  margin-top: 8px;
+}
+.hqpm-add__guide {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--hqpm-border-soft);
+  border-radius: 9px;
+  background: var(--hqpm-bg);
+}
+.hqpm-add__guide-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
   min-width: 0;
-  white-space: normal;
-  text-align: left;
 }
-.hqpm-addmenu__hint {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  max-height: 36px;
-  color: var(--dsw-alias-label-secondary, #6b7280);
+.hqpm-add__guide-title {
+  color: var(--hqpm-text);
   font-size: 12px;
-  line-height: 18px;
+  font-weight: 600;
+  line-height: 1.4;
 }
-.hqpm-addmenu__icon {
+.hqpm-add__guide-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  color: var(--hqpm-text-2);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.hqpm-add__guide-example code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--hqpm-soft);
+  color: var(--hqpm-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+}
+.hqpm-add__safety {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--hqpm-soft);
+  color: var(--hqpm-text-2);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.hqpm-add__safety > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.hqpm-add__safety-icon { flex: none; margin-top: 1px; color: var(--hqpm-text-3); }
+
+.hqpm-add__subject {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hqpm-border);
+  border-radius: 10px;
+  background: var(--hqpm-bg);
+}
+.hqpm-add__subject-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--hqpm-icon-border);
+  border-radius: 9px;
+  background: var(--hqpm-icon-bg);
+  color: var(--hqpm-icon-fg);
 }
-.hqpm-addmenu__icon svg { display: block; }
-.hqpm-addmenu {
+.hqpm-add__subject-body {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 72px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--dsw-alias-label-primary, #1f2922);
-  font: inherit;
-  font-size: 13px;
-  line-height: 20px;
-  text-align: left;
-  cursor: pointer;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
-.hqpm-addmenu:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05)); }
-.hqpm-addmenu:focus-visible {
-  outline: 2px solid var(--dsw-alias-brand-primary, #2c5e44);
-  outline-offset: -2px;
+.hqpm-add__subject-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.hqpm-add__subject-name {
+  color: var(--hqpm-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__subject-desc {
+  margin: 0;
+  color: var(--hqpm-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__subject-spec {
+  display: block;
+  color: var(--hqpm-text-3);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__outcome svg { flex: none; margin-top: 1px; }
+.hqpm-add__outcome--done { color: var(--hqpm-brand); }
+.hqpm-add__outcome--failed { color: var(--hqpm-danger); }
+.hqpm-add__note {
+  margin: 12px 0 0;
+  color: var(--hqpm-text-2);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.hqpm-add__note--warning { color: var(--hqpm-warning); }
+.hqpm-add__approval {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--hqpm-warning-border);
+  border-radius: 9px;
+  background: var(--hqpm-warning-bg);
+}
+.hqpm-add__approval-title {
+  margin: 0;
+  color: var(--hqpm-warning);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.hqpm-add__approval-list {
+  margin: 8px 0 0;
+  padding-inline-start: 18px;
+  color: var(--hqpm-text);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.hqpm-add__output {
+  max-height: 180px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--hqpm-border);
+  border-radius: 9px;
+  background: var(--hqpm-bg);
+  color: var(--hqpm-text-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* ── Sidebar panel icon + checked active state ─────────────────────────── */
@@ -1085,5 +1277,6 @@ nav[class*="panelList"] [class*="panelEntryActive"]:has(.hqpm-nav-icon) > button
   .hqpm-page *,
   .hqpm-page *::before,
   .hqpm-page *::after { animation-duration: 0.001ms !important; transition-duration: 0.001ms !important; }
+  .hqpm-spinner { animation: none; }
 }
 `

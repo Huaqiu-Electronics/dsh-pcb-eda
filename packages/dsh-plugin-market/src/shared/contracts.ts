@@ -229,6 +229,54 @@ export interface SubmissionResult {
   readonly uploaded: boolean
 }
 
+// ── Add plugin: install an arbitrary spec through DSH's plugin manager ───────
+
+/** Install sources DSH's plugin manager offers for the Add plugin dialog. */
+export interface AddRegistries {
+  /** The source asked first when the dialog names none; null when pnpm's own configuration decides. */
+  readonly defaultUrl: string | null
+  /** The other sources offered, deduplicated. */
+  readonly urls: readonly string[]
+}
+
+/** What the Host read for one spec: the package it names, or why it was refused. */
+export type AddInspection =
+  | {
+    readonly status: 'accepted'
+    readonly kind: string
+    readonly name?: string
+    readonly version?: string
+    readonly description?: string
+    readonly host?: string
+  }
+  | {
+    readonly status: 'refused'
+    readonly problem: string
+    readonly reason: string
+  }
+
+/** One add-plugin install attempt settled by DSH's plugin manager. */
+export interface AddInstallResult {
+  readonly changed: boolean
+  readonly application: 'applied' | 'restart-required' | 'overridden' | 'failed' | 'cancelled'
+  /** The bundle a successful install added. */
+  readonly bundle?: string
+  readonly version?: string
+  readonly enabled?: boolean
+  readonly restartReason?: string
+  readonly error?: {
+    readonly code: string
+    readonly diagnostic?: string
+    /** Packages the running DSH version rejects (`name@version`), for an incompatibility. */
+    readonly incompatible?: readonly string[]
+  }
+  /** Packages whose install scripts pnpm blocked and that await explicit approval. */
+  readonly pendingBuilds?: readonly string[]
+  /** Tail of the package manager output, for the failure details. */
+  readonly output?: string
+  readonly logPath?: string
+}
+
 export interface MarketStatus {
   readonly marketBaseUrl: string
   readonly reachable: boolean
