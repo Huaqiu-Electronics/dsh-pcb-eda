@@ -81,7 +81,7 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 
 | key | default | meaning |
 | --- | --- | --- |
-| `marketBaseUrl` | `http://www.fdatasheets.com` | the marketplace origin; the user API lives under `{origin}/api/plugin` |
+| `marketBaseUrl` | `https://www.eda.cn` | the marketplace origin; the user API lives under `{origin}/api/plugin` |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |

@@ -7,8 +7,8 @@
  * Any origin is accepted: choosing an unusual or plain-HTTP deployment is the
  * operator's decision, and this plugin does not second-guess it.
  *
- * The product default is the **test environment** (`www.fdatasheets.com`),
- * which is the deployment that serves `/api/plugin` today over plain HTTP.
+ * The product default is the **production environment** (`www.eda.cn`), which
+ * is the deployment that serves `/api/plugin` today over HTTPS.
  *
  * @module @huaqiu/dsh-plugin-market/host/config
  */
@@ -17,7 +17,7 @@
 export const MARKET_API_PREFIX = '/api/plugin'
 
 /** The product default; overridable and documented, never compiled into the UI. */
-export const DEFAULT_MARKET_BASE_URL = 'http://www.fdatasheets.com'
+export const DEFAULT_MARKET_BASE_URL = 'https://www.eda.cn'
 
 export interface RawPluginConfig {
   readonly marketBaseUrl?: string
@@ -40,7 +40,7 @@ export interface ResolvedConfig {
 /**
  * The API base for a configured origin.
  *
- * Accepts either the origin (`http://www.fdatasheets.com`) or a URL that
+ * Accepts either the origin (`https://www.eda.cn`) or a URL that
  * already names the API root (`…/api/plugin`), so an operator cannot end up
  * with `/api/plugin/api/plugin`.
  */

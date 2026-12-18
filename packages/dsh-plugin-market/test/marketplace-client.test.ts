@@ -7,7 +7,7 @@ import {
 } from '../src/host/marketplace-client'
 import { fakeFetch, hangingFetch } from './support/host'
 
-const baseUrl = 'http://www.fdatasheets.com'
+const baseUrl = 'https://www.eda.cn'
 const api = `${baseUrl}/api/plugin`
 const enc = encodeURIComponent('@fixture/plugin')
 
@@ -181,7 +181,7 @@ describe('authentication', () => {
     pluginName: '@fixture/plugin',
     version: '1.0.0',
     submitter: '示例用户',
-    artifact: { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 },
+    artifact: { url: 'https://www.eda.cn/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 },
     releaseNotes: null,
     submittedAt: T0,
     updateTime: T0,
@@ -304,7 +304,7 @@ describe('authentication', () => {
           result: {
             id: 101,
             fileName: 'fixture-plugin-1.0.0.zip',
-            artifact: { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'b'.repeat(128), size: 3 },
+            artifact: { url: 'https://www.eda.cn/data/common/a.zip', sha512: 'b'.repeat(128), size: 3 },
             createTime: null,
           },
         }),
@@ -325,7 +325,7 @@ describe('authentication', () => {
     expect(upload).toEqual({
       uploadId: '101',
       fileName: 'fixture-plugin-1.0.0.zip',
-      artifact: { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'b'.repeat(128), size: 3 },
+      artifact: { url: 'https://www.eda.cn/data/common/a.zip', sha512: 'b'.repeat(128), size: 3 },
       createdAt: null,
     })
   })
@@ -337,7 +337,7 @@ describe('getVersion', () => {
     displayName: 'Fixture Plugin',
     version: '1.0.0',
     description: null,
-    artifact: { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 },
+    artifact: { url: 'https://www.eda.cn/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 },
     compatibility: {},
     manifest: {},
     publishedAt: T0,
@@ -356,7 +356,7 @@ describe('getVersion', () => {
     await expect(client({ [`${api}/plugins/${enc}/versions/1.0.0`]: { body: envelope(badDigest) } })
       .getVersion('@fixture/plugin', '1.0.0')).rejects.toMatchObject({ kind: 'contract' })
 
-    const badUrl = { ...metadataWire, artifact: { ...metadataWire.artifact, url: 'ftp://www.fdatasheets.com/a.zip' } }
+    const badUrl = { ...metadataWire, artifact: { ...metadataWire.artifact, url: 'ftp://www.eda.cn/a.zip' } }
     await expect(client({ [`${api}/plugins/${enc}/versions/1.0.0`]: { body: envelope(badUrl) } })
       .getVersion('@fixture/plugin', '1.0.0')).rejects.toMatchObject({ kind: 'contract' })
   })
@@ -381,7 +381,7 @@ describe('listVersions', () => {
 
 describe('listSubmissions', () => {
   it('lists the signed-in user’s applications with uppercase status and top-level paging', async () => {
-    const artifact = { url: 'http://www.fdatasheets.com/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 }
+    const artifact = { url: 'https://www.eda.cn/data/common/a.zip', sha512: 'a'.repeat(128), size: 10 }
     const row = {
       id: 201,
       uploadId: 101,

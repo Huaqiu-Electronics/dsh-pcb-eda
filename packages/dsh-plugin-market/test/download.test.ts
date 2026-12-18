@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ArtifactUrlError, assertArtifactUrl, downloadArtifact } from '../src/host/download'
-import { resolveConfig } from '../src/host/config'
+import { DEFAULT_MARKET_BASE_URL, resolveConfig } from '../src/host/config'
 import { fakeFetch, hangingFetch } from './support/host'
 
 const limits = {
@@ -31,6 +31,11 @@ describe('assertArtifactUrl', () => {
 })
 
 describe('resolveConfig', () => {
+  it('defaults to the production marketplace over HTTPS', () => {
+    expect(DEFAULT_MARKET_BASE_URL).toBe('https://www.eda.cn')
+    expect(resolveConfig({}, {}).marketBaseUrl).toBe('https://www.eda.cn')
+  })
+
   it('accepts any marketplace origin without an allow-list', () => {
     expect(resolveConfig({ marketBaseUrl: 'http://example.com:3090/' }, {}).marketBaseUrl)
       .toBe('http://example.com:3090')

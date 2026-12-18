@@ -1,8 +1,8 @@
 /**
  * Typed client for the plugin-market **user API** (`{marketBaseUrl}/api/plugin`).
  *
- * This is the chiplet-rest contract the test deployment
- * (`http://www.fdatasheets.com/api/plugin`) serves, not the older `/api/v1`
+ * This is the chiplet-rest contract the production deployment
+ * (`https://www.eda.cn/api/plugin`) serves, not the older `/api/v1`
  * market:
  *
  * - every response is a `{ code, message, result }` envelope and **business
