@@ -262,13 +262,9 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
           maxCompressionRatio: config.maxCompressionRatio,
         },
         download: {
-          allowedHosts: config.artifactAllowedHosts,
           maxBytes: config.maxArtifactBytes,
           timeoutMs: config.requestTimeoutMs,
           maxRedirects: 3,
-          // Only a plain-HTTP marketplace (the test deployment) may hand out
-          // plain-HTTP artifact URLs, and only from an allow-listed host.
-          allowHttp: config.allowHttp,
         },
       },
       pluginManager: managerPort,

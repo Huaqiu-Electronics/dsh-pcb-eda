@@ -27,8 +27,6 @@ afterEach(async () => {
 
 const config: ResolvedConfig = {
   marketBaseUrl: 'https://market.example.cn',
-  artifactAllowedHosts: ['www.eda.cn'],
-  allowHttp: false,
   requestTimeoutMs: 1_000,
   maxArtifactBytes: 1024,
   maxArchiveEntries: 10,

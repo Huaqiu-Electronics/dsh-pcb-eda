@@ -82,22 +82,20 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 | key | default | meaning |
 | --- | --- | --- |
 | `marketBaseUrl` | `http://www.fdatasheets.com` | the marketplace origin; the user API lives under `{origin}/api/plugin` |
-| `artifactAllowedHosts` | `www.eda.cn`, `file.eda.cn`, `eda.cn`, `*.fdatasheets.com`, `fdatasheets.com` | hosts an artifact URL may point at (`*.suffix` covers subdomains) |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |
 | `maxExpandedBytes` | `419430400` | expanded-size ceiling |
 | `maxCompressionRatio` | `200` | per-entry compression-ratio ceiling |
 
-Environment fallbacks: `HUAQIU_PLUGIN_MARKET_URL`,
-`HUAQIU_PLUGIN_MARKET_ARTIFACT_HOSTS`.
+Environment fallback: `HUAQIU_PLUGIN_MARKET_URL`.
 
 `marketBaseUrl` accepts either the origin or a URL that already ends in
-`/api/plugin`. Plain `http` is accepted on loopback and on an allow-listed host,
-because the shipped test deployment (`www.fdatasheets.com`) is plain HTTP; a
-foreign host still requires HTTPS. Artifact URLs may use `http` only when the
-configured marketplace itself is `http` (and their host is allow-listed) —
-otherwise HTTPS is required.
+`/api/plugin`. There is no allow-list and no scheme restriction for the
+marketplace or for artifact URLs: `http`, a foreign host, a loopback address or
+a bare IP are all usable. The operator picks the deployment and the artifact
+location; DSH does not refuse a plugin because of where its bytes come from.
+Size, timeout, digest, manifest and archive-structure checks still apply.
 
 ## Install pipeline
 
@@ -205,18 +203,20 @@ schedule, so a genuinely dead credential heals there.
 
 - The renderer never touches the filesystem: every request lands on
   `/api/v1/huaqiu/plugin-market/*` and is served by the Host.
-- Artifact URLs are `https` (or loopback `http`, or `http` over an allow-listed
-  host only when the marketplace base itself is `http`), credential-free,
-  allow-listed, and **every redirect hop is re-validated** — a redirect into a
-  private address is refused by the host allow-list itself.
+- Artifact URLs are followed as given, whatever their scheme or host, and every
+  redirect hop is resolved against the URL that produced it. The person
+  configuring DSH decides which locations to trust; no host allow-list or
+  scheme rule second-guesses that choice. Downloads still have a size cap, a
+  deadline and a redirect budget, and the bytes still have to pass the digest,
+  manifest and archive checks below.
 - Responses are validated against the published contract before anything reads
   them, so a drifted marketplace fails at the boundary.
 
 ## Tests
 
-`pnpm test` in this package runs 149 cases: SemVer parity with the marketplace,
+`pnpm test` in this package runs 150 cases: SemVer parity with the marketplace,
 eligibility classification, packaging policy and determinism, symlink escape,
-URL/redirect refusals, ZIP structure refusals, one case per install stage,
+unrestricted artifact URLs and redirects, ZIP structure refusals, one case per install stage,
 register rollback and update rollback, stored-artifact reuse, already-installed
 idempotence, uninstall cleanup and its failure path, submission retry without
 re-upload, active/submitted application reuse, the `/api/plugin` wire contract
@@ -262,7 +262,6 @@ the profile directory. `--keep-install-anchor` opts out; `pnpm install` in the
 harness restores the pin.
 
 Point the row at a local marketplace with `HUAQIU_PLUGIN_MARKET_URL=http://127.0.0.1:3090`
-while `huaqiu-plugin-market` runs `pnpm dev`. The artifact host allow-list is
-`HUAQIU_PLUGIN_MARKET_ARTIFACT_HOSTS`; a loopback marketplace may serve its
-artifacts over `http` (as the test deployment does), while an `https`
-marketplace still requires `https` artifact URLs.
+while `huaqiu-plugin-market` runs `pnpm dev`. The marketplace may serve
+artifacts from any URL it names, including `http` on loopback or a bare IP;
+the operator decides which deployment and artifact host to use.

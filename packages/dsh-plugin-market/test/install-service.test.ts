@@ -54,7 +54,7 @@ function installerFor(
       home: home.home,
       limits: {
         archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-        download: { allowedHosts: ['www.eda.cn'], maxBytes: 1024 * 1024, timeoutMs: 2_000, maxRedirects: 2 },
+        download: { maxBytes: 1024 * 1024, timeoutMs: 2_000, maxRedirects: 2 },
       },
       pluginManager: manager,
       dshVersion: options.dshVersion === undefined ? '0.2.2-rc.1' : options.dshVersion,
@@ -120,7 +120,7 @@ describe('install', () => {
         home: home.home,
         limits: {
           archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { allowedHosts: ['www.eda.cn'], maxBytes: 1024 * 1024, timeoutMs: 2_000 },
+          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
         },
         pluginManager: manager,
         dshVersion: '0.2.2-rc.1',
@@ -144,7 +144,7 @@ describe('install', () => {
         home: home.home,
         limits: {
           archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { allowedHosts: ['www.eda.cn'], maxBytes: 1024 * 1024, timeoutMs: 2_000 },
+          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
         },
         pluginManager: fakePluginManager(),
         dshVersion: '0.2.2-rc.1',
@@ -293,7 +293,7 @@ describe('install', () => {
         home: home.home,
         limits: {
           archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { allowedHosts: ['www.eda.cn'], maxBytes: 1024 * 1024, timeoutMs: 2_000 },
+          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
         },
         pluginManager: fakePluginManager(),
         dshVersion: '0.2.2-rc.1',
@@ -328,7 +328,7 @@ describe('install', () => {
         home: home.home,
         limits: {
           archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { allowedHosts: ['www.eda.cn'], maxBytes: 1024 * 1024, timeoutMs: 2_000 },
+          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
         },
         pluginManager: fakePluginManager(),
         dshVersion: '0.2.2-rc.1',

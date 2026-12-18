@@ -1,72 +1,87 @@
 import { describe, expect, it } from 'vitest'
-import { ArtifactUrlError, assertArtifactUrl, downloadArtifact, hostAllowed } from '../src/host/download'
+import { ArtifactUrlError, assertArtifactUrl, downloadArtifact } from '../src/host/download'
 import { resolveConfig } from '../src/host/config'
 import { fakeFetch, hangingFetch } from './support/host'
 
 const limits = {
-  allowedHosts: ['www.eda.cn', '*.eda.cn'],
   maxBytes: 1024,
   timeoutMs: 50,
   maxRedirects: 3,
 }
 
 describe('assertArtifactUrl', () => {
-  it('accepts an allow-listed https URL and a wildcard subdomain', () => {
-    expect(assertArtifactUrl('https://www.eda.cn/a/b.zip', limits).hostname).toBe('www.eda.cn')
-    expect(hostAllowed('cdn.eda.cn', limits.allowedHosts)).toBe(true)
-    expect(hostAllowed('evil-eda.cn', limits.allowedHosts)).toBe(false)
+  it('accepts any absolute location, whatever its scheme, host or credentials', () => {
+    expect(assertArtifactUrl('https://www.eda.cn/a/b.zip').hostname).toBe('www.eda.cn')
+    expect(assertArtifactUrl('https://example.com/a.zip').hostname).toBe('example.com')
+    expect(assertArtifactUrl('http://market.internal:8080/a.zip').hostname).toBe('market.internal')
+    expect(assertArtifactUrl('https://169.254.169.254/a.zip').hostname).toBe('169.254.169.254')
+    expect(assertArtifactUrl('https://user:pass@www.eda.cn/a.zip').username).toBe('user')
+    expect(assertArtifactUrl('file:///tmp/plugin.zip').protocol).toBe('file:')
   })
 
-  it('accepts the hosted URL the datastream upload returns, with the shipped defaults', () => {
-    // Observed live: POST www.eda.cn/openapi/datastream/upload answers
-    // result.url = https://file.eda.cn/web1/M00/…zip — a different host from
-    // the API that accepted the bytes.
-    const shipped = { allowedHosts: resolveConfig({}, {}).artifactAllowedHosts, maxBytes: 1024, timeoutMs: 50 }
-    expect(assertArtifactUrl('https://file.eda.cn/web1/M00/E0/56/a.zip', shipped).hostname).toBe('file.eda.cn')
+  it('resolves a relative location against the URL that produced it', () => {
+    expect(assertArtifactUrl('../other/a.zip', 'https://example.com/files/b.zip').toString())
+      .toBe('https://example.com/other/a.zip')
   })
 
-  it('refuses credentials, plain http, bare IPs and foreign hosts', () => {
-    expect(() => assertArtifactUrl('https://user:pass@www.eda.cn/a.zip', limits)).toThrow(ArtifactUrlError)
-    expect(() => assertArtifactUrl('http://www.eda.cn/a.zip', limits)).toThrow(/https/)
-    expect(() => assertArtifactUrl('https://169.254.169.254/a.zip', limits)).toThrow(/bare IP/)
-    expect(() => assertArtifactUrl('https://example.com/a.zip', limits)).toThrow(/permitted artifact hosts/)
-    expect(() => assertArtifactUrl('not a url', limits)).toThrow(/not a URL/)
+  it('refuses only a value that is not a URL', () => {
+    expect(() => assertArtifactUrl('not a url')).toThrow(ArtifactUrlError)
+    expect(() => assertArtifactUrl('not a url')).toThrow(/not a URL/)
+  })
+})
+
+describe('resolveConfig', () => {
+  it('accepts any marketplace origin without an allow-list', () => {
+    expect(resolveConfig({ marketBaseUrl: 'http://example.com:3090/' }, {}).marketBaseUrl)
+      .toBe('http://example.com:3090')
+    expect(resolveConfig({ marketBaseUrl: 'https://169.254.169.254' }, {}).marketBaseUrl)
+      .toBe('https://169.254.169.254')
+    expect(resolveConfig({}, { HUAQIU_PLUGIN_MARKET_URL: 'http://localhost:4000/' }).marketBaseUrl)
+      .toBe('http://localhost:4000')
   })
 
-  it('permits loopback http for the local development loop', () => {
-    expect(assertArtifactUrl('http://127.0.0.1:3090/a.zip', limits).hostname).toBe('127.0.0.1')
+  it('no longer exposes source restrictions in the resolved config', () => {
+    const config = resolveConfig({}, {})
+    expect(config).not.toHaveProperty('artifactAllowedHosts')
+    expect(config).not.toHaveProperty('allowHttp')
   })
 })
 
 describe('downloadArtifact', () => {
-  it('returns the bytes of a successful download', async () => {
-    const fetchImpl = fakeFetch({ 'https://www.eda.cn/a.zip': { body: new Uint8Array([1, 2, 3]) } })
-    const result = await downloadArtifact('https://www.eda.cn/a.zip', limits, { fetchImpl })
+  it('returns the bytes of a successful download from any host', async () => {
+    const fetchImpl = fakeFetch({ 'https://example.com/a.zip': { body: new Uint8Array([1, 2, 3]) } })
+    const result = await downloadArtifact('https://example.com/a.zip', limits, { fetchImpl })
     expect([...result.bytes]).toEqual([1, 2, 3])
   })
 
-  it('re-validates every redirect hop', async () => {
-    const allowed = fakeFetch({ 'https://cdn.eda.cn/a.zip': { body: new Uint8Array([9]) } })
+  it('follows a redirect wherever it points, including to a foreign host', async () => {
+    const allowed = fakeFetch({ 'http://169.254.169.254/secret.zip': { body: new Uint8Array([9]) } })
     const redirecting = Object.assign(
       async (input: string | URL | Request, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input.toString()
-        if (url === 'https://www.eda.cn/a.zip') {
-          return new Response(null, { status: 302, headers: { location: 'https://cdn.eda.cn/a.zip' } })
+        if (url === 'https://cdn.eda.cn/a.zip') {
+          return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/secret.zip' } })
         }
         return allowed(url, init)
       },
       { asked: [] },
     ) as unknown as typeof fetch
-    const result = await downloadArtifact('https://www.eda.cn/a.zip', limits, { fetchImpl: redirecting })
-    expect(result.url).toBe('https://cdn.eda.cn/a.zip')
+    const result = await downloadArtifact('https://cdn.eda.cn/a.zip', limits, { fetchImpl: redirecting })
+    expect(result.url).toBe('http://169.254.169.254/secret.zip')
   })
 
-  it('refuses a redirect that leaves the allow-list', async () => {
+  it('resolves a relative redirect location', async () => {
     const fetchImpl = Object.assign(
-      async () => new Response(null, { status: 302, headers: { location: 'https://example.com/secret.zip' } }),
+      async (input: string | URL | Request) => {
+        const url = typeof input === 'string' ? input : input.toString()
+        return url === 'https://example.com/a.zip'
+          ? new Response(null, { status: 302, headers: { location: '/b.zip' } })
+          : new Response(new Uint8Array([7]))
+      },
       { asked: [] },
     ) as unknown as typeof fetch
-    await expect(downloadArtifact('https://www.eda.cn/a.zip', limits, { fetchImpl })).rejects.toThrow(/permitted artifact hosts/)
+    const result = await downloadArtifact('https://example.com/a.zip', limits, { fetchImpl })
+    expect(result.url).toBe('https://example.com/b.zip')
   })
 
   it('refuses an oversized body from the declared length', async () => {

@@ -1,98 +1,55 @@
 /**
  * Fetching an artifact ZIP from the URL the marketplace named.
  *
- * The URL is attacker-adjacent in one specific way: it is a contributor's
- * uploaded file on a vendor CDN, and the redirect chain in front of it is
- * whatever that CDN decides to do. So every hop is re-validated against the
- * same rules as the first:
+ * The person operating DSH chooses where an artifact comes from. There is no
+ * host allow-list, no scheme preference and no IP filter: a vendor CDN, a
+ * local server, a foreign host and a redirect to any of them are all followed.
+ * The two limits that remain are resource limits, not source restrictions:
+ * a streamed size cap, so an oversized body is abandoned mid-download rather
+ * than buffered and measured afterwards, and a deadline plus redirect cap so
+ * a bad chain cannot hang the Host.
  *
- * - `https` in production (plain `http` only for loopback or, when the
- *   marketplace itself is the plain-HTTP test deployment, for an allow-listed
- *   artifact host — see `resolveConfig().allowHttp`);
- * - no credentials in the URL;
- * - a host on the configured allow-list — which is also what prevents a
- *   redirect into `169.254.169.254` or `localhost`: neither is allow-listed;
- * - a streamed size cap, so an oversized body is abandoned mid-download rather
- *   than buffered and measured afterwards.
- *
- * Huaqiu credentials are deliberately **not** attached: an artifact is a public
- * object, and a token sent to storage would be a token leaked to storage
- * (spec §9 "Do not send Huaqiu authentication tokens to artifact storage").
+ * Every redirect is still resolved against the URL that produced it, so a
+ * relative `Location` works as usual. Credentials from the Huaqiu session are
+ * deliberately **not** attached to a download: the marketplace never needs a
+ * token at artifact storage (spec §9 "Do not send Huaqiu authentication tokens
+ * to artifact storage"). Credentials embedded in the artifact URL itself are
+ * the operator's business and are passed through untouched.
  *
  * @module @huaqiu/dsh-plugin-market/host/download
  */
 
-/** An artifact URL or response this plugin refuses to follow. */
+/** An artifact response this plugin refuses to keep reading. */
 export class ArtifactUrlError extends Error {
   override readonly name = 'ArtifactUrlError'
 }
 
 export interface DownloadLimits {
-  readonly allowedHosts: readonly string[]
   readonly maxBytes: number
   readonly timeoutMs: number
   /** Redirects followed before the chain is declared abusive. */
   readonly maxRedirects?: number
-  /**
-   * Permit plain `http` artifact URLs on an allow-listed host. Set only when
-   * the configured marketplace itself is plain HTTP (the test deployment).
-   */
-  readonly allowHttp?: boolean
 }
 
 export interface DownloadDeps {
   readonly fetchImpl?: typeof fetch
 }
 
-const LOOPBACK_HOST = /^(?:127\.0\.0\.1|localhost|\[::1\])$/
-const IP_LITERAL = /^(?:\d{1,3}(?:\.\d{1,3}){3}|\[[0-9a-f:]+\])$/i
-
-/** Whether `host` matches an allow-list entry, exactly or as a `*.suffix` entry. */
-export function hostAllowed(host: string, allowedHosts: readonly string[]): boolean {
-  const target = host.toLowerCase()
-  return allowedHosts.some((entry) => {
-    const pattern = entry.trim().toLowerCase()
-    if (pattern === '') return false
-    if (pattern === target) return true
-    if (!pattern.startsWith('*.')) return false
-    const suffix = pattern.slice(1)
-    return target.endsWith(suffix) && target.length > suffix.length
-  })
-}
-
 /**
- * Validate one artifact URL against the limits.
+ * Resolve one artifact URL.
  *
- * @throws ArtifactUrlError with a sentence naming the exact refusal.
+ * This only parses the value so it can be fetched (and so a redirect's
+ * `Location` can be resolved against it). Whether a location is trustworthy is
+ * the user's decision, not this function's.
+ *
+ * @throws ArtifactUrlError when the value is not a URL at all.
  */
-export function assertArtifactUrl(value: string, limits: DownloadLimits): URL {
-  let url: URL
+export function assertArtifactUrl(value: string, base?: string | URL): URL {
   try {
-    url = new URL(value)
+    return base === undefined ? new URL(value) : new URL(value, base)
   } catch {
     throw new ArtifactUrlError(`the artifact URL is not a URL: ${JSON.stringify(value)}`)
   }
-  if (url.username !== '' || url.password !== '') {
-    throw new ArtifactUrlError('the artifact URL carries credentials, which are neither needed nor allowed')
-  }
-  const loopback = LOOPBACK_HOST.test(url.hostname)
-  const hostIsAllowed = hostAllowed(url.hostname, limits.allowedHosts)
-  // Plain HTTP is only kept for the two cases the deployment decided on: a
-  // loopback dev server, or the plain-HTTP test marketplace fetching from its
-  // own allow-listed artifact host.
-  const plainPermitted = url.protocol === 'http:' && (loopback || (limits.allowHttp === true && hostIsAllowed))
-  if (url.protocol !== 'https:' && !plainPermitted) {
-    throw new ArtifactUrlError(`the artifact URL must use https (got ${url.protocol}//)`)
-  }
-  if (IP_LITERAL.test(url.hostname) && !loopback) {
-    throw new ArtifactUrlError('the artifact URL points at a bare IP address, which is not a marketplace artifact host')
-  }
-  if (!loopback && !hostIsAllowed) {
-    throw new ArtifactUrlError(
-      `the artifact host ${url.hostname} is not one of the permitted artifact hosts (${limits.allowedHosts.join(', ')})`,
-    )
-  }
-  return url
 }
 
 /** Read a streamed body into one buffer, abandoning it once the cap is passed. */
@@ -140,10 +97,10 @@ export interface DownloadedArtifact {
 }
 
 /**
- * Download an artifact, re-validating every redirect hop.
+ * Download an artifact, resolving every redirect hop against the previous one.
  *
  * @param value - the artifact URL from the installation metadata.
- * @param limits - hosts, size and deadline.
+ * @param limits - size, deadline and redirect budget.
  * @param deps - injectable `fetch`.
  * @param signal - caller cancellation.
  */
@@ -155,7 +112,7 @@ export async function downloadArtifact(
 ): Promise<DownloadedArtifact> {
   const doFetch = deps.fetchImpl ?? globalThis.fetch
   const maxRedirects = limits.maxRedirects ?? 3
-  let current = assertArtifactUrl(value, limits)
+  let current = assertArtifactUrl(value)
 
   const deadline = new AbortController()
   const timer = setTimeout(() => deadline.abort(), limits.timeoutMs)
@@ -165,8 +122,8 @@ export async function downloadArtifact(
     for (let hop = 0; hop <= maxRedirects; hop += 1) {
       const response = await doFetch(current.toString(), {
         method: 'GET',
-        // Manual redirects: the next URL is validated before it is fetched, and
-        // `fetch` would otherwise have followed it to a host we never checked.
+        // Manual redirects: resolve each `Location` against the URL that
+        // produced it, including when the next hop is relative.
         redirect: 'manual',
         headers: { accept: 'application/zip, application/octet-stream' },
         signal: combined,
@@ -176,7 +133,7 @@ export async function downloadArtifact(
         if (location === null) {
           throw new ArtifactUrlError(`the artifact URL redirected (HTTP ${response.status}) without a location`)
         }
-        current = assertArtifactUrl(new URL(location, current).toString(), limits)
+        current = assertArtifactUrl(location, current)
         continue
       }
       if (!response.ok) {
