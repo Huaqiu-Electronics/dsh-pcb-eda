@@ -47,6 +47,7 @@ import {
   extractFileUrl,
   fetchArtifactText,
   findAction,
+  friendlySymbolFilenameFor,
   packageTypes,
   resolveEndpoint,
   resolveImageDataUrl,
@@ -197,7 +198,15 @@ async function finishGeneration(
       ' result without a file URL')
   }
   const artifact = await fetchArtifactText(fileUrl, env.deps?.fetchImpl)
-  const filename = artifactFilenameFor(kind, fileUrl)
+  // KiCad derives the placed symbol's library nickname from this filename.
+  // The generation service names symbol files after an opaque UUID, so give
+  // symbols a readable `<symbol-name>-<timestamp>` name before storing the
+  // artifact / handing it to the Place action. Footprints keep the service
+  // name (their filename is already the footprint name).
+  const serviceFilename = artifactFilenameFor(kind, fileUrl)
+  const filename = kind === 'symbol'
+    ? friendlySymbolFilenameFor(artifact.content, serviceFilename)
+    : serviceFilename
   const result: {
     fileUrl: string
     filename: string

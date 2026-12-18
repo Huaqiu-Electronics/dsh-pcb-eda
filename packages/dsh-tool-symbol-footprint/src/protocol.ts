@@ -548,3 +548,53 @@ export function artifactFilenameFor(kind: 'symbol' | 'footprint' | 'schematic' |
   const extMap = { symbol: 'kicad_sym', footprint: 'kicad_footprint', schematic: 'kicad_sch', pcb: 'kicad_pcb' }
   return 'generated.' + (extMap[kind] || 'txt')
 }
+
+/**
+ * First symbol declared by a generated `.kicad_sym` text (e.g. `SOIC-8`).
+ *
+ * KiCad stores a placed symbol under `<library-nickname>:<symbol-name>` where
+ * the nickname comes from the *file name* we hand to HQ Edge, not from the
+ * symbol name inside the file. The generation service names files after an
+ * opaque UUID, so we need this to build a readable nickname.
+ */
+export function firstSymbolNameOf(content: string): string | null {
+  const m = /\(symbol\s+"([^"]+)"/.exec(content)
+  return m?.[1] ?? null
+}
+
+const twoDigits = (n: number): string => String(n).padStart(2, '0')
+
+/** Local-time `yyyyMMdd-hhmmss` suffix used to keep successive generations distinct. */
+export function symbolNameTimestamp(now: Date = new Date()): string {
+  return `${now.getFullYear()}${twoDigits(now.getMonth() + 1)}${twoDigits(now.getDate())}` +
+    `-${twoDigits(now.getHours())}${twoDigits(now.getMinutes())}${twoDigits(now.getSeconds())}`
+}
+
+/** Names minted in this process; guards against two symbols in the same second. */
+const friendlySymbolNames = new Set<string>()
+
+/**
+ * Readable symbol-library filename: `<symbol-name>-<yyyyMMdd-hhmmss>.kicad_sym`.
+ *
+ * Falls back to the service-derived filename when the symbol name cannot be
+ * read. KiCad uses this file's basename as the symbol library nickname, so
+ * naming it after the symbol instead of the service UUID is what prevents an
+ * unreadable `<uuid>:SOIC-8` lib id in the schematic and symbol editor.
+ */
+export function friendlySymbolFilenameFor(
+  content: string | null | undefined,
+  fallbackFileUrl: string,
+  now: Date = new Date(),
+): string {
+  if (typeof content !== 'string' || content.length === 0) return fallbackFileUrl
+  const rawName = firstSymbolNameOf(content)
+  if (rawName === null) return fallbackFileUrl
+  const safeName = rawName.trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 64)
+  if (!safeName) return fallbackFileUrl
+  const stem = `${safeName}-${symbolNameTimestamp(now)}`
+  let candidate = `${stem}.kicad_sym`
+  let n = 2
+  while (friendlySymbolNames.has(candidate)) candidate = `${stem}-${n++}.kicad_sym`
+  friendlySymbolNames.add(candidate)
+  return candidate
+}

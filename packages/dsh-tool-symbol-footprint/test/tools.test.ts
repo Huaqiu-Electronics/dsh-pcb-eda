@@ -122,6 +122,25 @@ describe('symbol-footprint tool bodies', () => {
     expect(result.content).toBeUndefined()
   })
 
+  it('stores generated symbols under a readable <symbol>-<timestamp> filename', async () => {
+    const env = stubEnv({
+      deps: {
+        processEnv: {},
+        random: () => 0.1234567,
+        socketFactory: emitOnOpen({
+          action: 'symbol_button',
+          context: { params: '{"fileUrl":"https://x/34cc36ce-a284-4005-bf39-48d4565f77f1.kicad_sym"}' },
+        }),
+        fetchImpl: (async () => new Response('(kicad_symbol_lib\n  (symbol "SOIC-8")\n)\n')) as never,
+      },
+    })
+    const result = await runGenerateSymbol({ image_url: 'data:image/png;base64,AAAA' }, undefined, env)
+    expect(result.status).toBe('generated')
+    expect((result.artifact as { filename: string }).filename)
+      .toMatch(/^SOIC-8-\d{8}-\d{6}\.kicad_sym$/)
+    expect(result.filename).toBe((result.artifact as { filename: string }).filename)
+  })
+
   it('generate_footprint_from_image returns needs_confirmation with dimensions', async () => {
     const env = stubEnv({
       deps: {

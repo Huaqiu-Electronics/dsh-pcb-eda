@@ -11,6 +11,8 @@ import {
   extractFileUrl,
   fetchArtifactText,
   findAction,
+  friendlySymbolFilenameFor,
+  firstSymbolNameOf,
   guessImageMime,
   packageTypes,
   resolveEndpoint,
@@ -178,6 +180,31 @@ describe('extractFileUrl / artifactFilenameFor', () => {
     expect(artifactFilenameFor('footprint', 'https://x/path/MCP1700.kicad_mod')).toBe('MCP1700.kicad_mod')
     expect(artifactFilenameFor('symbol')).toBe('generated.kicad_sym')
     expect(artifactFilenameFor('footprint')).toBe('generated.kicad_footprint')
+  })
+})
+
+describe('friendlySymbolFilenameFor', () => {
+  const symText = '(kicad_symbol_lib\n\t(symbol "SOIC-8"\n\t\t(property "Reference" "U")\n\t)\n)\n'
+
+  it('reads the first declared symbol name', () => {
+    expect(firstSymbolNameOf(symText)).toBe('SOIC-8')
+    expect(firstSymbolNameOf('(kicad (version 20231118))')).toBeNull()
+  })
+
+  it('replaces a UUID service filename with <symbol>-<yyyyMMdd-hhmmss>.kicad_sym', () => {
+    const now = new Date(2026, 11, 18, 16, 2, 27)
+    expect(friendlySymbolFilenameFor(symText, '34cc36ce-a284-4005-bf39-48d4565f77f1.kicad_sym', now))
+      .toBe('SOIC-8-20261218-160227.kicad_sym')
+  })
+
+  it('sanitizes odd symbol names, avoids same-second collisions, and falls back safely', () => {
+    const now = new Date(2026, 11, 18, 16, 2, 28)
+    const first = friendlySymbolFilenameFor('(symbol "LMV 761/MAX")', 'uuid.kicad_sym', now)
+    const second = friendlySymbolFilenameFor('(symbol "LMV 761/MAX")', 'uuid.kicad_sym', now)
+    expect(first).toBe('LMV-761-MAX-20261218-160228.kicad_sym')
+    expect(second).toBe('LMV-761-MAX-20261218-160228-2.kicad_sym')
+    expect(friendlySymbolFilenameFor(undefined, 'uuid.kicad_sym', now)).toBe('uuid.kicad_sym')
+    expect(friendlySymbolFilenameFor('(kicad)', 'uuid.kicad_sym', now)).toBe('uuid.kicad_sym')
   })
 })
 
