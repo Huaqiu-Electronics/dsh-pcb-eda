@@ -92,22 +92,26 @@ export const styles = `
 .ew-pricing input{width:6em}.ew-manufacture .ew-pricing{justify-content:flex-start}
 .ew-prices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:8px 12px;margin:0;border-block:1px solid var(--dsw-alias-border-l2,#bac8bc)}
 .ew-prices dt,.ew-manufacture td small{font-size:12px}.ew-prices dd{margin:2px 0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-/* Direct order cards: the same three-cell summary, each cell carrying its own order action. */
+/* Direct order cards: the same three-cell summary, each cell carrying its own order action.
+   The label token is dark ink in light mode and light ink in dark mode; mixing a hue into
+   it keeps the badges, hover cue and button legible in both palettes without a second
+   set of rules for the host's dark selector. */
+.ew-manufacture{--ew-price-pcb-accent:color-mix(in srgb,#22c55e 40%,var(--dsw-alias-label-primary,#0f1115));--ew-price-smt-accent:color-mix(in srgb,#3b82f6 72%,var(--dsw-alias-label-primary,#0f1115));--ew-price-action-fill:color-mix(in srgb,#22c55e 42%,var(--dsw-alias-label-primary,#0f1115))}
 .ew-price-card{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;row-gap:4px;align-content:start;min-width:0}
 .ew-price-card>dt{grid-column:1;display:flex;align-items:center;gap:5px;min-width:0;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-price-card>dt>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ew-price-card[data-kind=bom]>dt{justify-content:space-between}
 .ew-price-card[data-kind=bom]>dt>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ew-price-badge{flex:none;font-size:10px;font-weight:600;letter-spacing:.3px;padding:0 5px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:3px;color:var(--dsw-alias-label-secondary,#5b6f63);background:color-mix(in srgb,currentColor 6%,transparent)}
-.ew-price-badge[data-kind=pcb]{color:#235642;border-color:#7fae92;background:color-mix(in srgb,#235642 8%,transparent)}
-.ew-price-badge[data-kind=smt]{color:#2f5fbe;border-color:#93b4e8;background:color-mix(in srgb,#2f5fbe 7%,transparent)}
+.ew-price-badge[data-kind=pcb]{color:var(--ew-price-pcb-accent);border-color:color-mix(in srgb,var(--ew-price-pcb-accent) 60%,var(--dsw-alias-border-l2,#bac8bc));background:color-mix(in srgb,var(--ew-price-pcb-accent) 8%,transparent)}
+.ew-price-badge[data-kind=smt]{color:var(--ew-price-smt-accent);border-color:color-mix(in srgb,var(--ew-price-smt-accent) 60%,var(--dsw-alias-border-l2,#bac8bc));background:color-mix(in srgb,var(--ew-price-smt-accent) 7%,transparent)}
 .ew-price-card>dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .ew-price-card>dd.ew-price-total{grid-column:1/-1;font-size:14px}
 .ew-price-card>dd.ew-price-quote{grid-column:2;grid-row:1;align-self:start;max-width:11em;font-size:12px;text-align:end}
 .ew-price-card>small{grid-column:1/-1;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew .ew-price-hint{grid-column:1/-1;margin:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-price-params{position:relative;grid-column:1/-1;min-width:0}
-.ew-price-factcue{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:#235642;cursor:default;border-bottom:1px dotted color-mix(in srgb,#235642 45%,transparent);outline:none}
+.ew-price-factcue{display:inline-flex;align-items:center;gap:3px;font-size:11px;color:var(--ew-price-pcb-accent);cursor:default;border-bottom:1px dotted color-mix(in srgb,var(--ew-price-pcb-accent) 45%,transparent);outline:none}
 .ew-price-factcue::before{content:'ⓘ';font-size:11px}
 .ew-price-factcue:focus-visible{outline:2px solid #bf845d;outline-offset:1px}
 .ew-price-popover{display:none;position:absolute;inset-inline:0;top:calc(100% + 4px);z-index:10;min-width:min(300px,72cqw);padding:8px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px;background:var(--dsw-alias-bg-layer-1,#faf8f1);color:var(--dsw-alias-label-primary,#213b30);box-shadow:0 8px 24px rgb(15 26 22 / .18)}
@@ -120,9 +124,9 @@ export const styles = `
 /* Orderable cells share the same three rows so their buttons always sit on one
    line at the card foot, at the same size regardless of what the cells contain. */
 .ew-price-card[data-kind=pcb],.ew-price-card[data-kind=smt]{grid-template-rows:auto 1fr auto}
-.ew .ew-price-order{grid-column:1/-1;grid-row:3;display:inline-flex;align-items:center;justify-content:center;width:100%;height:32px;margin-top:2px;padding:0 10px;border-color:#386c53;border-radius:4px;background:#235642;color:#fff8e9;font-size:12px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden}
-.ew .ew-price-order:hover:not(:disabled){background:#1c4736}
-.ew .ew-order-placed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:5px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,#bac8bc);font-size:12px;color:#235642}
+.ew .ew-price-order{grid-column:1/-1;grid-row:3;display:inline-flex;align-items:center;justify-content:center;width:100%;height:32px;margin-top:2px;padding:0 10px;border-color:color-mix(in srgb,var(--ew-price-action-fill) 70%,transparent);border-radius:4px;background:var(--ew-price-action-fill);color:var(--dsw-alias-label-primary-inverted,#fff8e9);font-size:12px;font-weight:600;line-height:1;white-space:nowrap;overflow:hidden}
+.ew .ew-price-order:hover:not(:disabled){background:color-mix(in srgb,var(--ew-price-action-fill) 85%,var(--dsw-alias-label-primary,#0f1115))}
+.ew .ew-order-placed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0;padding:5px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,#bac8bc);font-size:12px;color:var(--ew-price-pcb-accent)}
 .ew .ew-order-placed button{padding:2px 7px;font-size:11.5px}
 .ew .ew-order-error{margin:0;padding:5px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,#bac8bc);color:#b42318;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
 .ew-manufacture td{vertical-align:top}.ew-manufacture td small{display:block;margin-top:3px}.ew-manufacture td select{max-width:18em}
