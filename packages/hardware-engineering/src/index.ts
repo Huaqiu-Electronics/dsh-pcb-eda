@@ -123,6 +123,16 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
   Object.freeze({ id: 'huaqiu-green-workbench', name: '@huaqiu/dsh-green-workbench', inject: [], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'huaqiu-xiaoqiu', name: '@huaqiu/dsh-xiaoqiu', inject: ['webServer'], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'dsh-huaqiu-about', name: '@huaqiu/dsh-huaqiu-about', inject: [], provides: [], role: 'presentation' }),
+
+  // The market drives DSH's plugin manager; it provides no service of its own.
+  Object.freeze({
+    id: 'huaqiu-plugin-market',
+    name: '@huaqiu/dsh-plugin-market',
+    inject: ['webServer', 'pluginManager'],
+    provides: [],
+    role: 'presentation',
+  }),
+
   Object.freeze({ id: 'dsh-hardware-ui', name: '@huaqiu/dsh-hardware-ui', inject: [], provides: [], role: 'presentation' }),
 ]) as readonly HardwareEngineeringPlugin[]
 

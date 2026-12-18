@@ -21,6 +21,7 @@
 #
 # Dependency edges that actually matter at activation time:
 #   huaqiu-tool-symbol-footprint → huaqiuAuth, huaqiuArtifacts, webServer
+#   huaqiu-plugin-market         → webServer, pluginManager
 #   every Huaqiu row              → webServer (routes) / tools / skills / fs
 #
 # ── What is deliberately NOT here ──────────────────────────────────────────
@@ -37,10 +38,6 @@
 #                                 standalone skill plugin: HQ Edge ships it
 #                                 from the release catalog, while this desktop
 #                                 bundle deliberately leaves it out (opt-in).
-#   @huaqiu/dsh-plugin-market     its online marketplace backend is not live
-#                                 yet, so the panel's Discover/Share calls
-#                                 cannot succeed. Re-add the row and dependency
-#                                 once the backend is ready.
 #
 # ── Do not also list the child bundles in the profile ──────────────────────
 # Listing e.g. `@huaqiu/dsh-kicad` in `dsh.profile.bundles` *as well as* this
@@ -118,6 +115,20 @@
 
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'
+
+    # Huaqiu Plugin Market: discover approved plugins, install their ZIP
+    # artifacts locally, and share an installed plugin as a distributable
+    # artifact. It drives DSH's own plugin manager (installed/enabled truth stays
+    # in the profile); the marketplace only decides what is approved. `webServer`
+    # serves the Host routes and `pluginManager` supplies the lifecycle it
+    # delegates installs and enable/disable to.
+    #
+    # The marketplace base URL is deployment configuration, not a renderer
+    # constant: `HUAQIU_PLUGIN_MARKET_URL` wins, then the product default. Set
+    # `config.marketBaseUrl` on this row to pin another origin.
+    - id: huaqiu-plugin-market
+      name: '@huaqiu/dsh-plugin-market'
+      inject: ['webServer', 'pluginManager']
 
     # Product-owned engineering navigation and right-panel viewer.
     - id: dsh-hardware-ui

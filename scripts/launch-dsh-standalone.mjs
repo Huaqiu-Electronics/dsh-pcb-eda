@@ -48,6 +48,7 @@ const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 const PRODUCT_PACKAGES = [
   'hardware-artifacts',
   'dsh-hardware-ui',
+  'dsh-plugin-market',
   'hardware-engineering',
 ]
 /**
@@ -62,7 +63,7 @@ const PRODUCT_PACKAGES = [
  * profile dependency. A dependency is not a bundle row, so this adds no
  * duplicate entry ids.
  */
-const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench']
+const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench', 'dsh-plugin-market']
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')

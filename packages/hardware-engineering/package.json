@@ -39,6 +39,7 @@
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
+    "@huaqiu/dsh-plugin-market": "workspace:*",
     "@huaqiu/dsh-tool-ecad-selection": "0.3.0",
     "@huaqiu/dsh-hqpcb-lite": "0.1.0-20261216.2",
     "@huaqiu/dsh-tool-kicad-schematic-gen": "workspace:*",

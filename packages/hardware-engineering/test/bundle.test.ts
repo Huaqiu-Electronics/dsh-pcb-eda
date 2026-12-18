@@ -151,6 +151,7 @@ describe('patch ↔ ledger', () => {
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuAuth')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('huaqiuArtifacts')
     expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('webServer')
+    expect(HARDWARE_ENGINEERING_REQUIRED_SERVICES).toContain('pluginManager')
   })
 })
 
@@ -201,6 +202,19 @@ describe('dependency ledger', () => {
           .toBe(manifest.dependencies?.[name])
       }
     }
+  })
+
+  it('mirrors the plugin-market row from its own patch', () => {
+    const row = HARDWARE_ENGINEERING_PLUGINS.find((plugin) => plugin.name === '@huaqiu/dsh-plugin-market')
+    expect(row).toBeDefined()
+    const dir = workspacePackages().get('@huaqiu/dsh-plugin-market')
+    expect(dir, 'plugin-market must remain a workspace package').toBeDefined()
+    const childManifest = JSON.parse(readFileSync(join(dir!, 'package.json'), 'utf8')) as {
+      dsh?: { bundle?: { patch?: string } }
+    }
+    const ownPatch = parsePatch(readFileSync(join(dir!, childManifest.dsh?.bundle?.patch ?? 'cordis.patch.yml'), 'utf8'))
+    expect(ownPatch.find((candidate) => candidate.name === row!.name))
+      .toMatchObject({ id: row!.id, inject: [...row!.inject] })
   })
 
   it('mirrors the published ecad-selection row exactly', () => {

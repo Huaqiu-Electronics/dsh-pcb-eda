@@ -4,9 +4,10 @@ The Huaqiu Hardware Engineering **product bundle** for DeepSeek Harness.
 
 It is not a plugin. It is the package a DSH profile selects so that the
 Huaqiu plugins ship with the installation and activate on first launch, offline,
-without HQ Edge. The green and engineering workbench plugins and the Xiaoqiu
-desktop companion are bundled here too; `@huaqiu/dsh-ui-theme-huaqiu` stays an
-independent catalog plugin and is no longer mounted by this bundle.
+without HQ Edge. The green and engineering workbench plugins, the plugin-market
+panel and the Xiaoqiu desktop companion are bundled here too;
+`@huaqiu/dsh-ui-theme-huaqiu` stays an independent catalog plugin and is no
+longer mounted by this bundle.
 
 Two bundled plugins are maintained outside this repository and consumed from
 the registry at exact versions:
@@ -67,6 +68,7 @@ Providers are nevertheless written first so the file reads in dependency order.
 The edges that matter:
 
 - `huaqiu-tool-symbol-footprint` → `huaqiuAuth`, `huaqiuArtifacts`, `webServer`
+- `huaqiu-plugin-market` → `webServer`, `pluginManager`
 - all capability rows → `tools` / `skills` / `fs` / `webServer`
 
 ## Deliberately excluded
@@ -77,7 +79,6 @@ The edges that matter:
 | `@huaqiu/dsh-tool-plugin-update` | Update discovery/install is HQ Edge-owned business logic with no DSH-native equivalent. |
 | `@huaqiu/dsh-hqsch` | Teaches TypeScript against HQ EDA; outside this product's workflow. |
 | `@huaqiu/dsh-pcb-initial-placement` | Standalone skill plugin: HQ Edge bundles it from the release catalog, while this desktop bundle leaves it opt-in. |
-| `@huaqiu/dsh-plugin-market` | Its online marketplace backend is not live yet, so Discover/Share cannot succeed. Re-add the row and dependency when the backend is ready. |
 
 ## Verification
 

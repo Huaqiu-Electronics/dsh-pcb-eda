@@ -75,16 +75,19 @@ Tests (`test/`, 94 cases): `semver.test.ts`, `eligibility.test.ts`,
 
 ## 3. Bundle — `packages/hardware-engineering`
 
-**Current status: `@huaqiu/dsh-plugin-market` is not bundled.** Its online
-marketplace backend is not live yet, so mounting the panel would only expose
-Discover/Share calls that cannot succeed. The bundle row, the ledger entry and
-the `package.json` dependency were removed together (the parity test requires
-all three to agree). Re-add all three when the backend is ready.
+**Current status: `@huaqiu/dsh-plugin-market` is bundled.** Its online backend
+is live, so the bundle mounts the panel again. The row injects `webServer` (Host
+routes) and `pluginManager` (DSH-owned lifecycle); the marketplace base URL is
+left to deployment configuration (`HUAQIU_PLUGIN_MARKET_URL`, then the product
+default). The parity test requires the patch row, ledger entry and dependency
+to agree, so all three were restored together.
 
 | concern | file | symbol |
 | --- | --- | --- |
-| parity test (remaining rows) | `test/bundle.test.ts` | patch ↔ ledger ↔ dependency assertions |
-| exclusion note | `cordis.patch.yml`, `README.md` | "deliberately NOT here" / "Deliberately excluded" |
+| row | `cordis.patch.yml` | `- id: huaqiu-plugin-market` (after `dsh-huaqiu-about`), `inject: ['webServer', 'pluginManager']` |
+| ledger | `src/index.ts` | `HARDWARE_ENGINEERING_PLUGINS` entry, `HARDWARE_ENGINEERING_PLUGIN_NAMES` |
+| dependency | `package.json` | `"@huaqiu/dsh-plugin-market": "workspace:*"` |
+| parity test | `test/bundle.test.ts` | patch ↔ ledger ↔ dependency assertions, plus a mirror of the plugin's own patch |
 
 ## 4. Requirement → implementation → test
 
@@ -125,9 +128,8 @@ all three to agree). Re-add all three when the backend is ready.
 ## 6. First-launch activation and the update policy
 
 The profile is the source of truth for what ships, and DSH activates the rows a
-profile selects at boot. The notes below describe the intended behaviour **when
-this plugin is selected**; it is currently not bundled (see §3), so no row
-mounts at first launch in the shipped product. So:
+profile selects at boot. The plugin is bundled again (see §3), so its row mounts
+at first launch in the shipped product. So:
 
 - **Bundled plugins** need no first-launch work from this plugin: the bundle
   patch inserts their rows and DSH starts them. No download, no install, no
