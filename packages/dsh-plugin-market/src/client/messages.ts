@@ -123,3 +123,22 @@ export function sourceKindLabel(kind: string, copy: MarketCopy): string {
   const key = SOURCE_TO_COPY[kind]
   return key === undefined ? kind : copy[key]
 }
+
+/** One decimal below 100, whole numbers above, trailing `.0` dropped. */
+function scaledSize(value: number): string {
+  if (value >= 100) return String(Math.round(value))
+  return (Math.round(value * 10) / 10).toFixed(1).replace(/\.0$/, '')
+}
+
+/**
+ * Human-readable artifact size: bytes below 1 KB, otherwise KB or MB.
+ * 1024-based, so the number scales the way file managers show it.
+ */
+export function formatByteSize(bytes: number, copy: MarketCopy): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return String(bytes)
+  if (bytes < 1024) return formatCopy(copy.bytesCount, { count: String(Math.round(bytes)) })
+  if (bytes < 1024 * 1024) {
+    return formatCopy(copy.kilobytesCount, { count: scaledSize(bytes / 1024) })
+  }
+  return formatCopy(copy.megabytesCount, { count: scaledSize(bytes / (1024 * 1024)) })
+}

@@ -36,7 +36,7 @@ import type {
 import { MARKET_CATEGORIES } from '../shared/contracts'
 import { api } from './api'
 import { AddPluginDialog } from './add-dialog'
-import { errorText, messageText, noticeText, sourceKindLabel } from './messages'
+import { errorText, formatByteSize, messageText, noticeText, sourceKindLabel } from './messages'
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
@@ -616,7 +616,7 @@ function ShareDialog(props: {
                     <span>
                       {preview.name}@{preview.version} ·{' '}
                       {formatCopy(copy.filesCount, { count: String(preview.fileCount) })} ·{' '}
-                      {formatCopy(copy.bytesCount, { count: String(preview.byteSize) })}
+                      {formatByteSize(preview.byteSize, copy)}
                     </span>
                   </div>
                   <div className="hqpm-share-meta__digest" title={preview.sha512}>

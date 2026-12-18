@@ -8,7 +8,7 @@ import { MarketPage } from '../src/client/app'
 import { ApiError } from '../src/client/api'
 import { PANEL_ICON_ATTRIBUTE, PANEL_ID, MarketPanelIcon, apply } from '../src/client/index'
 import { copyFor } from '../src/client/locales'
-import { errorText } from '../src/client/messages'
+import { errorText, formatByteSize } from '../src/client/messages'
 import { PLUGIN_MARKET_ROUTE_PREFIX } from '../src/shared/contracts'
 
 // React's `act` asks for this flag outside its own test renderer (jsdom environment).
@@ -203,6 +203,16 @@ describe('host message i18n', () => {
     expect(reason).not.toContain('development checkout')
     expect(errorText(new ApiError(500, 'internal', 'boom'), zh)).toBe('操作失败，请稍后重试')
     expect(errorText(new ApiError(502, 'something_new', 'raw diagnostic'), zh)).toBe('raw diagnostic')
+  })
+
+  it('scales artifact sizes from bytes to KB or MB', () => {
+    expect(formatByteSize(512, copyFor('en'))).toBe('512 bytes')
+    expect(formatByteSize(512, copyFor('zh'))).toBe('512 字节')
+    expect(formatByteSize(1536, copyFor('en'))).toBe('1.5 KB')
+    expect(formatByteSize(1536, copyFor('zh'))).toBe('1.5 KB')
+    expect(formatByteSize(2342888, copyFor('en'))).toBe('2.2 MB')
+    expect(formatByteSize(2342888, copyFor('zh'))).toBe('2.2 MB')
+    expect(formatByteSize(3 * 1024 * 1024, copyFor('en'))).toBe('3 MB')
   })
 
   it('renders eligibility reasons and market warnings in the host language', async () => {
