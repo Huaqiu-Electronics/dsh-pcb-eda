@@ -49,6 +49,7 @@ import {
   XIcon,
 } from './icons'
 import { formatCopy, type MarketCopy, type MarketLanguage } from './locales'
+import { subscribeMarketView, takePendingMarketView } from './navigation'
 
 export type PanelTab = 'discover' | 'installed'
 
@@ -860,6 +861,18 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setDetail(null)
     setTab(next)
   }, [])
+
+  // External entry points (DSH's native Add plugin menu) ask for a view by
+  // name; a mounted page switches at once, a page mounted afterwards picks up
+  // the request that was parked for it.
+  useEffect(() => subscribeMarketView((view) => {
+    if (view === 'discover' || view === 'installed') switchTab(view)
+  }), [switchTab])
+
+  useEffect(() => {
+    const pending = takePendingMarketView()
+    if (pending !== null) switchTab(pending)
+  }, [switchTab])
 
   const reloadDetail = useCallback(async (name: string) => {
     const value = await api.detail(name)

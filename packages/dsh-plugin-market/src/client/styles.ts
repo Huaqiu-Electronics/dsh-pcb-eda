@@ -955,6 +955,59 @@ body[data-ds-dark-theme] .hqpm-scrim { background: rgba(0, 0, 0, 0.55); }
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* ── Native Add plugin menu row ─────────────────────────────────────────── */
+
+/* Rendered inside DSH's own menu surface (portalled outside .hqpm-page), so
+   these rules read the shell tokens directly instead of the --hqpm-* layer. */
+.hqpm-addmenu__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  white-space: normal;
+  text-align: left;
+}
+.hqpm-addmenu__hint {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-height: 36px;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 12px;
+  line-height: 18px;
+}
+.hqpm-addmenu__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.hqpm-addmenu__icon svg { display: block; }
+.hqpm-addmenu {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 72px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--dsw-alias-label-primary, #1f2922);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+.hqpm-addmenu:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05)); }
+.hqpm-addmenu:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary, #2c5e44);
+  outline-offset: -2px;
+}
+
 /* ── Sidebar panel icon + checked active state ─────────────────────────── */
 
 .hqpm-nav-icon {
