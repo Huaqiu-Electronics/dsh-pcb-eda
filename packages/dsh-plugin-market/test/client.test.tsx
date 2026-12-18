@@ -60,6 +60,10 @@ function setLanguage(lang: string): void {
   document.documentElement.setAttribute('lang', lang)
 }
 
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === text) as HTMLButtonElement | undefined
+}
+
 beforeEach(() => {
   setLanguage('zh-CN')
 })
@@ -147,6 +151,43 @@ describe('MarketPage header', () => {
   })
 })
 
+describe('MarketPage Discover categories', () => {
+  function jsonResponse(body: unknown): Response {
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) } as unknown as Response
+  }
+
+  it('offers only API categories and sends the selected one to the catalog', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
+      if (path.startsWith('/discover')) return jsonResponse({ items: [], page: 1, pageSize: 48, total: 0, totalPages: 0 })
+      if (path === '/status') return jsonResponse({ reachable: true, marketBaseUrl: 'https://example.test' })
+      if (path === '/installed') return jsonResponse({ items: [] })
+      return jsonResponse({ error: { code: 'not_found', message: `no stub for ${path}` } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root: Root = createRoot(container)
+
+    await act(async () => { root.render(<MarketPage copy={copyFor('zh')} language="zh" />) })
+    await act(async () => { buttonByText(container, '发现')?.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+
+    const pills = [...container.querySelectorAll('.hqpm-pills button')].map((button) => button.textContent?.trim())
+    expect(pills).toEqual(['全部', 'PCB', '原理图', '元件库', '制造', '工作流', '其他'])
+    expect(container.textContent).not.toContain('Tools & Capabilities')
+    expect(container.textContent).not.toContain('Just for Fun')
+
+    await act(async () => { buttonByText(container, '原理图')?.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=schematic'))).toBe(true)
+
+    await act(async () => { root.unmount() })
+    container.remove()
+  })
+})
+
 describe('AddPluginDialog', () => {
   it('renders the official-style spec form with guide, install source and safety note', () => {
     const html = renderToStaticMarkup(
@@ -195,10 +236,6 @@ describe('AddPluginDialog', () => {
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
       }
     }
-  }
-
-  function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
-    return [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === text) as HTMLButtonElement | undefined
   }
 
   it('checks the spec, installs it, and offers Enable now on the installed screen', async () => {

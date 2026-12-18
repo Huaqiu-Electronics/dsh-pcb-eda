@@ -25,6 +25,20 @@ export type Version = string
  */
 export const PLUGIN_MARKET_ROUTE_PREFIX = '/api/v1/huaqiu/plugin-market'
 
+/**
+ * Categories accepted by the marketplace API (see §6.1 of
+ * `docs/reports/插件市场用户端接口文档.md`). Shared so no UI surface can offer
+ * a category the server would reject on submission or never return on lookup.
+ */
+export const MARKET_CATEGORIES = Object.freeze([
+  'pcb',
+  'schematic',
+  'library',
+  'manufacturing',
+  'workflow',
+  'other',
+] as const)
+
 // ── Marketplace responses ────────────────────────────────────────────────────
 
 export interface MarketPublisher {

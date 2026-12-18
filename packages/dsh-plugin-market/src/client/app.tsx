@@ -32,6 +32,7 @@ import type {
   SharePreview,
   SubmissionResult,
 } from '../shared/contracts'
+import { MARKET_CATEGORIES } from '../shared/contracts'
 import { ApiError, api } from './api'
 import { AddPluginDialog } from './add-dialog'
 import {
@@ -58,24 +59,12 @@ export interface MarketPageProps {
   readonly language?: MarketLanguage
 }
 
-/** Category pills for Discover, matching the marketplace's public taxonomy. */
-const DISCOVER_CATEGORIES = [
-  'All',
-  'Tools & Capabilities',
-  'Workflow & Automation',
-  'Development & Runtime',
-  'Docs & Rendering',
-  'Memory',
-  'Models & Providers',
-  'Security & Permissions',
-  'Themes & Appearance',
-  'UI Enhancements',
-  'Usage & Billing',
-  'Just for Fun',
-] as const
-
-/** Categories the Host accepts on `POST /share/submit`. */
-const SHARE_CATEGORIES = ['pcb', 'schematic', 'library', 'manufacturing', 'workflow', 'other'] as const
+/**
+ * Category pills for Discover. The server's categories come from the shared
+ * contract; `'All'` is a UI-only "no filter" sentinel and is never sent as a
+ * `category` query parameter.
+ */
+const DISCOVER_CATEGORIES = ['All', ...MARKET_CATEGORIES] as const
 
 const DISCOVER_PAGE_SIZE = 48
 
@@ -100,7 +89,8 @@ function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy)
   }
 }
 
-function shareCategoryLabel(value: string, copy: MarketCopy): string {
+/** Human label for an API category; unknown values stay readable verbatim. */
+function categoryLabel(value: string, copy: MarketCopy): string {
   switch (value) {
     case 'pcb':
       return copy.categoryPcb
@@ -112,8 +102,10 @@ function shareCategoryLabel(value: string, copy: MarketCopy): string {
       return copy.categoryManufacturing
     case 'workflow':
       return copy.categoryWorkflow
-    default:
+    case 'other':
       return copy.categoryOther
+    default:
+      return value
   }
 }
 
@@ -313,7 +305,7 @@ function DiscoverRow(props: {
         <span className="hqpm-row__body">
           <span className="hqpm-row__headline">
             <span className="hqpm-row__title">{item.displayName}</span>
-            <span className="hqpm-tag hqpm-tag--category">{item.category}</span>
+            <span className="hqpm-tag hqpm-tag--category">{categoryLabel(item.category, copy)}</span>
           </span>
           {item.description.trim() === '' ? null : <span className="hqpm-row__desc">{item.description}</span>}
           <span className="hqpm-row__meta">
@@ -391,7 +383,7 @@ function DetailView(props: {
               {submissionStatusLabel(submission.status, copy)}
             </span>
           )}
-        {installed || detail.category === '' ? null : <span className="hqpm-tag hqpm-tag--category">{detail.category}</span>}
+        {installed || detail.category === '' ? null : <span className="hqpm-tag hqpm-tag--category">{categoryLabel(detail.category, copy)}</span>}
       </div>
 
       <section className="hqpm-detail__card">
@@ -677,8 +669,8 @@ function ShareDialog(props: {
               disabled={busy}
               onChange={(event) => setCategory(event.target.value)}
             >
-              {SHARE_CATEGORIES.map((value) => (
-                <option key={value} value={value}>{shareCategoryLabel(value, copy)}</option>
+              {MARKET_CATEGORIES.map((value) => (
+                <option key={value} value={value}>{categoryLabel(value, copy)}</option>
               ))}
             </select>
           </div>
@@ -1043,7 +1035,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                 aria-pressed={active}
                 onClick={() => setCategory(option)}
               >
-                {option === 'All' ? copy.categoryAll : option}
+                {option === 'All' ? copy.categoryAll : categoryLabel(option, copy)}
               </button>
             )
           })}

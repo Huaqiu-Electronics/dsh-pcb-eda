@@ -32,6 +32,7 @@ import type {
   SubmissionResult,
   Version,
 } from '../shared/contracts'
+import { MARKET_CATEGORIES } from '../shared/contracts'
 import { isRegistryUrl, type AddPluginPort } from './add-service'
 import type { AuthBridge } from './auth'
 import type { ResolvedConfig } from './config'
@@ -48,14 +49,7 @@ import { newPendingId } from './pending'
 import { compareVersions, satisfies } from './semver'
 
 /** Categories the marketplace accepts; a submission must name one. */
-export const SUBMISSION_CATEGORIES: readonly string[] = Object.freeze([
-  'pcb',
-  'schematic',
-  'library',
-  'manufacturing',
-  'workflow',
-  'other',
-])
+export const SUBMISSION_CATEGORIES: readonly string[] = MARKET_CATEGORIES
 
 /** A request this service refuses, with the wire code the route reports. */
 export class ServiceError extends Error {
