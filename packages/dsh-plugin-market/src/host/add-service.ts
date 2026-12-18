@@ -115,6 +115,7 @@ export function toAddInspection(raw: RawInspection): AddInspection {
     status: 'refused',
     problem: textOf(raw.problem) ?? 'unknown',
     reason: textOf(raw.reason) ?? 'the plugin manager refused this spec',
+    reasonCode: textOf(raw.reason) === undefined ? 'problem.refused' : undefined,
   }
 }
 

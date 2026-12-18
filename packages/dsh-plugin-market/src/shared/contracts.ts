@@ -39,6 +39,17 @@ export const MARKET_CATEGORIES = Object.freeze([
   'other',
 ] as const)
 
+/**
+ * A sentence written by this plugin, not by the marketplace or the package
+ * manager. `text` stays the English fallback; `code` and `params` let the
+ * renderer show the same sentence in the host language.
+ */
+export interface DisplayNotice {
+  readonly code: string
+  readonly text: string
+  readonly params?: Readonly<Record<string, string>>
+}
+
 // ── Marketplace responses ────────────────────────────────────────────────────
 
 export interface MarketPublisher {
@@ -164,7 +175,9 @@ export type BundleSourceKind = 'registry' | 'market' | 'file' | 'link' | 'git' |
 export interface ShareEligibility {
   readonly eligible: boolean
   readonly kind: BundleSourceKind
+  /** English fallback; kept for callers that predate localized reasons. */
   readonly reason: string
+  readonly reasonCode?: string
 }
 
 export interface InstalledPlugin {
@@ -201,8 +214,9 @@ export interface DiscoverResult {
   readonly pageSize: number
   readonly total: number
   readonly totalPages: number
-  /** Present when the catalog could not be read; the UI shows it verbatim. */
+  /** Present when the catalog could not be read; `warningCode` localizes it. */
   readonly warning?: string
+  readonly warningCode?: string
 }
 
 export interface PluginDetailView extends MarketPluginDetail {
@@ -223,6 +237,7 @@ export interface SharePreview {
   readonly files: readonly string[]
   readonly excluded: readonly string[]
   readonly warnings: readonly string[]
+  readonly notices?: readonly DisplayNotice[]
 }
 
 /**
@@ -235,6 +250,7 @@ export interface InstallResult {
   readonly enabled: boolean
   readonly activated: boolean
   readonly warnings: readonly string[]
+  readonly notices?: readonly DisplayNotice[]
 }
 
 export interface SubmissionResult {
@@ -267,6 +283,7 @@ export type AddInspection =
     readonly status: 'refused'
     readonly problem: string
     readonly reason: string
+    readonly reasonCode?: string
   }
 
 /** One add-plugin install attempt settled by DSH's plugin manager. */
@@ -300,6 +317,7 @@ export interface MarketStatus {
   readonly platform: string
   readonly pluginHome: string
   readonly warning?: string
+  readonly warningCode?: string
 }
 
 /** Every Host response body is either a payload or this. */
@@ -307,5 +325,6 @@ export interface ErrorBody {
   readonly error: {
     readonly code: string
     readonly message: string
+    readonly params?: Readonly<Record<string, string>>
   }
 }

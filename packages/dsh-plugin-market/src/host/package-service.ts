@@ -29,7 +29,7 @@ import {
   type ArchiveEntry,
   type PluginArchiveEntry,
 } from '@huaqiu/dsh-plugin-utils/huaqiu-upload'
-import type { SharePreview, Version } from '../shared/contracts'
+import type { DisplayNotice, SharePreview, Version } from '../shared/contracts'
 import { UnsafeArchiveError } from './zip'
 
 /** Default ceiling on files in one shared artifact. */
@@ -116,6 +116,7 @@ interface WalkResult {
   readonly files: WalkedFile[]
   readonly excluded: string[]
   readonly warnings: string[]
+  readonly notices: DisplayNotice[]
   readonly bytes: number
 }
 
@@ -127,6 +128,7 @@ async function walkPackage(
   const files: WalkedFile[] = []
   const excluded: string[] = []
   const warnings: string[] = []
+  const notices: DisplayNotice[] = []
   let bytes = 0
 
   const visit = async (directory: string, prefix: string): Promise<void> => {
@@ -140,7 +142,9 @@ async function walkPackage(
           : PRUNED_ROOTS.get(entry.name)
         if (pruned !== undefined) {
           excluded.push(`${relative}/`)
+          const code = PRUNED_ANYWHERE.has(entry.name) ? 'notice.skippedLocalState' : 'notice.skippedDependencies'
           warnings.push(`${relative}/ was skipped: ${pruned}`)
+          notices.push({ code, text: `${relative}/ was skipped: ${pruned}`, params: { path: `${relative}/` } })
           continue
         }
         await visit(absolute, relative)
@@ -154,6 +158,11 @@ async function walkPackage(
         if (target === null) {
           excluded.push(relative)
           warnings.push(`${relative} was skipped: it is a broken symbolic link`)
+          notices.push({
+            code: 'notice.brokenSymlink',
+            text: `${relative} was skipped: it is a broken symbolic link`,
+            params: { path: relative },
+          })
           continue
         }
         if (target !== base && !target.startsWith(`${base}${sep}`)) {
@@ -182,7 +191,7 @@ async function walkPackage(
   }
 
   await visit(base, '')
-  return { files, excluded, warnings, bytes }
+  return { files, excluded, warnings, notices, bytes }
 }
 
 /**
@@ -319,6 +328,7 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
       files: entries.map((entry) => entry.name),
       excluded,
       warnings,
+      notices: walked.notices,
     }
 
     return {

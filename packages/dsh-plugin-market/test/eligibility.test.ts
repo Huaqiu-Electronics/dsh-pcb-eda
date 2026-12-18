@@ -46,6 +46,7 @@ describe('evaluateShareEligibility', () => {
     expect(link.eligible).toBe(false)
     expect(link.kind).toBe('link')
     expect(link.reason).toMatch(/development checkout/)
+    expect(link.reasonCode).toBe('eligibility.link')
 
     const file = evaluateShareEligibility(facts({ source: 'file:/dev/plugin' }))
     expect(file.kind).toBe('file')

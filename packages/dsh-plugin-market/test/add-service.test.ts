@@ -47,6 +47,7 @@ describe('add-service mapping', () => {
       status: 'refused',
       problem: 'unknown',
       reason: 'the plugin manager refused this spec',
+      reasonCode: 'problem.refused',
     })
   })
 

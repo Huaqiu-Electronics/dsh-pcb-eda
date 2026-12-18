@@ -25,7 +25,7 @@
  *
  * @module @huaqiu/dsh-plugin-market/host/eligibility
  */
-import type { BundleSourceKind, ShareEligibility } from '../shared/contracts'
+import type { BundleSourceKind, DisplayNotice, ShareEligibility } from '../shared/contracts'
 
 /** What DSH reported about one installed bundle, reduced to what matters here. */
 export interface EligibilityFacts {
@@ -67,32 +67,37 @@ export function classifySource(source: string | undefined): BundleSourceKind {
   return 'unknown'
 }
 
-const REASONS: Readonly<Record<BundleSourceKind, string>> = Object.freeze({
-  registry: 'installed from a registry package, which can be packaged for sharing',
-  market: 'installed from the Huaqiu marketplace',
-  link: 'this is a development checkout linked into the profile, not a distributable package',
-  file: 'this was installed from a local directory and has no distributable identity',
-  git: 'this was installed from Git; its exact revision and redistribution permission cannot be verified here',
-  bundled: 'this plugin is supplied by the DSH installation and is not shared by users',
-  unknown: 'the profile does not declare where this plugin came from',
+const REASONS: Readonly<Record<BundleSourceKind, DisplayNotice>> = Object.freeze({
+  registry: { code: 'eligibility.registry', text: 'installed from a registry package, which can be packaged for sharing' },
+  market: { code: 'eligibility.market', text: 'installed from the Huaqiu marketplace' },
+  link: { code: 'eligibility.link', text: 'this is a development checkout linked into the profile, not a distributable package' },
+  file: { code: 'eligibility.file', text: 'this was installed from a local directory and has no distributable identity' },
+  git: { code: 'eligibility.git', text: 'this was installed from Git; its exact revision and redistribution permission cannot be verified here' },
+  bundled: { code: 'eligibility.bundled', text: 'this plugin is supplied by the DSH installation and is not shared by users' },
+  unknown: { code: 'eligibility.unknown', text: 'the profile does not declare where this plugin came from' },
 })
 
 /**
  * Decide whether an installed plugin may be shared.
  *
  * A reason is always present — an ineligible plugin that says only "not
- * eligible" leaves the user guessing, and the Share panel shows this sentence
- * verbatim next to a disabled button.
+ * eligible" leaves the user guessing. The Host keeps the English sentence as a
+ * fallback; the Share panel resolves `reasonCode` in the host language.
  */
 export function evaluateShareEligibility(facts: EligibilityFacts): ShareEligibility {
   if (!facts.installed) {
-    return { eligible: false, kind: 'unknown', reason: 'this plugin is not installed in the current profile' }
+    return {
+      eligible: false,
+      kind: 'unknown',
+      reason: 'this plugin is not installed in the current profile',
+      reasonCode: 'eligibility.notInstalled',
+    }
   }
   // Bundled and installation-owned copies are the build's, not the user's: a
   // user cannot redistribute the desktop's own runtime.
   if (facts.official || facts.availability === 'installation') {
-    return { eligible: false, kind: 'bundled', reason: REASONS.bundled }
+    return { eligible: false, kind: 'bundled', reason: REASONS.bundled.text, reasonCode: REASONS.bundled.code }
   }
   const kind = classifySource(facts.source)
-  return { eligible: kind === 'registry', kind, reason: REASONS[kind] }
+  return { eligible: kind === 'registry', kind, reason: REASONS[kind].text, reasonCode: REASONS[kind].code }
 }

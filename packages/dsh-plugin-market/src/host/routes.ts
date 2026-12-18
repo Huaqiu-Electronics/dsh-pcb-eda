@@ -53,9 +53,15 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(payload)
 }
 
-/** The `{ error: { code, message } }` envelope every failure uses. */
-export function sendError(res: ServerResponse, status: number, code: string, message: string): void {
-  sendJson(res, status, { error: { code, message } })
+/** The `{ error: { code, message, params? } }` envelope every failure uses. */
+export function sendError(
+  res: ServerResponse,
+  status: number,
+  code: string,
+  message: string,
+  params?: Readonly<Record<string, string>>,
+): void {
+  sendJson(res, status, { error: { code, message, ...(params === undefined ? {} : { params }) } })
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -114,14 +120,19 @@ function positiveInt(value: unknown, field: string): number | undefined {
 }
 
 /** Map any service failure onto a status and a wire code. */
-export function statusForError(error: unknown): { status: number; code: string; message: string } {
+export function statusForError(error: unknown): {
+  status: number
+  code: string
+  message: string
+  params?: Readonly<Record<string, string>>
+} {
   if (error instanceof ServiceError) {
     const status = error.code === 'not_installed' ? 404
       : error.code === 'not_eligible' || error.code === 'not_shareable' ? 409
         : error.code === 'submission_failed' ? 502
           : error.code === 'manager_unavailable' ? 503
             : 400
-    return { status, code: error.code, message: error.message }
+    return { status, code: error.code, message: error.message, ...(error.params === undefined ? {} : { params: error.params }) }
   }
   if (error instanceof MarketError) {
     // A refused request keeps the upstream 4xx when it has one: a 400 (this
@@ -375,7 +386,7 @@ export function createMarketHandler(
       sendError(res, 404, 'not_found', 'not found')
     } catch (error) {
       const mapped = statusForError(error)
-      sendError(res, mapped.status, mapped.code, mapped.message)
+      sendError(res, mapped.status, mapped.code, mapped.message, mapped.params)
     }
   }
 }

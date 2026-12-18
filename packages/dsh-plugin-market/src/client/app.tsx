@@ -25,6 +25,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement, t
 import type {
   DiscoverItem,
   DiscoverResult,
+  DisplayNotice,
   InstalledPlugin,
   MarketStatus,
   MarketSubmissionStatus,
@@ -33,8 +34,9 @@ import type {
   SubmissionResult,
 } from '../shared/contracts'
 import { MARKET_CATEGORIES } from '../shared/contracts'
-import { ApiError, api } from './api'
+import { api } from './api'
 import { AddPluginDialog } from './add-dialog'
+import { errorText, messageText, noticeText, sourceKindLabel } from './messages'
 import {
   AlertCircleIcon,
   ArrowUpRightIcon,
@@ -68,10 +70,9 @@ const DISCOVER_CATEGORIES = ['All', ...MARKET_CATEGORIES] as const
 
 const DISCOVER_PAGE_SIZE = 48
 
-/** Human message for any failure, preferring the Host's own sentence. */
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message
-  return error instanceof Error ? error.message : String(error)
+/** Keep the Host's fallback sentence until the renderer can translate it. */
+function catalogWarning(text: string | undefined, code: string | undefined): DisplayNotice | null {
+  return text === undefined ? null : { code: code ?? '', text }
 }
 
 function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy): string {
@@ -158,7 +159,7 @@ function InlineAlert(props: {
           <button
             type="button"
             className="hqpm-alert__close"
-            aria-label={props.dismissLabel ?? 'Dismiss'}
+            aria-label={props.dismissLabel}
             onClick={props.onDismiss}
           >
             <XIcon size={14} />
@@ -221,6 +222,7 @@ function InstalledRow(props: {
   const submission = plugin.submission ?? null
   const showSubmission = submission !== null && submission.version === plugin.version
   const eligible = plugin.eligibility.eligible
+  const reason = messageText(plugin.eligibility.reasonCode, plugin.eligibility.reason, copy)
   const description = plugin.description ?? ''
   return (
     <li className="hqpm-row">
@@ -231,7 +233,7 @@ function InstalledRow(props: {
             <span className="hqpm-row__title">{plugin.displayName}</span>
             {plugin.version === null ? null : <span className="hqpm-tag hqpm-tag--mono">v{plugin.version}</span>}
             {plugin.sourceKind === 'bundled'
-              ? <span className="hqpm-tag hqpm-tag--bundled">{plugin.sourceKind}</span>
+              ? <span className="hqpm-tag hqpm-tag--bundled">{sourceKindLabel(plugin.sourceKind, copy)}</span>
               : null}
             {showSubmission
               ? (
@@ -248,12 +250,12 @@ function InstalledRow(props: {
         <div className="hqpm-row__share-group">
           {eligible
             ? null
-            : <span className="hqpm-row__reason" title={plugin.eligibility.reason}>{plugin.eligibility.reason}</span>}
+            : <span className="hqpm-row__reason" title={reason}>{reason}</span>}
           <button
             type="button"
             className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-row__share"
             disabled={busy || !eligible}
-            title={eligible ? copy.share : plugin.eligibility.reason}
+            title={eligible ? copy.share : reason}
             onClick={props.onShare}
           >
             <ShareIcon size={13} />
@@ -351,15 +353,17 @@ function DetailView(props: {
   const requirementText = requirements.join(' · ')
   const eligibility = detail.eligibility
   const sourceKind = eligibility?.kind ?? installedItem?.sourceKind ?? 'local'
+  const sourceLabel = sourceKindLabel(sourceKind, copy)
+  const reason = eligibility === null ? '' : messageText(eligibility.reasonCode, eligibility.reason, copy)
   const latestVersion = detail.latestVersion ?? detail.versions[0]?.version
   const compatible = detail.installState !== 'incompatible'
   const shareBlocked = eligibility !== null && !eligibility.eligible
   const blocked = shareBlocked || (!installed && !compatible)
   let hint: string
   if (installed && shareBlocked) {
-    hint = formatCopy(copy.shareBlocked, { reason: eligibility.reason })
+    hint = formatCopy(copy.shareBlocked, { reason })
   } else if (installed) {
-    hint = formatCopy(copy.shareHint, { source: sourceKind })
+    hint = formatCopy(copy.shareHint, { source: sourceLabel })
   } else if (!compatible) {
     hint = requirementText === '' ? copy.incompatible : `${copy.compatibility}: ${requirementText}`
   } else if (requirementText !== '') {
@@ -415,7 +419,7 @@ function DetailView(props: {
                     type="button"
                     className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
                     disabled={busy || shareBlocked}
-                    title={shareBlocked && eligibility !== null ? eligibility.reason : copy.share}
+                    title={shareBlocked ? reason : copy.share}
                     onClick={props.onShare}
                   >
                     <ShareIcon size={14} />
@@ -546,7 +550,7 @@ function ShareDialog(props: {
         if (live) setPreview(result)
       })
       .catch((error: unknown) => {
-        if (live) setFailure(errorMessage(error))
+        if (live) setFailure(errorText(error, copy))
       })
     return () => {
       live = false
@@ -572,7 +576,7 @@ function ShareDialog(props: {
       })
       onSubmitted(result)
     } catch (error) {
-      setFailure(errorMessage(error))
+      setFailure(errorText(error, copy))
     } finally {
       setBusy(false)
     }
@@ -654,7 +658,10 @@ function ShareDialog(props: {
                   ? null
                   : (
                     <ul className="hqpm-warnings">
-                      {preview.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                      {preview.warnings.map((warning, index) => {
+                        const notice = preview.notices?.[index]
+                        return <li key={warning}>{notice === undefined ? warning : noticeText(notice, copy)}</li>
+                      })}
                     </ul>
                   )}
               </>
@@ -722,7 +729,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [installed, setInstalled] = useState<InstalledPlugin[] | null>(null)
   const [detail, setDetail] = useState<PluginDetailView | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
-  const [warning, setWarning] = useState<string | null>(null)
+  const [warning, setWarning] = useState<DisplayNotice | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -782,13 +789,13 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     if (seq === catalogSeq.current) {
       if (catalogResult.status === 'fulfilled') {
         setCatalog([...catalogResult.value.items])
-        setWarning(catalogResult.value.warning ?? null)
+        setWarning(catalogWarning(catalogResult.value.warning, catalogResult.value.warningCode))
       } else {
         firstError ??= catalogResult.reason
       }
     }
     if (firstError !== null) {
-      setFailure(errorMessage(firstError))
+      setFailure(errorText(firstError, copy))
       return false
     }
     setFailure(null)
@@ -811,11 +818,11 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         .then((result) => {
           if (!mounted.current || seq !== catalogSeq.current) return
           setCatalog([...result.items])
-          setWarning(result.warning ?? null)
+          setWarning(catalogWarning(result.warning, result.warningCode))
         })
         .catch((error: unknown) => {
           if (!mounted.current || seq !== catalogSeq.current) return
-          setFailure(errorMessage(error))
+          setFailure(errorText(error, copy))
         })
     }, 250)
     return () => { window.clearTimeout(timer) }
@@ -838,7 +845,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       const value = await api.detail(name)
       if (mounted.current && seq === detailSeq.current) setDetail(value)
     } catch (error) {
-      if (mounted.current && seq === detailSeq.current) setFailure(errorMessage(error))
+      if (mounted.current && seq === detailSeq.current) setFailure(errorText(error, copy))
     }
   }, [])
 
@@ -872,16 +879,20 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         try {
           await reloadDetail(name)
         } catch (error) {
-          if (mounted.current) setFailure(errorMessage(error))
+          if (mounted.current) setFailure(errorText(error, copy))
         }
       }
-      if (result.warnings.length > 0 && mounted.current) setNotice(result.warnings.join(' · '))
+      if (result.warnings.length > 0 && mounted.current) {
+        setNotice(result.notices === undefined
+          ? result.warnings.join(' · ')
+          : result.notices.map((item) => noticeText(item, copy)).join(' · '))
+      }
     } catch (error) {
-      if (mounted.current) setFailure(errorMessage(error))
+      if (mounted.current) setFailure(errorText(error, copy))
     } finally {
       if (mounted.current) setBusy(false)
     }
-  }, [copy.installToast, refreshAll, reloadDetail])
+  }, [copy, refreshAll, reloadDetail])
 
   const togglePlugin = useCallback(async (plugin: InstalledPlugin) => {
     setBusy(true)
@@ -896,11 +907,11 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         try {
           await reloadDetail(plugin.name)
         } catch (error) {
-          if (mounted.current) setFailure(errorMessage(error))
+          if (mounted.current) setFailure(errorText(error, copy))
         }
       }
     } catch (error) {
-      if (mounted.current) setFailure(errorMessage(error))
+      if (mounted.current) setFailure(errorText(error, copy))
     } finally {
       if (mounted.current) setBusy(false)
     }
@@ -922,7 +933,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         try {
           await reloadDetail(submittedName)
         } catch (error) {
-          if (mounted.current) setFailure(errorMessage(error))
+          if (mounted.current) setFailure(errorText(error, copy))
         }
       }
     })()
@@ -949,6 +960,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setAddOpen(true)
   }, [])
 
+  const warningText = warning === null ? null : noticeText(warning, copy)
   let content: ReactNode
   if (detail !== null) {
     content = (
@@ -1151,7 +1163,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                 {failure}
               </InlineAlert>
             )}
-          {warning === null || warning === failure ? null : <InlineAlert tone="warning">{warning}</InlineAlert>}
+          {warningText === null || warningText === failure ? null : <InlineAlert tone="warning">{warningText}</InlineAlert>}
           {content}
         </div>
       </div>

@@ -32,7 +32,12 @@ export class ApiError extends Error {
   readonly code: string
   readonly status: number
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    readonly params?: Readonly<Record<string, string>>,
+  ) {
     super(message)
     this.code = code
     this.status = status
@@ -52,7 +57,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: 'same-origin',
     })
   } catch (error) {
-    throw new ApiError(0, 'network', error instanceof Error ? error.message : String(error))
+    throw new ApiError(0, 'client_network', error instanceof Error ? error.message : String(error))
   }
   const text = await response.text().catch(() => '')
   let body: unknown = null
@@ -65,8 +70,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     const envelope = (body as ErrorBody | null)?.error
     throw new ApiError(
       response.status,
-      typeof envelope?.code === 'string' ? envelope.code : 'unknown',
-      typeof envelope?.message === 'string' ? envelope.message : `the plugin market answered HTTP ${response.status}`,
+      typeof envelope?.code === 'string' ? envelope.code : 'http_error',
+      typeof envelope?.message === 'string' ? envelope.message : `HTTP ${response.status}`,
+      envelope?.params,
     )
   }
   return body as T

@@ -62,7 +62,11 @@ export class ServiceError extends Error {
     | 'submission_failed'
     /** The DSH plugin manager is not available in this profile. */
     | 'manager_unavailable'
-  constructor(code: ServiceError['code'], message: string) {
+  constructor(
+    code: ServiceError['code'],
+    message: string,
+    readonly params?: Readonly<Record<string, string>>,
+  ) {
     super(message)
     this.code = code
   }
@@ -330,13 +334,13 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
   }
 
   /** Probe the catalog with the smallest possible request. */
-  async function probe(): Promise<{ reachable: boolean; warning?: string }> {
+  async function probe(): Promise<{ reachable: boolean; warning?: string; warningCode?: string }> {
     try {
       await client.listPlugins({ page: 1, pageSize: 1 })
       return { reachable: true }
     } catch (error) {
-      if (error instanceof MarketError) return { reachable: false, warning: error.message }
-      return { reachable: false, warning: error instanceof Error ? error.message : String(error) }
+      if (error instanceof MarketError) return { reachable: false, warning: error.message, warningCode: error.kind }
+      return { reachable: false, warning: error instanceof Error ? error.message : String(error), warningCode: 'internal' }
     }
   }
 
@@ -357,6 +361,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         platform: options.platform,
         pluginHome: options.pluginHome,
         ...(probeResult.warning === undefined ? {} : { warning: probeResult.warning }),
+        ...(probeResult.warningCode === undefined ? {} : { warningCode: probeResult.warningCode }),
       }
     },
 
@@ -387,6 +392,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
             total: 0,
             totalPages: 0,
             warning: error.message,
+            warningCode: error.kind,
           }
         }
         throw error
@@ -479,7 +485,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
 
     async setEnabled(name, enabled) {
       const bundle = await lifecycle.bundle(name)
-      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`)
+      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`, { name })
       const result = await lifecycle.setEnabled(name, enabled)
       const after = await lifecycle.bundle(name)
       return {
@@ -493,7 +499,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
 
     async uninstall(name) {
       const bundle = await lifecycle.bundle(name)
-      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`)
+      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`, { name })
       const result = await lifecycle.uninstall(name)
       // The bytes are the one thing this plugin owns (spec §10: uninstall must
       // not remove data it does not own, and must remove what it does). They go
@@ -513,20 +519,20 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
 
     async sharePreview(name) {
       const plugin = await lifecycle.find(name)
-      if (plugin === null) throw new ServiceError('not_installed', `${name} is not installed in this profile`)
-      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason)
-      if (plugin.version === null) throw new ServiceError('not_shareable', `${name} declares no version`)
+      if (plugin === null) throw new ServiceError('not_installed', `${name} is not installed in this profile`, { name })
+      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason, (plugin.eligibility.reasonCode === undefined ? {} : { reasonCode: plugin.eligibility.reasonCode }))
+      if (plugin.version === null) throw new ServiceError('not_shareable', `${name} declares no version`, { name })
       const prepared = await packages.prepare(name, plugin.version)
       return prepared.preview
     },
 
     async shareSubmit(input) {
       const plugin = await lifecycle.find(input.name)
-      if (plugin === null) throw new ServiceError('not_installed', `${input.name} is not installed in this profile`)
-      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason)
-      if (plugin.version === null) throw new ServiceError('not_shareable', `${input.name} declares no version`)
+      if (plugin === null) throw new ServiceError('not_installed', `${input.name} is not installed in this profile`, { name: input.name })
+      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason, (plugin.eligibility.reasonCode === undefined ? {} : { reasonCode: plugin.eligibility.reasonCode }))
+      if (plugin.version === null) throw new ServiceError('not_shareable', `${input.name} declares no version`, { name: input.name })
       if (input.category !== undefined && !SUBMISSION_CATEGORIES.includes(input.category)) {
-        throw new ServiceError('invalid_input', `unknown category ${JSON.stringify(input.category)}`)
+        throw new ServiceError('invalid_input', `unknown category ${JSON.stringify(input.category)}`, { category: input.category })
       }
 
       // Signed in is a precondition, checked before an upload rather than after:

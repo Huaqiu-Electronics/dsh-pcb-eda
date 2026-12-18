@@ -11,9 +11,10 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react'
 import type { AddInspection, AddInstallResult, AddRegistries } from '../shared/contracts'
-import { ApiError, api } from './api'
+import { api } from './api'
 import { AlertCircleIcon, CheckCircleIcon, InfoIcon, PackageIcon, XIcon } from './icons'
 import { formatCopy, type MarketCopy } from './locales'
+import { errorText, messageText } from './messages'
 
 type Accepted = Extract<AddInspection, { status: 'accepted' }>
 type Phase = 'form' | 'checking' | 'installing' | 'done' | 'failed'
@@ -28,11 +29,6 @@ export interface AddPluginDialogProps {
   readonly onChanged: () => void
   /** Show a short page toast after an install or enablement settles. */
   readonly onNotice: (text: string) => void
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.message
-  return error instanceof Error ? error.message : String(error)
 }
 
 function registryName(url: string, copy: MarketCopy): string {
@@ -59,10 +55,11 @@ function subjectKindLabel(kind: string, copy: MarketCopy): string | null {
   }
 }
 
-function problemText(problem: string, reason: string, copy: MarketCopy): string {
+function problemText(problem: string, reason: string, reasonCode: string | undefined, copy: MarketCopy): string {
+  const detail = messageText(reasonCode, reason, copy)
   switch (problem) {
     case 'invalid-spec':
-      return formatCopy(copy.addProblemInvalid, { reason })
+      return formatCopy(copy.addProblemInvalid, { reason: detail })
     case 'already-installed':
       return copy.addProblemInstalled
     case 'not-found':
@@ -70,11 +67,11 @@ function problemText(problem: string, reason: string, copy: MarketCopy): string 
     case 'not-a-package':
       return copy.addProblemNotPackage
     case 'not-a-bundle':
-      return formatCopy(copy.addProblemNotBundle, { reason })
+      return formatCopy(copy.addProblemNotBundle, { reason: detail })
     case 'network':
       return copy.addProblemNetwork
     default:
-      return formatCopy(copy.addProblemUnknown, { reason })
+      return formatCopy(copy.addProblemUnknown, { reason: detail })
   }
 }
 
@@ -250,7 +247,7 @@ export function AddPluginDialog(props: AddPluginDialogProps): ReactElement {
       setPhase('done')
     } catch (error) {
       if (!mounted.current || token !== seq.current) return
-      setFailure(errorMessage(error))
+      setFailure(errorText(error, copy))
       setPhase('failed')
       onChanged()
     }
@@ -279,14 +276,14 @@ export function AddPluginDialog(props: AddPluginDialogProps): ReactElement {
       } catch (error) {
         if (!mounted.current || token !== seq.current) return
         setPhase('form')
-        setInputError(errorMessage(error))
+        setInputError(errorText(error, copy))
         return
       }
       if (!mounted.current || token !== seq.current) return
       if (inspected.status === 'refused') {
         setPhase('form')
         setInspection(null)
-        setInputError(problemText(inspected.problem, inspected.reason, copy))
+        setInputError(problemText(inspected.problem, inspected.reason, inspected.reasonCode, copy))
         return
       }
       setInspection(inspected)
@@ -350,7 +347,7 @@ export function AddPluginDialog(props: AddPluginDialogProps): ReactElement {
       onNotice(answer.restartRequired ? copy.dangerRestart : formatCopy(copy.enabledToast, { name: bundle }))
     } catch (error) {
       if (!mounted.current) return
-      setEnableError(errorMessage(error))
+      setEnableError(errorText(error, copy))
     } finally {
       if (mounted.current) setEnabling(false)
     }

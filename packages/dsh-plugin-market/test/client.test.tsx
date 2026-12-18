@@ -5,8 +5,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AddPluginDialog } from '../src/client/add-dialog'
 import { MarketPage } from '../src/client/app'
+import { ApiError } from '../src/client/api'
 import { PANEL_ICON_ATTRIBUTE, PANEL_ID, MarketPanelIcon, apply } from '../src/client/index'
 import { copyFor } from '../src/client/locales'
+import { errorText } from '../src/client/messages'
 import { PLUGIN_MARKET_ROUTE_PREFIX } from '../src/shared/contracts'
 
 // React's `act` asks for this flag outside its own test renderer (jsdom environment).
@@ -185,6 +187,82 @@ describe('MarketPage Discover categories', () => {
 
     await act(async () => { root.unmount() })
     container.remove()
+  })
+})
+
+describe('host message i18n', () => {
+  it('translates Host-written sentences by code and falls back verbatim', () => {
+    const zh = copyFor('zh')
+    const reason = errorText(
+      new ApiError(409, 'not_eligible', 'this is a development checkout linked into the profile', {
+        reasonCode: 'eligibility.link',
+      }),
+      zh,
+    )
+    expect(reason).toContain('开发目录')
+    expect(reason).not.toContain('development checkout')
+    expect(errorText(new ApiError(500, 'internal', 'boom'), zh)).toBe('操作失败，请稍后重试')
+    expect(errorText(new ApiError(502, 'something_new', 'raw diagnostic'), zh)).toBe('raw diagnostic')
+  })
+
+  it('renders eligibility reasons and market warnings in the host language', async () => {
+    const jsonResponse = (body: unknown): Response =>
+      ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as unknown as Response
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
+      if (path === '/status') return jsonResponse({ reachable: true })
+      if (path === '/installed') {
+        return jsonResponse({
+          items: [{
+            name: '@fixture/linked',
+            displayName: 'Linked plugin',
+            version: '1.0.0',
+            enabled: true,
+            installed: true,
+            official: false,
+            removable: true,
+            rowCount: 1,
+            sourceKind: 'link',
+            eligibility: {
+              eligible: false,
+              kind: 'link',
+              reason: 'this is a development checkout linked into the profile, not a distributable package',
+              reasonCode: 'eligibility.link',
+            },
+          }],
+        })
+      }
+      if (path.startsWith('/discover')) {
+        return jsonResponse({
+          items: [], page: 1, pageSize: 48, total: 0, totalPages: 0,
+          warning: 'the marketplace is unreachable', warningCode: 'network',
+        })
+      }
+      return jsonResponse({ error: { code: 'not_found', message: `no stub for ${path}` } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root: Root = createRoot(container)
+
+    await act(async () => { root.render(<MarketPage copy={copyFor('zh')} language="zh" />) })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+
+    expect(container.querySelector('.hqpm-row__reason')?.textContent).toContain('开发目录')
+    expect(container.textContent).not.toContain('development checkout')
+
+    await act(async () => { buttonByText(container, '发现')?.click() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+    expect(container.textContent).toContain('无法连接插件市场')
+
+    await act(async () => { root.unmount() })
+    container.remove()
+  })
+
+  it('keeps untranslated host text when no code is supplied', () => {
+    const raw = 'a sentence from an older Host'
+    expect(errorText(new ApiError(400, 'legacy_code', raw), copyFor('zh'))).toBe(raw)
   })
 })
 

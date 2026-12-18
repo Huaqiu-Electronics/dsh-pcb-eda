@@ -33,7 +33,7 @@
 import { readFile, stat, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto'
-import type { InstallResult, MarketInstallationMetadata, Version } from '../shared/contracts'
+import type { DisplayNotice, InstallResult, MarketInstallationMetadata, Version } from '../shared/contracts'
 import { downloadArtifact, type DownloadDeps, type DownloadLimits } from './download'
 import { compareVersions, satisfies } from './semver'
 import {
@@ -214,6 +214,18 @@ export function checkCompatibility(
   }
 }
 
+/** Add one warning in both shapes: the English fallback and its i18n code. */
+function addWarning(
+  warnings: string[],
+  notices: DisplayNotice[],
+  code: string,
+  text: string,
+  params?: Readonly<Record<string, string>>,
+): void {
+  warnings.push(text)
+  notices.push({ code, text, ...(params === undefined ? {} : { params }) })
+}
+
 /**
  * Build the installer.
  *
@@ -229,6 +241,7 @@ export function createInstallService(
 
   async function install(request: InstallRequest): Promise<InstallResult> {
     const warnings: string[] = []
+    const notices: DisplayNotice[] = []
 
     // ── 1. Metadata ────────────────────────────────────────────────────────
     const metadata = await fetchMetadata(request.name, request.version)
@@ -273,7 +286,9 @@ export function createInstallService(
     // installs nothing.
     const stored = await hasVersion(home, request.name, request.version)
     if (stored) {
-      warnings.push(`${request.name}@${request.version} was already extracted locally; the download was skipped`)
+      addWarning(warnings, notices, 'notice.installStored',
+        `${request.name}@${request.version} was already extracted locally; the download was skipped`,
+        { name: request.name, version: request.version })
     } else {
       // ── 3. Download ──────────────────────────────────────────────────────
       const download = await downloadArtifact(
@@ -306,7 +321,9 @@ export function createInstallService(
 
         const committed = await commitVersion(home, request.name, request.version, staging)
         if (committed.alreadyPresent) {
-          warnings.push(`${request.name}@${request.version} was stored concurrently; the existing copy was used`)
+          addWarning(warnings, notices, 'notice.installConcurrent',
+            `${request.name}@${request.version} was stored concurrently; the existing copy was used`,
+            { name: request.name, version: request.version })
         }
       } catch (error) {
         await discardStaging(staging)
@@ -341,16 +358,18 @@ export function createInstallService(
         )
       }
       if (change.application === 'restart-required') {
-        warnings.push('the new version is registered but starts at the next DSH restart')
+        addWarning(warnings, notices, 'notice.installRestart', 'the new version is registered but starts at the next DSH restart')
       }
       if (change.application === 'overridden') {
-        warnings.push('the plugin is enabled in the profile but a running instance kept its previous state')
+        addWarning(warnings, notices, 'notice.installOverridden', 'the plugin is enabled in the profile but a running instance kept its previous state')
       }
     } else {
       // Re-registering an installed version is DSH's own `already-installed`
       // refusal, and the rollback after it would delete the bytes the live
       // install is running from. The request is already satisfied, so say so.
-      warnings.push(`${request.name}@${request.version} is already installed; registration was skipped`)
+      addWarning(warnings, notices, 'notice.installAlready',
+        `${request.name}@${request.version} is already installed; registration was skipped`,
+        { name: request.name, version: request.version })
     }
 
     // ── 9. Enable / activate ───────────────────────────────────────────────
@@ -361,7 +380,7 @@ export function createInstallService(
         const result = await pluginManager.setBundleEnabled(request.name, true)
         enabled = result.application !== 'failed'
         if (result.application === 'restart-required') {
-          warnings.push('the plugin is enabled and starts at the next DSH restart')
+          addWarning(warnings, notices, 'notice.enableRestart', 'the plugin is enabled and starts at the next DSH restart')
         }
         if (result.application === 'failed') {
           throw new InstallError(
@@ -384,6 +403,7 @@ export function createInstallService(
       enabled: final?.enabled ?? enabled,
       activated: final?.enabled === true && final?.error === undefined,
       warnings,
+      notices,
     }
   }
 
