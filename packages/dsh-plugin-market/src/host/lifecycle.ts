@@ -79,6 +79,29 @@ export function toInstalledPlugin(bundle: BundleInfoLike): InstalledPlugin {
   }
 }
 
+/**
+ * Bundles DSH itself hides from its Plugins page, mirrored from
+ * `@deepseek-ai/dsh-official-bundles` `HIDDEN_BUNDLES` (v0.2.2-rc.1) as consumed
+ * by `ui-plugin-manager`'s `PluginManagerPage` Installed list.
+ *
+ * These are the installation's own profile layers — core rows, the web/app
+ * surface, and standalone tools — not plugins a person installed. They stay
+ * enabled and addressable by package name (details still resolve), but must
+ * never be presented as installed plugins here. Kept local rather than
+ * imported: this package deliberately talks to the Host through structural
+ * ports so a different DSH build cannot break module loading.
+ */
+export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
+  '@deepseek-ai/dsh-base',
+  '@deepseek-ai/dsh-web-app',
+  '@deepseek-ai/dsh-headless',
+  '@deepseek-ai/dsh-sdk-app',
+  '@deepseek-ai/dsh-acp-app',
+  '@deepseek-ai/dsh-sdk-minimal',
+  '@deepseek-ai/dsh-experimental-terminal-bundle',
+  '@deepseek-ai/dsh-experimental-tool-worktree',
+])
+
 const SOURCE_KINDS: readonly BundleSourceKind[] = Object.freeze([
   'registry',
   'market',
@@ -150,10 +173,15 @@ export interface LifecycleOptions {
  * - it is `installed` (pnpm recorded it as a profile dependency);
  * - its `availability` is `profile` (the profile manifest declares it).
  *
+ * DSH's own builtin bundles are excluded first, matching the official plugin
+ * manager's `HIDDEN_BUNDLES` filter. `find`/`bundle` intentionally do not use
+ * this predicate, so a detail view opened by package name still resolves.
+ *
  * Deliberately not a filter for `available` bundles: a disabled bundle that the
  * profile installed stays visible, because re-enabling it is this panel's job.
  */
 export function inProfile(bundle: BundleInfoLike): boolean {
+  if (HIDDEN_BUNDLES.has(bundle.name)) return false
   return bundle.enabled || bundle.installed || bundle.availability === 'profile'
 }
 

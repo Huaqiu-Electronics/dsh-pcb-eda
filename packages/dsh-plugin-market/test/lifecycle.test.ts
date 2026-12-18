@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BundleInfoLike } from '../src/host/install-service'
-import { createLifecycle, descriptionOf, inProfile, toInstalledPlugin } from '../src/host/lifecycle'
+import { createLifecycle, descriptionOf, HIDDEN_BUNDLES, inProfile, toInstalledPlugin } from '../src/host/lifecycle'
 import { fakePluginManager } from './support/host'
 
 function bundle(name: string, overrides: Partial<BundleInfoLike> = {}): BundleInfoLike {
@@ -29,19 +29,43 @@ describe('inProfile', () => {
     // market panel must not offer Enable/Remove on those.
     expect(inProfile(bundle('@deepseek-ai/dsh-experimental-ralph-bundle'))).toBe(false)
   })
+
+  it('rejects DSH builtin bundles even when the profile runs them', () => {
+    // The official plugin manager hides these from its Installed list. A
+    // profile runs dsh-base and dsh-web-app, but neither was installed by the
+    // user, so neither belongs in this panel either.
+    for (const name of HIDDEN_BUNDLES) {
+      expect(HIDDEN_BUNDLES.has(name)).toBe(true)
+      expect(inProfile(bundle(name, { enabled: true, availability: 'installation' }))).toBe(false)
+    }
+    expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-base')).toBe(true)
+    expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-web-app')).toBe(true)
+    expect(HIDDEN_BUNDLES.has('@huaqiu/hardware-engineering')).toBe(false)
+  })
 })
 
 describe('createLifecycle', () => {
   it('lists only the profile bundles, sorted, without duplicates', async () => {
     const manager = fakePluginManager([
-      bundle('@deepseek-ai/dsh-base', { enabled: true, availability: 'installation' }),
+      bundle('@fixture/plugin', { enabled: true, installed: true, availability: 'profile' }),
       bundle('@deepseek-ai/dsh-experimental-unused'),
       bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'profile' }),
       bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'profile' }),
     ])
     const lifecycle = createLifecycle({ pluginManager: manager })
     const listed = await lifecycle.list()
-    expect(listed.map((item) => item.name)).toEqual(['@deepseek-ai/dsh-base', '@huaqiu/hardware-engineering'])
+    expect(listed.map((item) => item.name)).toEqual(['@fixture/plugin', '@huaqiu/hardware-engineering'])
+  })
+
+  it('omits DSH builtin bundles from the Installed list', async () => {
+    const manager = fakePluginManager([
+      bundle('@deepseek-ai/dsh-base', { enabled: true, availability: 'installation' }),
+      bundle('@deepseek-ai/dsh-web-app', { enabled: true, availability: 'installation' }),
+      bundle('@deepseek-ai/dsh-headless', { enabled: true, availability: 'installation' }),
+      bundle('@fixture/plugin', { enabled: true, installed: true, availability: 'profile' }),
+    ])
+    const lifecycle = createLifecycle({ pluginManager: manager })
+    expect((await lifecycle.list()).map((item) => item.name)).toEqual(['@fixture/plugin'])
   })
 
   it('still finds a bundle the profile does not own, so a detail view can explain it', async () => {
@@ -49,6 +73,16 @@ describe('createLifecycle', () => {
     const lifecycle = createLifecycle({ pluginManager: manager })
     expect(await lifecycle.find('@deepseek-ai/dsh-experimental-unused')).not.toBeNull()
     expect(await lifecycle.bundle('@deepseek-ai/dsh-experimental-unused')).not.toBeNull()
+  })
+
+  it('still resolves a hidden builtin by name, as DSH keeps its detail addressable', async () => {
+    const manager = fakePluginManager([
+      bundle('@deepseek-ai/dsh-base', { enabled: true, availability: 'installation' }),
+    ])
+    const lifecycle = createLifecycle({ pluginManager: manager })
+    expect(await lifecycle.list()).toEqual([])
+    expect(await lifecycle.find('@deepseek-ai/dsh-base')).not.toBeNull()
+    expect(await lifecycle.bundle('@deepseek-ai/dsh-base')).not.toBeNull()
   })
 })
 
