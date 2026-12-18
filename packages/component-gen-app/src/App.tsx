@@ -35,7 +35,7 @@ function HistoryDialog({
 }): ReactElement {
   return (
     <div className="cga-history-dialog" role="presentation">
-      <div className="cga-history-dialog__mask" aria-hidden="true" onClick={onClose} />
+      <div className="cga-history-dialog__mask" aria-hidden="true" />
       <div className="cga-history-dialog__panel" role="dialog" aria-modal="true" aria-label={t('history.title')}>
         <div className="cga-history-dialog__head">
           <span className="cga-history-dialog__title">{t('history.title')}</span>

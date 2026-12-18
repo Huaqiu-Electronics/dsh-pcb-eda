@@ -1,5 +1,5 @@
 /**
- * `@huaqiu/component-gen-app` — image upload control (click + paste + drag).
+ * `@huaqiu/component-gen-app` — image upload control (browse button + paste + drag).
  *
  * Reads a file, downscales it to a thumbnail data URL if needed (bounded by
  * `maxBytes`), and reports both the original file and the data URL to the
@@ -107,7 +107,6 @@ export function UploadInput(props: UploadInputProps): ReactElement {
   return (
     <div
       className={`cga-upload${variant === 'compact' ? ' cga-upload--compact' : ''}${className ? ` ${className}` : ''}${dragging ? ' cga-upload--dragging' : ''}`}
-      onClick={() => { if (!disabled) inputRef.current?.click() }}
       onDragEnter={(ev) => {
         ev.preventDefault()
         claim(ev)
@@ -182,7 +181,9 @@ export function UploadInput(props: UploadInputProps): ReactElement {
           </div>
         )}
       {error ? <div className="cga-upload__text" style={{ color: 'var(--dsw-alias-state-error-primary, red)' }}>{error}</div> : null}
-      {!imageDataUrl ? <button type="button" className="cga-upload__browse">{t('upload.browse')}</button> : null}
+      {!imageDataUrl
+        ? <button type="button" className="cga-upload__browse" onClick={() => { if (!disabled) inputRef.current?.click() }}>{t('upload.browse')}</button>
+        : null}
     </div>
   )
 }
