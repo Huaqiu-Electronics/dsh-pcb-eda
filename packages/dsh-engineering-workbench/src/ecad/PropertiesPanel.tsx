@@ -59,12 +59,10 @@ export function PropertiesPanel({
   const protoName = Object.getPrototypeOf(item)?.constructor?.name ?? 'unknown'
   // dist 内每个板级对象都带 typeId（Footprint / Pad / LineSegment / Via / Zone / Net），优先用它分发
   const typeId = typeof item.typeId === 'string' ? (item.typeId as string) : undefined
-  // 如果是原理图对象且没有 typeId，可识别 SchematicSymbol 等
-  const isSymbol = protoName === 'SchematicSymbol' || (item.properties instanceof Map && Array.isArray(item.pins))
   // 原项目把 LineSegment 显示为 Track
-  const title = typeId === 'LineSegment' ? 'Track' : (typeId ?? (isSymbol ? 'SchematicSymbol' : protoName))
+  const title = typeId === 'LineSegment' ? 'Track' : (typeId ?? protoName)
 
-  const body = renderByType(item, typeId, isSymbol ? 'SchematicSymbol' : protoName, sheetPath, netNameGetter(viewer))
+  const body = renderByType(item, typeId, protoName, sheetPath, netNameGetter(viewer))
 
   // 焊盘的 parent 就是封装：给一个一步跳到封装的入口
   const parent = item.parent as { typeId?: string; reference?: string } | undefined
@@ -109,54 +107,6 @@ interface AtLike {
 }
 
 interface PropLike { name: string; text: string }
-
-/** 原理图/PCB 共用的描边（kicanvas Stroke） */
-interface StrokeLike {
-  type?: string
-  width?: number
-  color?: { to_css?: () => string }
-}
-
-/** 文本效果（kicanvas Effects） */
-interface EffectsLike {
-  font?: { bold?: boolean; italic?: boolean; size?: { x: number; y: number } }
-  hide?: boolean
-}
-
-/** Wire / Bus 都是「一串点 + 描边」 */
-interface WireLike {
-  pts?: Array<{ x: number; y: number }>
-  stroke?: StrokeLike
-}
-
-interface BusEntryLike {
-  at?: AtLike
-  size?: { x: number; y: number }
-  stroke?: StrokeLike
-}
-
-interface JunctionLike {
-  at?: AtLike
-  diameter?: number
-  color?: { to_css?: () => string }
-}
-
-/** 标签族：NetLabel / GlobalLabel / HierarchicalLabel 只有 shape 和 properties 上的差别 */
-interface LabelLike {
-  at?: AtLike
-  text?: string
-  effects?: EffectsLike
-  shape?: string
-  properties?: Map<string, PropLike>
-}
-
-interface SchematicSheetLike {
-  at?: AtLike
-  size?: { x: number; y: number }
-  sheetfile?: string
-  properties?: Map<string, PropLike>
-  pins?: Array<{ name?: string; shape?: string }>
-}
 
 interface LibSymbolLike {
   name: string
@@ -301,36 +251,6 @@ function renderByType(
     return renderPinInstance(item as unknown as PinInstanceLike)
   }
 
-  // ---- 原理图其余图元：kicanvas 里没有 typeId，只能靠构造函数名分发 ----
-  if (protoName === 'SchematicSheet') {
-    return renderSchematicSheet(item as unknown as SchematicSheetLike)
-  }
-
-  if (
-    protoName === 'Label' ||
-    protoName === 'NetLabel' ||
-    protoName === 'GlobalLabel' ||
-    protoName === 'HierarchicalLabel'
-  ) {
-    return renderLabel(item as unknown as LabelLike, protoName)
-  }
-
-  if (protoName === 'Wire' || protoName === 'Bus') {
-    return renderWire(item as unknown as WireLike, protoName)
-  }
-
-  if (protoName === 'BusEntry') {
-    return renderBusEntry(item as unknown as BusEntryLike)
-  }
-
-  if (protoName === 'Junction') {
-    return renderJunction(item as unknown as JunctionLike)
-  }
-
-  if (protoName === 'NoConnect') {
-    return renderNoConnect(item as unknown as { at?: AtLike })
-  }
-
   // 网络高亮信息：{ net, routed_length, layers }，没有 typeId
   if (!typeId && ('routed_length' in item || typeof item.net === 'string')) {
     return renderNetInfo(item as NetInfoLike)
@@ -454,7 +374,6 @@ function renderSchematicSymbol(sym: SchematicSymbolLike, sheetPath?: string): Re
         ['Keywords', lib.keywords ?? ''],
         ['Power', yesNo(lib.power)],
         ['Units', String(lib.unit_count ?? 0)],
-        ['Units are interchangeable', yesNo(lib.units_interchangable)],
       ]
       sections.push(<Section key="sym" title="Symbol properties">{renderFieldGrid(rows)}</Section>)
     }
@@ -519,203 +438,6 @@ function renderPinInstance(pin: PinInstanceLike): ReactNode {
   if (pin.uuid) rows.push(['Uuid', pin.uuid])
 
   return <Section title="Pin instance">{renderFieldGrid(rows)}</Section>
-}
-
-// ========== 原理图：层次页（Sheet） ==========
-
-function renderSchematicSheet(sheet: SchematicSheetLike): ReactNode {
-  const sections: ReactNode[] = []
-
-  {
-    const rows: Array<[string, string]> = []
-    if (sheet.at?.position) {
-      rows.push(['X', mm(sheet.at.position.x)])
-      rows.push(['Y', mm(sheet.at.position.y)])
-    }
-    if (sheet.size !== undefined) {
-      rows.push(['Width', mm(sheet.size.x)])
-      rows.push(['Height', mm(sheet.size.y)])
-    }
-    if (sheet.sheetfile) rows.push(['Sheet file', sheet.sheetfile])
-    sections.push(<Section key="sheet-basic" title="Basic properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  if (sheet.properties && sheet.properties.size > 0) {
-    const rows: Array<[string, string]> = Array.from(sheet.properties.values()).map((p) => [p.name, p.text])
-    sections.push(<Section key="sheet-fields" title="Fields">{renderFieldGrid(rows)}</Section>)
-  }
-
-  if (sheet.pins && sheet.pins.length > 0) {
-    const rows: Array<[string, string]> = sheet.pins.map((p) => [p.name ?? '', p.shape ?? ''])
-    sections.push(<Section key="sheet-pins" title={`Pins (${rows.length})`}>{renderFieldGrid(rows)}</Section>)
-  }
-
-  return <>{sections}</>
-}
-
-// ========== 原理图：网络标签 / 全局标签 / 层次标签 ==========
-
-function renderLabel(label: LabelLike, protoName: string): ReactNode {
-  const sections: ReactNode[] = []
-
-  {
-    const rows: Array<[string, string]> = []
-    if (label.at?.position) {
-      rows.push(['X', mm(label.at.position.x)])
-      rows.push(['Y', mm(label.at.position.y)])
-    }
-    if (typeof label.at?.rotation === 'number') rows.push(['Orientation', `${label.at.rotation}°`])
-    rows.push(['Type', labelKindLabel(protoName)])
-    sections.push(<Section key="label-basic" title="Basic properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  {
-    const rows: Array<[string, string]> = [
-      ['Text', label.text ?? ''],
-      ['Bold', yesNo(label.effects?.font?.bold)],
-      ['Italic', yesNo(label.effects?.font?.italic)],
-      ['Hidden', yesNo(label.effects?.hide)],
-    ]
-    const size = label.effects?.font?.size
-    if (size !== undefined) rows.push(['Text size', `${mm(size.x)} × ${mm(size.y)}`])
-    // 只有全局/层次标签带 shape；普通网络标签没有这个成员
-    if (label.shape !== undefined) rows.push(['Shape', label.shape])
-    sections.push(<Section key="label-text" title="Text properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  if (label.properties && label.properties.size > 0) {
-    const rows: Array<[string, string]> = Array.from(label.properties.values()).map((p) => [p.name, p.text])
-    sections.push(<Section key="label-fields" title="Fields">{renderFieldGrid(rows)}</Section>)
-  }
-
-  return <>{sections}</>
-}
-
-function labelKindLabel(protoName: string): string {
-  switch (protoName) {
-    case 'NetLabel':
-      return 'Local label'
-    case 'GlobalLabel':
-      return 'Global label'
-    case 'HierarchicalLabel':
-      return 'Hierarchical label'
-    default:
-      return protoName
-  }
-}
-
-// ========== 原理图：导线 / 总线 ==========
-
-function renderWire(wire: WireLike, protoName: string): ReactNode {
-  const title = protoName === 'Bus' ? 'Bus properties' : 'Wire properties'
-  const pts = wire.pts ?? []
-  const sections: ReactNode[] = []
-
-  {
-    const rows: Array<[string, string]> = []
-    const start = pts[0]
-    const end = pts[pts.length - 1]
-    if (start !== undefined) {
-      rows.push(['Start X', mm(start.x)])
-      rows.push(['Start Y', mm(start.y)])
-    }
-    if (end !== undefined) {
-      rows.push(['End X', mm(end.x)])
-      rows.push(['End Y', mm(end.y)])
-    }
-    rows.push(['Segments', String(Math.max(pts.length - 1, 0))])
-    rows.push(['Length', mm(polylineLength(pts))])
-    sections.push(<Section key="wire-basic" title="Basic properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  sections.push(<Section key="wire-props" title={title}>{renderFieldGrid(strokeRows(wire.stroke))}</Section>)
-
-  return <>{sections}</>
-}
-
-// ========== 原理图：总线入口 ==========
-
-function renderBusEntry(entry: BusEntryLike): ReactNode {
-  const sections: ReactNode[] = []
-
-  {
-    const rows: Array<[string, string]> = []
-    if (entry.at?.position) {
-      rows.push(['X', mm(entry.at.position.x)])
-      rows.push(['Y', mm(entry.at.position.y)])
-    }
-    if (typeof entry.at?.rotation === 'number') rows.push(['Orientation', `${entry.at.rotation}°`])
-    if (entry.size !== undefined) {
-      rows.push(['Size X', mm(entry.size.x)])
-      rows.push(['Size Y', mm(entry.size.y)])
-    }
-    sections.push(<Section key="busentry-basic" title="Basic properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  sections.push(
-    <Section key="busentry-props" title="Bus entry properties">{renderFieldGrid(strokeRows(entry.stroke))}</Section>,
-  )
-
-  return <>{sections}</>
-}
-
-// ========== 原理图：连接点 / 未连接标记 ==========
-
-function renderJunction(junction: JunctionLike): ReactNode {
-  const sections: ReactNode[] = []
-
-  {
-    const rows: Array<[string, string]> = []
-    if (junction.at?.position) {
-      rows.push(['X', mm(junction.at.position.x)])
-      rows.push(['Y', mm(junction.at.position.y)])
-    }
-    rows.push(['Diameter', junction.diameter != null ? mm(junction.diameter) : ''])
-    rows.push(['Color', colorText(junction.color)])
-    sections.push(<Section key="junction-basic" title="Basic properties">{renderFieldGrid(rows)}</Section>)
-  }
-
-  return <>{sections}</>
-}
-
-function renderNoConnect(item: { at?: AtLike }): ReactNode {
-  const rows: Array<[string, string]> = []
-  if (item.at?.position) {
-    rows.push(['X', mm(item.at.position.x)])
-    rows.push(['Y', mm(item.at.position.y)])
-  }
-  return <Section title="Basic properties">{renderFieldGrid(rows)}</Section>
-}
-
-// ========== 描边 / 颜色 / 线长 ==========
-
-function strokeRows(stroke?: StrokeLike): Array<[string, string]> {
-  return [
-    ['Line style', stroke?.type ?? ''],
-    ['Line width', stroke?.width != null ? mm(stroke.width) : ''],
-    ['Color', colorText(stroke?.color)],
-  ]
-}
-
-function colorText(color?: { to_css?: () => string }): string {
-  if (color === undefined) return 'default'
-  try {
-    const css = color.to_css?.()
-    return css === undefined || css === '' ? 'default' : css
-  } catch {
-    return 'default'
-  }
-}
-
-function polylineLength(pts: ReadonlyArray<{ x: number; y: number }>): number {
-  let total = 0
-  for (let i = 1; i < pts.length; i++) {
-    const prev = pts[i - 1]
-    const curr = pts[i]
-    if (prev === undefined || curr === undefined) continue
-    total += Math.hypot(curr.x - prev.x, curr.y - prev.y)
-  }
-  return total
 }
 
 // ========== Footprint ==========

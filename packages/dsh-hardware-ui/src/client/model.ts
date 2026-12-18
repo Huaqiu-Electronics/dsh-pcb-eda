@@ -1,11 +1,5 @@
 /** Product-owned navigation and artifact identity. No shadow project database. */
-import type {
-  PcbSelectionItem, SchematicSelectionItem,
-} from '@huaqiu/ecad-renderer'
 import { COPY } from './copy.js'
-
-/** Union of every item the renderer can return as selected, PCB or schematic. */
-export type SelectionItem = PcbSelectionItem | SchematicSelectionItem
 
 /**
  * The four persistent product destinations. DFM and mechanical are out of
@@ -146,10 +140,6 @@ export interface HardwareState {
   readonly installations?: InstallationsInfo
   readonly revision: number
   readonly notice?: string
-  /** Currently selected ECAD items (from the renderer's selection controller). */
-  readonly selection?: readonly SelectionItem[]
-  /** Which renderer the current selection came from — `schematic` or `pcb`. */
-  readonly selectionKind?: 'schematic' | 'pcb'
 }
 
 export interface HardwareActions {
@@ -163,8 +153,6 @@ export interface HardwareActions {
   setInstallations(installations: InstallationsInfo): void
   setNotice(notice?: string): void
   refresh(): void
-  /** Replace the current renderer selection. */
-  setSelection(items: readonly SelectionItem[] | undefined, kind?: 'schematic' | 'pcb'): void
 }
 
 export interface ConfigFormLike<T> {

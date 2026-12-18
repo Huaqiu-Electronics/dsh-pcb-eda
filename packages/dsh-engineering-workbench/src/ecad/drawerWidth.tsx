@@ -79,27 +79,14 @@ export function useDrawerWidth(
 
 export interface DrawerResizeHandleProps {
   drawer: DrawerWidth
-  /**
-   * 被拖拽的面板在哪一侧。
-   *
-   * 左侧抽屉贴在左缘、右缘是拖拽条，往右拖变宽；右侧面板贴在右缘、左缘是
-   * 拖拽条，方向正好相反（往左拖变宽），所以位移要取反。
-   */
-  side?: 'left' | 'right'
-  className?: string
 }
 
 /**
- * 抽屉边缘的竖向拖拽条：拖拽调整宽度，方向键微调（Shift 加速），双击复位。
+ * 抽屉右缘的竖向拖拽条：拖拽调整宽度，方向键微调（Shift 加速），双击复位。
  */
-export function DrawerResizeHandle({
-  drawer,
-  side = 'left',
-  className = 'ecad-drawer-resize',
-}: DrawerResizeHandleProps) {
+export function DrawerResizeHandle({ drawer }: DrawerResizeHandleProps) {
   useLocale()
   const [dragging, setDragging] = useState(false)
-  const sign = side === 'right' ? -1 : 1
 
   const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return
@@ -117,7 +104,7 @@ export function DrawerResizeHandle({
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       const limit = Math.min(drawer.max, window.innerWidth - MIN_CANVAS_WIDTH)
-      pending = clamp(startWidth + sign * (moveEvent.clientX - startX), drawer.min, limit)
+      pending = clamp(startWidth + (moveEvent.clientX - startX), drawer.min, limit)
       if (frame === null) frame = window.requestAnimationFrame(flush)
     }
 
@@ -143,8 +130,8 @@ export function DrawerResizeHandle({
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 48 : 16
     let next: number | undefined
-    if (event.key === 'ArrowLeft') next = drawer.width - step * sign
-    else if (event.key === 'ArrowRight') next = drawer.width + step * sign
+    if (event.key === 'ArrowLeft') next = drawer.width - step
+    else if (event.key === 'ArrowRight') next = drawer.width + step
     if (next === undefined) return
     event.preventDefault()
     drawer.setWidth(clamp(next, drawer.min, drawer.max))
@@ -152,7 +139,7 @@ export function DrawerResizeHandle({
 
   return (
     <div
-      className={className}
+      className="ecad-drawer-resize"
       data-dragging={dragging ? 'true' : 'false'}
       role="separator"
       aria-orientation="vertical"
