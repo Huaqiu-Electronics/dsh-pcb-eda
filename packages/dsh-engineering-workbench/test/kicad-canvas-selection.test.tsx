@@ -10,18 +10,10 @@
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const renderer = vi.hoisted(() => ({ schematic: vi.fn() }))
+import * as rendererApi from '@huaqiu/ecad-renderer'
+import { KicadCanvas } from '../src/ecad/KicadCanvas'
 
-// 渲染器与宿主布局等待都桩掉：这里只测接线，不测像素。
-vi.mock('@huaqiu/ecad-renderer', () => ({
-  renderSchematic: renderer.schematic,
-  renderPcb: vi.fn(),
-}))
-vi.mock('../../dsh-hardware-ui/src/client/document/mount', () => ({
-  waitForLayout: vi.fn(async () => {}),
-}))
-
-const { KicadCanvas } = await import('../src/ecad/KicadCanvas')
+const renderer = { schematic: vi.fn() }
 
 beforeEach(() => {
   // jsdom 没有 ResizeObserver，而画布用它等盒子有尺寸。
@@ -29,11 +21,15 @@ beforeEach(() => {
     observe() {}
     disconnect() {}
   })
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600)
   renderer.schematic.mockReset()
+  vi.spyOn(rendererApi, 'renderSchematic').mockImplementation(renderer.schematic)
 })
 
 afterEach(() => {
   cleanup()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 

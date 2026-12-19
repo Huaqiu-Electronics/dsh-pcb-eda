@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * 工作台接管的两个文档后缀。
  *
@@ -7,7 +8,7 @@
 import { expect, it, vi } from 'vitest'
 
 // body 的渲染链路会用到渲染器；这个文件只验注册，不画图。
-vi.mock('@huaqiu/ecad-renderer', () => ({
+vi.mock('@huaqiu/ecad-renderer', async importOriginal => ({ ...await importOriginal<typeof import('@huaqiu/ecad-renderer')>(),
   renderSchematic: vi.fn(), renderPcb: vi.fn(), renderSymbol: vi.fn(), renderFootprint: vi.fn(),
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /**
  * The project completion list hangs out of the header, over whatever the pane
  * below paints. The pane floats several layers on top of its canvas, so the

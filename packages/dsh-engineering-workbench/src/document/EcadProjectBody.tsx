@@ -5,7 +5,7 @@
  *
  * - 同目录存在同名 `.kicad_pro`（`video.kicad_sch` → `video.kicad_pro`）→ 工程视图
  *   （层次树 + 画布 + 属性/层面板，与工作台页面同一套 `EcadWorkspace`）；
- * - 否则 → hardware-ui 的单文件预览 `EcadBody`，与改造前完全一致。
+ * - 否则 → `EcadBody` 解析单文件，再通过 renderDocument 使用包内完整查看器。
  *
  * "有没有同名工程"不由前端猜：候选路径只按命名约定推出来（`siblingProject`），
  * 是否真的是一个工程由 Host 的 `/projects?project=` 回答。路径比较统一走 `samePath`，
@@ -24,10 +24,11 @@ import { useLocale } from '../use-locale'
 import { t } from '../i18n'
 import type { HardwareProjectInfo } from '../../../dsh-hardware-ui/src/client/model'
 import type { DocumentBodyProps } from '../../../dsh-hardware-ui/src/client/document/contract'
-import { EcadBody, type EcadBodyInjected } from '../../../dsh-hardware-ui/src/client/document/EcadBody'
+import { EcadBody, type EcadBodyInjected, type EcadDocumentView } from '../../../dsh-hardware-ui/src/client/document/EcadBody'
 import { loadProjects } from '../../../dsh-hardware-ui/src/client/transport'
 import { samePath } from '../context/paths'
 import { EcadWorkspace } from '../ecad/EcadWorkspace'
+import { StandaloneEcadBody } from './StandaloneEcadBody'
 import { buildHierarchy } from '../ecad/hierarchy'
 import { canonicalPath, dirname, siblingProject } from '../ecad/paths'
 import { useProjectModel } from '../ecad/useProjectModel'
@@ -95,6 +96,10 @@ function documentKey<T>(documents: ReadonlyMap<string, T>, path: string): string
     if (canonicalPath(key) === wanted) return key
   }
   return undefined
+}
+
+function renderStandaloneDocument(document: EcadDocumentView): ReactNode {
+  return <StandaloneEcadBody {...document} />
 }
 
 /**
@@ -188,7 +193,7 @@ export function EcadProjectBody(props: EcadProjectBodyProps): ReactNode {
             kind={props.kind}
             path={entry.path}
           />
-        : showPreview ? <EcadBody {...props} /> : <div style={LOADING}>{t('document.loading')}</div>}
+        : showPreview ? <EcadBody {...props} renderDocument={renderStandaloneDocument} /> : <div style={LOADING}>{t('document.loading')}</div>}
     </div>
   )
 }

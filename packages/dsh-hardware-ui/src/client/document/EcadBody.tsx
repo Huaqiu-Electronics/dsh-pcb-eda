@@ -27,17 +27,25 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { C, MONO, R } from '../theme.js'
 import { DOCUMENT_COPY } from './copy.js'
 import type { DocumentBodyProps } from './contract.js'
-import { DocumentRenderError, mountEcadDocument, parseEcadSource, type EcadDocumentKind, type MountedEcadDocument } from './mount.js'
+import { DocumentRenderError, mountEcadDocument, parseEcadSource, type EcadDocumentKind, type MountedEcadDocument, type EcadWholeDocumentKind } from './mount.js'
 import { documentFilePath } from './paths.js'
 import { sheetReferences, type SheetReference } from './sheets.js'
 
 /** Resolve one declared child sheet to "readable" or not, through the Host's own workspace read. */
 export type ProbeSheetFile = (path: string, signal: AbortSignal) => Promise<boolean>
 
+/** Parsed content supplied to an optional scene-owned viewer. */
+export interface EcadDocumentView {
+  readonly kind: EcadWholeDocumentKind
+  readonly data: ReturnType<typeof parseEcadSource>
+  readonly filePath?: string
+}
+
 /** Props the registration injects for one kind. */
 export interface EcadBodyInjected {
   readonly kind: EcadDocumentKind
   readonly probeSheet?: ProbeSheetFile
+  readonly renderDocument?: (document: EcadDocumentView) => ReactNode
 }
 
 /** Standard document props plus the kind this registration renders. */
@@ -47,7 +55,7 @@ type SheetStatus = SheetReference & { readonly found: boolean | undefined }
 
 type BodyState =
   | { readonly phase: 'loading' }
-  | { readonly phase: 'ready'; readonly sheets: readonly SheetStatus[]; readonly symbol: number }
+  | { readonly phase: 'ready'; readonly sheets: readonly SheetStatus[]; readonly symbol: number; readonly document?: EcadDocumentView }
   | { readonly phase: 'error'; readonly message: string }
 
 const STAGE: React.CSSProperties = {
@@ -146,6 +154,18 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
       const text = decodeDocumentText(data)
       let references: readonly SheetReference[] = []
       let live: MountedEcadDocument
+      if (props.renderDocument !== undefined && (kind === 'schematic' || kind === 'pcb')) {
+        const parsed = parseEcadSource(kind, text)
+        if (lifetime.aborted) return
+        setState({
+          phase: 'ready', symbol: 0,
+          sheets: kind === 'schematic'
+            ? sheetReferences(parsed as Parameters<typeof sheetReferences>[0], path ?? '').map(reference => ({ ...reference, found: undefined }))
+            : [],
+          document: { kind, data: parsed, ...(absolutePath ? { filePath: absolutePath } : {}) },
+        })
+        return
+      }
       if (kind === 'schematic') {
         // Parsing once for the hierarchy keeps the disclosure and the render
         // reading the same model: a sheet list that disagreed with the picture
@@ -198,7 +218,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
       controller.abort()
       mounted?.dispose()
     }
-  }, [data, kind, path, absolutePath, tab.signal, selected])
+  }, [data, kind, path, absolutePath, tab.signal, selected, props.renderDocument])
 
   // Child sheets are resolved after the picture is up: existence is a Host read
   // per reference, and a slow one must not delay the render the user asked for.
@@ -235,7 +255,9 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
   const sheets = state.phase === 'ready' ? state.sheets : []
   return (
     <div data-ecad-preview data-ecad-kind={kind} style={STAGE}>
-      <div ref={host} style={HOST} data-ecad-host />
+      <div ref={host} style={HOST} data-ecad-host>
+        {state.phase === 'ready' && state.document !== undefined && props.renderDocument?.(state.document)}
+      </div>
       {state.phase === 'loading' && (
         <p style={CENTER} data-ecad-loading>{DOCUMENT_COPY.state.loading}</p>
       )}
