@@ -195,3 +195,31 @@ describe('sheetReferences against the same fixture the body uses', () => {
     expect(sheetReferences(parsed, 'boards/main.kicad_sch')).toHaveLength(1)
   })
 })
+
+describe('complete viewer composition', () => {
+  it('passes parsed PCB data to the scene without mounting the legacy layer-only viewer', async () => {
+    const count = calls.render
+    const renderDocument = vi.fn(() => createElement('span', { 'data-complete-viewer': true }, 'complete'))
+    const { root, host } = await render(createElement(EcadBody, props('(kicad_pcb (version 20240108) (generator test))', { kind: 'pcb', renderDocument })))
+    expect(host.querySelector('[data-complete-viewer]')).not.toBeNull()
+    expect(renderDocument).toHaveBeenCalledWith(expect.objectContaining({ kind: 'pcb', data: expect.any(Object) }))
+    expect(calls.render).toBe(count)
+    await act(async () => { root.unmount() })
+  })
+
+  it('keeps parse errors inside the file preview before creating the complete viewer', async () => {
+    const renderDocument = vi.fn(() => null)
+    const { root, host } = await render(createElement(EcadBody, props('invalid', { renderDocument })))
+    expect(host.querySelector('[data-ecad-error]')).not.toBeNull()
+    expect(renderDocument).not.toHaveBeenCalled()
+    await act(async () => { root.unmount() })
+  })
+
+  it('preserves child-sheet disclosure with the complete schematic viewer', async () => {
+    const renderDocument = vi.fn(() => createElement('span', null, 'complete'))
+    const { root, host } = await render(createElement(EcadBody, props(HIERARCHICAL, { renderDocument })))
+    expect(host.querySelector('[data-ecad-sheets]')?.textContent).toContain('Power')
+    expect(renderDocument).toHaveBeenCalled()
+    await act(async () => { root.unmount() })
+  })
+})

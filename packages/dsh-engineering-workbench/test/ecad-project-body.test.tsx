@@ -14,7 +14,7 @@ const drawn: Record<string, unknown>[] = []
 
 // 画布只在拿到 bytes 且容器有尺寸时才挂，这里给的是 text 内容，不会碰到渲染器；
 // 仍然桩掉，免得为了一个判定测试把 WebGL 资源拉进来。
-vi.mock('@huaqiu/ecad-renderer', () => ({
+vi.mock('@huaqiu/ecad-renderer', async importOriginal => ({ ...await importOriginal<typeof import('@huaqiu/ecad-renderer')>(),
   renderSchematic: vi.fn(), renderPcb: vi.fn(), renderFootprint: vi.fn(), renderSymbol: vi.fn(),
 }))
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({

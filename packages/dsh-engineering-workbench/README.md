@@ -38,3 +38,18 @@ pnpm --filter @huaqiu/dsh-engineering-workbench pack --pack-destination ..
 ```
 
 `build` 产出 `lib/host.mjs`（宿主侧，含 Gerber 解析与工具）和 `lib/client.js`（浏览器侧）。右侧面板复用 `packages/dsh-hardware-ui` 的文档渲染器与传输层源码：原理图、PCB、3D 模型预览（网格格式与 STEP）和文档标签页用的是同一套实现，因此这里不再单列一份解析与渲染代码。两侧的依赖都在构建时内联，安装包不追加下载。
+
+## Complete viewer integration
+
+`@huaqiu/ecad-renderer` owns `EcadViewer`: the canvas, layer/property
+drawer and all internal interaction wiring. `EcadWorkspace` only adapts the
+product's project model and read failures. Standalone files use the same
+component through the document body's optional `renderDocument` hook.
+
+For local development, build the renderer and link the local package into this
+package and `dsh-hardware-ui`. Local dependency links stay inside `node_modules`;
+source, type checks and tests use the normal `@huaqiu/ecad-renderer` import.
+`HQ_ECAD_RENDERER_BUILD` optionally selects an absolute renderer build entry for
+client builds and tests. No sibling checkout is selected by default.
+Dependency version pins are unchanged. Published integration requires the
+coordinated renderer release containing this API.

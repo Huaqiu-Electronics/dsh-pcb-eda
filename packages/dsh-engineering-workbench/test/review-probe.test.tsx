@@ -10,7 +10,7 @@ import { useProjectModel } from '../src/ecad/useProjectModel'
 
 const factory = vi.hoisted(() => vi.fn(() => ({ clear: vi.fn(), dispose: vi.fn() })))
 const pane = vi.hoisted(() => vi.fn(({ path }: EcadWorkspaceProps) => <div>{path}</div>))
-vi.mock('@huaqiu/ecad-renderer', () => ({ createCrossProbeMediator: factory }))
+vi.mock('@huaqiu/ecad-renderer', async importOriginal => ({ ...await importOriginal<typeof import('@huaqiu/ecad-renderer')>(), createCrossProbeMediator: factory }))
 vi.mock('../src/ecad/EcadWorkspace', () => ({ EcadWorkspace: pane }))
 vi.mock('../src/ecad/useProjectModel', () => ({ useProjectModel: vi.fn() }))
 vi.mock('../src/context/transport', async importOriginal => ({
