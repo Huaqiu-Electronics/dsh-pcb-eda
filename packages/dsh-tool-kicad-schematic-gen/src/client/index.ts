@@ -26,7 +26,8 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
  // Desktop opens the delivered schematic in the right column's ECAD canvas;
  // every other shell keeps the inline image, because that is the surface it
  // actually has. The service is read lazily: a deployment without a right column
- // still gets the card.
+ // still gets the card. The same fact decides whether the left sidebar row is
+ // mounted at all — desktop has its own surfaces, web keeps the row.
  let desktopShell=false
  let getSidebar:(()=>DocumentTabHost|undefined)|undefined
  // Wall clock when this widget bundle started. A Turn whose `turn/end` predates
@@ -177,14 +178,17 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
   const source=registerSchematicGenSourceWhenReady(()=>ctx.get?.('inputTriggers'))
   try{console.debug('[schematic-gen:client] apply',{inputTriggers:source.registered(),
     slots:typeof ctx.slots?.inject==='function'})}catch{}
-  // The sidebar toolbutton. Clicking it inserts the chip; it never opens a
+  // The sidebar toolbutton is a web-only affordance. Desktop routes generator
+  // entry points through its own shell surfaces (the split
+  // `dsh-tool-symbol-footprint` uses for 封装生成 / Symbol 生成), so no left row
+  // is mounted there. Clicking the web row inserts the chip; it never opens a
   // workspace. Both services are read lazily — they may materialize after this
   // plugin, and a missing one must not take the client half down.
   const chipDeps:ChipInserterDeps={
    getConversation:()=>ctx.get?.('conversation') as ConversationLike|undefined,
    getSessions:()=>ctx.get?.('sessions') as SessionsLike|undefined,
   }
-  const stopEntry=mountSchematicGenSidebarEntry({onToggle:()=>{
+  const stopEntry=desktopShell?undefined:mountSchematicGenSidebarEntry({onToggle:()=>{
    // Never insert a chip DSH cannot submit: the controller routes every chip to
    // its owner's codec, so a source that never registered blocks the whole send
    // instead of degrading. While the trigger pipeline is still warming up, say
@@ -205,7 +209,7 @@ loader.load({id:'@huaqiu/dsh-tool-kicad-schematic-gen',factory:(require:(name:st
   },position:'after'})
   try{console.debug('[schematic-gen:client] sidebar row',{rows:document.querySelectorAll('[data-hqcg-schematic-entry]').length})}catch{}
   const dispose=ctx.slots.inject('conversation.chat.turnTail',()=>ctx.slots.register({name:'conversation.chat.turnTail',id:'huaqiu-schematic-overview',order:100},Card))
-  ctx.effect?.(()=>()=>{source.dispose();stopEntry();if(typeof dispose==='function')dispose()})
+  ctx.effect?.(()=>()=>{source.dispose();stopEntry?.();if(typeof dispose==='function')dispose()})
  }}
  /** Surface why a chip insertion did not happen, through the composer's own notice channel. Best-effort by design. */
  function notifyComposer(context:ClientContext,reason:string){

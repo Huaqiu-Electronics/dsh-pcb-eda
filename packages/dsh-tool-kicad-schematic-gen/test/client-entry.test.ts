@@ -168,6 +168,29 @@ test('a trigger service that activates after apply() still gets the source regis
   document.body.innerHTML = ''
 })
 
+test('the sidebar row is web-only: desktop shells mount no left-sidebar entry', () => {
+  const cases = [
+    { shell: undefined, rows: 1, why: 'absent fact stays conservative (web behaviour)' },
+    { shell: 'web', rows: 1, why: 'web keeps the left-sidebar toolbutton' },
+    { shell: 'desktop', rows: 0, why: 'desktop uses its own surfaces, not a left-sidebar row' },
+  ] as const
+  for (const { shell, rows, why } of cases) {
+    mountShell()
+    const { ctx, cleanups } = makeCtx(
+      () => ({ registerSource: () => () => {} }),
+      shell === undefined ? {} : { hostShell: shell },
+    )
+    loadEntry().apply(ctx)
+    assert.equal(
+      document.querySelectorAll('[data-hqcg-schematic-entry]').length,
+      rows,
+      `${shell ?? 'no shell'}: ${why}`,
+    )
+    for (const cleanup of cleanups) cleanup()
+    document.body.innerHTML = ''
+  }
+})
+
 test('the click declines while the source is unregistered, and inserts once it is', async () => {
   mountShell()
   const record = { inserts: [] as unknown[], notices: [] as unknown[] }
