@@ -27,17 +27,36 @@ export const WORKBENCH_CSS = `
 }
 .hq-workbench-wordmark > strong {
   color: var(--dsw-alias-label-primary);
-  font-size: 17px;
-  line-height: 22px;
+  font-size: 14px;
+  line-height: 18px;
   font-weight: 600;
   letter-spacing: 0.09em;
 }
 .hq-workbench-wordmark > small {
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 9px;
+  line-height: 12px;
   font-weight: 400;
   letter-spacing: 0.04em;
+}
+/* Landing-page hero: the copy is installed by landingHero.ts, styled here so
+   it follows the same light/dark tokens as the rest of the skin. */
+[data-hq-workbench-hero-title] {
+  font-size: 32px;
+  line-height: 40px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+[data-hq-workbench-hero-badge] {
+  display: none !important;
+}
+[data-hq-workbench-hero-subtitle] {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font-family: "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
 }
 :is([data-pane="sidebar"], [class*="sidebarCol"], [class$="_root"]:has(> [class*="_logoRow"])) {
   color: var(--dsw-alias-label-primary);

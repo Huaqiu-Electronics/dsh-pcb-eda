@@ -75,7 +75,11 @@ describe.skipIf(!existsSync(BUNDLE))('built client bundle', () => {
       effect: (fn: () => (() => void) | void) => fn(),
     })
 
-    expect(registered).toEqual(['sidebar.brand.mark', 'sidebar.brand.name'])
+    expect(registered).toEqual([
+      'sidebar.brand.mark',
+      'conversation.hero.brand.mark',
+      'sidebar.brand.name',
+    ])
     expect(tokens).toBeTypeOf('object')
     expect(document.head.querySelector('style[data-hq-workbench-surfaces]')).not.toBeNull()
   })

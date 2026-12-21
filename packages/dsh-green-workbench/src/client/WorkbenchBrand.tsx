@@ -1,40 +1,30 @@
 /**
- * The two brand occupants the sidebar claims: the HQ mark and the workbench
- * wordmark beside it.
+ * The sidebar brand occupant the skin claims.
  *
  * The wordmark is deliberately not split into two slots — the sidebar asks for
  * one name, and the pair (product, qualifier) is one name typeset at two sizes.
+ * The mark slot is also claimed, but with an empty occupant: leaving it free
+ * would let the host fall back to its own fish logo.
  */
 
 /** Copy for the wordmark. One place, because the skin has no other surface. */
 export const WORKBENCH_WORDMARK = {
-  name: '华秋经纬',
+  name: '华秋智联',
   tagline: '硬件工作台',
 } as const
 
 /**
- * The supplied HQ mark at the size the shell asks for.
- *
- * `flex: none` keeps it square when the brand row is a flex container with a
- * narrow column; without it the mark is the first thing to be squeezed.
+ * Priority that shadows every default (0) mark registration. Both the sidebar
+ * and hero brand-mark slots are single cells, so the lowest priority renders.
  */
-export function HuaqiuBrandMark({ size }: { size: number }) {
-  return (
-    <svg
-      aria-hidden="true"
-      fill="#c7000b"
-      fillRule="evenodd"
-      height={size}
-      style={{ display: 'block', flex: 'none' }}
-      viewBox="0 0 974.25 974.25"
-      width={size}
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path d="M865.67,758.67a107,107,0,1,0,107,107A107,107,0,0,0,865.67,758.67Z" />
-      <path d="M744.11,0h-514C103.56,0,0,103.56,0,230.14v514C0,870.69,103.56,974.25,230.14,974.25h514c3.34,0,6.66-.06,10-.21a155.66,155.66,0,0,1-40-143.56H230.14a86.63,86.63,0,0,1-86.37-86.37v-514a86.63,86.63,0,0,1,86.37-86.37h514a86.61,86.61,0,0,1,86.37,86.37V714.06a156.93,156.93,0,0,1,35.19-4A155.1,155.1,0,0,1,974,754c.15-3.28.21-6.6.21-9.92v-514C974.25,103.56,870.69,0,744.11,0Z" />
-      <polygon points="735.67 735.65 735.67 238.59 591.9 238.59 591.9 415.24 382.39 415.24 382.39 238.59 238.62 238.59 238.62 735.65 382.39 735.65 382.39 559.01 591.9 559.01 591.9 735.65 735.67 735.65" />
-    </svg>
-  )
+export const NO_LOGO_PRIORITY = -1000
+
+/**
+ * Empty occupant for both brand-mark slots: it suppresses the host's fallback
+ * logo without leaving a gap in the slot registry.
+ */
+export function EmptyBrandMark(): null {
+  return null
 }
 
 /**

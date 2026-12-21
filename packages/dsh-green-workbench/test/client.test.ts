@@ -44,6 +44,7 @@ const markup = (slot: FakeSlot | undefined, props: { size?: number }): string =>
 describe('green workbench client', () => {
   afterEach(() => {
     document.head.replaceChildren()
+    document.body.replaceChildren()
   })
 
   it('asks for nothing beyond the slot seat and the theme registry', () => {
@@ -55,7 +56,11 @@ describe('green workbench client', () => {
   it('claims both sidebar brand occupants', () => {
     const { context, slots } = fakeContext()
     apply(context)
-    expect(slots.map(slot => slot.name)).toEqual(['sidebar.brand.mark', 'sidebar.brand.name'])
+    expect(slots.map(slot => slot.name)).toEqual([
+      'sidebar.brand.mark',
+      'conversation.hero.brand.mark',
+      'sidebar.brand.name',
+    ])
   })
 
   it('registers its token layer under its own package name', () => {
@@ -65,14 +70,13 @@ describe('green workbench client', () => {
     expect(overrideTokens).toHaveBeenCalledWith('@huaqiu/dsh-green-workbench', WORKBENCH_TOKENS)
   })
 
-  it('draws the mark at the size the sidebar asks for', () => {
+  it('renders no logo in either brand-mark slot', () => {
     const { context, slots } = fakeContext()
     apply(context)
-    const svg = markup(slots.find(slot => slot.name === 'sidebar.brand.mark'), { size: 18 })
-    expect(svg).toContain('viewBox="0 0 974.25 974.25"')
-    expect(svg).toContain('width="18"')
-    expect(svg).toContain('height="18"')
-    expect(svg).toContain('aria-hidden="true"')
+    const sidebar = markup(slots.find(slot => slot.name === 'sidebar.brand.mark'), { size: 18 })
+    const hero = markup(slots.find(slot => slot.name === 'conversation.hero.brand.mark'), { size: 34 })
+    expect(sidebar).toBe('')
+    expect(hero).toBe('')
   })
 
   it('typesets the product name and its qualifier as one wordmark', () => {
@@ -80,8 +84,18 @@ describe('green workbench client', () => {
     apply(context)
     const name = markup(slots.find(slot => slot.name === 'sidebar.brand.name'), {})
     expect(name).toContain('class="hq-workbench-wordmark"')
-    expect(name).toContain('<strong>华秋经纬</strong>')
+    expect(name).toContain('<strong>华秋智联</strong>')
     expect(name).toContain('<small>硬件工作台</small>')
+  })
+
+  it('brands the landing hero as part of applying the skin', () => {
+    document.body.innerHTML = '<div><div><span>探索未至之境</span><span>预览版</span></div></div>'
+    const { context } = fakeContext()
+    apply(context)
+    expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('华秋智联')
+    expect(document.querySelector('[data-hq-workbench-hero-subtitle]')?.textContent)
+      .toBe('描述你的硬件构想，从器件选型到电路设计，一站完成。')
+    expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('none')
   })
 
   it('installs the surface sheet with the plugin and takes it away again', () => {
