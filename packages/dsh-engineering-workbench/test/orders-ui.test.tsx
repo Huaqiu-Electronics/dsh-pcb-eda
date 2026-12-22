@@ -138,6 +138,33 @@ const pcbaOrder: HuaqiuOrder = {
   details: { productName: '传感器板 PCBA', quantity: 5, demandStatus: 99 },
 }
 
+const cncOrder: HuaqiuOrder = {
+  id: '9400001',
+  orderNumber: 'CNC11797921530033',
+  category: 'cnc',
+  title: 'demo-part.step',
+  description: '铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级',
+  createdAt: '2026-12-22T07:41:41.000Z',
+  quantity: 1,
+  amount: { value: 12.8, currency: 'CNY' },
+  status: { raw: 100, label: '', normalized: 'unknown' },
+  payment: { rawStatus: 0, amount: 0 },
+  artifacts: [{ name: 'demo-part.step', kind: 'CNC 模型', ref: 'ref-cnc-1' }],
+  source: { provider: 'cnc', originalId: '9400001' },
+  details: {
+    items: [{
+      name: 'demo-part.step', material: '铝合金6061', color: null,
+      lengthMm: 10.06, widthMm: 8, heightMm: 1.74, volumeCm3: 22.08, weightG: 59.62,
+      roughness: 'Ra3.2', tolerance: 'GB/T 1804-2000 M级',
+      surface: ['喷砂'], quantity: 1,
+    }],
+    freight: 12.8, discount: 0, paidAmount: 0, paid: false,
+    expressName: '京东', expressService: '京东标快',
+    estimatedShippingDate: '2026-12-28T14:00:00.000Z',
+    orderStatusShow: 100,
+  },
+}
+
 it('lists every provider newest first and opens the vendor list in the system browser', async () => {
   answer = () => response({
     items: [pcbOrder, printOrder],
@@ -445,4 +472,56 @@ it('links every PCBA upload — BOM, PCB design and position file — by its own
   expect(refs).toEqual(['ref-pcba-1', 'ref-pcba-2', 'ref-pcba-3'])
   expect(card.innerHTML).not.toContain('hqpcb.com')
   expect(card.innerHTML).not.toContain('file1.huaqiu.com')
+})
+
+
+it('shows a CNC order with its machining parameters and links its model', async () => {
+  answer = () => response({
+    items: [cncOrder],
+    providers: {
+      pcb: provider('pcb', 'empty'), pcba: provider('pcba', 'empty'),
+      '3d-print': provider('3d-print', 'empty'), cnc: provider('cnc', 'ok', { total: 1, pages: 1 }),
+    },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-part.step')
+  const card = app.container.querySelector('[data-order="cnc:9400001"]') as HTMLElement
+  expect(within(card).getByText('CNC 机加工 · CNC11797921530033')).toBeDefined()
+  expect(within(card).getByText('铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
+  expect(within(card).getByText('状态 100')).toBeDefined()
+
+  const title = within(card).getByRole('link', { name: 'demo-part.step' }) as HTMLAnchorElement
+  expect(new URL(title.getAttribute('href')!, 'http://localhost').searchParams.get('ref')).toBe('ref-cnc-1')
+
+  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
+  expect(within(card).getByText('铝合金6061')).toBeDefined()
+  expect(within(card).getByText('Ra3.2')).toBeDefined()
+  expect(within(card).getByText('GB/T 1804-2000 M级')).toBeDefined()
+  expect(within(card).getByText('喷砂')).toBeDefined()
+  const rows = Array.from(card.querySelectorAll('.ew-order-details div'))
+  const model = rows.find(row => row.querySelector('dt')?.textContent === '模型文件')!
+  expect(model.querySelector('a')?.textContent).toBe('demo-part.step（CNC 模型）')
+  expect(card.innerHTML).not.toContain('hqcncx.cn')
+  expect(card.innerHTML).not.toContain('example-file')
+})
+
+it('filters to CNC orders through the host route', async () => {
+  answer = query => query.get('category') === 'cnc'
+    ? response({
+      items: [cncOrder],
+      providers: { cnc: provider('cnc', 'ok', { total: 1, pages: 1 }) },
+    })
+    : response({
+      items: [cncOrder, pcbOrder],
+      providers: {
+        pcb: provider('pcb', 'ok', { total: 1, pages: 1 }),
+        cnc: provider('cnc', 'ok', { total: 1, pages: 1 }),
+      },
+    })
+  render(<Orders />)
+  await screen.findByText('demo-part.step')
+  fireEvent.click(screen.getByRole('button', { name: 'CNC 机加工' }))
+  await waitFor(() => expect(screen.queryByText('demo-board.zip')).toBeNull())
+  expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('category=cnc')
+  expect(screen.getByText('demo-part.step')).toBeDefined()
 })

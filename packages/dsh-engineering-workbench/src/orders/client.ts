@@ -104,9 +104,9 @@ export function artifactDownloadUrl(ref: string, base?: string): string | undefi
 /**
  * The artifact a card's title *is*, when the title came from a file name.
  *
- * PCB orders are named after the uploaded package and 3D orders after the model,
- * so the title is the file the user means. A PCBA order is named after its
- * product, and its files appear in the detail view instead.
+ * PCB orders are named after the uploaded package, and 3D printing and CNC
+ * orders after the model, so the title is the file the user means. A PCBA order
+ * is named after its product, and its files appear in the detail view instead.
  */
 export function titleArtifact(order: HuaqiuOrder): OrderArtifact | undefined {
   return (order.artifacts ?? []).find(file => file.name === order.title && file.ref !== undefined)
@@ -158,6 +158,7 @@ const ORDER_CATEGORY_KEY: Readonly<Record<HuaqiuOrderCategory, CopyKey>> = Objec
   pcb: 'common.pcb',
   pcba: 'common.pcba',
   '3d-print': 'common.n3dPrinting',
+  cnc: 'common.cncMachining',
 })
 
 /** Chinese label for a provider state, for the failure banner. */
@@ -347,6 +348,10 @@ export function detailRows(order: HuaqiuOrder): DetailRow[] {
       row(t('orders.afterSales'), details.afterSales === true ? t('orders.hasAfterSalesRecord') : undefined),
     )
   } else {
+    // 3D printing and CNC machining share the same page-order shape: items with
+    // a nested product, plus shipping and payment facts. CNC adds the machining
+    // roughness and tolerance chosen for the part.
+    const isCnc = order.category === 'cnc'
     const items = Array.isArray(details.items) ? details.items.map(recordOf) : []
     const first = items[0]
     const surfaces = first !== undefined && Array.isArray(first.surface)
@@ -367,9 +372,11 @@ export function detailRows(order: HuaqiuOrder): DetailRow[] {
         ? undefined
         : `${String(numberOf(first.weightG))} g`),
       row(t('orders.surfaceFinish'), surfaces.length === 0 ? undefined : surfaces.join('、')),
+      row(t('orders.roughness'), isCnc && first !== undefined ? textOf(first.roughness) : undefined),
+      row(t('orders.tolerance'), isCnc && first !== undefined ? textOf(first.tolerance) : undefined),
       row(t('orders.quantity'), textOf(details.quantity === undefined ? order.quantity : details.quantity) ?? textOf(order.quantity)),
       // The model is downloaded through the vendor's own file route, built from
-      // the item's id and name (see `print3dFileUrl`); the row is a link too.
+      // the item's id and name (see `print3dFileUrl` / `cncFileUrl`); the row is a link too.
       fileRow(t('orders.modelFiles'), order.artifacts ?? []),
       row(t('orders.parts2'), items.length === 0 ? undefined : t('orders.parts', { items: String(items.length) })),
       row(t('orders.estimatedDispatch'), textOf(details.estimatedShippingDate)?.slice(0, 16).replace('T', ' ')),

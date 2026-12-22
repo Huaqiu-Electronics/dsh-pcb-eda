@@ -35,11 +35,11 @@ export const ARTIFACT_LIMIT = 500
 /**
  * Domain suffixes a download may reach, https only.
  *
- * Huaqiu serves the order data from `hqpcb.com`, `pcba.huaqiu.com` and
- * `hq3dp.cn`, and the files from their CDNs (`file1.huaqiu.com`,
+ * Huaqiu serves the order data from `hqpcb.com`, `pcba.huaqiu.com`, `hq3dp.cn`
+ * and `hqcncx.cn`, and the files from their CDNs (`file1.huaqiu.com`,
  * `dfmfile1.hqpcb.com`). Anything else is refused, however it got into the payload.
  */
-export const ARTIFACT_HOSTS: readonly string[] = Object.freeze(['hqpcb.com', 'huaqiu.com', 'hq3dp.cn'])
+export const ARTIFACT_HOSTS: readonly string[] = Object.freeze(['hqpcb.com', 'huaqiu.com', 'hq3dp.cn', 'hqcncx.cn'])
 
 /** A resolved handle: where the file really is. */
 export interface RetainedArtifact {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
-import { ProviderFailure, pcbProvider, pcbaProvider, print3dProvider } from '../src/orders/providers'
+import { ProviderFailure, cncProvider, pcbProvider, pcbaProvider, print3dProvider } from '../src/orders/providers'
 
 function fixture(name: string): string {
   return readFileSync(new URL(`./fixtures/huaqiu/${name}`, import.meta.url), 'utf8')
@@ -85,6 +85,27 @@ it('posts the captured 3D printing page-order body', async () => {
     dateType: 'orderTime', keyword: '', orderDateRange: null,
   })
   expect(page.items[0]!.category).toBe('3d-print')
+})
+
+it('posts the captured CNC page-order body to the CNC endpoint', async () => {
+  const { request, calls } = transport(() => ({ body: fixture('cnc/order.json') }))
+  const page = await cncProvider.listOrders({ page: 1, pageSize: 20, token: TOKEN, request })
+  expect(calls[0]!.url).toBe('https://www.hqcncx.cn/hqcnc/customer/hqsafe/order/query/queryPageOrder')
+  expect(calls[0]!.init.method).toBe('POST')
+  expect(calls[0]!.init.headers).toMatchObject({
+    authorization: TOKEN,
+    'content-type': 'application/json;charset=UTF-8',
+    accept: 'application/json',
+    'cache-control': 'no-cache',
+    pragma: 'no-cache',
+  })
+  expect(JSON.parse(String(calls[0]!.init.body))).toEqual({
+    pageNum: 1, pageSize: 20, counted: true, reqChannelCode: 'web',
+    dateType: 'orderTime', keyword: '', orderDateRange: null,
+  })
+  expect(page.items).toHaveLength(1)
+  expect(page.items[0]!.category).toBe('cnc')
+  expect(page).toMatchObject({ page: 1, pageSize: 20, pages: 1, total: 1, hasMore: false })
 })
 
 it('classifies every failure the page can show, without leaking the token', async () => {

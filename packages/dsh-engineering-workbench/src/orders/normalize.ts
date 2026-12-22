@@ -1,5 +1,5 @@
 /**
- * Field normalisation for the three order providers.
+ * Field normalisation for the four order providers.
  *
  * Two rules shape everything here:
  *
@@ -8,7 +8,7 @@
  *    with no published price is a lie the user cannot detect.
  *  - A status is only translated when the provider itself published something
  *    readable. The captured PCB page states 「订单失效」 in `status_desc`, so the
- *    label is shown verbatim and mapped to `expired`. PCBA and 3D printing
+ *    label is shown verbatim and mapped to `expired`. PCBA, 3D printing and CNC
  *    publish bare codes that were never verified against their own UI, so those
  *    stay `unknown` and the raw code is what the card shows.
  *
@@ -16,8 +16,8 @@
  */
 
 import type { HuaqiuOrder, HuaqiuOrderStatus, OrderArtifact } from './contract'
-import type { PcbRecord, PcbaRecord, Print3dRecord } from './schema'
-import { print3dFileUrl } from './sites'
+import type { CncRecord, PcbRecord, PcbaRecord, Print3dRecord } from './schema'
+import { cncFileUrl, print3dFileUrl } from './sites'
 
 /**
  * Turns a vendor file URL into an opaque download handle.
@@ -81,7 +81,7 @@ export function webUrl(value: unknown): string | undefined {
 /**
  * `2026-05-18 10:20` (China Standard Time, no DST) to ISO 8601.
  *
- * The three sites render Beijing time without an offset, and all three are
+ * The four sites render Beijing time without an offset, and all are
  * Chinese services, so the conversion is a fixed −08:00 rather than the
  * machine's zone: a user in Berlin must still see the order time the vendor
  * shows, and cross-provider ordering has to compare equal clocks.
@@ -403,6 +403,115 @@ export function normalizePrint3d(record: Print3dRecord, retain?: RetainArtifact)
     ...(first?.image === null || first?.image === undefined ? {} : { previewImage: first.image }),
     ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: '3d-print', originalId: id },
+    details: {
+      items,
+      orderStatusShow: record.orderStatusShow ?? null,
+      preAuditStatus: record.preAuditStatus ?? null,
+      estimatedShippingDate: siteTime(record.estimatedShippingDate) ?? null,
+      expressName: textOf(record.expressName) ?? null,
+      expressService: textOf(record.expressBizlineName) ?? null,
+      finishTime: siteTime(record.finishTime) ?? null,
+      payTime: payTime ?? null,
+      paid: payTime !== undefined,
+      freight: money(record.freightOnlineAmt) ?? null,
+      discount: money(record.discountTotal) ?? null,
+      payable: money(record.payTotalAmount) ?? null,
+      paidAmount: money(record.payAmount) ?? null,
+      cancelledAt: siteTime(record.cancelTime) ?? null,
+    },
+  } satisfies HuaqiuOrder
+}
+
+// ---------------------------------------------------------------------------
+// CNC machining
+// ---------------------------------------------------------------------------
+
+/**
+ * A CNC machining order.
+ *
+ * The payload mirrors the 3D printing one — order-level status codes, items
+ * under `itemList`, product facts nested under each item — and adds the two
+ * machining parameters the customer chose: `roughnessValue` and
+ * `toleranceValue`. As with 3D printing, no readable status label is published,
+ * so the order stays `unknown` and the raw code is preserved.
+ */
+export function normalizeCnc(record: CncRecord, retain?: RetainArtifact): HuaqiuOrder {
+  const id = String(record.orderId).trim()
+  const orderNumber = textOf(record.orderNo)
+  const items = (record.itemList ?? []).map(item => {
+    const product = item.product ?? {}
+    const name = textOf(product.productName) ?? textOf(item.productName)
+    const length = numberOf(product.productLength)
+    const width = numberOf(product.productWidth)
+    const height = numberOf(product.productHeight)
+    return {
+      name: name ?? null,
+      material: textOf(product.materialName) ?? null,
+      color: textOf(product.materialColor) ?? null,
+      lengthMm: length ?? null,
+      widthMm: width ?? null,
+      heightMm: height ?? null,
+      volumeCm3: numberOf(product.productVolume) ?? null,
+      weightG: numberOf(product.productWeight) ?? null,
+      roughness: textOf(product.roughnessValue) ?? null,
+      tolerance: textOf(product.toleranceValue) ?? null,
+      surface: (item.surfaceList ?? []).map(textOf).filter((entry): entry is string => entry !== undefined),
+      quantity: numberOf(item.quantity) ?? null,
+      image: webUrl(product.productImageUrl ?? item.productImageUrl) ?? null,
+      amount: money(item.productAmount) ?? null,
+    }
+  })
+  const first = items[0]
+  const totalQuantity = items.reduce<number | undefined>((sum, item) => {
+    if (item.quantity === null) return sum
+    return (sum ?? 0) + item.quantity
+  }, undefined)
+  const worth = money(record.payTotalAmount) ?? money(record.showOrderAmount) ?? money(record.originalPayAmount)
+  const payTime = textOf(record.payTime)
+  // A CNC model is published as an internal `productFileId` plus a name, not as
+  // a URL, so the download address is built on the CNC site's own file route.
+  // It is handed to the registry exactly like an address that did arrive in a
+  // payload, and the renderer only ever sees the handle.
+  const artifacts = (record.itemList ?? [])
+    .map(item => {
+      const name = textOf(item.product?.productName) ?? textOf(item.productName)
+      const fileId = textOf(item.productFileId)
+      const url = name === undefined || fileId === undefined ? undefined : cncFileUrl(fileId, name)
+      return artifactOf(retain, name, 'CNC 模型', url)
+    })
+    .filter((entry): entry is OrderArtifact => entry !== undefined)
+  const description = summarise([
+    first?.material ?? undefined,
+    first?.color ?? undefined,
+    first === undefined || first.lengthMm === null || first.widthMm === null || first.heightMm === null
+      ? undefined
+      : `${Number(first.lengthMm.toFixed(2))}×${Number(first.widthMm.toFixed(2))}×${Number(first.heightMm.toFixed(2))} mm`,
+    first === undefined || first.surface.length === 0 ? undefined : first.surface.join('、'),
+    first?.roughness ?? undefined,
+    first?.tolerance ?? undefined,
+  ])
+
+  return {
+    id,
+    ...(orderNumber === undefined ? {} : { orderNumber }),
+    category: 'cnc',
+    title: first?.name ?? (orderNumber === undefined ? `CNC 机加工 ${id}` : orderNumber),
+    ...(description === undefined ? {} : { description }),
+    ...(siteTime(record.orderTime) === undefined ? {} : { createdAt: siteTime(record.orderTime) as string }),
+    ...(totalQuantity === undefined ? {} : { quantity: totalQuantity }),
+    ...(worth === undefined ? {} : { amount: { value: worth, currency: 'CNY' } }),
+    status: {
+      raw: (record.orderStatus ?? null) as string | number | null,
+      label: '',
+      normalized: 'unknown',
+    },
+    payment: {
+      rawStatus: (record.payTime ?? record.payAmount ?? '') as string | number,
+      ...(money(record.payAmount) === undefined ? {} : { amount: money(record.payAmount) as number }),
+    },
+    ...(first?.image === null || first?.image === undefined ? {} : { previewImage: first.image }),
+    ...(artifacts.length === 0 ? {} : { artifacts }),
+    source: { provider: 'cnc', originalId: id },
     details: {
       items,
       orderStatusShow: record.orderStatusShow ?? null,

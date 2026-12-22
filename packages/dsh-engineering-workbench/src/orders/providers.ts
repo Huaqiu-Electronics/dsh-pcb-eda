@@ -1,8 +1,8 @@
 /**
- * The three order providers.
+ * The four order providers.
  *
  * Each adapter owns its own request shape, response schema, pagination
- * arithmetic and error classification — the three vendors share an
+ * arithmetic and error classification — the four vendors share an
  * `Authorization` token and nothing else. Nothing in here knows about React,
  * and no message that leaves this module can carry the token.
  *
@@ -18,18 +18,19 @@
 
 import type { HuaqiuOrder, HuaqiuOrderCategory, OrderPage, ProviderState } from './contract'
 import { t } from '../i18n'
-import { normalizePcb, normalizePcba, normalizePrint3d, type RetainArtifact } from './normalize'
+import { normalizeCnc, normalizePcb, normalizePcba, normalizePrint3d, type RetainArtifact } from './normalize'
 import {
-  pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema,
+  cncResponseSchema, pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema,
   type PageInfo,
 } from './schema'
 import type { ZodType } from 'zod'
 
-/** Origins the three list endpoints live on. */
+/** Origins the four list endpoints live on. */
 export const ORDER_ORIGINS: Readonly<Record<HuaqiuOrderCategory, string>> = Object.freeze({
   pcb: 'https://www.hqpcb.com',
   pcba: 'https://pcba.huaqiu.com',
   '3d-print': 'https://www.hq3dp.cn',
+  cnc: 'https://www.hqcncx.cn',
 })
 
 /** Paths, relative to each origin. */
@@ -37,6 +38,7 @@ export const ORDER_PATHS: Readonly<Record<HuaqiuOrderCategory, string>> = Object
   pcb: '/Ucenter/PcbOrder/items',
   pcba: '/pcba/app/demand/list',
   '3d-print': '/hq3dp/customer/hqsafe/order/query/queryPageOrder',
+  cnc: '/hqcnc/customer/hqsafe/order/query/queryPageOrder',
 })
 
 /** The page size each site uses when the user opens its list. */
@@ -44,6 +46,7 @@ export const DEFAULT_PAGE_SIZES: Readonly<Record<HuaqiuOrderCategory, number>> =
   pcb: 20,
   pcba: 10,
   '3d-print': 20,
+  cnc: 20,
 })
 
 /** Request timeout for one provider call. */
@@ -150,7 +153,7 @@ async function callJson(
 /**
  * Reject an upstream error envelope.
  *
- * The three services share `retCode` (0 = success) but not `retMsg`; the text
+ * The services share `retCode` (0 = success) but not `retMsg`; the text
  * is shown to the user and is already prose, so only its length is bounded.
  */
 function checkEnvelope(json: unknown, category: HuaqiuOrderCategory): void {
@@ -345,8 +348,8 @@ export const pcbaProvider: HuaqiuOrderProvider = {
 // 3D printing
 // ---------------------------------------------------------------------------
 
-/** The page-order body, as the 3D printing site posts it. */
-function print3dBody(page: number, pageSize: number): Record<string, unknown> {
+/** The page-order body, as the 3D printing and CNC sites post it. */
+function pageOrderBody(page: number, pageSize: number): Record<string, unknown> {
   return {
     pageNum: page,
     pageSize,
@@ -385,7 +388,7 @@ export const print3dProvider: HuaqiuOrderProvider = {
           'cache-control': 'no-cache',
           pragma: 'no-cache',
         },
-        body: JSON.stringify(print3dBody(page, pageSize)),
+        body: JSON.stringify(pageOrderBody(page, pageSize)),
       },
       '3d-print',
     )
@@ -397,7 +400,50 @@ export const print3dProvider: HuaqiuOrderProvider = {
   },
 }
 
+// ---------------------------------------------------------------------------
+// CNC machining
+// ---------------------------------------------------------------------------
+
+export const cncProvider: HuaqiuOrderProvider = {
+  category: 'cnc',
+  defaultPageSize: DEFAULT_PAGE_SIZES.cnc,
+  origin: ORDER_ORIGINS.cnc,
+  path: ORDER_PATHS.cnc,
+
+  async listOrders(request) {
+    const { page, pageSize } = request
+    const transport = {
+      token: request.token,
+      request: request.request ?? fetch,
+      timeoutMs: request.timeoutMs ?? TIMEOUT_MS,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    }
+    const origin = (request.origin ?? ORDER_ORIGINS.cnc).replace(/\/+$/u, '')
+    const json = await callJson(
+      transport,
+      `${origin}${ORDER_PATHS.cnc}`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: request.token,
+          'content-type': 'application/json;charset=UTF-8',
+          accept: 'application/json',
+          'cache-control': 'no-cache',
+          pragma: 'no-cache',
+        },
+        body: JSON.stringify(pageOrderBody(page, pageSize)),
+      },
+      'cnc',
+    )
+    checkEnvelope(json, 'cnc')
+    const payload = validate(cncResponseSchema, json, 'cnc')
+    const facts = readPage(payload.page, page, 'cnc')
+    const items = (payload.result ?? []).map(record => normalizeCnc(record, request.retain))
+    return { items, ...facts }
+  },
+}
+
 /** Every provider, in the order the Orders page shows the categories. */
 export const ORDER_PROVIDERS: readonly HuaqiuOrderProvider[] = Object.freeze([
-  pcbProvider, pcbaProvider, print3dProvider,
+  pcbProvider, pcbaProvider, print3dProvider, cncProvider,
 ])

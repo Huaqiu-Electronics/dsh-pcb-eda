@@ -9,9 +9,9 @@
  *
  * The vendor pages are a fixed table rather than data from a response: a
  * redirect target must never be something a payload or a query string can pick.
- * The same holds for the download address of a 3D model, which this module
- * *builds* from the file id and name the payload publishes (see
- * {@link print3dFileUrl}).
+ * The same holds for the download address of a 3D model or a CNC model, which
+ * this module *builds* from the file id and name the payload publishes (see
+ * {@link print3dFileUrl} and {@link cncFileUrl}).
  *
  * @module
  */
@@ -66,10 +66,12 @@ export const ORDER_SITE_PAGES: Readonly<Record<HuaqiuOrderCategory, string>> = O
   pcb: 'https://www.hqpcb.com/mycenter/order/pcb/list',
   pcba: 'https://www.hqpcb.com/mycenter/order/pcba/list/new',
   '3d-print': 'https://www.hqpcb.com/mycenter/order/3dprint/list',
+  // The CNC order list lives on the CNC site's own user center, not hqpcb.com.
+  cnc: 'https://www.hqcncx.cn/mycenter/order/cnc/list',
 })
 
 /** Hosts an external navigation may reach; nothing else is ever opened. */
-export const ORDER_SITE_HOSTS: readonly string[] = Object.freeze(['www.hqpcb.com'])
+export const ORDER_SITE_HOSTS: readonly string[] = Object.freeze(['www.hqpcb.com', 'www.hqcncx.cn'])
 
 /** The one external page an order may open. */
 export function orderSiteUrl(category: HuaqiuOrderCategory): string {
@@ -112,6 +114,28 @@ export const PRINT3D_FILE_URL = 'https://www.hq3dp.cn/hq3dp/customer/download/fi
  */
 export function print3dFileUrl(fileId: string, fileName: string): string {
   const url = new URL(PRINT3D_FILE_URL)
+  url.searchParams.set('fileId', fileId)
+  url.searchParams.set('fileName', fileName)
+  return url.toString()
+}
+
+/**
+ * The CNC site's own file route.
+ *
+ * Like a 3D model, a CNC part is addressed by `fileId` + `fileName` from the
+ * list payload (`productFileId` + `productName`). The CNC user center downloads
+ * a part from `/hqcnc/customer/download/file` with those two query parameters.
+ */
+export const CNC_FILE_URL = 'https://www.hqcncx.cn/hqcnc/customer/download/file'
+
+/**
+ * The download address of one CNC model.
+ *
+ * @param fileId - the item's internal `productFileId`.
+ * @param fileName - the model's name, which the route also returns as a name.
+ */
+export function cncFileUrl(fileId: string, fileName: string): string {
+  const url = new URL(CNC_FILE_URL)
   url.searchParams.set('fileId', fileId)
   url.searchParams.set('fileName', fileName)
   return url.toString()

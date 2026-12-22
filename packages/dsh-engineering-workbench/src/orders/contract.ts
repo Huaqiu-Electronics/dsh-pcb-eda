@@ -1,8 +1,8 @@
 /**
  * The read-only Huaqiu order contract.
  *
- * Three independent Huaqiu services (PCB, PCBA, 3D printing) answer with three
- * unrelated models, so the workbench shows one shape and keeps each provider's
+ * Four independent Huaqiu services (PCB, PCBA, 3D printing, CNC machining) answer
+ * with their own models, so the workbench shows one shape and keeps each provider's
  * own vocabulary inside it: the raw identifier, the raw status value and a
  * provider-specific `details` record survive the trip, and nothing here invents
  * a lifecycle a provider did not state.
@@ -13,17 +13,18 @@
  * @module
  */
 
-/** The three manufacturing services the account can hold orders with. */
-export type HuaqiuOrderCategory = 'pcb' | 'pcba' | '3d-print'
+/** The four manufacturing services the account can hold orders with. */
+export type HuaqiuOrderCategory = 'pcb' | 'pcba' | '3d-print' | 'cnc'
 
 /** Every category, in the order the filter strip shows them. */
-export const ORDER_CATEGORIES: readonly HuaqiuOrderCategory[] = Object.freeze(['pcb', 'pcba', '3d-print'])
+export const ORDER_CATEGORIES: readonly HuaqiuOrderCategory[] = Object.freeze(['pcb', 'pcba', '3d-print', 'cnc'])
 
 /** Short labels for the filter strip and the card's category chip. */
 export const ORDER_CATEGORY_LABELS: Readonly<Record<HuaqiuOrderCategory, string>> = Object.freeze({
   pcb: 'PCB',
   pcba: 'PCBA',
   '3d-print': '3D 打印',
+  cnc: 'CNC 机加工',
 })
 
 /**
@@ -63,7 +64,7 @@ export interface OrderArtifact {
   ref?: string
 }
 
-/** One order, normalised across the three providers. */
+/** One order, normalised across the four providers. */
 export interface HuaqiuOrder {
   /** Provider-scoped identity; unique together with `category`. */
   id: string
@@ -165,7 +166,7 @@ export interface OrdersResponse {
 export interface OrderListOptions {
   page?: number
   pageSize?: number
-  /** Omit to query all three providers. */
+  /** Omit to query all four providers. */
   category?: HuaqiuOrderCategory
   /** Bypass the in-memory cache for this request. */
   refresh?: boolean

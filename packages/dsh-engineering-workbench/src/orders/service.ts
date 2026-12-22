@@ -1,7 +1,7 @@
 /**
  * The unified, read-only Huaqiu order service.
  *
- * It aggregates the three providers and nothing else: no rendering, no HTTP
+ * It aggregates the four providers and nothing else: no rendering, no HTTP
  * routing, no authentication policy. Two behaviours matter most:
  *
  *  - **Isolation.** Providers are queried concurrently and independently, so a

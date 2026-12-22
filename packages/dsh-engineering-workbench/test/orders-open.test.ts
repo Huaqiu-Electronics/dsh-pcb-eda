@@ -81,16 +81,33 @@ it('refuses a missing, combined or unknown category', async () => {
   }
 })
 
-it('never redirects off the allow-listed host, whatever the category', async () => {
+it('opens the CNC order list on the CNC site', async () => {
   vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
-  for (const category of ['pcb', 'pcba', '3d-print']) {
+  const url = new URL(await openHuaqiuOrders(host(), { category: 'cnc' }))
+  expect(url.origin).toBe('https://www.hqcncx.cn')
+  expect(url.pathname).toBe('/mycenter/order/cnc/list')
+  expect(url.searchParams.get('token')).toBe('secret-token')
+})
+
+it('never redirects off the allow-listed hosts, whatever the category', async () => {
+  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+  const expected: Record<string, string> = {
+    pcb: 'https://www.hqpcb.com',
+    pcba: 'https://www.hqpcb.com',
+    '3d-print': 'https://www.hqpcb.com',
+    cnc: 'https://www.hqcncx.cn',
+  }
+  for (const [category, origin] of Object.entries(expected)) {
     const url = new URL(await openHuaqiuOrders(host(), { category }))
-    expect(url.origin).toBe('https://www.hqpcb.com')
+    expect(url.origin).toBe(origin)
   }
 })
 
-it('the allow-list itself rejects anything but hqpcb over https', () => {
+it('the allow-list itself rejects anything but the vendor order hosts over https', () => {
   expect(isAllowedOrderUrl('https://www.hqpcb.com/mycenter/order/pcb/list')).toBe(true)
+  expect(isAllowedOrderUrl('https://www.hqcncx.cn/mycenter/order/cnc/list')).toBe(true)
+  expect(isAllowedOrderUrl('https://www.hqcncx.cn.evil.test/x')).toBe(false)
+  expect(isAllowedOrderUrl('http://www.hqcncx.cn/mycenter/order/cnc/list')).toBe(false)
   expect(isAllowedOrderUrl('https://www.hqpcb.com.evil.test/x')).toBe(false)
   expect(isAllowedOrderUrl('http://www.hqpcb.com/mycenter/order/pcb/list')).toBe(false)
   expect(isAllowedOrderUrl('javascript:alert(1)')).toBe(false)

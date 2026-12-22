@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import {
-  classifyLabel, normalizePcb, normalizePcba, normalizePrint3d, numberOf, siteTime,
+  classifyLabel, normalizeCnc, normalizePcb, normalizePcba, normalizePrint3d, numberOf, siteTime,
   type RetainArtifact,
 } from '../src/orders/normalize'
-import { pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema } from '../src/orders/schema'
+import { cncResponseSchema, pcbResponseSchema, pcbaResponseSchema, print3dResponseSchema } from '../src/orders/schema'
 
 /** Read a sanitized fixture; every fixture states its own provenance. */
 function fixture(name: string): unknown {
@@ -149,6 +149,46 @@ it('normalises a 3D printing order from the nested item/product data', () => {
   expect(JSON.stringify(linked)).not.toContain('hq3dp.cn')
 })
 
+it('normalises a CNC order, keeping its machining parameters and file handle host-side', () => {
+  const payload = cncResponseSchema.parse(fixture('cnc/order.json'))
+  const [order] = (payload.result ?? []).map(record => normalizeCnc(record))
+  expect(order).toBeDefined()
+  expect(order!.id).toBe('9400001')
+  expect(order!.orderNumber).toBe('CNC11797921530033')
+  expect(order!.category).toBe('cnc')
+  expect(order!.title).toBe('demo-part.step')
+  expect(order!.quantity).toBe(1)
+  expect(order!.amount).toEqual({ value: 12.8, currency: 'CNY' })
+  // 2026-12-22 15:41:41 on the vendor's Beijing clock.
+  expect(order!.createdAt).toBe('2026-12-22T07:41:41.000Z')
+  expect(order!.previewImage).toBe('https://static.example.com/huaqiu/cnc/9400001-preview.png')
+  expect(order!.status).toEqual({ raw: 100, label: '', normalized: 'unknown' })
+  expect(order!.description).toBe('铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')
+  expect(order!.details).toMatchObject({
+    expressName: '京东', expressService: '京东标快', freight: 12.8, discount: 0,
+    paidAmount: 0, paid: false,
+  })
+  expect(order!.details.estimatedShippingDate).toBe('2026-12-28T14:00:00.000Z')
+  expect(order!.details.items).toEqual([
+    expect.objectContaining({
+      name: 'demo-part.step', material: '铝合金6061', color: null,
+      lengthMm: 10.06, widthMm: 8, heightMm: 1.74, volumeCm3: 22.08, weightG: 59.62,
+      surface: ['喷砂'], roughness: 'Ra3.2', tolerance: 'GB/T 1804-2000 M级', quantity: 1,
+    }),
+  ])
+  // Without a sink the model still has a name and a kind, just no handle.
+  expect(order!.artifacts).toEqual([{ name: 'demo-part.step', kind: 'CNC 模型' }])
+  // The CNC site's own file route is built from the item id and name, handed to
+  // the sink, and never kept in the normalised order.
+  const retain = sink()
+  const [linked] = (payload.result ?? []).map(record => normalizeCnc(record, retain))
+  expect(retain.kept).toEqual([
+    'https://www.hqcncx.cn/hqcnc/customer/download/file?fileId=example-file-9400001&fileName=demo-part.step',
+  ])
+  expect(linked!.artifacts).toEqual([{ name: 'demo-part.step', kind: 'CNC 模型', ref: 'ref-1' }])
+  expect(JSON.stringify(linked)).not.toContain('hqcncx.cn')
+})
+
 it('survives a record that carries nothing but its identity', () => {
   const pcb = normalizePcb(pcbResponseSchema.parse({
     retCode: 0,
@@ -173,6 +213,11 @@ it('survives a record that carries nothing but its identity', () => {
   expect(print3d.id).toBe('8')
   expect(print3d.title).toBe('3D 打印 8')
   expect(print3d.details.items).toEqual([])
+
+  const cnc = normalizeCnc({ orderId: '10' })
+  expect(cnc.id).toBe('10')
+  expect(cnc.title).toBe('CNC 机加工 10')
+  expect(cnc.details.items).toEqual([])
 })
 
 it('converts numeric strings and rounded money, and refuses nonsense', () => {

@@ -12,7 +12,7 @@ import {
   tokenForUrl,
 } from '../src/orders/download'
 import { ORDER_ORIGINS } from '../src/orders/providers'
-import { PRINT3D_FILE_URL, print3dFileUrl } from '../src/orders/sites'
+import { CNC_FILE_URL, PRINT3D_FILE_URL, cncFileUrl, print3dFileUrl } from '../src/orders/sites'
 
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(new URL(`./fixtures/huaqiu/${name}`, import.meta.url), 'utf8')) as unknown
@@ -31,6 +31,7 @@ it('only accepts https URLs on a Huaqiu domain', () => {
   expect(isDownloadableUrl('https://www.hqpcb.com/files/pcbfile/demo/demo-board.zip')).toBe(true)
   expect(isDownloadableUrl('https://file1.huaqiu.com/web3/demo/bom.csv')).toBe(true)
   expect(isDownloadableUrl('https://www.hq3dp.cn/hq3dp/model.stl')).toBe(true)
+  expect(isDownloadableUrl('https://www.hqcncx.cn/hqcnc/customer/download/file?fileId=a')).toBe(true)
   // A lookalike host is not a subdomain, and plain http is never accepted.
   expect(isDownloadableUrl('https://hqpcb.com.evil.test/a.zip')).toBe(false)
   expect(isDownloadableUrl('https://evilhuaqiu.com/a.zip')).toBe(false)
@@ -79,6 +80,16 @@ it('builds a 3D file address on the 3D provider host', () => {
   expect(url.searchParams.get('fileName')).toBe('模型 1.stl')
   expect(isDownloadableUrl(url.toString())).toBe(true)
   expect(tokenForUrl(url.toString(), '3d-print')).toBe(true)
+})
+
+it('builds a CNC file address on the CNC provider host', () => {
+  const url = new URL(cncFileUrl('id-2', '零件 2.step'))
+  expect(`${url.origin}${url.pathname}`).toBe(CNC_FILE_URL)
+  expect(url.origin).toBe(ORDER_ORIGINS.cnc)
+  expect(url.searchParams.get('fileId')).toBe('id-2')
+  expect(url.searchParams.get('fileName')).toBe('零件 2.step')
+  expect(isDownloadableUrl(url.toString())).toBe(true)
+  expect(tokenForUrl(url.toString(), 'cnc')).toBe(true)
 })
 
 it('sends the session token to the provider API host and nowhere else', () => {
@@ -229,6 +240,27 @@ it('builds a 3D model address from its file id, then serves it with the token', 
     'https://www.hq3dp.cn/hq3dp/customer/download/file?fileId=example-file-9300001&fileName=demo-model.stl',
   )
   expect((init.headers as Record<string, string>).authorization).toBe('token-3')
+})
+
+it('builds a CNC model address from its file id, then serves it with the token', async () => {
+  process.env.HUAQIU_ACCESS_TOKEN = 'token-5'
+  const host = { get: () => undefined }
+  vi.stubGlobal('fetch', vi.fn(async () => json(fixture('cnc/order.json'))))
+  const answer = await listHuaqiuOrders(host as never, { category: 'cnc' })
+  const model = answer.items[0]!.artifacts?.[0]
+  expect(model).toMatchObject({ name: 'demo-part.step', kind: 'CNC 模型' })
+  expect(model?.ref).toBeTypeOf('string')
+  expect(JSON.stringify(answer)).not.toContain('hqcncx.cn')
+
+  const download = vi.fn(async () => new Response('solid', { headers: { 'content-type': 'application/octet-stream' } }))
+  vi.stubGlobal('fetch', download)
+  const outcome = await downloadHuaqiuArtifact(host as never, { ref: model!.ref })
+  expect(outcome.kind).toBe('file')
+  const [calledUrl, init] = download.mock.calls[0]! as unknown as [string, RequestInit]
+  expect(calledUrl).toBe(
+    'https://www.hqcncx.cn/hqcnc/customer/download/file?fileId=example-file-9400001&fileName=demo-part.step',
+  )
+  expect((init.headers as Record<string, string>).authorization).toBe('token-5')
 })
 
 it('refuses a missing or unknown handle without touching the network', async () => {

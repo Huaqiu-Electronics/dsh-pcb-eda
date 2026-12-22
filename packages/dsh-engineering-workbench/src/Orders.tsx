@@ -1,5 +1,5 @@
 /**
- * The Orders page: the account's PCB, PCBA and 3D printing orders, read-only.
+ * The Orders page: the account's PCB, PCBA, 3D printing and CNC orders, read-only.
  *
  * It is a page of the engineering workbench like 电路设计 / 结构设计 / 评审 /
  * 制造 — same panel, same frame reservation, same entry points (the right-hand
@@ -178,8 +178,8 @@ function OrderCard({ order, expanded, onToggle }: {
   const rows = expanded ? detailRows(order) : []
   const images = expanded ? detailImages(order) : []
   const key = `${order.category}:${order.id}`
-  // The title is the uploaded file name for PCB and 3D orders, so it is the
-  // download link itself; PCBA titles a product. `undefined` renders plain text.
+  // The title is the uploaded file name for PCB, 3D printing and CNC orders, so
+  // it is the download link itself; PCBA titles a product. `undefined` renders plain text.
   const titled = titleArtifact(order)
   const titleHref = titled?.ref === undefined ? undefined : artifactDownloadUrl(titled.ref)
   return <article className="ew-order" data-category={order.category} data-order={key}>

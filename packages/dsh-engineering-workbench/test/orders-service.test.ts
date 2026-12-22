@@ -16,6 +16,7 @@ function routed(replies: {
   readonly pcb?: Reply | (() => Reply)
   readonly pcba?: Reply | (() => Reply)
   readonly print3d?: Reply | (() => Reply)
+  readonly cnc?: Reply | (() => Reply)
 }) {
   const calls: string[] = []
   const request = (async (input: RequestInfo | URL) => {
@@ -25,7 +26,9 @@ function routed(replies: {
       ? replies.pcb
       : url.includes('pcba.huaqiu.com')
         ? replies.pcba
-        : replies.print3d
+        : url.includes('hqcncx.cn')
+          ? replies.cnc
+          : replies.print3d
     if (reply === undefined) throw new TypeError('unexpected origin')
     const answer = typeof reply === 'function' ? reply() : reply
     return new Response(answer.body, {
@@ -43,6 +46,7 @@ it('keeps the providers that answered when another one fails', async () => {
     pcb: { body: fixture('pcb/expired.json') },
     pcba: { status: 401, body: '{}' },
     print3d: { status: 500, body: '{}' },
+    cnc: { status: 429, body: '{}' },
   })
   const service = new HuaqiuOrdersService({ token, request, now: () => 1_000 })
   const result = await service.listOrders()
@@ -52,6 +56,7 @@ it('keeps the providers that answered when another one fails', async () => {
   expect(result.providers.pcba).toMatchObject({ state: 'unauthenticated', total: 0 })
   expect(result.providers.pcba!.message).toContain('华秋账号')
   expect(result.providers['3d-print']).toMatchObject({ state: 'unavailable', total: 0 })
+  expect(result.providers.cnc).toMatchObject({ state: 'rate-limited', total: 0 })
 })
 
 it('reports a missing token as "not connected" without asking the vendor', async () => {
@@ -61,7 +66,7 @@ it('reports a missing token as "not connected" without asking the vendor', async
   expect(calls).toEqual([])
   expect(result.items).toEqual([])
   expect(Object.values(result.providers).map(provider => provider?.state))
-    .toEqual(['unauthenticated', 'unauthenticated', 'unauthenticated'])
+    .toEqual(['unauthenticated', 'unauthenticated', 'unauthenticated', 'unauthenticated'])
 })
 
 it('reuses a page for a moment, and refetches only when asked', async () => {
@@ -69,27 +74,28 @@ it('reuses a page for a moment, and refetches only when asked', async () => {
     pcb: { body: fixture('pcb/expired.json') },
     pcba: { body: fixture('pcba/demand.json') },
     print3d: { body: fixture('print3d/order.json') },
+    cnc: { body: fixture('cnc/order.json') },
   })
   let now = 1_000
   const service = new HuaqiuOrdersService({ token, request, now: () => now, cacheTtlMs: 1_000 })
 
   const first = await service.listOrders()
   expect(first.cached).toBe(false)
-  expect(calls).toHaveLength(3)
+  expect(calls).toHaveLength(4)
 
   now += 500
   const second = await service.listOrders()
   expect(second.cached).toBe(true)
-  expect(calls).toHaveLength(3)
+  expect(calls).toHaveLength(4)
   expect(second.items.map(order => order.id)).toEqual(first.items.map(order => order.id))
 
   const refreshed = await service.listOrders({ refresh: true })
   expect(refreshed.cached).toBe(false)
-  expect(calls).toHaveLength(6)
+  expect(calls).toHaveLength(8)
 
   now += 5_000
   await service.listOrders()
-  expect(calls).toHaveLength(9)
+  expect(calls).toHaveLength(12)
 })
 
 it('keeps a category filter from touching the other providers', async () => {
@@ -101,18 +107,20 @@ it('keeps a category filter from touching the other providers', async () => {
   expect(result.items.map(order => order.category)).toEqual(['pcba'])
 })
 
-it('merges the three providers newest first', async () => {
+it('merges the four providers newest first', async () => {
   const { request } = routed({
     pcb: { body: fixture('pcb/expired.json') },
     pcba: { body: fixture('pcba/demand.json') },
     print3d: { body: fixture('print3d/order.json') },
+    cnc: { body: fixture('cnc/order.json') },
   })
   const service = new HuaqiuOrdersService({ token, request, now: () => 1_000 })
   const result = await service.listOrders()
-  // The 3D order (2026-12-09) is the newest, the 2025 PCB order the oldest, and
-  // the PCBA demand was created twenty-one seconds after the PCB one.
+  // The CNC order (2026-12-22) is the newest, then the 3D order (2026-12-09),
+  // the 2025 PCB order the oldest, and the PCBA demand was created twenty-one
+  // seconds after the PCB one.
   expect(result.items.map(order => order.category))
-    .toEqual(['3d-print', 'pcba', 'pcb', 'pcb', 'pcb'])
+    .toEqual(['cnc', '3d-print', 'pcba', 'pcb', 'pcb', 'pcb'])
 })
 
 it('appends a later page and reports whether another one exists', async () => {

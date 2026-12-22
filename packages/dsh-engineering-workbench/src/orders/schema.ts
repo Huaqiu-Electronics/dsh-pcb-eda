@@ -1,5 +1,5 @@
 /**
- * Tolerant schemas for the three captured order responses.
+ * Tolerant schemas for the four captured order responses.
  *
  * Every schema validates only what the list actually needs. The captured
  * payloads show numeric values carried as strings, nullable fields, empty
@@ -225,3 +225,71 @@ export const print3dResponseSchema = z.looseObject({
 
 export type Print3dRecord = z.infer<typeof print3dRecordSchema>
 export type Print3dResponse = z.infer<typeof print3dResponseSchema>
+
+// ---------------------------------------------------------------------------
+// CNC machining — POST https://www.hqcncx.cn/hqcnc/customer/hqsafe/order/query/queryPageOrder
+// ---------------------------------------------------------------------------
+
+const cncProductSchema = z.looseObject({
+  productName: optionalText,
+  productImageUrl: optionalText,
+  materialName: optionalText,
+  materialColor: optionalText,
+  materialTypeCode: optionalText,
+  productLength: maybe,
+  productWidth: maybe,
+  productHeight: maybe,
+  productVolume: maybe,
+  productWeight: maybe,
+  productSurfaceArea: maybe,
+  roughnessValue: optionalText,
+  toleranceValue: optionalText,
+})
+
+const cncItemSchema = z.looseObject({
+  orderItemId: maybe,
+  quantity: maybe,
+  productName: optionalText,
+  productImageUrl: optionalText,
+  productAmount: maybe,
+  productUnitPrice: maybe,
+  // An internal file id, not a URL. The site serves the model from
+  // `/hqcnc/customer/download/file?fileId=…&fileName=…`, so `normalize.ts` builds
+  // that address from this id and the model's name.
+  productFileId: optionalText,
+  surfaceList: z.array(z.string()).nullish(),
+  product: cncProductSchema.nullish(),
+})
+
+export const cncRecordSchema = z.looseObject({
+  orderId: identifier,
+  orderNo: optionalText,
+  orderStatus: maybe,
+  orderStatusShow: maybe,
+  orderTime: optionalText,
+  finishTime: optionalText,
+  payTime: optionalText,
+  cancelTime: optionalText,
+  payAmount: maybe,
+  payTotalAmount: maybe,
+  showOrderAmount: maybe,
+  originalPayAmount: maybe,
+  freightOnlineAmt: maybe,
+  discountTotal: maybe,
+  preAuditStatus: maybe,
+  estimatedShippingDate: optionalText,
+  expressName: optionalText,
+  expressBizlineName: optionalText,
+  itemList: z.array(cncItemSchema).nullish(),
+})
+
+export const cncResponseSchema = z.looseObject({
+  retCode: maybe,
+  retMsg: optionalText,
+  errInfo: optionalText,
+  result: z.array(cncRecordSchema).nullish(),
+  page: pageInfoSchema,
+})
+
+export type CncRecord = z.infer<typeof cncRecordSchema>
+export type CncResponse = z.infer<typeof cncResponseSchema>
