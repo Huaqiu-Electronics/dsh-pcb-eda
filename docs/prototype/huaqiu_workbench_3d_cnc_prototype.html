@@ -385,7 +385,6 @@
       <div id="view-config" class="tab-view hidden flex-1 flex flex-col overflow-hidden bg-[#f7f9f7]">
         <div class="px-4 py-2.5 bg-white border-b border-[#d8dfd9] flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div class="flex items-center gap-2">
-            <span id="cfg-badge" class="px-2 py-0.5 rounded bg-[#e3eee7] text-[#1e6a3b] text-[10px] font-bold">/openapi/hq3dp</span>
             <h2 id="cfg-title" class="font-bold text-sm text-[#1d2b21]">3D Printing Order Setup</h2>
           </div>
           <div class="flex items-center gap-1 bg-[#f0f4f1] p-0.5 rounded border border-[#d6ded7] text-xs">
@@ -402,18 +401,18 @@
                 <div class="flex items-center justify-between mb-2">
                   <div class="font-semibold text-xs flex items-center gap-1.5">
                     <span class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">1</span>
-                    Model File Upload & Geometry Parse
+                    Model File & Geometry
                   </div>
-                  <span id="parse-status-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-[#e3eee7] text-[#1e6a3b] font-medium">Parsed · responseCode: "0"</span>
+                  <span id="parse-status-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-[#e3eee7] text-[#1e6a3b] font-medium">Ready</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs mb-2.5">
                   <div class="sm:col-span-2">
-                    <label class="text-[10px] text-[#66756a] block mb-0.5">Active Model File (fileBizType: <code>cust_3D_model</code>)</label>
+                    <label class="text-[10px] text-[#66756a] block mb-0.5">Model File</label>
                     <input id="cfg-filename" type="text" readonly class="w-full border border-[#d4ddd6] rounded px-2 py-1 bg-[#f9fbf9] code-font text-[11px]" />
                   </div>
                   <div>
-                    <label class="text-[10px] text-[#66756a] block mb-0.5">Quantity</label>
-                    <input id="cfg-qty" type="number" min="1" value="1" oninput="updatePayloadPreview()" class="w-full border border-[#d4ddd6] rounded px-2 py-1 bg-white text-xs font-medium" />
+                    <label class="text-[10px] text-[#66756a] block mb-0.5">Quantity (pcs)</label>
+                    <input id="cfg-qty" type="number" min="1" value="1" oninput="updateOrderSummary()" class="w-full border border-[#d4ddd6] rounded px-2 py-1 bg-white text-xs font-medium" />
                   </div>
                 </div>
                 <div class="grid grid-cols-5 gap-2 bg-[#f5f8f5] border border-[#e0e8e1] rounded p-2 text-center text-[11px]">
@@ -423,10 +422,6 @@
                   <div><div class="text-[9px] text-[#6f7e73]">Volume</div><strong class="code-font">22.09</strong> cm³</div>
                   <div><div class="text-[9px] text-[#6f7e73]">Area</div><strong class="code-font">311.52</strong> cm²</div>
                 </div>
-                <div class="mt-2 flex items-center justify-between text-[10px] text-[#6f7e73]">
-                  <span>fileId: <code id="cfg-file-id" class="text-[#1f3b28]">1318654000129481</code></span>
-                  <button onclick="simulateReparse()" class="text-[#227a44] hover:underline font-medium">↻ Re-run updateParseFile (simulate 100008 retry)</button>
-                </div>
               </div>
 
               <!-- Step 2 -->
@@ -434,20 +429,19 @@
                 <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5">
                   <span class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">2</span>
                   Material Selection
-                  <span class="text-[10px] font-normal text-[#6f7e73] ml-auto">queryListMaterialType → queryListMaterial</span>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <label class="text-[10px] text-[#66756a] block mb-1">Material Type (materialTypeCode)</label>
+                    <label class="text-[10px] text-[#66756a] block mb-1">Material Category</label>
                     <div id="material-type-list" class="flex flex-wrap gap-1.5"></div>
                   </div>
                   <div>
-                    <label class="text-[10px] text-[#66756a] block mb-1">Material (materialId)</label>
+                    <label class="text-[10px] text-[#66756a] block mb-1">Material</label>
                     <select id="cfg-material" onchange="onMaterialChange()" class="w-full border border-[#d4ddd6] rounded px-2 py-1.5 bg-white text-xs"></select>
                   </div>
                 </div>
                 <div id="color-section" class="mt-3 pt-3 border-t border-[#ebf0ec]">
-                  <label class="text-[10px] text-[#66756a] block mb-1">Color (materialColorId / materialColor)</label>
+                  <label class="text-[10px] text-[#66756a] block mb-1">Color</label>
                   <div id="color-list" class="flex flex-wrap gap-2"></div>
                 </div>
               </div>
@@ -456,17 +450,16 @@
               <div id="cnc-spec-section" class="hidden bg-white border border-[#c8dbe6] rounded-lg p-3.5 shadow-sm">
                 <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5 text-[#184c66]">
                   <span class="w-4 h-4 rounded-full bg-[#1f5673] text-white inline-flex items-center justify-center text-[10px]">3</span>
-                  CNC Precision Specs
-                  <span class="text-[10px] font-normal text-[#5f7685] ml-auto">/cfg/getCfgSelect</span>
+                  Machining Specifications
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <label class="text-[10px] text-[#5c7280] block mb-1">Surface Roughness (roughnessId)</label>
-                    <select id="cfg-roughness" onchange="updatePayloadPreview()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
+                    <label class="text-[10px] text-[#5c7280] block mb-1">Surface Roughness</label>
+                    <select id="cfg-roughness" onchange="updateOrderSummary()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
                   </div>
                   <div>
-                    <label class="text-[10px] text-[#5c7280] block mb-1">Tolerance (toleranceId)</label>
-                    <select id="cfg-tolerance" onchange="updatePayloadPreview()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
+                    <label class="text-[10px] text-[#5c7280] block mb-1">Tolerance</label>
+                    <select id="cfg-tolerance" onchange="updateOrderSummary()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
                   </div>
                 </div>
               </div>
@@ -475,35 +468,28 @@
               <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm">
                 <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5">
                   <span id="process-step-num" class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">3</span>
-                  Surface Finish & Process Options
-                  <span class="text-[10px] font-normal text-[#6f7e73] ml-auto">queryListByMaterialId</span>
+                  Surface Finish & Post-Processing
                 </div>
                 <div id="process-list" class="space-y-2 text-xs"></div>
               </div>
             </div>
 
-            <!-- Right Column: Live Payload -->
+            <!-- Right Column: Production Order Summary -->
             <div class="flex flex-col gap-3">
-              <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm flex flex-col">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="font-semibold text-xs">Live <code>paramJson</code> Preview</span>
-                  <span class="text-[10px] text-[#6f7e73]">bizType: <code>quoteInitData</code></span>
+              <div class="bg-white border border-[#d6ded7] rounded-lg p-4 shadow-sm flex flex-col sticky top-0">
+                <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-[#e8ede9]">
+                  <span class="font-bold text-xs text-[#1d2b21]">Order Summary</span>
+                  <span id="summary-service-badge" class="px-2 py-0.5 rounded bg-[#e3eee7] text-[#1e6a3b] text-[10px] font-semibold">3D Printing</span>
                 </div>
-                <pre id="payload-preview" class="code-font text-[10px] bg-[#1e2621] text-[#c7e6d1] rounded p-2.5 overflow-x-auto max-h-80 leading-relaxed"></pre>
-                <div class="mt-3 pt-3 border-t border-[#e5ebe6] space-y-2">
-                  <div class="text-[10px] text-[#627066] leading-snug">
-                    Calls <code class="text-[#1f3b28]">POST /tempRecord/saveOrUpdate</code>, retrieves <code>initDataId</code>, and opens the official quote page in a new built-in browser tab.
-                  </div>
-                  <button onclick="submitTempRecord()" id="submit-order-btn" class="hq-btn-primary w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow">
-                    <span>Create Quote & Open in Browser ↗</span>
+                <div id="order-summary-rows" class="space-y-2 text-xs mb-4"></div>
+                <div class="pt-3 border-t border-[#e5ebe6] space-y-2.5">
+                  <button onclick="submitTempRecord()" id="submit-order-btn" class="hq-btn-primary w-full py-2.5 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow">
+                    <span>Continue to Quote on Huaqiu ↗</span>
                   </button>
+                  <p class="text-[10px] text-[#6e7d72] text-center leading-relaxed">
+                    Opens the official Huaqiu quote page in a new workbench tab with your parameters pre-filled.
+                  </p>
                 </div>
-              </div>
-              <div class="bg-[#f1f5f2] border border-[#d8e0d9] rounded-lg p-3 text-[11px] text-[#455449] space-y-1.5">
-                <div class="font-semibold text-[#1e2d22]">Safety & Contract Checks</div>
-                <div class="flex items-center gap-1.5">✅ All IDs serialized as <strong>String</strong></div>
-                <div class="flex items-center gap-1.5">✅ <code>paramJson</code> stringified once</div>
-                <div class="flex items-center gap-1.5">✅ <code>responseCode == "0"</code> verified per step</div>
               </div>
             </div>
           </div>
@@ -708,26 +694,30 @@
 
       document.getElementById('config-tab-icon').textContent = cfg.icon;
       document.getElementById('config-tab-label').textContent = cfg.tabLabel;
-      document.getElementById('cfg-badge').textContent = cfg.prefix;
       document.getElementById('cfg-title').textContent = cfg.title;
       document.getElementById('cfg-filename').value = state.fileName;
 
       const b3 = document.getElementById('mode-btn-3dp');
       const bc = document.getElementById('mode-btn-cnc');
+      const badge = document.getElementById('summary-service-badge');
       if (mode === '3dp') {
         b3.className = 'px-2.5 py-1 rounded bg-white shadow-sm font-medium text-[#1e6a3b]';
         bc.className = 'px-2.5 py-1 rounded text-[#546358]';
+        badge.className = 'px-2 py-0.5 rounded bg-[#e3eee7] text-[#1e6a3b] text-[10px] font-semibold';
+        badge.textContent = '3D Printing';
         document.getElementById('color-section').classList.remove('hidden');
         document.getElementById('cnc-spec-section').classList.add('hidden');
         document.getElementById('process-step-num').textContent = '3';
-        document.getElementById('submit-order-btn').className = 'hq-btn-primary w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow';
+        document.getElementById('submit-order-btn').className = 'hq-btn-primary w-full py-2.5 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow';
       } else {
         bc.className = 'px-2.5 py-1 rounded bg-white shadow-sm font-medium text-[#184c66]';
         b3.className = 'px-2.5 py-1 rounded text-[#546358]';
+        badge.className = 'px-2 py-0.5 rounded bg-[#e8f1f6] text-[#184c66] text-[10px] font-semibold';
+        badge.textContent = 'CNC Machining';
         document.getElementById('color-section').classList.add('hidden');
         document.getElementById('cnc-spec-section').classList.remove('hidden');
         document.getElementById('process-step-num').textContent = '4';
-        document.getElementById('submit-order-btn').className = 'w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow bg-[#1f5673] hover:bg-[#18445c] text-white';
+        document.getElementById('submit-order-btn').className = 'w-full py-2.5 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow bg-[#1f5673] hover:bg-[#18445c] text-white';
 
         document.getElementById('cfg-roughness').innerHTML = cfg.roughnessList.map(r => `<option value="${r.roughnessId}">${r.roughnessValue}</option>`).join('');
         document.getElementById('cfg-tolerance').innerHTML = cfg.toleranceList.map(t => `<option value="${t.toleranceId}">${t.toleranceValue}</option>`).join('');
@@ -738,7 +728,7 @@
       renderMaterialTypes();
       renderMaterials();
       renderProcesses();
-      updatePayloadPreview();
+      updateOrderSummary();
       switchTab('config');
     }
 
@@ -754,7 +744,7 @@
       state.materialTypeCode = code;
       renderMaterialTypes();
       renderMaterials();
-      updatePayloadPreview();
+      updateOrderSummary();
     }
 
     function renderMaterials() {
@@ -778,7 +768,7 @@
         state.materialName = mat.materialName;
         renderColors(mat.colorList || []);
       }
-      updatePayloadPreview();
+      updateOrderSummary();
     }
 
     function renderColors(colors) {
@@ -802,7 +792,7 @@
       document.querySelectorAll('.color-btn').forEach(b => {
         b.className = 'color-btn px-2.5 py-1 rounded border text-[11px] ' + (b.textContent.trim() === name ? 'bg-[#e3eee7] border-[#227a44] font-medium text-[#1e6a3b]' : 'bg-white border-[#d4ddd6]');
       });
-      updatePayloadPreview();
+      updateOrderSummary();
     }
 
     function renderProcesses() {
@@ -812,7 +802,6 @@
           <label class="flex items-center gap-2 font-medium text-[#223026] cursor-pointer">
             <input type="checkbox" onchange="toggleProcess('${p.processId}', this.checked)" class="accent-[#227a44]" />
             <span>${p.processName}</span>
-            <span class="text-[10px] text-[#76857a] code-font ml-auto">${p.processId}</span>
           </label>
           ${p.options.length ? `
             <div class="mt-2 pl-5 flex flex-wrap gap-1.5">
@@ -822,7 +811,55 @@
                 </button>
               `).join('')}
             </div>
-          ` : '<div class="pl-5 text-[10px] text-[#7a897e] mt-1">No sub-options (sends processPropertyId: "0")</div>'}
+          ` : '<div class="pl-5 text-[10px] text-[#7a897e] mt-1">Standard finish (no additional options)</div>'}
+        </div>
+      `).join('');
+    }
+
+    function toggleProcess(pid, checked) {
+      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
+      if (checked) state.selectedProcesses.push({ processId: pid, processPropertyId: '0', value: '' });
+      updateOrderSummary();
+    }
+
+    function selectProcessOption(pid, optId, btn) {
+      document.querySelectorAll(`.opt-btn-${pid}`).forEach(b => b.classList.remove('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium'));
+      btn.classList.add('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium');
+      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
+      state.selectedProcesses.push({ processId: pid, processPropertyId: optId, value: '' });
+      updateOrderSummary();
+    }
+
+    function updateOrderSummary() {
+      const qty = parseInt(document.getElementById('cfg-qty').value || '1', 10);
+      const rows = [
+        ['File', state.fileName],
+        ['Quantity', `${qty} pcs`],
+        ['Dimensions', '10.06 × 8.00 × 1.74 cm'],
+        ['Volume', '22.09 cm³'],
+        ['Material', state.materialName]
+      ];
+      if (state.mode === '3dp') {
+        rows.push(['Color', state.materialColor]);
+      } else {
+        const rough = document.getElementById('cfg-roughness');
+        const tol = document.getElementById('cfg-tolerance');
+        rows.push(['Roughness', rough && rough.options[rough.selectedIndex] ? rough.options[rough.selectedIndex].text.replace(' (Default)', '') : 'Ra3.2']);
+        rows.push(['Tolerance', tol && tol.options[tol.selectedIndex] ? tol.options[tol.selectedIndex].text.replace(' (Default)', '') : 'M级']);
+      }
+      const cfg = CATALOG[state.mode];
+      const procNames = state.selectedProcesses.map(sp => {
+        const p = cfg.processes.find(item => item.processId === sp.processId);
+        if (!p) return null;
+        const o = p.options.find(opt => opt.id === sp.processPropertyId);
+        return o ? `${p.processName.split(' (')[0]} · ${o.propertyValueName}` : p.processName.split(' (')[0];
+      }).filter(Boolean);
+      rows.push(['Post-Processing', procNames.length ? procNames.join(', ') : 'None']);
+
+      document.getElementById('order-summary-rows').innerHTML = rows.map(([label, val]) => `
+        <div class="flex items-start justify-between gap-2">
+          <span class="text-[#6a796e] shrink-0">${label}</span>
+          <span class="font-medium text-[#1f2d23] text-right">${val}</span>
         </div>
       `).join('');
     }

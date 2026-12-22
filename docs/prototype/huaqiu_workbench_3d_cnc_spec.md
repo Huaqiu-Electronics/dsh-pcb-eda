@@ -38,6 +38,8 @@ Matches the exact **prepare → send → open built-in browser** scope used by P
 
 ## 3. UI & API Contract Notes
 
-- **Single Configurator Component**: Both 3D Printing and CNC share the same docked tab layout (Header → Step 1 Geometry → Step 2 Material → Step 3/4 Process Tree → Live `paramJson` / Submit), conditionally rendering **Color** (3D) or **Roughness/Tolerance/Thread** (CNC).
-- **File Extension Guardrail**: If a user opens a `.stl` file in CNC mode, prompt them to switch to a `.step`/`.stp` model or switch mode to 3D Printing.
-- **Response Verification**: Always check `responseCode === "0"` before consuming `responseData`, not just HTTP 200.
+* **Single Configurator Component (Production UI)**: Both 3D Printing and CNC share the same docked tab layout (Header → Step 1 Geometry → Step 2 Material → Step 3/4 Post-Processing → **Order Summary & Action**), conditionally rendering **Color** (3D) or **Roughness/Tolerance** (CNC). Developer diagnostics (`paramJson` preview, raw IDs, contract checklists) are excluded from the user-facing UI.
+
+* **File Extension Guardrail**: If a user opens a `.stl` file in CNC mode, prompt them to switch to a `.step`/`.stp` model or switch mode to 3D Printing.
+
+* **Response Verification**: Always check `responseCode === "0"` before consuming `responseData`, not just HTTP 200.
