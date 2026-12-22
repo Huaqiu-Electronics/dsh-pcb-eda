@@ -7,7 +7,7 @@
  * patch inserts. The plugin packages themselves are ordinary `dependencies` of
  * this package, which is what makes them resolvable from the installation
  * anchor without a profile-local install. All are workspace packages except
- * `@huaqiu/dsh-tool-ecad-selection` (`0.3.0`) and `@huaqiu/dsh-hqpcb-lite`
+ * `@huaqiu/dsh-tool-ecad-selection` (`0.4.0`) and `@huaqiu/dsh-hqpcb-lite`
  * (`0.1.0-20261215.3`), which are maintained outside this workspace and pinned
  * to exact published versions.
  *
