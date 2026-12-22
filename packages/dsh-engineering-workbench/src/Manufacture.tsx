@@ -396,7 +396,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
     {openMech && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.count>0}>
       <div className="ew-mech-link-text">
-        <span aria-hidden="true">🧊</span>
         {mechParts.status==='loading'
           ? <span>{t('mechOrder.detectingMechanicalParts')}</span>
           : mechParts.status==='ready'&&mechParts.count>0

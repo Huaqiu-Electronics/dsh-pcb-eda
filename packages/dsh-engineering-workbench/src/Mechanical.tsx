@@ -309,7 +309,6 @@ function ModelBrowser({files,session,openOrder}:{files?:WorkspaceModels;session:
       {folders.length>1 && <label>{t('mech.detectedFolder')} <select value={!source.local && folders.includes(currentFolder)?currentFolder:''} onChange={e=>{
         setDraft(undefined);setSelected('');setSource({folder:e.target.value})
       }}><option value="" disabled>{t('mech.selectAFolder')}</option>{folders.map(dir=><option key={dir} value={dir}>{dir}</option>)}</select></label>}
-      <label>{t('mech.folder')} <input value={input} title={input} onChange={e=>setDraft(e.target.value)} placeholder={t('mech.workspaceModelFolder')}/></label>
       <button type="submit" disabled={!input.trim()}>{t('mech.openFolder')}</button>
       <button type="button" onClick={()=>{setSource({});setSelected('');setDraft(undefined)}}>{t('mech.autoDetect')}</button>
       <button type="button" onClick={()=>picker.current?.click()}>{t('mech.browseFolder')}</button>
