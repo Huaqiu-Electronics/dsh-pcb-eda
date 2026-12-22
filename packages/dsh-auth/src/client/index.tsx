@@ -65,6 +65,39 @@ export const AUTH_TOOL_NAMES: readonly string[] = []
  */
 const HOST_RESYNC_INTERVAL_MS = 5000
 
+/**
+ * Query parameter the Desktop shell puts on the dedicated toolchain setup
+ * window. The setup window is the same frontend document as the workspace
+ * (`@huaqiu/dsh-hardware-ui`'s setup surface trims it down with a body rule),
+ * so this package recognises it by the same literal the hardware UI reads:
+ * `hardware-toolchain-setup=1`.
+ */
+export const TOOLCHAIN_SETUP_WINDOW_PARAM = 'hardware-toolchain-setup'
+
+/**
+ * Is this document the dedicated toolchain setup window?
+ * @param search - Current document search string (`window.location.search`).
+ * @returns true in the setup window.
+ */
+export function isToolchainSetupWindow(search: string): boolean {
+  return new URLSearchParams(search).get(TOOLCHAIN_SETUP_WINDOW_PARAM) === '1'
+}
+
+/**
+ * Should the mandatory desktop login dialog be armed?
+ * DSH Desktop requires login at startup and during use, DSH Web keeps optional
+ * login. The one exemption is the dedicated toolchain setup window: it is an
+ * installer-owned surface (its only job is to finish installing and show
+ * "Toolchain ready"), so the non-dismissible login dialog must not pop up over
+ * it. Every other desktop window keeps the mandatory login.
+ * @param shell - Resolved `hostShell` fact of the composition.
+ * @param search - Current document search string (`window.location.search`).
+ * @returns true when the shell must arm `setMandatoryLogin(true)`.
+ */
+export function shouldRequireDesktopLogin(shell: string | undefined, search: string): boolean {
+  return shell === 'desktop' && !isToolchainSetupWindow(search)
+}
+
 /** Minimal structural client context (dsh-client-runtime provides this). */
 export interface ClientContext {
   provide?(name: string, value: unknown): () => void
@@ -108,9 +141,13 @@ export function apply(ctx: ClientContext): () => void {
   registerHqEdgeGetter(() => ctx.get?.('hqEdge'))
 
   // Which shell is drawing the frontend comes from the composition's
-  // `hostShell` fact, never from a global or URL check. DSH Desktop requires
-  // login at startup; DSH Web keeps optional login.
-  const desktopShell = optionalClientHostOf({ get: (name) => ctx.get?.(name) })?.shell === 'desktop'
+  // `hostShell` fact, never from a global. DSH Desktop requires login at
+  // startup; DSH Web keeps optional login. The dedicated toolchain setup
+  // window (`?hardware-toolchain-setup=1`) is the one exception: it is the
+  // installer's own document and must finish installing without the login
+  // dialog covering it (see `shouldRequireDesktopLogin`).
+  const shell = optionalClientHostOf({ get: (name) => ctx.get?.(name) })?.shell
+  const requireDesktopLogin = shouldRequireDesktopLogin(shell, window.location.search)
 
   const disposers: Array<() => void> = []
   let disposed = false
@@ -163,8 +200,10 @@ export function apply(ctx: ClientContext): () => void {
     // Desktop shell: login is a mandatory startup experience. Enabled only
     // after host-mode resolution, so EDA host mode keeps its host-owned login
     // and DSH Web keeps optional login. The client auto-opens the dialog when
-    // signed out and reopens it after a logout.
-    if (desktopShell) client.setMandatoryLogin(true)
+    // signed out and reopens it after a logout. The dedicated toolchain setup
+    // window is exempt (see `shouldRequireDesktopLogin`): finishing an
+    // installation must not be covered by the login dialog.
+    if (requireDesktopLogin) client.setMandatoryLogin(true)
 
     // Host-mode credential watch.
     //
