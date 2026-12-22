@@ -50,14 +50,6 @@ export const WORKBENCH_CSS = `
 [data-hq-workbench-hero-badge] {
   display: none !important;
 }
-[data-hq-workbench-hero-subtitle] {
-  margin: 0;
-  color: var(--dsw-alias-label-secondary);
-  font-family: "Microsoft YaHei UI", "PingFang SC", sans-serif;
-  font-size: 14px;
-  line-height: 20px;
-  text-align: center;
-}
 :is([data-pane="sidebar"], [class*="sidebarCol"], [class$="_root"]:has(> [class*="_logoRow"])) {
   color: var(--dsw-alias-label-primary);
   background-color: var(--dsw-specific-sidebar-fill);

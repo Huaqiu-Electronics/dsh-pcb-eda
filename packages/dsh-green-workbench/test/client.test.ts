@@ -92,9 +92,8 @@ describe('green workbench client', () => {
     document.body.innerHTML = '<div><div><span>探索未至之境</span><span>预览版</span></div></div>'
     const { context } = fakeContext()
     apply(context)
-    expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('华秋智联')
-    expect(document.querySelector('[data-hq-workbench-hero-subtitle]')?.textContent)
-      .toBe('让硬件创新更简单')
+    expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('让硬件创新更简单')
+    expect(document.querySelector('[data-hq-workbench-hero-subtitle]')).toBeNull()
     expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('none')
   })
 

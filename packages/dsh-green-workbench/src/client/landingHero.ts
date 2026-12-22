@@ -11,8 +11,7 @@
 
 /** Copy shown on the workbench landing page. The host's preview badge is hidden, not rewritten. */
 export const HERO_COPY = {
-  title: '华秋智联',
-  subtitle: '让硬件创新更简单',
+  title: '让硬件创新更简单',
 } as const
 
 /** Host headlines accepted as the hero title. The last two cover the case where the HQ theme claimed it first. */
@@ -28,7 +27,6 @@ const TITLE = 'data-hq-workbench-hero-title'
 const TITLE_ORIGINAL = 'data-hq-workbench-hero-title-original'
 const BADGE = 'data-hq-workbench-hero-badge'
 const BADGE_DISPLAY = 'data-hq-workbench-hero-badge-display'
-const SUBTITLE = 'data-hq-workbench-hero-subtitle'
 
 /** Markers used by `@huaqiu/dsh-ui-theme-huaqiu`; drop them once we own the copy. */
 const HQ_TITLE = 'data-huaqiu-hero-title'
@@ -73,30 +71,11 @@ function claimCopy(title: HTMLElement, badge: HTMLSpanElement | undefined): void
   for (const marker of [HQ_BADGE, HQ_BADGE_DISPLAY]) badge.removeAttribute(marker)
 }
 
-/** Insert the subtitle directly under the headline, once and in place. */
-function ensureSubtitle(title: HTMLElement): void {
-  const existing = document.querySelector(`[${SUBTITLE}]`)
-  if (existing !== null) {
-    if (existing.textContent !== HERO_COPY.subtitle) existing.textContent = HERO_COPY.subtitle
-    return
-  }
-  const group = title.parentElement
-  const headline = group?.parentElement ?? group
-  const host = headline?.parentElement ?? headline
-  if (host === null || host === undefined) return
-
-  const subtitle = document.createElement('div')
-  subtitle.setAttribute(SUBTITLE, '')
-  subtitle.textContent = HERO_COPY.subtitle
-  host.insertBefore(subtitle, headline?.nextSibling ?? null)
-}
-
 function applyHeroCopy(): void {
   for (const title of document.querySelectorAll<HTMLElement>('span')) {
     const text = leafText(title)
     if (HERO_TITLES.has(text ?? '') || title.hasAttribute(TITLE) || title.hasAttribute(HQ_TITLE)) {
       claimCopy(title, findBadge(title))
-      ensureSubtitle(title)
     }
   }
 }
@@ -112,7 +91,6 @@ function restoreHeroCopy(): void {
     badge.removeAttribute(BADGE)
     badge.removeAttribute(BADGE_DISPLAY)
   }
-  for (const subtitle of document.querySelectorAll(`[${SUBTITLE}]`)) subtitle.remove()
 }
 
 /**

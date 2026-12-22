@@ -4,7 +4,6 @@ import { HERO_COPY, installLandingHeroCopy } from '../src/client/landingHero'
 
 const TITLE = '[data-hq-workbench-hero-title]'
 const BADGE = '[data-hq-workbench-hero-badge]'
-const SUBTITLE = '[data-hq-workbench-hero-subtitle]'
 
 const disposers: Array<() => void> = []
 const install = (): void => { disposers.push(installLandingHeroCopy()) }
@@ -29,27 +28,20 @@ describe('landing hero copy', () => {
   })
 
   it('uses the workbench copy verbatim', () => {
-    expect(HERO_COPY).toEqual({
-      title: '华秋智联',
-      subtitle: '让硬件创新更简单',
-    })
+    expect(HERO_COPY).toEqual({ title: '让硬件创新更简单' })
   })
 
   it('brands the stock hero and restores it on disposal', () => {
     stockHero()
-    const stack = document.querySelector('.stack')
-    const headline = document.querySelector('.headline')
     install()
 
     const title = document.querySelector(TITLE)
     const badge = document.querySelector<HTMLElement>(BADGE)
-    const subtitle = document.querySelector(SUBTITLE)
-    expect(title?.textContent).toBe('华秋智联')
+    expect(title?.textContent).toBe(HERO_COPY.title)
     expect(badge?.textContent).toBe('预览版')
     expect(badge?.style.display).toBe('none')
-    expect(subtitle?.textContent).toBe(HERO_COPY.subtitle)
-    expect(subtitle?.parentElement).toBe(stack)
-    expect(subtitle?.previousElementSibling).toBe(headline)
+    // No line is inserted under the headline: the slogan is the title itself.
+    expect(document.querySelector('[data-hq-workbench-hero-subtitle]')).toBeNull()
 
     for (const dispose of disposers.reverse()) dispose()
     disposers.length = 0
@@ -57,7 +49,6 @@ describe('landing hero copy', () => {
     expect(document.querySelector('.titleGroup')?.textContent).toBe('探索未至之境预览版')
     expect(document.querySelector(TITLE)).toBeNull()
     expect(document.querySelector(BADGE)).toBeNull()
-    expect(document.querySelector(SUBTITLE)).toBeNull()
   })
 
   it('takes over a hero already claimed by the HQ theme', () => {
@@ -68,11 +59,10 @@ describe('landing hero copy', () => {
       </div></div>`
     install()
 
-    expect(document.querySelector(TITLE)?.textContent).toBe('华秋智联')
+    expect(document.querySelector(TITLE)?.textContent).toBe(HERO_COPY.title)
     expect(document.querySelector<HTMLElement>(BADGE)?.style.display).toBe('none')
     expect(document.querySelector('[data-huaqiu-hero-title]')).toBeNull()
     expect(document.querySelector('[data-huaqiu-hero-badge]')).toBeNull()
-    expect(document.querySelector(SUBTITLE)).not.toBeNull()
 
     for (const dispose of disposers.reverse()) dispose()
     disposers.length = 0
@@ -81,17 +71,18 @@ describe('landing hero copy', () => {
     expect(document.querySelectorAll('span')[1]?.style.display).toBe('none')
   })
 
-  it('brands a hero mounted after installation without duplicating the subtitle', async () => {
+  it('brands a hero mounted after installation without duplicating the title', async () => {
     install()
     document.body.innerHTML = '<div><div><span>Into the Unknown</span><span>Preview</span></div></div>'
     await Promise.resolve()
 
-    expect(document.querySelector(TITLE)?.textContent).toBe('华秋智联')
+    expect(document.querySelector(TITLE)?.textContent).toBe(HERO_COPY.title)
     expect(document.querySelector<HTMLElement>(BADGE)?.style.display).toBe('none')
-    expect(document.querySelectorAll(SUBTITLE)).toHaveLength(1)
+    expect(document.querySelectorAll(TITLE)).toHaveLength(1)
 
     document.body.append(document.createTextNode('later mutation'))
     await Promise.resolve()
-    expect(document.querySelectorAll(SUBTITLE)).toHaveLength(1)
+    expect(document.querySelectorAll(TITLE)).toHaveLength(1)
+    expect(document.querySelector('[data-hq-workbench-hero-subtitle]')).toBeNull()
   })
 })
