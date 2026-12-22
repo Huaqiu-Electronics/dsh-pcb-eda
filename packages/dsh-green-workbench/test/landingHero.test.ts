@@ -31,7 +31,7 @@ describe('landing hero copy', () => {
   it('uses the workbench copy verbatim', () => {
     expect(HERO_COPY).toEqual({
       title: '华秋智联',
-      subtitle: '描述你的硬件构想，从器件选型到电路设计，一站完成。',
+      subtitle: '让硬件创新更简单',
     })
   })
 

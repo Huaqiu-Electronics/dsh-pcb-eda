@@ -12,7 +12,7 @@
 /** Copy shown on the workbench landing page. The host's preview badge is hidden, not rewritten. */
 export const HERO_COPY = {
   title: '华秋智联',
-  subtitle: '描述你的硬件构想，从器件选型到电路设计，一站完成。',
+  subtitle: '让硬件创新更简单',
 } as const
 
 /** Host headlines accepted as the hero title. The last two cover the case where the HQ theme claimed it first. */

@@ -94,7 +94,7 @@ describe('green workbench client', () => {
     apply(context)
     expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('华秋智联')
     expect(document.querySelector('[data-hq-workbench-hero-subtitle]')?.textContent)
-      .toBe('描述你的硬件构想，从器件选型到电路设计，一站完成。')
+      .toBe('让硬件创新更简单')
     expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('none')
   })
 
