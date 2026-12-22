@@ -194,6 +194,7 @@ export function normalizePcb(record: PcbRecord, retain?: RetainArtifact): Huaqiu
     ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: 'pcb', originalId: id },
     details: {
+      untitled: fileName === undefined,
       file: fileName ?? null,
       layers: layers ?? null,
       lengthMm: length ?? null,
@@ -272,11 +273,12 @@ export function normalizePcba(record: PcbaRecord, retain?: RetainArtifact): Huaq
       : `${String(numberOf(record.demandMaterialsNumber))} 种物料`,
   ])
 
+  const naturalTitle = productName ?? uploads[0]?.name ?? orderNumber
   return {
     id,
     ...(orderNumber === undefined ? {} : { orderNumber }),
     category: 'pcba',
-    title: productName ?? uploads[0]?.name ?? (orderNumber === undefined ? `PCBA ${id}` : orderNumber),
+    title: naturalTitle ?? `PCBA ${id}`,
     ...(description === undefined ? {} : { description }),
     ...(siteTime(record.createTime) === undefined ? {} : { createdAt: siteTime(record.createTime) as string }),
     ...(quantity === undefined ? {} : { quantity }),
@@ -293,6 +295,7 @@ export function normalizePcba(record: PcbaRecord, retain?: RetainArtifact): Huaq
     ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: 'pcba', originalId: id },
     details: {
+      untitled: naturalTitle === undefined,
       productName: productName ?? null,
       demandStatus: record.demandStatus ?? null,
       payStatus: record.payStatus ?? null,
@@ -386,7 +389,7 @@ export function normalizePrint3d(record: Print3dRecord, retain?: RetainArtifact)
     id,
     ...(orderNumber === undefined ? {} : { orderNumber }),
     category: '3d-print',
-    title: first?.name ?? (orderNumber === undefined ? `3D 打印 ${id}` : orderNumber),
+    title: first?.name ?? orderNumber ?? `3D 打印 ${id}`,
     ...(description === undefined ? {} : { description }),
     ...(siteTime(record.orderTime) === undefined ? {} : { createdAt: siteTime(record.orderTime) as string }),
     ...(totalQuantity === undefined ? {} : { quantity: totalQuantity }),
@@ -404,6 +407,7 @@ export function normalizePrint3d(record: Print3dRecord, retain?: RetainArtifact)
     ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: '3d-print', originalId: id },
     details: {
+      untitled: first?.name === undefined && orderNumber === undefined,
       items,
       orderStatusShow: record.orderStatusShow ?? null,
       preAuditStatus: record.preAuditStatus ?? null,
@@ -495,7 +499,7 @@ export function normalizeCnc(record: CncRecord, retain?: RetainArtifact): Huaqiu
     id,
     ...(orderNumber === undefined ? {} : { orderNumber }),
     category: 'cnc',
-    title: first?.name ?? (orderNumber === undefined ? `CNC 机加工 ${id}` : orderNumber),
+    title: first?.name ?? orderNumber ?? `CNC 机加工 ${id}`,
     ...(description === undefined ? {} : { description }),
     ...(siteTime(record.orderTime) === undefined ? {} : { createdAt: siteTime(record.orderTime) as string }),
     ...(totalQuantity === undefined ? {} : { quantity: totalQuantity }),
@@ -513,6 +517,7 @@ export function normalizeCnc(record: CncRecord, retain?: RetainArtifact): Huaqiu
     ...(artifacts.length === 0 ? {} : { artifacts }),
     source: { provider: 'cnc', originalId: id },
     details: {
+      untitled: first?.name === undefined && orderNumber === undefined,
       items,
       orderStatusShow: record.orderStatusShow ?? null,
       preAuditStatus: record.preAuditStatus ?? null,

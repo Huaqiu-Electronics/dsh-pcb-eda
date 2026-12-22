@@ -19,14 +19,6 @@ export type HuaqiuOrderCategory = 'pcb' | 'pcba' | '3d-print' | 'cnc'
 /** Every category, in the order the filter strip shows them. */
 export const ORDER_CATEGORIES: readonly HuaqiuOrderCategory[] = Object.freeze(['pcb', 'pcba', '3d-print', 'cnc'])
 
-/** Short labels for the filter strip and the card's category chip. */
-export const ORDER_CATEGORY_LABELS: Readonly<Record<HuaqiuOrderCategory, string>> = Object.freeze({
-  pcb: 'PCB',
-  pcba: 'PCBA',
-  '3d-print': '3D 打印',
-  cnc: 'CNC 机加工',
-})
-
 /**
  * A lifecycle state, when one is actually evidenced.
  *

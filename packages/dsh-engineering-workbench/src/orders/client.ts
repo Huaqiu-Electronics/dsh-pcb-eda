@@ -9,10 +9,9 @@
  *
  * @module
  */
-import { acceptLanguage, intlLocale, t, translateMessage, type CopyKey } from '../i18n'
+import { acceptLanguage, currentLocale, intlLocale, t, translateMessage, type CopyKey } from '../i18n'
 
 import {
-  ORDER_CATEGORY_LABELS,
   type HuaqiuOrder,
   type HuaqiuOrderCategory,
   type OrderArtifact,
@@ -161,17 +160,6 @@ const ORDER_CATEGORY_KEY: Readonly<Record<HuaqiuOrderCategory, CopyKey>> = Objec
   cnc: 'common.cncMachining',
 })
 
-/** Chinese label for a provider state, for the failure banner. */
-export const PROVIDER_STATE_TEXT: Readonly<Record<ProviderState, string>> = Object.freeze({
-  ok: '正常',
-  empty: '暂无订单',
-  unauthenticated: '未连接华秋账号',
-  network: '网络不可用',
-  'rate-limited': '请求过于频繁',
-  'invalid-response': '返回数据无法识别',
-  unavailable: '服务暂时不可用',
-})
-
 /** Provider-state sentence in the active UI locale. */
 export function providerStateText(state: ProviderState): string {
   return t(PROVIDER_STATE_KEY[state])
@@ -180,6 +168,107 @@ export function providerStateText(state: ProviderState): string {
 /** Category chip text. */
 export function categoryLabel(category: HuaqiuOrderCategory): string {
   return t(ORDER_CATEGORY_KEY[category])
+}
+
+/** Stable keys for the file kinds this app attaches to normalized orders. */
+const ARTIFACT_KIND_KEY: Readonly<Record<string, CopyKey>> = Object.freeze({
+  'PCB 文件': 'common.pcbFile',
+  '钢网文件': 'orders.kindStencil',
+  'PCB 设计文件': 'common.pcbDesignFiles',
+  '坐标文件': 'common.placementFile',
+  BOM: 'common.bom',
+  '其他': 'common.other',
+  '3D 模型': 'common.n3dModel',
+  'CNC 模型': 'orders.kindCncModel',
+})
+
+/** Locale-appropriate separator for inline lists. */
+export function listSeparator(): string {
+  return currentLocale() === 'en' ? ', ' : '、'
+}
+
+/** Localized kind text for an order artifact, leaving unknown vendor kinds as published. */
+export function artifactKindLabel(kind: string): string {
+  const key = ARTIFACT_KIND_KEY[kind]
+  return key === undefined ? translateMessage(kind) : t(key)
+}
+
+/** A file name plus its localized kind, e.g. `demo.stl（3D model）`. */
+export function artifactText(file: OrderArtifact): string {
+  return file.kind === undefined
+    ? file.name
+    : `${file.name}${t('orders.text', { kind: artifactKindLabel(file.kind) })}`
+}
+
+/** Localized title, including the generic fallback used when an order has no name. */
+export function orderTitle(order: HuaqiuOrder): string {
+  if (order.details.untitled !== true) return order.title
+  switch (order.category) {
+    case '3d-print':
+      return t('common.n3dPrint', { id: order.id })
+    case 'cnc':
+      return t('orders.cncMachiningTitle', { id: order.id })
+    default:
+      return order.title
+  }
+}
+
+function joinParts(parts: readonly (string | undefined)[]): string | undefined {
+  const kept = parts.filter((part): part is string => part !== undefined)
+  return kept.length === 0 ? undefined : kept.join(' · ')
+}
+
+/**
+ * The one-line summary under an order title, built in the active UI locale.
+ *
+ * Only the text this app itself composes is translated (units, counts, file
+ * kinds). Vendor-supplied values such as material names, colors and finish
+ * names are shown as published.
+ */
+export function orderDescription(order: HuaqiuOrder): string | undefined {
+  const details = order.details
+  if (order.category === 'pcb') {
+    const layers = numberOf(details.layers)
+    const length = numberOf(details.lengthMm)
+    const width = numberOf(details.widthMm)
+    return joinParts([
+      layers === undefined ? undefined : t('common.layers', { layers: String(layers) }),
+      length === undefined || width === undefined
+        ? undefined
+        : `${Number(length.toFixed(2))}×${Number(width.toFixed(2))} mm`,
+      textOf(details.material),
+      textOf(details.color),
+    ]) ?? order.description
+  }
+  if (order.category === 'pcba') {
+    const quantity = numberOf(details.quantity ?? order.quantity)
+    const files = Array.isArray(order.artifacts) ? order.artifacts.length : 0
+    const materials = numberOf(details.materials)
+    return joinParts([
+      quantity === undefined ? undefined : t('common.parts', { quantity: String(quantity) }),
+      files === 0 ? undefined : t('common.files', { uploads: String(files) }),
+      materials === undefined ? undefined : t('common.partTypes', { materials: String(materials) }),
+    ]) ?? order.description
+  }
+  const items = Array.isArray(details.items) ? details.items.map(recordOf) : []
+  const first = items[0]
+  if (first === undefined) return order.description
+  const length = numberOf(first.lengthMm)
+  const width = numberOf(first.widthMm)
+  const height = numberOf(first.heightMm)
+  const surfaces = Array.isArray(first.surface)
+    ? first.surface.map(textOf).filter((entry): entry is string => entry !== undefined)
+    : []
+  return joinParts([
+    textOf(first.material),
+    textOf(first.color),
+    length === undefined || width === undefined || height === undefined
+      ? undefined
+      : `${Number(length.toFixed(2))}×${Number(width.toFixed(2))}×${Number(height.toFixed(2))} mm`,
+    surfaces.length === 0 ? undefined : surfaces.join(listSeparator()),
+    order.category === 'cnc' ? textOf(first.roughness) : undefined,
+    order.category === 'cnc' ? textOf(first.tolerance) : undefined,
+  ]) ?? order.description
 }
 
 /** `2026-05-18 18:20` — the order time as the vendor shows it, in local terms. */
@@ -290,7 +379,7 @@ function row(label: string, value: string | undefined): DetailRow | undefined {
 
 function fileRow(label: string, artifacts: readonly OrderArtifact[]): DetailRow | undefined {
   if (artifacts.length === 0) return undefined
-  const value = artifacts.map(file => file.kind === undefined ? file.name : `${file.name}${t('orders.text', { kind: translateMessage(file.kind) })}`).join('、')
+  const value = artifacts.map(artifactText).join(listSeparator())
   return { label, value, artifacts }
 }
 

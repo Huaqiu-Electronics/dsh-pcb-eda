@@ -29,9 +29,13 @@ import { t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import {
   artifactDownloadUrl,
+  artifactText,
   categoryLabel,
   detailImages,
   detailRows,
+  listSeparator,
+  orderDescription,
+  orderTitle,
   formatMoney,
   formatOrderTime,
   loadOrders,
@@ -67,11 +71,6 @@ interface Slice {
   readonly state: ProviderState
   readonly message?: string
 }
-
-const FILTERS: readonly { value: Filter; label: string }[] = Object.freeze([
-  { value: 'all', label: t('orders.all') },
-  ...ORDER_CATEGORIES.map(category => ({ value: category as Filter, label: categoryLabel(category) })),
-])
 
 /** The style sheet this page adds to the workbench's own. */
 const orderStyles = `
@@ -139,9 +138,9 @@ function OrderFiles({ files, category }: { files: readonly OrderArtifact[]; cate
   return <span className="ew-order-file">
     {files.map((file, index) => {
       const href = file.ref === undefined ? undefined : artifactDownloadUrl(file.ref)
-      const label = file.kind === undefined ? file.name : `${file.name}${t('orders.text', { kind: translateMessage(file.kind) })}`
+      const label = artifactText(file)
       return <span key={`${file.name}:${String(index)}`}>
-        {index === 0 ? '' : '、'}
+        {index === 0 ? '' : listSeparator()}
         {href === undefined
           ? <span data-download="none" title={t('orders.huaqiuDidNotProvideA')}>{label}</span>
           : <a href={href} download={file.name} title={t('orders.download', { name: file.name })}
@@ -182,21 +181,23 @@ function OrderCard({ order, expanded, onToggle }: {
   // it is the download link itself; PCBA titles a product. `undefined` renders plain text.
   const titled = titleArtifact(order)
   const titleHref = titled?.ref === undefined ? undefined : artifactDownloadUrl(titled.ref)
+  const title = orderTitle(order)
+  const description = orderDescription(order)
   return <article className="ew-order" data-category={order.category} data-order={key}>
     {order.previewImage === undefined
       ? <span className="ew-order-thumb" aria-hidden="true">{categoryLabel(order.category)}</span>
       : <img className="ew-order-thumb" src={order.previewImage} alt="" loading="lazy" referrerPolicy="no-referrer"
           onError={event => { event.currentTarget.hidden = true }}/>}
     <div className="ew-order-body">
-      <strong className="ew-order-title" title={order.title}>
+      <strong className="ew-order-title" title={title}>
         {titleHref === undefined || titled === undefined
-          ? order.title
+          ? title
           : <a href={titleHref} download={titled.name}
-              title={t('orders.download', { name: titled.name + (titled.kind === undefined ? '' : t('orders.text', { kind: translateMessage(titled.kind) })) })}
-              onClick={event => { startDownload(event, order.category, titleHref, titled.name) }}>{order.title}</a>}
+              title={t('orders.download', { name: artifactText(titled) })}
+              onClick={event => { startDownload(event, order.category, titleHref, titled.name) }}>{title}</a>}
       </strong>
       <small>{categoryLabel(order.category)} · {order.orderNumber ?? order.id}</small>
-      {order.description !== undefined && <small>{order.description}</small>}
+      {description !== undefined && <small>{description}</small>}
       <div className="ew-order-meta">
         {created !== undefined && <span>{created}</span>}
         {order.quantity !== undefined && <span>×{order.quantity}</span>}
@@ -325,6 +326,11 @@ export function Orders() {
     && Object.values(slices).every(slice => slice !== undefined && slice.state !== 'ok' && slice.state !== 'empty')
   const isEmpty = !busy && answered && !failedEvery && items.length === 0
     && Object.values(slices).every(slice => slice?.state === 'empty')
+  // Rebuilt every render so the filter strip follows the active locale.
+  const filters: readonly { value: Filter; label: string }[] = [
+    { value: 'all', label: t('orders.all') },
+    ...ORDER_CATEGORIES.map(category => ({ value: category as Filter, label: categoryLabel(category) })),
+  ]
 
   return <section className="ew" aria-label={t('orders.huaqiuOrders')} data-view="orders">
     <style>{styles}{orderStyles}</style>
@@ -335,13 +341,13 @@ export function Orders() {
       </button>
     </header>
     <nav className="ew-tools" aria-label={t('orders.orderCategories')}>
-      {FILTERS.map(entry => <button key={entry.value} type="button" aria-pressed={filter === entry.value}
+      {filters.map(entry => <button key={entry.value} type="button" aria-pressed={filter === entry.value}
         onClick={() => setFilter(entry.value)}>{entry.label}</button>)}
       {refreshedAt !== undefined && <span className="ew-orders-time">{t('orders.lastRefreshed')} {formatOrderTime(refreshedAt)}</span>}
     </nav>
     {error !== '' && <p role="alert">{error}</p>}
     {failures.map(slice => <p key={slice.category} role="status" className="ew-orders-failure">
-      {categoryLabel(slice.category)}：{providerStateText(slice.state)}
+      {t('orders.providerFailure', { category: categoryLabel(slice.category), state: providerStateText(slice.state) })}
       {slice.message === undefined ? '' : ` — ${translateMessage(slice.message)}`}
     </p>)}
     <div className="ew-orders">

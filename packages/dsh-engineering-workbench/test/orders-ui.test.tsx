@@ -116,6 +116,7 @@ function browserCalls(): { input: RequestInfo | URL; init?: RequestInit }[] {
 
 afterEach(() => {
   cleanup()
+  document.documentElement.lang = 'zh-CN'
   vi.unstubAllGlobals()
 })
 
@@ -524,4 +525,72 @@ it('filters to CNC orders through the host route', async () => {
   await waitFor(() => expect(screen.queryByText('demo-board.zip')).toBeNull())
   expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('category=cnc')
   expect(screen.getByText('demo-part.step')).toBeDefined()
+})
+
+
+it('renders every order label in English under an English document', async () => {
+  document.documentElement.lang = 'en-US'
+  const fallbackPrint: HuaqiuOrder = {
+    ...printOrder,
+    id: '9300002',
+    orderNumber: undefined,
+    title: '3D 打印 9300002',
+    artifacts: undefined,
+    details: { ...printOrder.details, untitled: true },
+  }
+  answer = () => response({
+    items: [cncOrder, fallbackPrint, printOrder, pcbOrder],
+    providers: {
+      pcb: provider('pcb', 'ok', { total: 1, pages: 1 }),
+      '3d-print': provider('3d-print', 'ok', { total: 1, pages: 1 }),
+      cnc: provider('cnc', 'ok', { total: 1, pages: 1 }),
+    },
+  })
+  const app = render(<Orders />)
+  await screen.findByText('demo-part.step')
+
+  for (const name of ['All', 'PCB', 'PCBA', '3D printing', 'CNC machining']) {
+    expect(screen.getByRole('button', { name })).toBeDefined()
+  }
+  expect(screen.queryByRole('button', { name: 'CNC 机加工' })).toBeNull()
+
+  const cncCard = app.container.querySelector('[data-order="cnc:9400001"]') as HTMLElement
+  expect(within(cncCard).getByText('CNC machining · CNC11797921530033')).toBeDefined()
+  // App-composed counts and units follow the locale; vendor values stay verbatim.
+  expect(within(cncCard).getByText('铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
+  fireEvent.click(within(cncCard).getByRole('button', { name: 'View details' }))
+  expect(within(cncCard).getByText('Roughness')).toBeDefined()
+  expect(within(cncCard).getByText('Tolerance')).toBeDefined()
+  const cncRows = Array.from(cncCard.querySelectorAll('.ew-order-details div'))
+  const cncModelRow = cncRows.find(row => row.querySelector('dt')?.textContent === 'Model files')!
+  expect(cncModelRow.querySelector('a')?.textContent).toBe('demo-part.step (CNC model)')
+
+  const printCard = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
+  expect(within(printCard).getByText('3D printing · DP1179686114152')).toBeDefined()
+  fireEvent.click(within(printCard).getByRole('button', { name: 'View details' }))
+  const printRows = Array.from(printCard.querySelectorAll('.ew-order-details div'))
+  const printModelRow = printRows.find(row => row.querySelector('dt')?.textContent === 'Model files')!
+  expect(printModelRow.querySelector('a')?.textContent).toBe('demo-model.stl (3D model)')
+
+  const fallbackCard = app.container.querySelector('[data-order="3d-print:9300002"]') as HTMLElement
+  expect(within(fallbackCard).getByText('3D print 9300002')).toBeDefined()
+
+  const pcbCard = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  expect(within(pcbCard).getByText('2 layers · 10.07×9 mm · FR-4 · 绿色')).toBeDefined()
+  expect(within(pcbCard).getByText('Order expired')).toBeDefined()
+  const pcbTitle = within(pcbCard).getByRole('link', { name: 'demo-board.zip' })
+  expect(pcbTitle.getAttribute('title')).toBe('Download demo-board.zip (PCB file)')
+})
+
+it('updates the filter strip when the document language changes at runtime', async () => {
+  answer = () => response({
+    items: [cncOrder],
+    providers: { cnc: provider('cnc', 'ok', { total: 1, pages: 1 }) },
+  })
+  render(<Orders />)
+  await screen.findByText('demo-part.step')
+  expect(screen.getByRole('button', { name: 'CNC 机加工' })).toBeDefined()
+  document.documentElement.lang = 'en-US'
+  await waitFor(() => expect(screen.getByRole('button', { name: 'CNC machining' })).toBeDefined())
+  expect(screen.getByRole('button', { name: '3D printing' })).toBeDefined()
 })
