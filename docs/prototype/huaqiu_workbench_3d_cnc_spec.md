@@ -4,6 +4,10 @@ This specification maps the incoming **3D Printing** (`/openapi/hq3dp`) and **CN
 
 ---
 
+**Related:** [Production UI architecture & implementation map](hq_3d_cnc_architecture.md)
+
+---
+
 ## 1. Where the Entrypoints Should Live (Simplified)
 
 To avoid crowding the `Manufacture (Fab)` tab and keep `Orders` focused strictly on order history, **the `Mech` tab serves as the single primary entrypoint**:

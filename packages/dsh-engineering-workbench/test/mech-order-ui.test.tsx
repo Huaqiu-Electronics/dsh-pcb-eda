@@ -79,7 +79,7 @@ const processes = [
 ]
 
 describe('3D printing / CNC order configurator', () => {
-  it('renders 3D options, updates the live paramJson, and submits to the quote handoff', async () => {
+  it('renders 3D options, updates the order summary, and submits to the quote handoff', async () => {
     mocks.prepareMechOrderModel.mockResolvedValue(prepared3d)
     mocks.queryMechOrderOptions.mockImplementation(async (_category: string, query: { materialTypeCode?: string; materialId?: string }) => {
       if (query.materialTypeCode !== undefined) {
@@ -106,41 +106,40 @@ describe('3D printing / CNC order configurator', () => {
     expect(mocks.prepareMechOrderModel).toHaveBeenCalledWith('3d-print', 'part.stl', expect.any(Uint8Array), expect.anything())
     expect((await screen.findByRole('button', { name: '树脂' })).getAttribute('aria-pressed')).toBe('true')
 
-    const preview = screen.getByTestId('mech-order-preview')
+    const summary = screen.getByTestId('mech-order-summary')
     await waitFor(() => {
-      expect(preview.textContent).toContain('"materialColorId": "C1"')
-      expect(preview.textContent).toContain('"productWidth": "8.00"')
-      expect(preview.textContent).toContain('"productFileId": "F3D"')
-      expect(preview.textContent).toContain('"quantity": 1')
+      expect(summary.textContent).toContain('part.stl')
+      expect(summary.textContent).toContain('1 件')
+      expect(summary.textContent).toContain('10.06 × 8.00 × 1.74 cm')
+      expect(summary.textContent).toContain('22.09 cm³')
+      expect(summary.textContent).toContain('HQ 9660')
+      expect(summary.textContent).toContain('白色')
+      expect(summary.textContent).toContain('无')
     })
+    expect(screen.queryByTestId('mech-order-preview')).toBeNull()
+    expect(screen.queryByText(/paramJson/)).toBeNull()
+    expect(screen.queryByText(/queryListMaterialType|queryListByMaterialId|\/openapi\//)).toBeNull()
+    expect(screen.queryByText(/fileId:/)).toBeNull()
+    expect(screen.queryByText(/安全与接口约定|responseCode/)).toBeNull()
 
     fireEvent.click(await screen.findByRole('button', { name: '黑色' }))
-    await waitFor(() => {
-      expect(preview.textContent).toContain('"materialColorId": "C2"')
-      expect(preview.textContent).toContain('"materialColor": "黑色"')
-    })
+    await waitFor(() => expect(summary.textContent).toContain('黑色'))
 
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
-    await waitFor(() => expect(preview.textContent).toContain('"quantity": 3'))
+    await waitFor(() => expect(summary.textContent).toContain('3 件'))
 
     const [finish, colorProcess] = await screen.findAllByRole('checkbox')
     fireEvent.click(finish!)
-    await waitFor(() => {
-      expect(preview.textContent).toContain('"processId": "P1"')
-      expect(preview.textContent).toContain('"processPropertyId": "0"')
-    })
+    await waitFor(() => expect(summary.textContent).toContain('打磨'))
     fireEvent.click(await screen.findByRole('button', { name: '粗磨' }))
     await waitFor(() => {
-      expect(preview.textContent).toContain('"processPropertyId": "O1"')
+      expect(summary.textContent).toContain('打磨 · 粗磨')
       expect(screen.getByRole('button', { name: '粗磨' }).getAttribute('aria-pressed')).toBe('true')
     })
     fireEvent.click(colorProcess!)
-    await waitFor(() => {
-      expect(preview.textContent).toContain('"processId": "P2"')
-      expect(preview.textContent).toContain('"processPropertyId": "0"')
-    })
+    await waitFor(() => expect(summary.textContent).toContain('打磨 · 粗磨, 上色'))
 
-    const submit = screen.getByRole('button', { name: '创建报价并打开报价页 ↗' })
+    const submit = screen.getByRole('button', { name: '继续去华秋报价 ↗' })
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
     fireEvent.click(submit)
     await waitFor(() => expect(mocks.submitMechOrder).toHaveBeenCalledTimes(1))
@@ -166,7 +165,7 @@ describe('3D printing / CNC order configurator', () => {
     expect(openPage).toHaveBeenCalledTimes(2)
   })
 
-  it('renders CNC precision defaults and sends roughness/tolerance without colour', async () => {
+  it('renders CNC machining defaults, updates the order summary, and sends roughness/tolerance without colour', async () => {
     mocks.prepareMechOrderModel.mockResolvedValue(preparedCnc)
     mocks.queryMechOrderOptions.mockImplementation(async (_category: string, query: { materialTypeCode?: string; materialId?: string }) => {
       if (query.materialTypeCode !== undefined) {
@@ -189,17 +188,18 @@ describe('3D printing / CNC order configurator', () => {
     expect(tolerance.value).toBe('T1')
     expect(screen.queryByText(/materialColorId/)).toBeNull()
 
-    const preview = screen.getByTestId('mech-order-preview')
+    const summary = screen.getByTestId('mech-order-summary')
     await waitFor(() => {
-      expect(preview.textContent).toContain('"roughnessId": "R1"')
-      expect(preview.textContent).toContain('"toleranceId": "T1"')
-      expect(preview.textContent).not.toContain('materialColorId')
+      expect(summary.textContent).toContain('bracket.step')
+      expect(summary.textContent).toContain('Ra1.6')
+      expect(summary.textContent).toContain('M级')
+      expect(summary.textContent).not.toContain('颜色')
     })
 
     fireEvent.change(roughness, { target: { value: 'R2' } })
-    await waitFor(() => expect(preview.textContent).toContain('"roughnessId": "R2"'))
+    await waitFor(() => expect(summary.textContent).toContain('Ra3.2'))
 
-    const submit = screen.getByRole('button', { name: '创建报价并打开报价页 ↗' })
+    const submit = screen.getByRole('button', { name: '继续去华秋报价 ↗' })
     await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
     fireEvent.click(submit)
     await waitFor(() => expect(mocks.submitMechOrder).toHaveBeenCalledTimes(1))
@@ -230,7 +230,8 @@ describe('3D printing / CNC order configurator', () => {
     }
     render(<MechOrder files={files} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={vi.fn()} />)
     expect(await screen.findByRole('heading', { name: '3D Printing Order Setup' })).toBeTruthy()
+    expect(screen.getByText('Order Summary')).toBeTruthy()
     expect((await screen.findByRole('alert')).textContent).toContain('The model file could not be read.')
-    expect(screen.getByRole('button', { name: 'Create Quote & Open in Browser ↗' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: 'Continue to Quote on Huaqiu ↗' }).hasAttribute('disabled')).toBe(true)
   })
 })

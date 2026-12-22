@@ -151,10 +151,9 @@ ${bomStyles}
 .ew-mech-order-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l2,#bac8bc);background:var(--dsw-alias-bg-base,#fff)}
 .ew-mech-order-title{display:flex;align-items:center;gap:8px;min-width:0}
 .ew-mech-order-title h2{margin:0;font-size:13px;font-weight:700}
-.ew-mech-order-badge{padding:1px 6px;border-radius:3px;background:color-mix(in srgb,#227a44 12%,transparent);color:color-mix(in srgb,#1e6a3b 78%,var(--dsw-alias-label-primary,#0f1115));font:600 10px/1.5 ui-monospace,monospace}
 .ew-mech-order-modes{display:flex;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:5px;background:color-mix(in srgb,currentColor 4%,transparent)}
-.ew-mech-order-modes button{padding:2px 8px;border:0;border-radius:3px;background:none;color:inherit;font:inherit;cursor:pointer}
-.ew-mech-order-modes button[aria-pressed=true]{background:var(--dsw-alias-bg-base,#fff);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .12)}
+.ew-mech-order-modes button{padding:2px 8px;border:0;border-radius:3px;background:none;color:var(--dsw-alias-label-primary,#1d2b21);font:inherit;cursor:pointer}
+.ew-mech-order-modes button[aria-pressed=true]{background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1d2b21);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .12)}
 .ew-mech-order-empty,.ew-mech-order-guard{margin:14px 12px;padding:12px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px}
 .ew-mech-order-guard{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-color:#c4a273;background:color-mix(in srgb,#f7efdf 65%,transparent)}
 .ew-mech-order-guard p{margin:0}
@@ -168,7 +167,6 @@ ${bomStyles}
 .ew-mech-order-pill{font-size:10.5px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,#227a44 10%,transparent);color:color-mix(in srgb,#1e6a3b 78%,var(--dsw-alias-label-primary,#0f1115))}
 .ew-mech-order-pill[data-state=loading]{background:#f7efdf;color:#8a5a1c}
 .ew-mech-order-pill[data-state=error]{background:#fde8e8;color:#b42318}
-.ew-mech-order-technote{font:10px/1.4 ui-monospace,monospace;color:var(--dsw-alias-label-secondary,#5b6f63);overflow-wrap:anywhere}
 .ew-mech-order-row{display:flex;gap:8px;flex-wrap:wrap}
 .ew-mech-order-row label,.ew-mech-order-grid label,.ew-mech-order-subsection{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11px;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-mech-order-grow{flex:1 1 180px}
@@ -178,8 +176,6 @@ ${bomStyles}
 .ew-mech-order-geometry div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .ew-mech-order-geometry dt{font-size:10px;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-mech-order-geometry dd{margin:0;font:600 11px/1.3 ui-monospace,monospace;overflow-wrap:anywhere}
-.ew-mech-order-meta{font-size:10.5px;color:var(--dsw-alias-label-secondary,#5b6f63);overflow-wrap:anywhere}
-.ew-mech-order-meta code{font-family:ui-monospace,monospace;color:inherit}
 .ew-mech-order-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .ew-mech-order-label{display:block;margin-bottom:3px;font-size:10.5px;color:var(--dsw-alias-label-secondary,#5b6f63)}
 .ew-mech-order-chips{display:flex;flex-wrap:wrap;gap:5px}
@@ -190,16 +186,22 @@ ${bomStyles}
 .ew-mech-order-processes{display:flex;flex-direction:column;gap:6px}
 .ew-mech-order-process{padding:7px;border:1px solid var(--dsw-alias-border-l2,#d5dbd4);border-radius:4px;background:color-mix(in srgb,currentColor 2%,transparent)}
 .ew-mech-order-process>label{display:flex;align-items:center;gap:6px;font-weight:600;cursor:pointer}
-.ew-mech-order-process>label code{margin-inline-start:auto;font:10px/1.4 ui-monospace,monospace;color:var(--dsw-alias-label-secondary,#5b6f63);overflow-wrap:anywhere}
 .ew-mech-order-options{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 0 20px}
 .ew-mech-order-process>.ew-mech-order-muted{margin:5px 0 0 20px}
-.ew-mech-order-preview{margin:0;padding:9px;max-height:320px;overflow:auto;border-radius:4px;background:#1e2621;color:#c7e6d1;font:10px/1.5 ui-monospace,monospace;white-space:pre;overflow-wrap:normal}
 .ew-mech-order-submit{display:flex;flex-direction:column;gap:7px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2,#bac8bc)}
-.ew-mech-order-primary{padding:6px 10px;border-color:color-mix(in srgb,#227a44 70%,transparent);background:color-mix(in srgb,#227a44 38%,var(--dsw-alias-label-primary,#0f1115));color:var(--dsw-alias-label-primary-inverted,#fff8e9);font-weight:600}
+.ew-mech-order-summary-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:7px;border-bottom:1px solid var(--dsw-alias-border-l2,#bac8bc)}
+.ew-mech-order-summary-head strong{font-size:12px}
+.ew-mech-order-service{padding:1px 6px;border-radius:3px;background:color-mix(in srgb,#227a44 12%,transparent);color:color-mix(in srgb,#1e6a3b 78%,var(--dsw-alias-label-primary,#0f1115));font-size:10px;font-weight:600;white-space:nowrap}
+.ew-mech-order-service[data-kind=cnc]{background:color-mix(in srgb,#1f5673 12%,transparent);color:color-mix(in srgb,#1f5673 80%,var(--dsw-alias-label-primary,#0f1115))}
+.ew-mech-order-summary-rows{display:flex;flex-direction:column;gap:6px;margin:0}
+.ew-mech-order-summary-rows>div{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.ew-mech-order-summary-rows dt{flex-shrink:0;font-size:11px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-mech-order-summary-rows dd{margin:0;min-width:0;text-align:right;font-size:11px;font-weight:500;overflow-wrap:anywhere}
+.ew-mech-order-hint{margin:0;text-align:center;font-size:10.5px;line-height:1.45;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-mech-order-primary{width:100%;padding:7px 10px;border-color:color-mix(in srgb,#227a44 70%,transparent);background:color-mix(in srgb,#227a44 38%,var(--dsw-alias-label-primary,#0f1115));color:var(--dsw-alias-label-primary-inverted,#fff8e9);font-weight:600}
 .ew-mech-order-primary:disabled{opacity:.55;cursor:default}
 .ew-mech-order-success,.ew-mech-order-error{margin:0;font-size:11px;line-height:1.45;overflow-wrap:anywhere}
 .ew-mech-order-success{color:color-mix(in srgb,#1e6a3b 78%,var(--dsw-alias-label-primary,#0f1115))}
 .ew-mech-order-error{color:#b42318}
-.ew-mech-order-checks{display:flex;flex-direction:column;gap:4px;padding:9px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px;background:color-mix(in srgb,currentColor 3%,transparent);font-size:11px}
 @container(max-width:580px){.ew-mech-order-body{grid-template-columns:1fr}.ew-mech-order-geometry{grid-template-columns:repeat(3,minmax(0,1fr))}.ew-mech-order-grid{grid-template-columns:1fr}}
 `

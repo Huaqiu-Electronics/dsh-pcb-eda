@@ -3,9 +3,9 @@
  *
  * Opened from the Mech tab toolbar with the selected workspace model in the tab
  * params. Layout follows `docs/prototype/huaqiu_workbench_3d_cnc_prototype.html`:
- * header + mode switch, Step 1 geometry, Step 2 material (+ color for 3D),
- * CNC precision specs, process options, and a live `paramJson` preview beside
- * the submit button.
+ * header + mode switch, Step 1 model file & geometry, Step 2 material
+ * (+ color for 3D), CNC machining specs, process options, and a production
+ * Order Summary & Action panel on the right.
  *
  * Geometry and option catalogues come from the host (`/mech-order/model` and
  * `/mech-order` operations). Submission returns a local handoff URL, which is
@@ -18,8 +18,6 @@ import { t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { styles } from './styles'
 import {
-  MECH_ORDER_PREFIX,
-  buildQuoteInitData,
   mechFileGate,
   type MechMaterial,
   type MechOrderCategory,
@@ -345,7 +343,34 @@ export function MechOrder(props: MechOrderProps) {
     mode, quantityNumber, colorId, roughnessId, toleranceId, processes, selectedProcesses,
   ])
 
-  const preview = selection === undefined ? '{}' : JSON.stringify(buildQuoteInitData(selection), null, 2)
+  const materialLeaves = useMemo(() => {
+    const map = new Map<string, readonly OptionLeaf[]>()
+    for (const process of processes) map.set(process.processId, optionLeaves(process.options))
+    return map
+  }, [processes])
+
+  const selectedProcessSummary = useMemo(() => {
+    const names: string[] = []
+    for (const process of processes) {
+      const chosen = selectedProcesses[process.processId]
+      if (chosen === undefined) continue
+      const base = process.processName.split(' (')[0] ?? process.processName
+      const leaf = (materialLeaves.get(process.processId) ?? []).find(item => item.id === chosen)
+      names.push(leaf === undefined ? base : `${base} · ${leaf.label}`)
+    }
+    return names.length === 0 ? t('mechOrder.summaryNone') : names.join(', ')
+  }, [processes, selectedProcesses, materialLeaves])
+
+  const roughnessLabel = prepared?.cnc?.roughnessList.find(option => option.id === roughnessId)?.value ?? '—'
+  const toleranceLabel = prepared?.cnc?.toleranceList.find(option => option.id === toleranceId)?.value ?? '—'
+  const dimensionsLabel = prepared === undefined
+    ? '—'
+    : `${prepared.geometry.length} × ${prepared.geometry.width} × ${prepared.geometry.height} cm`
+  const volumeLabel = prepared === undefined ? '—' : `${prepared.geometry.volume} cm³`
+  const materialLabel = material?.materialName ?? '—'
+  const colorLabel = material?.colorList.length
+    ? material.colorList.find(color => color.id === colorId)?.materialColor ?? '—'
+    : t('mechOrder.noColorRequired')
 
   async function submit(): Promise<void> {
     if (selection === undefined || submitting) return
@@ -363,19 +388,12 @@ export function MechOrder(props: MechOrderProps) {
     }
   }
 
-  const materialLeaves = useMemo(() => {
-    const map = new Map<string, readonly OptionLeaf[]>()
-    for (const process of processes) map.set(process.processId, optionLeaves(process.options))
-    return map
-  }, [processes])
-
   const title = mode === 'cnc' ? t('mechOrder.titleCnc') : t('mechOrder.title3d')
 
   return <section className="ew ew-mech-order" data-view="mech-order" data-mode={mode} aria-label={title}>
     <style>{styles}</style>
     <header className="ew-mech-order-head">
       <div className="ew-mech-order-title">
-        <span className="ew-mech-order-badge">{MECH_ORDER_PREFIX[mode]}</span>
         <h2>{title}</h2>
       </div>
       <div className="ew-mech-order-modes" role="group" aria-label={t('mechOrder.modeGroup')}>
@@ -420,7 +438,6 @@ export function MechOrder(props: MechOrderProps) {
               <div><dt>{t('mechOrder.volume')}</dt><dd>{prepared.geometry.volume}</dd></div>
               <div><dt>{t('mechOrder.area')}</dt><dd>{prepared.geometry.surfaceArea}</dd></div>
             </dl>
-            <div className="ew-mech-order-meta">fileId: <code>{prepared.file.fileId}</code></div>
           </>}
           {phase === 'error' && failure && <p className="ew-mech-order-error" role="alert">{describeFailure(failure, mode)}</p>}
         </section>
@@ -429,11 +446,10 @@ export function MechOrder(props: MechOrderProps) {
           <section className="ew-mech-order-card">
             <div className="ew-mech-order-card-head">
               <strong><span className="ew-mech-order-step">2</span>{t('mechOrder.step2')}</strong>
-              <span className="ew-mech-order-technote">queryListMaterialType → queryListMaterial</span>
             </div>
             <div className="ew-mech-order-grid">
               <div>
-                <span className="ew-mech-order-label">{t('mechOrder.materialType')} (materialTypeCode)</span>
+                <span className="ew-mech-order-label">{t('mechOrder.materialType')}</span>
                 <div className="ew-mech-order-chips">
                   {prepared.materialTypes.map(type => <button key={type.materialTypeCode} type="button"
                     aria-pressed={type.materialTypeCode === materialTypeCode}
@@ -447,7 +463,7 @@ export function MechOrder(props: MechOrderProps) {
                     }}>{type.materialTypeName}</button>)}
                 </div>
               </div>
-              <label>{t('mechOrder.material')} (materialId)
+              <label>{t('mechOrder.material')}
                 <select value={materialId} disabled={materialsLoading || !materials?.length}
                   onChange={event => setMaterialId(event.target.value)}>
                   {!materials?.length && <option value="">{materialsLoading ? t('mechOrder.loadingOptions') : t('mechOrder.noMaterials')}</option>}
@@ -456,7 +472,7 @@ export function MechOrder(props: MechOrderProps) {
               </label>
             </div>
             {mode === '3d-print' && <div className="ew-mech-order-subsection">
-              <span className="ew-mech-order-label">{t('mechOrder.color')} (materialColorId / materialColor)</span>
+              <span className="ew-mech-order-label">{t('mechOrder.color')}</span>
               {material !== undefined && material.colorList.length > 0
                 ? <div className="ew-mech-order-chips">
                   {material.colorList.map(color => <button key={color.id} type="button"
@@ -470,17 +486,16 @@ export function MechOrder(props: MechOrderProps) {
           {mode === 'cnc' && <section className="ew-mech-order-card" data-kind="cnc">
             <div className="ew-mech-order-card-head">
               <strong><span className="ew-mech-order-step">3</span>{t('mechOrder.step3Cnc')}</strong>
-              <span className="ew-mech-order-technote">/cfg/getCfgSelect</span>
             </div>
             <div className="ew-mech-order-grid">
-              <label>{t('mechOrder.roughness')} (roughnessId)
+              <label>{t('mechOrder.roughness')}
                 <select value={roughnessId} disabled={!prepared.cnc?.roughnessList.length}
                   onChange={event => setRoughnessId(event.target.value)}>
                   {!prepared.cnc?.roughnessList.length && <option value="">{t('mechOrder.loadingOptions')}</option>}
                   {prepared.cnc?.roughnessList.map(option => <option key={option.id} value={option.id}>{option.value}</option>)}
                 </select>
               </label>
-              <label>{t('mechOrder.tolerance')} (toleranceId)
+              <label>{t('mechOrder.tolerance')}
                 <select value={toleranceId} disabled={!prepared.cnc?.toleranceList.length}
                   onChange={event => setToleranceId(event.target.value)}>
                   {!prepared.cnc?.toleranceList.length && <option value="">{t('mechOrder.loadingOptions')}</option>}
@@ -493,7 +508,6 @@ export function MechOrder(props: MechOrderProps) {
           <section className="ew-mech-order-card">
             <div className="ew-mech-order-card-head">
               <strong><span className="ew-mech-order-step">{mode === 'cnc' ? '4' : '3'}</span>{t('mechOrder.processHeading')}</strong>
-              <span className="ew-mech-order-technote">queryListByMaterialId</span>
             </div>
             {processesLoading && <p className="ew-mech-order-muted" role="status">{t('mechOrder.loadingOptions')}</p>}
             {!processesLoading && processes.length === 0 && materialId !== '' && <p className="ew-mech-order-muted">{t('mechOrder.noProcesses')}</p>}
@@ -512,7 +526,6 @@ export function MechOrder(props: MechOrderProps) {
                       })
                     }} />
                     <span>{process.processName}</span>
-                    <code>{process.processId}</code>
                   </label>
                   {leaves.length > 0
                     ? <div className="ew-mech-order-options">
@@ -532,31 +545,40 @@ export function MechOrder(props: MechOrderProps) {
       </div>
 
       <aside className="ew-mech-order-side">
-        <section className="ew-mech-order-card">
-          <div className="ew-mech-order-card-head">
-            <strong>{t('mechOrder.livePreview')}</strong>
-            <span className="ew-mech-order-technote">bizType: quoteInitData</span>
+        <section className="ew-mech-order-card ew-mech-order-summary">
+          <div className="ew-mech-order-summary-head">
+            <strong>{t('mechOrder.orderSummary')}</strong>
+            <span className="ew-mech-order-service" data-kind={mode}>
+              {mode === 'cnc' ? t('common.cncMachining') : t('common.n3dPrinting')}
+            </span>
           </div>
-          <pre className="ew-mech-order-preview" data-testid="mech-order-preview">{preview}</pre>
+          <dl className="ew-mech-order-summary-rows" data-testid="mech-order-summary">
+            <div><dt>{t('mechOrder.summaryFile')}</dt><dd>{fileName || '—'}</dd></div>
+            <div><dt>{t('mechOrder.summaryQuantity')}</dt><dd>{quantityValid ? t('mechOrder.pcsValue', { count: quantityNumber }) : '—'}</dd></div>
+            <div><dt>{t('mechOrder.summaryDimensions')}</dt><dd>{dimensionsLabel}</dd></div>
+            <div><dt>{t('mechOrder.summaryVolume')}</dt><dd>{volumeLabel}</dd></div>
+            <div><dt>{t('mechOrder.summaryMaterial')}</dt><dd>{materialLabel}</dd></div>
+            {mode === '3d-print'
+              ? <div><dt>{t('mechOrder.summaryColor')}</dt><dd>{colorLabel}</dd></div>
+              : <>
+                <div><dt>{t('mechOrder.summaryRoughness')}</dt><dd>{roughnessLabel}</dd></div>
+                <div><dt>{t('mechOrder.summaryTolerance')}</dt><dd>{toleranceLabel}</dd></div>
+              </>}
+            <div><dt>{t('mechOrder.summaryPostProcessing')}</dt><dd>{selectedProcessSummary}</dd></div>
+          </dl>
           <div className="ew-mech-order-submit">
-            <p className="ew-mech-order-muted">{t('mechOrder.submitHint')}</p>
             {mode === 'cnc' && !cncReady && <p className="ew-mech-order-error" role="alert">{t('mechOrder.precisionRequired')}</p>}
             <button type="button" className="ew-mech-order-primary" disabled={selection === undefined || submitting || optionsBusy}
               onClick={() => { void submit() }}>
               {submitting ? t('mechOrder.submitting') : t('mechOrder.submit')}
             </button>
+            <p className="ew-mech-order-hint">{t('mechOrder.submitHint')}</p>
             {submitted && <p className="ew-mech-order-success" role="status">
               {t('mechOrder.openedQuote')}{' '}
               <button type="button" onClick={() => openPage(submitted.quoteUrl)}>{t('mechOrder.openQuoteAgain')}</button>
             </p>}
             {submitFailure && <p className="ew-mech-order-error" role="alert">{describeFailure(submitFailure, mode)}</p>}
           </div>
-        </section>
-        <section className="ew-mech-order-checks">
-          <strong>{t('mechOrder.safetyTitle')}</strong>
-          <div>✅ {t('mechOrder.checklist1')}</div>
-          <div>✅ {t('mechOrder.checklist2')}</div>
-          <div>✅ {t('mechOrder.checklist3')}</div>
         </section>
       </aside>
     </div>}

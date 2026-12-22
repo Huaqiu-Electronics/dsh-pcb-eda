@@ -515,14 +515,14 @@
             <div class="px-5 py-3 bg-[#1d6f42] text-white flex items-center justify-between" id="browser-banner">
               <div>
                 <div class="font-bold text-sm" id="browser-page-title">华秋 3D 打印 · 在线报价单</div>
-                <div class="text-[11px] opacity-90">Initialized from workbench via <code>initDataId</code>: <strong id="browser-init-id" class="code-font"></strong></div>
+                <div class="text-[11px] opacity-90">Model, dimensions, material and process parameters pre-filled from the workbench.</div>
               </div>
-              <span class="px-2 py-0.5 rounded bg-white/20 text-[10px]">SSO Token Applied</span>
+              <span class="px-2 py-0.5 rounded bg-white/20 text-[10px]">Official Huaqiu Quote</span>
             </div>
 
             <div class="p-5 space-y-4">
               <div class="bg-[#eef6f1] border border-[#cde3d5] rounded p-3 text-xs text-[#1f4d32]">
-                ✅ <strong>Workbench handoff complete!</strong> Your model file, dimensions, material, and process parameters were pre-filled on the server.
+                ✅ <strong>Quote details pre-filled!</strong> Review the configuration and continue on Huaqiu's official quote page.
               </div>
               <div class="border border-[#e3e7ea] rounded-md p-4">
                 <div class="font-semibold text-xs text-[#263238] mb-2">Pre-filled Order Item</div>
@@ -530,7 +530,7 @@
               </div>
               <div class="flex items-center justify-between pt-3 border-t border-[#e8ecef]">
                 <div>
-                  <div class="text-[11px] text-[#607d8b]">Estimated Quote (Mock)</div>
+                  <div class="text-[11px] text-[#607d8b]">Estimated Quote</div>
                   <div class="text-xl font-bold text-[#e65100]" id="browser-mock-price">¥12.80</div>
                 </div>
                 <div class="flex items-center gap-2">
@@ -563,7 +563,6 @@
   <script>
     const CATALOG = {
       '3dp': {
-        prefix: '/openapi/hq3dp',
         title: '3D Printing Order Setup',
         tabLabel: '3D Printing Order',
         icon: '🖨️',
@@ -590,7 +589,6 @@
         ]
       },
       'cnc': {
-        prefix: '/openapi/hqcnc',
         title: 'CNC Machining Order Setup',
         tabLabel: 'CNC Order',
         icon: '⚙️',
@@ -629,7 +627,6 @@
     let state = {
       mode: '3dp',
       fileName: 'Body.STL',
-      fileId: '1318654000129481',
       materialTypeCode: 'sz',
       materialId: '1310661609361768401',
       materialName: 'HQ 9660',
@@ -800,7 +797,7 @@
       document.getElementById('process-list').innerHTML = cfg.processes.map(p => `
         <div class="border border-[#e3e9e4] rounded p-2.5 bg-[#fafcfa]">
           <label class="flex items-center gap-2 font-medium text-[#223026] cursor-pointer">
-            <input type="checkbox" onchange="toggleProcess('${p.processId}', this.checked)" class="accent-[#227a44]" />
+            <input type="checkbox" data-process-id="${p.processId}" onchange="toggleProcess('${p.processId}', this.checked)" class="accent-[#227a44]" />
             <span>${p.processName}</span>
           </label>
           ${p.options.length ? `
@@ -818,11 +815,17 @@
 
     function toggleProcess(pid, checked) {
       state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
-      if (checked) state.selectedProcesses.push({ processId: pid, processPropertyId: '0', value: '' });
+      if (checked) {
+        state.selectedProcesses.push({ processId: pid, processPropertyId: '0', value: '' });
+      } else {
+        document.querySelectorAll(`.opt-btn-${pid}`).forEach(b => b.classList.remove('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium'));
+      }
       updateOrderSummary();
     }
 
     function selectProcessOption(pid, optId, btn) {
+      const checkbox = document.querySelector(`input[data-process-id="${pid}"]`);
+      if (checkbox) checkbox.checked = true;
       document.querySelectorAll(`.opt-btn-${pid}`).forEach(b => b.classList.remove('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium'));
       btn.classList.add('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium');
       state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
@@ -864,64 +867,6 @@
       `).join('');
     }
 
-    function toggleProcess(pid, checked) {
-      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
-      if (checked) state.selectedProcesses.push({ processId: pid, processPropertyId: '0', value: '' });
-      updatePayloadPreview();
-    }
-
-    function selectProcessOption(pid, optId, btn) {
-      document.querySelectorAll(`.opt-btn-${pid}`).forEach(b => b.classList.remove('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium'));
-      btn.classList.add('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium');
-      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
-      state.selectedProcesses.push({ processId: pid, processPropertyId: optId, value: '' });
-      updatePayloadPreview();
-    }
-
-    function buildParamJson() {
-      const qty = parseInt(document.getElementById('cfg-qty').value || '1', 10);
-      const itemProduct = {
-        materialTypeCode: state.materialTypeCode,
-        materialId: state.materialId,
-        materialName: state.materialName,
-        productWidth: '8.00',
-        productLength: '10.06',
-        productHeight: '1.74',
-        productVolume: '22.09',
-        productSurfaceArea: '311.52',
-        itemProductParamList: state.selectedProcesses
-      };
-      if (state.mode === '3dp') {
-        itemProduct.materialColorId = state.materialColorId;
-        itemProduct.materialColor = state.materialColor;
-      } else {
-        itemProduct.toleranceId = document.getElementById('cfg-tolerance').value;
-        itemProduct.roughnessId = document.getElementById('cfg-roughness').value;
-      }
-      return {
-        itemList: [{
-          productName: state.fileName,
-          quantity: qty,
-          productFileId: state.fileId,
-          itemProduct
-        }]
-      };
-    }
-
-    function updatePayloadPreview() {
-      document.getElementById('payload-preview').textContent = JSON.stringify(buildParamJson(), null, 2);
-    }
-
-    function simulateReparse() {
-      const pill = document.getElementById('parse-status-pill');
-      pill.textContent = '100008 received · Retrying (1/3)...';
-      pill.className = 'text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium';
-      setTimeout(() => {
-        pill.textContent = 'Parsed · responseCode: "0"';
-        pill.className = 'text-[10px] px-2 py-0.5 rounded-full bg-[#e3eee7] text-[#1e6a3b] font-medium';
-      }, 900);
-    }
-
     function submitTempRecord() {
       const cfg = CATALOG[state.mode];
       const mockInitDataId = state.mode === '3dp' ? '1318654715575148589' : '1318654715575999104';
@@ -931,7 +876,6 @@
       document.getElementById('browser-url-bar').textContent = url;
       document.getElementById('browser-banner').style.backgroundColor = cfg.bannerColor;
       document.getElementById('browser-page-title').textContent = cfg.bannerTitle;
-      document.getElementById('browser-init-id').textContent = mockInitDataId;
       document.getElementById('browser-mock-price').textContent = cfg.mockPrice;
 
       const qty = document.getElementById('cfg-qty').value;
