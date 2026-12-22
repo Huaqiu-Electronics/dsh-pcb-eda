@@ -360,3 +360,13 @@ it('replays a pick that arrives on a stale revision instead of losing it',async(
   await waitFor(()=>expect(cells()[2]?.textContent).toContain('CR10K'))
   expect(host.current().procurementItems[0]?.purchase?.mpn).toBe('CR10K')
 })
+
+
+it('keeps a compact localized link to the Mech tab in the Fab hub', async () => {
+  fakeHost(documentWith([]))
+  const openMech = vi.fn()
+  render(<Manufacture {...props} tab="BOM" openMech={openMech} />)
+  const link = await screen.findByRole('button', {name: '在结构设计标签页下单 3D 打印 / CNC →'})
+  fireEvent.click(link)
+  expect(openMech).toHaveBeenCalledTimes(1)
+})

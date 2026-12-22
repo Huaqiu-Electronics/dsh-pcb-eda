@@ -19,6 +19,7 @@ import {
   browseProjectContext, closeContext as closeProjectContext, locateProjectContext, readProjectContext, selectProjectContext,
 } from './context/host.ts'
 import { registerAgentContext } from './context/agent.ts'
+import { registerMechOrder } from './mech-order/host.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -112,6 +113,7 @@ export function apply(ctx) {
   // The BOM document, its operations and the order snapshot: one store, one route,
   // the same operations the panel and the agent use.
   registerBom(ctx)
+  registerMechOrder(ctx)
   ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
     kind:'exact', path:route, async handler(req,res) {
       if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {

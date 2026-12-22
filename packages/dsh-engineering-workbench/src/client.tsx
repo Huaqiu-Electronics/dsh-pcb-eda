@@ -4,6 +4,8 @@ import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views, type View } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
 import { Orders } from './Orders'
+import { MechOrder } from './MechOrder'
+import type { MechOrderCategory } from './mech-order/contract'
 import { Dfm } from './Dfm'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
@@ -174,11 +176,13 @@ export function apply(ctx:Client) {
     // The structural panel and the order list are pages of their own: neither
     // reads a KiCad project, so neither is wrapped in the project workbench.
     // The DFM page is the embedded native HQDFM window and resolves its own board.
-    const body = view==='dfm'?Dfm:view==='mechanical'?Mechanical:view==='orders'?Orders:Workbench
+    const body = view==='dfm'?Dfm:view==='mechanical'?Mechanical:view==='orders'?Orders:view==='mechOrder'?MechOrder:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
       inject:() => view==='dfm'?{selectionFor,hqdfmExecutable:()=>readHqdfmExecutable(ctx)}
-        :view==='mechanical'?{files:ctx.remote?.workspaceFiles}:view==='orders'?{}:{open,draft,view,selectionFor},
+        :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open(session,pages.mechOrder.kind,{mode,session,path:model.path,name:model.name})}
+        :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
+        :view==='orders'?{}:{open,draft,view,selectionFor},
     }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer

@@ -287,7 +287,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
-      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask}/>}
+      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask}
+      openMech={()=>open(session,pages.mechanical.kind,{view:'mechanical'})}/>}
     </div>
     {view!=='manufacture' && <section className="ew-inspect"><header><strong>{t(view==='review'?'common.reviewNotes':'common.objectProperties')}</strong>
       <input list={'ew-refs-'+view+'-'+session} aria-label={t('bom.ref')} placeholder={t('workbench.enterAReferenceEG')} value={reference} onChange={e=>chooseReference(e.target.value)}/>

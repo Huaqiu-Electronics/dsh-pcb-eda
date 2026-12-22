@@ -21,6 +21,7 @@ import { MAX_STEP_BYTES, mountStepDocument } from '../../dsh-hardware-ui/src/cli
 import { loadInstallations, messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import { OCCT_WASM_ROUTE } from '../../dsh-hardware-ui/src/shared/occt-asset'
 import { styles } from './styles'
+import { MECH_ORDER_EXTENSIONS, mechFileGate, type MechOrderCategory } from './mech-order/contract'
 
 /**
  * Say what went wrong the way the rest of this panel speaks.
@@ -231,11 +232,28 @@ function ModelPreview({model,files,session}:{model:Model;files?:WorkspaceModels;
     {status && <div className="ew-message" role="status">{status}</div>}</div>
 }
 
-export function Mechanical({files,sessionId}:{files?:WorkspaceModels;sessionId:string}){
-  useLocale()
-  return <ModelBrowser key={sessionId} files={files} session={sessionId}/>
+export interface MechanicalProps {
+  files?: WorkspaceModels
+  sessionId: string
+  /** Opens the 3D printing / CNC configurator tab for the selected model. */
+  openOrder?: (session: string, mode: MechOrderCategory, model: { path: string; name: string; file?: File }) => void
 }
-function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
+export function Mechanical({files,sessionId,openOrder}:MechanicalProps){
+  useLocale()
+  return <ModelBrowser key={sessionId} files={files} session={sessionId} openOrder={openOrder}/>
+}
+function orderGateOf(model: { path: string; name: string; file?: File }, mode: MechOrderCategory): { ok: true } | { ok: false; reason: string } {
+  if (model.file !== undefined) return { ok: false, reason: t('mechOrder.workspaceModelRequired') }
+  const gate = mechFileGate(mode, model.path || model.name)
+  if (gate.ok) return { ok: true }
+  return {
+    ok: false,
+    reason: gate.reason === 'cncRequiresStep'
+      ? t('mechOrder.cncNeedsStepFile')
+      : t('mechOrder.unsupportedFile', { formats: MECH_ORDER_EXTENSIONS[mode].map(ext => `.${ext}`).join(' / ') }),
+  }
+}
+function ModelBrowser({files,session,openOrder}:{files?:WorkspaceModels;session:string;openOrder?:MechanicalProps['openOrder']}){
   const [source,setSource]=useState<Source>({})
   const [draft,setDraft]=useState<string>()
   const [folders,setFolders]=useState<string[]>([])
@@ -311,6 +329,16 @@ function ModelBrowser({files,session}:{files?:WorkspaceModels;session:string}){
       {!model && <option value="">{t('mech.selectAModel')}</option>}{catalog?.models.map(m=><option key={m.name} value={m.name}>{m.name}</option>)}</select></label>
       {model && gate && <button type="button" disabled={!gate.ok}
         title={gate.ok?t('mech.openTheCurrentModelWith'):gate.reason} onClick={openInSolidcraft}>{t('mech.openInSolidcraft')} ↗</button>}
+      {model && openOrder && (() => {
+        const gate3d=orderGateOf(model,'3d-print')
+        const gateCnc=orderGateOf(model,'cnc')
+        return <>
+          <button type="button" disabled={!gate3d.ok} title={gate3d.ok?t('mechOrder.place3dOrder'):gate3d.reason}
+            onClick={()=>{if(gate3d.ok)openOrder(session,'3d-print',model)}}>{t('mechOrder.place3dOrder')}</button>
+          <button type="button" disabled={!gateCnc.ok} title={gateCnc.ok?t('mechOrder.placeCncOrder'):gateCnc.reason}
+            onClick={()=>{if(gateCnc.ok)openOrder(session,'cnc',model)}}>{t('mechOrder.placeCncOrder')}</button>
+        </>
+      })()}
       {model && <span>{t('mech.dragToRotateScrollTo')}</span>}</div>
     {catalog?.notice && <p role="status">{catalog.notice}</p>}
     {message && <p role="status">{message}</p>}

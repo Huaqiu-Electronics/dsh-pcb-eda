@@ -21,7 +21,7 @@ export type ManufacturingTab = typeof manufacturingTabs[number]
 type OrderKind = 'pcb' | 'smt'
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
-  select:(v:string)=>void; ask:()=>void
+  select:(v:string)=>void; ask:()=>void; openMech?:()=>void
 }
 const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
@@ -32,7 +32,7 @@ const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimu
  * operations an agent uses, so there is no Save button: a change is durable when the
  * operation succeeds, and a change made by the agent appears here on the next read.
  */
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask}:Props) {
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask,openMech}:Props) {
   useLocale()
   const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
   const factTipId = useId()
@@ -349,6 +349,10 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       <button type="button" onClick={()=>openOrderPage(placedOrder.url)}>{t('mfg.openOrderPage')}</button>
     </p>}
     {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
+    {openMech && <div className="ew-mech-link">
+      <span>{t('mechOrder.mechLinkLead')}</span>
+      <button type="button" onClick={openMech}>{t('mechOrder.openMechTab')}</button>
+    </div>}
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
       {message && <p role="status">{message}</p>}
       <div className="ew-files">

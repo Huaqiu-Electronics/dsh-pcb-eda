@@ -18,7 +18,7 @@ vi.mock('../../dsh-hardware-ui/src/client/document/model', () => ({
 vi.mock('../../dsh-hardware-ui/src/client/transport', () => ({
   loadInstallations: vi.fn(), openArtifact: vi.fn(), messageOf: String,
 }))
-afterEach(() => { cleanup(); vi.clearAllMocks() })
+afterEach(() => { cleanup(); vi.clearAllMocks(); document.documentElement.lang = 'zh-CN' })
 
 it.each([
   'lid.stl', 'part.STL', 'case.3mf', 'bracket.obj', 'scene.gltf', 'scene.glb', 'cloud.ply', 'part.amf',
@@ -89,4 +89,41 @@ it('keeps the hand-off disabled for a format SolidCraft does not open', async ()
   const button = await screen.findByRole('button', {name: '在 SolidCraft 中打开 ↗'})
   await waitFor(() => expect(button.hasAttribute('disabled')).toBe(true))
   expect(button.getAttribute('title')).toContain('.obj')
+})
+
+
+it('offers 3D printing and CNC order entrypoints beside SolidCraft and gates .stl out of CNC', async () => {
+  const files: WorkspaceModels = {
+    readBytes: vi.fn(),
+    list: async () => ({ok: true, value: {truncated: false, entries: [{name: 'part.stl', type: 'file'}]}}),
+  }
+  vi.mocked(loadInstallations).mockResolvedValue({})
+  const openOrder = vi.fn()
+  render(<Mechanical files={files} sessionId="sess" openOrder={openOrder} />)
+
+  const order3d = await screen.findByRole('button', {name: '下单 3D 打印'})
+  const orderCnc = screen.getByRole('button', {name: '下单 CNC 机加工'})
+  expect(order3d.hasAttribute('disabled')).toBe(false)
+  expect(orderCnc.hasAttribute('disabled')).toBe(true)
+  expect(orderCnc.getAttribute('title')).toContain('.step')
+  order3d.click()
+  await waitFor(() => expect(openOrder).toHaveBeenCalledWith('sess', '3d-print', expect.objectContaining({path: 'part.stl', name: 'part.stl'})))
+})
+
+it('labels the order entrypoints in English for a STEP model and allows CNC', async () => {
+  document.documentElement.lang = 'en-US'
+  const files: WorkspaceModels = {
+    readBytes: vi.fn(),
+    list: async () => ({ok: true, value: {truncated: false, entries: [{name: 'bracket.step', type: 'file'}]}}),
+  }
+  vi.mocked(loadInstallations).mockResolvedValue({})
+  const openOrder = vi.fn()
+  render(<Mechanical files={files} sessionId="sess" openOrder={openOrder} />)
+
+  const order3d = await screen.findByRole('button', {name: 'Place 3D printing order'})
+  const orderCnc = screen.getByRole('button', {name: 'Place CNC machining order'})
+  expect(order3d.hasAttribute('disabled')).toBe(false)
+  expect(orderCnc.hasAttribute('disabled')).toBe(false)
+  orderCnc.click()
+  await waitFor(() => expect(openOrder).toHaveBeenCalledWith('sess', 'cnc', expect.objectContaining({path: 'bracket.step', name: 'bracket.step'})))
 })
