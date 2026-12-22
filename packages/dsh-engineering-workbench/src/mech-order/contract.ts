@@ -226,7 +226,7 @@ export function mechQuoteUrl(category: MechOrderCategory, initDataId: string, to
   return `${origin}/quote?${params.toString()}`
 }
 
-/** The local same-origin handoff URL; it redirects with the token, keeping it out of the renderer. */
+/** The local same-origin handoff URL; the GET redirect route resolves it to the official quote page. */
 export function mechQuoteHandoffPath(category: MechOrderCategory, initDataId: string): string {
   const params = new URLSearchParams({ category, initDataId })
   return `${MECH_ORDER_QUOTE_ROUTE}?${params.toString()}`

@@ -2,8 +2,9 @@
  * Browser-side transport for the mechanical order configurator.
  *
  * Every call goes to this workbench's own host routes (`/api/v1/engineering-
- * workbench/mech-order…`). The renderer never talks to Huaqiu directly and
- * never receives a token; `submit` returns a local handoff URL.
+ * workbench/mech-order…`). The renderer never talks to Huaqiu directly;
+ * `submit` returns the official quote URL built by the host for the embedded
+ * browser tab.
  */
 
 import {
@@ -101,7 +102,7 @@ export async function queryMechOrderOptions(
   return record as unknown as MechOptionsResult
 }
 
-/** Create the temporary quote record; `quoteUrl` is the local 302 handoff. */
+/** Create the temporary quote record; `quoteUrl` is the official quote page URL. */
 export async function submitMechOrder(
   selection: MechQuoteSelection,
   options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {},

@@ -1,14 +1,16 @@
 /**
  * Host half of the 3D printing / CNC order configurator.
  *
- * Three same-origin routes keep credentials and vendor calls off the renderer:
+ * Three same-origin routes keep vendor calls off the renderer:
  *   - POST `MECH_ORDER_ROUTE`          options / submit (`tempRecord/saveOrUpdate`)
  *   - POST `MECH_ORDER_MODEL_ROUTE`    raw model bytes -> upload, parse, catalogues
  *   - GET  `MECH_ORDER_QUOTE_ROUTE`    302 handoff to the vendor quote page
  *
- * The response never contains the access token: submit returns a local handoff
- * URL, and only the GET redirect appends `token=…` on the way to `hq3dp.cn` /
- * `hqcncx.cn`.
+ * Submit returns the official vendor quote URL so the desktop embedded browser
+ * can open it directly. The embedded browser only loads HTTP(S) targets and
+ * blocks the Host's own loopback origin, so a relative/local handoff URL cannot
+ * be used there. The GET route remains available as a same-origin redirect
+ * fallback for hosts that can navigate it.
  *
  * @module
  */
@@ -20,7 +22,6 @@ import {
   MECH_ORDER_QUOTE_ROUTE,
   MECH_ORDER_ROUTE,
   mechFileGate,
-  mechQuoteHandoffPath,
   mechQuoteUrl,
   type MechOrderCategory,
   type MechOptionsResult,
@@ -190,7 +191,7 @@ export async function queryMechOrderOptions(
   return client.options(category, outUserNo, query, signal)
 }
 
-/** Create the temporary quote record; returns a token-free local handoff URL. */
+/** Create the temporary quote record and return the official quote URL to open. */
 export async function submitMechOrder(
   host: MechOrderHostContext,
   selection: MechQuoteSelection,
@@ -203,10 +204,12 @@ export async function submitMechOrder(
   if (typeof selection !== 'object' || selection === null) throw failure(400, 'order selection is required')
   const outUserNo = await requireOutUserNo(host)
   const initDataId = await client.submit(selection, outUserNo, signal === undefined ? {} : { signal })
+  const token = await mechAccessToken(host)()
+  if (token === undefined) throw failure(401, 'Sign in to Huaqiu before opening the quote page', 'unauthorized')
   return {
     category: selection.category,
     initDataId,
-    quoteUrl: mechQuoteHandoffPath(selection.category, initDataId),
+    quoteUrl: mechQuoteUrl(selection.category, initDataId, token),
   }
 }
 

@@ -113,19 +113,29 @@ describe('mechanical order host', () => {
     expect(options).toHaveBeenCalledWith('cnc', 'U1', { materialTypeCode: 'LHJ' }, undefined)
   })
 
-  it('submits and returns a local handoff URL without the token', async () => {
+  it('submits and returns the official quote URL for the embedded browser', async () => {
     vi.stubEnv('HUAQIU_OUT_USER_NO', 'U1')
     vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
     const submit = vi.fn(async () => 'INIT-42')
     const client = { submit } as unknown as MechOrderClient
     const result = await submitMechOrder(host(), selection, undefined, client)
-    expect(result).toEqual({
-      category: '3d-print',
-      initDataId: 'INIT-42',
-      quoteUrl: MECH_ORDER_QUOTE_ROUTE + '?category=3d-print&initDataId=INIT-42',
-    })
-    expect(JSON.stringify(result)).not.toContain('secret-token')
+    expect(result.category).toBe('3d-print')
+    expect(result.initDataId).toBe('INIT-42')
+    const quote = new URL(result.quoteUrl)
+    expect(quote.origin).toBe('https://www.hq3dp.cn')
+    expect(quote.pathname).toBe('/quote')
+    expect(quote.searchParams.get('token')).toBe('secret-token')
+    expect(quote.searchParams.get('initDataId')).toBe('INIT-42')
     expect(submit).toHaveBeenCalledWith(selection, 'U1', {})
+  })
+
+  it('refuses to submit when the quote page cannot be signed in', async () => {
+    vi.stubEnv('HUAQIU_OUT_USER_NO', 'U1')
+    vi.stubEnv('HUAQIU_ACCESS_TOKEN', '')
+    const submit = vi.fn(async () => 'INIT-42')
+    const client = { submit } as unknown as MechOrderClient
+    await expect(submitMechOrder(host(), selection, undefined, client))
+      .rejects.toMatchObject({ status: 401, code: 'unauthorized' })
   })
 
   it('builds the vendor quote redirect with the token at handoff time', async () => {

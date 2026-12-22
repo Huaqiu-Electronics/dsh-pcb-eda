@@ -97,7 +97,7 @@ describe('3D printing / CNC order configurator', () => {
     mocks.submitMechOrder.mockResolvedValue({
       category: '3d-print',
       initDataId: 'INIT-1',
-      quoteUrl: '/api/v1/engineering-workbench/mech-order/quote?category=3d-print&initDataId=INIT-1',
+      quoteUrl: 'https://www.hq3dp.cn/quote?token=t&initDataId=INIT-1',
     })
     const openPage = vi.fn()
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={openPage} />)
@@ -160,7 +160,7 @@ describe('3D printing / CNC order configurator', () => {
       { processId: 'P2', processPropertyId: '0', value: '' },
     ])
     expect(selection).not.toHaveProperty('roughnessId')
-    await waitFor(() => expect(openPage).toHaveBeenCalledWith('/api/v1/engineering-workbench/mech-order/quote?category=3d-print&initDataId=INIT-1'))
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith('https://www.hq3dp.cn/quote?token=t&initDataId=INIT-1'))
     fireEvent.click(await screen.findByRole('button', { name: '再次打开报价页' }))
     expect(openPage).toHaveBeenCalledTimes(2)
   })
@@ -176,7 +176,7 @@ describe('3D printing / CNC order configurator', () => {
     mocks.submitMechOrder.mockResolvedValue({
       category: 'cnc',
       initDataId: 'INIT-2',
-      quoteUrl: '/api/v1/engineering-workbench/mech-order/quote?category=cnc&initDataId=INIT-2',
+      quoteUrl: 'https://www.hqcncx.cn/quote?token=t&initDataId=INIT-2',
     })
     const openPage = vi.fn()
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: 'cnc', path: 'mechanical/bracket.step', name: 'bracket.step' })} openPage={openPage} />)
@@ -206,7 +206,7 @@ describe('3D printing / CNC order configurator', () => {
     const selection = mocks.submitMechOrder.mock.calls[0]![0] as Record<string, unknown>
     expect(selection).toMatchObject({ category: 'cnc', roughnessId: 'R2', toleranceId: 'T1' })
     expect(selection).not.toHaveProperty('materialColorId')
-    expect(openPage).toHaveBeenCalledWith('/api/v1/engineering-workbench/mech-order/quote?category=cnc&initDataId=INIT-2')
+    expect(openPage).toHaveBeenCalledWith('https://www.hqcncx.cn/quote?token=t&initDataId=INIT-2')
   })
 
   it('guards an .stl in CNC mode and offers switching to 3D printing', async () => {

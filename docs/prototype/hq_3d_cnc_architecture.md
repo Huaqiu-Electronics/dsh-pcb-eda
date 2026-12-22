@@ -47,8 +47,8 @@ to the user-facing workbench.
 | :--- | :--- |
 | `src/mech-order/contract.ts` | Category prefixes, quote hosts, extension guards, request payload builders and quote handoff paths. |
 | `src/mech-order/api.ts` | `MechOrderClient`: public file upload, `upload/remoteFile`, `file/updateParseFile` with bounded retry on `100008` / transient failures using the same `fileId`, option hydration and `tempRecord/saveOrUpdate`. Validates `responseCode === "0"` per step and stringifies IDs. |
-| `src/mech-order/host.ts` | Workbench host routes and Huaqiu identity resolution. Keeps the vendor token on the host. |
-| `src/mech-order/client.ts` | Browser-side same-origin transport with typed transport errors; returns a local quote handoff URL, never the vendor token. |
+| `src/mech-order/host.ts` | Workbench host routes and Huaqiu identity resolution; builds the official quote page URL for the embedded browser. |
+| `src/mech-order/client.ts` | Browser-side same-origin transport with typed transport errors; receives the official quote URL built by the host. |
 | `src/MechOrder.tsx` | Production configurator UI and Order Summary panel, backed by `useLocale` copy and the workspace model reader. |
 | `src/Mechanical.tsx` | Toolbar entrypoints into the configurator. |
 | `src/Manufacture.tsx` | Compact Fab discovery row with recursive mechanical-part detection. |
@@ -71,8 +71,10 @@ to the user-facing workbench.
 3. Hydrate material types, materials (and colors for 3D), CNC roughness/tolerance lists and
    process options.
 4. `tempRecord/saveOrUpdate` creates a `quoteInitData` record and returns `initDataId`.
-5. Redirect to `https://www.hq3dp.cn/quote?...` or `https://www.hqcncx.cn/quote?...` inside the
-   workbench's built-in browser tab.
+5. Open the official `https://www.hq3dp.cn/quote?...` or `https://www.hqcncx.cn/quote?...`
+   URL in the workbench's built-in browser tab. The desktop embedded browser only accepts
+   absolute HTTP(S) URLs and blocks the Host's loopback origin, so submit returns the official
+   vendor URL rather than a relative/local handoff path.
 
 ## UI Conventions
 
