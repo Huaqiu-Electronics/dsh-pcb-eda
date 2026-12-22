@@ -37,7 +37,7 @@
 import { LOGIN_IFRAME_HEIGHT } from './common.js'
 import { buildLoginUrl, type AuthLocale, type AuthTheme } from '../lib.js'
 import { translate } from '../i18n.js'
-import { getCurrentLocale, getCurrentSurfaceColor, subscribeUiEnv, syncUiEnv } from '../ui-env.js'
+import { getCurrentDark, getCurrentLocale, getCurrentSurfaceColor, subscribeUiEnv, syncUiEnv } from '../ui-env.js'
 
 /** Aria / data attribute names — stable so tests and CSS can target them. */
 export const DIALOG_OVERLAY_ATTR = 'data-hq-auth-dialog'
@@ -72,7 +72,17 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
   // subscribed yet (e.g. when the sidebar opens the dialog before any
   // card has mounted), or when a test sets the attribute after import.
   syncUiEnv()
-  const locale = options.lang ?? getCurrentLocale()
+  /**
+   * Unset params follow the host, not `buildLoginUrl`'s standalone defaults.
+   * The sidebar passes both explicitly, but desktop's mandatory startup login
+   * calls `auth.login()` with no options — without this the embed is stuck on
+   * `light` (and `zh`) even when DSH itself is dark / English.
+   */
+  const resolveEmbed = (): { lang: AuthLocale; theme: AuthTheme } => ({
+    lang: options.lang ?? getCurrentLocale(),
+    theme: options.theme ?? (getCurrentDark() ? 'dark' : 'light'),
+  })
+  let embed = resolveEmbed()
 
   const root = document.createElement('div')
   root.setAttribute(DIALOG_OVERLAY_ATTR, '')
@@ -118,10 +128,10 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
   }
   applyCardColors()
 
-  const iframe = document.createElement('iframe')
+  let iframe = document.createElement('iframe')
   iframe.setAttribute(DIALOG_IFRAME_ATTR, '')
-  iframe.src = buildLoginUrl({ lang: options.lang, theme: options.theme })
-  iframe.title = translate(locale, 'card.title')
+  iframe.src = buildLoginUrl(embed)
+  iframe.title = translate(embed.lang, 'card.title')
   iframe.allow = 'clipboard-write'
   // The iframe element background = the card surface. That is what masks
   // Blink's white base canvas in the embedded doc's transparent strips
@@ -143,12 +153,27 @@ export function openLoginDialog(options: { lang?: AuthLocale; theme?: AuthTheme 
 
   // React to theme/locale flips so the card surface + iframe background
   // track the host (a mid-session switch while the dialog is open would
-  // otherwise leave a stale-colored card).
+  // otherwise leave a stale-colored card). The embed params are remounted
+  // too: Chrome keeps the old auth document when only `src` changes, and the
+  // embedded page reads `theme` / `locale` once on mount.
   unsubscribe = subscribeUiEnv(() => {
     if (!container) return
     applyCardColors()
+    const next = resolveEmbed()
+    if (next.lang !== embed.lang || next.theme !== embed.theme) {
+      embed = next
+      const replacement = document.createElement('iframe')
+      replacement.setAttribute(DIALOG_IFRAME_ATTR, '')
+      replacement.src = buildLoginUrl(embed)
+      replacement.title = translate(embed.lang, 'card.title')
+      replacement.allow = 'clipboard-write'
+      replacement.style.cssText = iframe.style.cssText
+      card.replaceChild(replacement, iframe)
+      iframe = replacement
+    } else {
+      iframe.title = translate(embed.lang, 'card.title')
+    }
     iframe.style.background = getCurrentSurfaceColor()
-    iframe.title = translate(getCurrentLocale(), 'card.title')
   })
 
   container = root

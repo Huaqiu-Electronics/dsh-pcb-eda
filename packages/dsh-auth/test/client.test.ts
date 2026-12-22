@@ -330,6 +330,39 @@ describe('login dialog DOM (auth client surface)', () => {
     expect(src.searchParams.get('locale')).toBe('cn')
   })
 
+  it('uses the host theme when login() is called without an explicit theme', () => {
+    document.body.setAttribute('data-ds-dark-theme', '')
+    const { client } = makeClient()
+    client.auth.login()
+    const src = new URL(findIframe()!.src)
+    expect(src.searchParams.get('theme')).toBe('dark')
+  })
+
+  it('keeps an explicit theme even when the host is dark', () => {
+    document.body.setAttribute('data-ds-dark-theme', '')
+    const { client } = makeClient()
+    client.auth.login({ theme: 'light' })
+    expect(new URL(findIframe()!.src).searchParams.get('theme')).toBe('light')
+  })
+
+  it('uses the host language when login() is called without an explicit lang', () => {
+    document.documentElement.setAttribute('lang', 'en')
+    const { client } = makeClient()
+    client.auth.login()
+    const src = new URL(findIframe()!.src)
+    expect(src.searchParams.get('lang')).toBe('en')
+    expect(src.searchParams.get('locale')).toBe('en')
+  })
+
+  it('remounts the embed with the new palette when DSH flips theme mid-session', async () => {
+    const { client } = makeClient()
+    client.auth.login()
+    expect(new URL(findIframe()!.src).searchParams.get('theme')).toBe('light')
+    document.body.setAttribute('data-ds-dark-theme', '')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(new URL(findIframe()!.src).searchParams.get('theme')).toBe('dark')
+  })
+
   it('the embed URL never sends `fill=full` (that is what keeps the page transparent)', () => {
     const { client } = makeClient()
     client.auth.login()
@@ -509,11 +542,15 @@ describe('auth client behaviors (acceptance groups A–D)', () => {
 describe('desktop shell mandatory login', () => {
   beforeEach(() => {
     document.body.innerHTML = ''
+    document.body.removeAttribute('data-ds-dark-theme')
+    document.documentElement.removeAttribute('lang')
     closeLoginDialog()
   })
   afterEach(() => {
     closeLoginDialog()
     document.body.innerHTML = ''
+    document.body.removeAttribute('data-ds-dark-theme')
+    document.documentElement.removeAttribute('lang')
   })
 
   it('opens the login dialog automatically when signed out', () => {
@@ -522,6 +559,16 @@ describe('desktop shell mandatory login', () => {
     client.setMandatoryLogin(true)
     expect(isLoginDialogOpen()).toBe(true)
     expect(findIframe()).not.toBeNull()
+  })
+
+  it('follows the host palette and language when the mandatory dialog opens with no options', () => {
+    document.body.setAttribute('data-ds-dark-theme', '')
+    document.documentElement.setAttribute('lang', 'en')
+    const { client } = makeClient()
+    client.setMandatoryLogin(true)
+    const src = new URL(findIframe()!.src)
+    expect(src.searchParams.get('theme')).toBe('dark')
+    expect(src.searchParams.get('locale')).toBe('en')
   })
 
   it('does not show the dialog when already signed in', () => {
