@@ -15,6 +15,7 @@ import {
   type BoardFactsInfo,
 } from '../../dsh-hardware-ui/src/client/transport'
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
+import type { WorkspaceModels } from './Mechanical'
 
 export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
 export type ManufacturingTab = typeof manufacturingTabs[number]
@@ -22,6 +23,35 @@ type OrderKind = 'pcb' | 'smt'
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
   select:(v:string)=>void; ask:()=>void; openMech?:()=>void
+  files?:WorkspaceModels; projectName?:string
+}
+const MECH_PART_EXTENSIONS=new Set(['stl','step','stp'])
+/** Count orderable mechanical models (.stl/.step/.stp) across the session workspace. */
+async function countMechanicalParts(files:WorkspaceModels,session:string,signal:AbortSignal):Promise<number>{
+  let count=0
+  const pending=['.']
+  while(pending.length){
+    signal.throwIfAborted()
+    await Promise.all(pending.splice(-4).map(async path=>{
+      const listed=await files.list(session,path,signal)
+      if(!listed.ok){
+        if(path==='.')throw new Error(listed.error.message??t('mechOrder.mechanicalPartsScanFailed'))
+        return
+      }
+      for(const entry of listed.value.entries){
+        const child=path==='.'?entry.name:path.replace(/[/\\]+$/,'')+'/'+entry.name
+        if(entry.type==='directory'){
+          if(['.git','node_modules'].includes(entry.name))continue
+          pending.push(child)
+        }else if(entry.type==='file'){
+          const dot=entry.name.lastIndexOf('.')
+          const extension=dot===-1?'':entry.name.slice(dot+1).toLowerCase()
+          if(MECH_PART_EXTENSIONS.has(extension))count+=1
+        }
+      }
+    }))
+  }
+  return count
 }
 const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
@@ -32,7 +62,7 @@ const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimu
  * operations an agent uses, so there is no Save button: a change is durable when the
  * operation succeeds, and a change made by the agent appears here on the next read.
  */
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask,openMech}:Props) {
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask,openMech,files,projectName}:Props) {
   useLocale()
   const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
   const factTipId = useId()
@@ -48,6 +78,21 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const [orderError,setOrderError] = useState('')
   const [placedOrder,setPlacedOrder] = useState<{kind:OrderKind;url:string}>()
   const [queried,setQueried] = useState(false)
+  const [mechParts,setMechParts] = useState<{status:'idle'|'loading'|'ready'|'error';count:number}>({status:'idle',count:0})
+  const hasMechLink=openMech!==undefined
+  useEffect(()=>{
+    if(!hasMechLink)return
+    if(!files){setMechParts({status:'error',count:0});return}
+    const controller=new AbortController()
+    setMechParts({status:'loading',count:0})
+    countMechanicalParts(files,session,controller.signal).then(count=>{
+      if(!controller.signal.aborted)setMechParts({status:'ready',count})
+    }).catch(()=>{
+      if(!controller.signal.aborted)setMechParts({status:'error',count:0})
+    })
+    return ()=>controller.abort()
+  },[files,session,hasMechLink])
+  const mechProject=projectName ?? cwd.split(/[/\\]+/u).filter(Boolean).pop() ?? ''
   /**
    * The row the sweep is on, and how many rows it will visit.
    *
@@ -349,9 +394,18 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       <button type="button" onClick={()=>openOrderPage(placedOrder.url)}>{t('mfg.openOrderPage')}</button>
     </p>}
     {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
-    {openMech && <div className="ew-mech-link">
-      <span>{t('mechOrder.mechLinkLead')}</span>
-      <button type="button" onClick={openMech}>{t('mechOrder.openMechTab')}</button>
+    {openMech && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.count>0}>
+      <div className="ew-mech-link-text">
+        <span aria-hidden="true">🧊</span>
+        {mechParts.status==='loading'
+          ? <span>{t('mechOrder.detectingMechanicalParts')}</span>
+          : mechParts.status==='ready'&&mechParts.count>0
+            ? <><strong>{t('mechOrder.partsDetectedCount',{count:mechParts.count})}</strong><span>{t('mechOrder.partsDetectedIn',{project:mechProject})}</span></>
+            : mechParts.status==='error'
+              ? <span>{t('mechOrder.mechanicalPartsScanFailed')}</span>
+              : <><strong>{t('mechOrder.noMechanicalPartsDetected')}</strong><span>{t('mechOrder.createMechanicalPartFirst')}</span></>}
+      </div>
+      <button type="button" onClick={openMech}>{mechParts.status==='ready'&&mechParts.count>0?t('mechOrder.openMechTab'):t('mechOrder.openMechToCreate')}</button>
     </div>}
     {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
       {message && <p role="status">{message}</p>}

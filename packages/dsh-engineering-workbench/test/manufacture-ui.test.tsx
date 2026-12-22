@@ -8,12 +8,13 @@ import type { BomPayload } from '../src/bom/payload'
 import { rebuildGroups } from '../src/bom/grouping'
 import { applyOperations, regroup } from '../src/bom/operations'
 import type { BomComponent, BomDocument, CandidateRecord } from '../src/bom/model'
+import type { WorkspaceModels } from '../src/Mechanical'
 import { emptyDocument } from '../src/bom/model'
 
 const openOrderPage = vi.hoisted(() => vi.fn())
 vi.mock('../../dsh-hardware-ui/src/client/order-page', () => ({ openOrderPage }))
 
-afterEach(()=>{cleanup();localStorage.clear();openOrderPage.mockReset();vi.unstubAllGlobals()})
+afterEach(()=>{cleanup();localStorage.clear();openOrderPage.mockReset();vi.unstubAllGlobals();document.documentElement.lang='zh-CN'})
 
 const NOW='2026-12-01T00:00:00Z'
 const component=(id:string,designator:string,value:string,footprint:string,extra:Partial<BomComponent['attributes']>={}):BomComponent=>({
@@ -362,11 +363,52 @@ it('replays a pick that arrives on a stale revision instead of losing it',async(
 })
 
 
-it('keeps a compact localized link to the Mech tab in the Fab hub', async () => {
+function workspaceFiles(entries: Record<string, Array<{name:string;type:'file'|'directory'}>>, calls: string[] = []): WorkspaceModels {
+  return {
+    readBytes: vi.fn(),
+    list: async (_session, path) => {
+      calls.push(path)
+      return {ok: true as const, value: {truncated: false, entries: entries[path] ?? []}}
+    },
+  }
+}
+
+it('shows how many mechanical parts were detected in the Fab hub link strip', async () => {
   fakeHost(documentWith([]))
+  const calls: string[] = []
+  const files = workspaceFiles({
+    '.': [{name: 'complex_hierarchy', type: 'directory'}, {name: 'node_modules', type: 'directory'}, {name: 'notes.txt', type: 'file'}],
+    'complex_hierarchy': [
+      {name: 'a.stl', type: 'file'}, {name: 'b.STEP', type: 'file'}, {name: 'c.stp', type: 'file'}, {name: 'd.obj', type: 'file'},
+    ],
+  }, calls)
   const openMech = vi.fn()
-  render(<Manufacture {...props} tab="BOM" openMech={openMech} />)
-  const link = await screen.findByRole('button', {name: '在结构设计标签页下单 3D 打印 / CNC →'})
+  render(<Manufacture {...props} tab="BOM" openMech={openMech} files={files} projectName="complex_hierarchy" />)
+  expect(await screen.findByText('已检测到 3 个结构件')).toBeTruthy()
+  expect(screen.getByText('位于 complex_hierarchy（.stl / .step / .stp）')).toBeTruthy()
+  expect(calls).not.toContain('node_modules')
+  const link = screen.getByRole('button', {name: '在结构设计标签页下单 3D 打印 / CNC →'})
   fireEvent.click(link)
   expect(openMech).toHaveBeenCalledTimes(1)
+})
+
+it('tells the user to create a mechanical part first when none are detected', async () => {
+  fakeHost(documentWith([]))
+  const openMech = vi.fn()
+  render(<Manufacture {...props} tab="BOM" openMech={openMech} files={workspaceFiles({'.': []})} projectName="complex_hierarchy" />)
+  expect(await screen.findByText('未检测到结构件')).toBeTruthy()
+  expect(screen.getByText('请先在结构设计标签页创建模型')).toBeTruthy()
+  const link = screen.getByRole('button', {name: '前往结构设计创建模型 →'})
+  fireEvent.click(link)
+  expect(openMech).toHaveBeenCalledTimes(1)
+})
+
+it('localizes the detected-part row in English', async () => {
+  document.documentElement.lang = 'en-US'
+  fakeHost(documentWith([]))
+  const files = workspaceFiles({'.': [{name: 'bracket.step', type: 'file'}]})
+  render(<Manufacture {...props} tab="BOM" openMech={vi.fn()} files={files} projectName="complex_hierarchy" />)
+  expect(await screen.findByText('1 mechanical part(s) detected')).toBeTruthy()
+  expect(screen.getByText('in complex_hierarchy (.stl / .step / .stp)')).toBeTruthy()
+  expect(screen.getByRole('button', {name: 'Order 3D printing / CNC in Mech tab →'})).toBeTruthy()
 })

@@ -601,6 +601,13 @@ export const zh = {
   'mechOrder.modelReadFailed': '无法读取模型文件。',
   'mechOrder.serviceUnavailable': '无法连接到下单服务，请稍后重试。',
   'mechOrder.orderServiceFailed': '下单服务返回错误：{message}',
+  'mechOrder.detectingMechanicalParts': '正在检测结构件…',
+  'mechOrder.partsDetectedCount': '已检测到 {count} 个结构件',
+  'mechOrder.partsDetectedIn': '位于 {project}（.stl / .step / .stp）',
+  'mechOrder.noMechanicalPartsDetected': '未检测到结构件',
+  'mechOrder.createMechanicalPartFirst': '请先在结构设计标签页创建模型',
+  'mechOrder.openMechToCreate': '前往结构设计创建模型 →',
+  'mechOrder.mechanicalPartsScanFailed': '无法检测结构件，请前往结构设计标签页查看',
 } as const
 
 export type CopyKey = keyof typeof zh
@@ -1188,6 +1195,13 @@ export const en: Record<CopyKey, string> = {
   'mechOrder.modelReadFailed': 'The model file could not be read.',
   'mechOrder.serviceUnavailable': 'The order service could not be reached. Try again.',
   'mechOrder.orderServiceFailed': 'The order service returned an error: {message}',
+  'mechOrder.detectingMechanicalParts': 'Detecting mechanical parts…',
+  'mechOrder.partsDetectedCount': '{count} mechanical part(s) detected',
+  'mechOrder.partsDetectedIn': 'in {project} (.stl / .step / .stp)',
+  'mechOrder.noMechanicalPartsDetected': 'No mechanical parts detected',
+  'mechOrder.createMechanicalPartFirst': 'Create a model in the Mech tab first',
+  'mechOrder.openMechToCreate': 'Create a model in Mech tab →',
+  'mechOrder.mechanicalPartsScanFailed': 'Could not detect mechanical parts — open the Mech tab to check',
 }
 
 /**

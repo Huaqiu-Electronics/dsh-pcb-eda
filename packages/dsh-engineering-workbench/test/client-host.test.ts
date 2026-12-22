@@ -81,4 +81,5 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
     },
   }])
   expect((mechOrder!.spec.inject as () => Record<string, unknown>)().files).toBe(ctx.remote.workspaceFiles)
+  expect((tabs.get(pages.manufacture.id)!.spec.inject as () => Record<string, unknown>)().files).toBe(ctx.remote.workspaceFiles)
 })

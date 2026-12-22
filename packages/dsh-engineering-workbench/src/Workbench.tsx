@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Manufacture, manufacturingTabs, type ManufacturingTab } from './Manufacture'
+import type { WorkspaceModels } from './Mechanical'
 import { basename, filesOf, matches, partsOf, type Part } from './files'
 import { messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
@@ -32,6 +33,7 @@ interface Props extends Face {
   view:View
   selectionFor:(session:string)=>Selection
   sessionId:string
+  files?:WorkspaceModels
   useSessions:(read:(s:{byId:Record<string,{cwd?:string}>})=>string|undefined)=>string|undefined
   useTabInfo:()=>{tab:{navigation:{params?:Nav;revision?:number}}}
 }
@@ -40,11 +42,11 @@ export function Workbench(props:Props) {
   const cwd=props.useSessions(s=>s.byId[props.sessionId]?.cwd)
   const nav=props.useTabInfo().tab.navigation
   return <Workspace key={props.sessionId+(cwd??'')} cwd={cwd??''} session={props.sessionId} view={props.view} selection={props.selectionFor(props.sessionId)} nav={nav.params}
-    open={props.open} draft={props.draft}/>
+    open={props.open} draft={props.draft} files={props.files}/>
 }
 
-interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav}
-export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceProps) {
+interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav;files?:WorkspaceModels}
+export function Workspace({cwd,session,view,selection,nav,open,draft,files}:WorkspaceProps) {
   useLocale()
   const [context,setContext]=useState<ProjectContextView>()
   const [reload,setReload]=useState(0)
@@ -126,7 +128,7 @@ export function Workspace({cwd,session,view,selection,nav,open,draft}:WorkspaceP
     {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}</header>
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
-    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft}/> :
+    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft} files={files}/> :
       notice!==undefined && <p role="status">{notice}</p>}
   </section>
 }
@@ -150,7 +152,7 @@ function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,e
   }
 }
 
-function Project({project,cwd,session,view,selection,request,open,draft}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
+function Project({project,cwd,session,view,selection,request,open,draft,files}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
   useLocale()
   const {boards,sheets}=filesOf(project)
   const seed = selection.project === project.path ? selection : {}
@@ -288,7 +290,8 @@ function Project({project,cwd,session,view,selection,request,open,draft}:Omit<Wo
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
       path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask}
-      openMech={()=>open(session,pages.mechanical.kind,{view:'mechanical'})}/>}
+      openMech={()=>open(session,pages.mechanical.kind,{view:'mechanical'})}
+      files={files} projectName={project.name}/>}
     </div>
     {view!=='manufacture' && <section className="ew-inspect"><header><strong>{t(view==='review'?'common.reviewNotes':'common.objectProperties')}</strong>
       <input list={'ew-refs-'+view+'-'+session} aria-label={t('bom.ref')} placeholder={t('workbench.enterAReferenceEG')} value={reference} onChange={e=>chooseReference(e.target.value)}/>

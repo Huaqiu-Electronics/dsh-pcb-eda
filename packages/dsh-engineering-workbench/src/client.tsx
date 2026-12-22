@@ -182,7 +182,7 @@ export function apply(ctx:Client) {
       inject:() => view==='dfm'?{selectionFor,hqdfmExecutable:()=>readHqdfmExecutable(ctx)}
         :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open(session,pages.mechOrder.kind,{mode,session,path:model.path,name:model.name})}
         :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
-        :view==='orders'?{}:{open,draft,view,selectionFor},
+        :view==='orders'?{}:{open,draft,view,selectionFor,files:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer
