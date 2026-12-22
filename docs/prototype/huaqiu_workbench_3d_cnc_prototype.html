@@ -1,0 +1,929 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>华秋智联 · 3D Printing & CNC Order Placement Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --hq-bg-app: #f3f5f3;
+      --hq-bg-sidebar: #edf2ee;
+      --hq-bg-panel: #ffffff;
+      --hq-border: #d8dfd9;
+      --hq-green: #227a44;
+      --hq-green-hover: #1b6336;
+      --hq-green-soft: #e3eee7;
+      --hq-text: #1f2922;
+      --hq-muted: #627066;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--hq-bg-app);
+      color: var(--hq-text);
+      margin: 0;
+      height: 100vh;
+      overflow: hidden;
+      font-size: 13px;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd4cd; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #adb8af; }
+
+    .hq-btn-primary {
+      background-color: var(--hq-green);
+      color: #fff;
+      transition: background-color 0.15s;
+    }
+    .hq-btn-primary:hover { background-color: var(--hq-green-hover); }
+    .hq-btn-outline {
+      background: #fff;
+      border: 1px solid var(--hq-border);
+      color: var(--hq-text);
+    }
+    .hq-btn-outline:hover { background: #f5f7f5; border-color: #b7c3b9; }
+    .tab-active {
+      background: #fff;
+      border-bottom: 2px solid var(--hq-green);
+      color: var(--hq-text);
+      font-weight: 600;
+    }
+    .rail-item-active {
+      background: var(--hq-green-soft);
+      color: var(--hq-green);
+      border-right: 2px solid var(--hq-green);
+    }
+    .badge-new {
+      background: #e53935;
+      color: #fff;
+      font-size: 9px;
+      padding: 1px 4px;
+      border-radius: 3px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+    .code-font {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen select-none">
+
+  <!-- Top Desktop Menu Bar -->
+  <header class="h-8 bg-[#e7ede8] border-b border-[#d2dbd3] flex items-center justify-between px-3 text-xs text-[#2d3830] shrink-0">
+    <div class="flex items-center gap-4">
+      <div class="flex items-center gap-1.5 font-semibold text-[#1d2b21]">
+        <svg class="w-4 h-4 text-[#227a44]" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z"/></svg>
+        <span>Application</span>
+      </div>
+      <span class="hover:text-[#227a44] cursor-pointer">Edit</span>
+      <span class="hover:text-[#227a44] cursor-pointer">Design</span>
+      <span class="hover:text-[#227a44] cursor-pointer">Review</span>
+      <span class="hover:text-[#227a44] cursor-pointer font-medium" onclick="switchTab('fab')">Manufacture</span>
+      <span class="hover:text-[#227a44] cursor-pointer" onclick="switchTab('orders')">Orders</span>
+      <span class="hover:text-[#227a44] cursor-pointer">Tools</span>
+    </div>
+    <div class="flex items-center gap-2 text-[11px] text-[#58675c]">
+      <span class="px-2 py-0.5 rounded bg-[#dce7df] text-[#1e6a3b] font-medium">Prototype: 3D Printing & CNC Entrypoints</span>
+    </div>
+  </header>
+
+  <!-- Main Workspace Area -->
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- Left Sidebar -->
+    <aside class="w-56 bg-[#edf2ee] border-r border-[#d5ddd6] flex flex-col justify-between p-2.5 shrink-0 hidden lg:flex">
+      <div>
+        <div class="flex items-center gap-2 px-1 py-1.5 mb-2">
+          <span class="font-bold text-sm tracking-tight text-[#1e2d22]">华秋智联</span>
+          <span class="text-[10px] text-[#647368] border border-[#cbd4cd] rounded px-1">硬件工作台</span>
+        </div>
+        <button class="w-full py-1.5 px-3 rounded-md bg-[#dce7df] hover:bg-[#cfdfd3] text-[#1f3b28] font-medium text-xs flex items-center justify-center gap-1.5 mb-3">
+          <span>+</span> New Session
+        </button>
+        <div class="space-y-1 text-xs text-[#3b4a3f] mb-4">
+          <div class="px-2 py-1.5 rounded hover:bg-[#e1e9e3] cursor-pointer flex items-center gap-2">
+            <span>🧩</span> Plugin Market
+          </div>
+          <div class="px-2 py-1.5 rounded hover:bg-[#e1e9e3] cursor-pointer flex items-center gap-2">
+            <span>⊞</span> More
+          </div>
+        </div>
+        <div class="text-[11px] font-semibold text-[#6f7e73] px-2 mb-1.5 flex items-center justify-between">
+          <span>Workspaces</span>
+        </div>
+        <div class="space-y-0.5 text-xs">
+          <div class="px-2 py-1.5 rounded hover:bg-[#e1e9e3] cursor-pointer flex items-center gap-2 text-[#2c3a30]">
+            <span>📁</span> pcb-projects
+          </div>
+          <div class="px-2 py-1.5 pl-6 rounded bg-[#dce7df] font-medium text-[#1b472b] cursor-pointer">
+            New Session
+          </div>
+          <div class="px-2 py-1.5 rounded hover:bg-[#e1e9e3] cursor-pointer flex items-center gap-2 text-[#4c5b50]">
+            <span>📁</span> Default workspace
+          </div>
+        </div>
+      </div>
+      <div class="space-y-2 pt-2 border-t border-[#d5ddd6] text-xs text-[#3b4a3f]">
+        <div class="flex items-center gap-2 px-1">
+          <div class="w-6 h-6 rounded-full bg-[#c9d6cc] flex items-center justify-center text-[10px] font-bold text-[#2d4033]">铁</div>
+          <span>老铁</span>
+        </div>
+        <div class="px-1 py-1 hover:bg-[#e1e9e3] rounded cursor-pointer flex items-center gap-2">
+          <span>⚙</span> Settings
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center AI Chat Pane -->
+    <section class="w-72 xl:w-80 bg-[#f6f8f6] border-r border-[#d8dfd9] flex flex-col justify-between p-4 shrink-0 hidden md:flex">
+      <div class="flex-1 flex flex-col items-center justify-center text-center px-2">
+        <div class="text-2xl font-bold text-[#1c2b20] mb-1.5 tracking-wide">华秋智联</div>
+        <p class="text-[11px] text-[#66756a] mb-5 leading-relaxed">
+          描述你的硬件构想，从器件选型到电路设计、3D 打印与 CNC 加工，一站完成。
+        </p>
+        <div class="w-full text-left bg-white border border-[#dce3dd] rounded-lg p-2.5 text-[11px] text-[#435247] space-y-2 shadow-sm">
+          <div class="font-semibold text-[#1e6a3b] flex items-center gap-1">
+            <span>💡</span> Simplified Entrypoint Design
+          </div>
+          <ul class="list-disc pl-4 space-y-1">
+            <li><button class="underline font-medium text-[#1e6a3b]" onclick="switchTab('mech')">Mech Tab</button>: <strong>Single primary entrypoint</strong> next to <code>Open in SolidCraft</code>.</li>
+            <li><button class="underline font-medium text-[#1e6a3b]" onclick="switchTab('fab')">Manufacture (Fab) Tab</button>: Uncluttered PCB/PCBA view with a subtle link to <code>Mech</code>.</li>
+            <li><button class="underline font-medium text-[#1e6a3b]" onclick="switchTab('orders')">Orders Tab</button>: History & filtering only (added <code>CNC</code> filter chip).</li>
+          </ul>
+        </div>
+      </div>
+      <div class="bg-white border border-[#d5ddd6] rounded-xl p-2.5 shadow-sm">
+        <textarea rows="2" class="w-full text-xs resize-none outline-none placeholder-[#8c9a8f]" placeholder="Describe what you want to build, / commands, @ files..."></textarea>
+        <div class="flex items-center justify-between mt-1 pt-1 border-t border-[#eef2ef] text-[10px] text-[#647368]">
+          <span class="flex items-center gap-1">🛡 Full access</span>
+          <span class="w-6 h-6 rounded-full bg-[#93b09c] text-white flex items-center justify-center font-bold cursor-pointer">↑</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Docked Workbench Panel -->
+    <main class="flex-1 flex flex-col bg-white overflow-hidden">
+
+      <!-- Docked Tab Bar -->
+      <div class="h-9 bg-[#f4f7f4] border-b border-[#d8dfd9] flex items-center justify-between px-2 shrink-0">
+        <div class="flex items-center h-full overflow-x-auto" id="workbench-tabs">
+          <button onclick="switchTab('mech')" id="tab-btn-mech" class="tab-btn h-full px-3 flex items-center gap-1.5 text-xs text-[#4b5a4f] hover:bg-[#eaf0eb] border-r border-[#e1e7e2] whitespace-nowrap">
+            <span>🧊</span> Mech
+          </button>
+          <button onclick="switchTab('fab')" id="tab-btn-fab" class="tab-btn h-full px-3 flex items-center gap-1.5 text-xs text-[#4b5a4f] hover:bg-[#eaf0eb] border-r border-[#e1e7e2] whitespace-nowrap">
+            <span>🏭</span> Manufacture
+          </button>
+          <button onclick="switchTab('orders')" id="tab-btn-orders" class="tab-btn h-full px-3 flex items-center gap-1.5 text-xs text-[#4b5a4f] hover:bg-[#eaf0eb] border-r border-[#e1e7e2] whitespace-nowrap">
+            <span>📋</span> Orders
+          </button>
+          <!-- Dynamic Order Configurator Tab -->
+          <button onclick="switchTab('config')" id="tab-btn-config" class="tab-btn hidden h-full px-3 flex items-center gap-1.5 text-xs text-[#1e6a3b] bg-[#edf5ef] hover:bg-[#e1efe5] border-r border-[#d4dfd6] whitespace-nowrap font-medium">
+            <span id="config-tab-icon">🖨️</span>
+            <span id="config-tab-label">3D Printing Order</span>
+            <span onclick="closeTab(event, 'config')" class="ml-1 text-[#708074] hover:text-red-600 px-0.5">×</span>
+          </button>
+          <!-- Dynamic Built-in Browser Tab -->
+          <button onclick="switchTab('browser')" id="tab-btn-browser" class="tab-btn hidden h-full px-3 flex items-center gap-1.5 text-xs text-[#244c69] bg-[#eef5fa] hover:bg-[#e2eef7] border-r border-[#cddae4] whitespace-nowrap font-medium">
+            <span>🌐</span>
+            <span id="browser-tab-label">华秋 3D 打印报价页</span>
+            <span onclick="closeTab(event, 'browser')" class="ml-1 text-[#708074] hover:text-red-600 px-0.5">×</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- TAB 1: MECH VIEW (Primary Entrypoint) -->
+      <div id="view-mech" class="tab-view flex-1 flex flex-col overflow-hidden">
+        <!-- Toolbar -->
+        <div class="px-3 py-2 bg-[#fafcfa] border-b border-[#e0e6e1] space-y-2 shrink-0">
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="text-[#5e6d62]">Detected folder</span>
+            <select class="border border-[#d1dad2] rounded px-2 py-1 bg-white text-xs">
+              <option>complex_hierarchy</option>
+            </select>
+            <button class="hq-btn-outline rounded px-2 py-1 text-xs">Open folder</button>
+            <button class="hq-btn-outline rounded px-2 py-1 text-xs">Auto-detect</button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[#5e6d62]">Mechanical part</span>
+              <select id="mech-file-select" onchange="onMechFileChange()" class="border border-[#d1dad2] rounded px-2 py-1 bg-white text-xs font-medium">
+                <option value="Body.STL" data-type="3dp">Body.STL (28.5 MB · 3D)</option>
+                <option value="complex_hierarchy.step" data-type="both">complex_hierarchy.step (14.1 MB · 3D/CNC)</option>
+                <option value="Enclosure_Base.stp" data-type="cnc">Enclosure_Base.stp (8.0 MB · CNC)</option>
+              </select>
+              <button class="hq-btn-outline rounded px-2.5 py-1 text-xs">Open in SolidCraft ↗</button>
+            </div>
+
+            <!-- Primary 3D Printing & CNC Entrypoints -->
+            <div class="flex items-center gap-2">
+              <button onclick="openOrderConfig('3dp')" class="hq-btn-primary rounded px-3 py-1 text-xs font-medium flex items-center gap-1.5 shadow-sm">
+                <span>🖨️</span> Place 3D printing order
+              </button>
+              <button onclick="openOrderConfig('cnc')" id="mech-cnc-btn" class="rounded px-3 py-1 text-xs font-medium flex items-center gap-1.5 bg-[#1f5673] hover:bg-[#18445c] text-white shadow-sm opacity-50" title="CNC requires .step or .stp">
+                <span>⚙️</span> Place CNC order
+                <span class="badge-new">NEW</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3D Viewport Placeholder -->
+        <div class="flex-1 bg-[#fdfdfd] relative flex items-center justify-center overflow-hidden p-6">
+          <div class="absolute top-3 left-3 bg-white/90 backdrop-blur border border-[#dce4dd] rounded-md px-3 py-2 text-[11px] text-[#455449] shadow-sm">
+            <div class="font-semibold text-[#1e2d22] mb-0.5" id="viewport-file-label">Body.STL</div>
+            <div>Format compatibility: <span id="viewport-compat" class="font-medium text-[#227a44]">3D Printing (.stl)</span></div>
+            <div class="text-[#728176] mt-0.5">Select a part and click <strong>Place 3D printing order</strong> or <strong>Place CNC order</strong>.</div>
+          </div>
+
+          <svg viewBox="0 0 420 240" class="w-full max-w-md drop-shadow-xl select-none">
+            <defs>
+              <linearGradient id="metalTop" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#9ca6af"/>
+                <stop offset="100%" stop-color="#6c757d"/>
+              </linearGradient>
+              <linearGradient id="metalSide" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#7c858e"/>
+                <stop offset="100%" stop-color="#4e565c"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="210" cy="200" rx="150" ry="22" fill="#00000012"/>
+            <path d="M65,120 L185,55 L355,95 L355,150 L235,205 L65,165 Z" fill="url(#metalSide)" stroke="#434a50" stroke-width="1"/>
+            <path d="M65,120 L185,55 L355,95 L235,150 Z" fill="url(#metalTop)" stroke="#555e66" stroke-width="1"/>
+            <path d="M115,115 L188,75 L305,103 L232,138 Z" fill="#59626a" stroke="#42494f" stroke-width="1"/>
+            <path d="M115,115 L188,75 L188,88 L128,120 Z" fill="#464e54"/>
+            <ellipse cx="105" cy="145" rx="11" ry="14" fill="#cfd6dc" stroke="#485057" stroke-width="2" transform="rotate(-18 105 145)"/>
+            <ellipse cx="105" cy="145" rx="6" ry="8" fill="#464e54" transform="rotate(-18 105 145)"/>
+            <ellipse cx="325" cy="135" rx="8" ry="10" fill="#cfd6dc" stroke="#485057" stroke-width="1.5" transform="rotate(-18 325 135)"/>
+            <ellipse cx="325" cy="135" rx="4" ry="5.5" fill="#464e54" transform="rotate(-18 325 135)"/>
+            <rect x="45" y="42" width="330" height="172" fill="none" stroke="#227a4444" stroke-dasharray="4 4" rx="4"/>
+            <text x="52" y="36" font-size="10" fill="#227a44" font-family="monospace">L: 10.06 × W: 8.00 × H: 1.74 cm</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- TAB 2: MANUFACTURE (FAB) HUB (Clean, Subtle Link Only) -->
+      <div id="view-fab" class="tab-view hidden flex-1 flex flex-col overflow-y-auto p-4 bg-[#f8faf8]">
+        <div class="max-w-4xl w-full mx-auto space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold text-[#1d2b21]">Manufacture Hub · complex_hierarchy</h2>
+              <p class="text-[11px] text-[#617065]">Prepare fabrication files and submit quote initialization payloads to Huaqiu servers.</p>
+            </div>
+          </div>
+
+          <!-- Electronics Manufacturing Card (Unchanged) -->
+          <div class="bg-white border border-[#d6ded7] rounded-lg p-4 shadow-sm">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <span class="px-1.5 py-0.5 rounded bg-[#e3eee7] text-[#1f6a3b] text-[10px] font-bold">PCB</span>
+                <span class="font-semibold text-xs">Electronics Fabrication (Gerber / BOM / Placement)</span>
+              </div>
+              <span class="text-[11px] text-[#6c7b70]">Existing workflow</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div class="border border-[#e3e8e4] rounded-md p-3 flex flex-col justify-between bg-[#fbfcfb]">
+                <div class="mb-2">
+                  <div class="font-medium text-xs">Bare PCB</div>
+                  <div class="text-[11px] text-[#69786d]">complex_hierarchy.zip · 2 Layers · 8.00 × 10.07 cm</div>
+                </div>
+                <button class="hq-btn-primary w-full py-1.5 rounded text-xs font-medium opacity-90" onclick="alert('Existing flow: Opens hqpcb.com/mycenter/orders/pcb/quote in built-in browser.')">Place PCB order</button>
+              </div>
+              <div class="border border-[#e3e8e4] rounded-md p-3 flex flex-col justify-between bg-[#fbfcfb]">
+                <div class="mb-2">
+                  <div class="font-medium text-xs">SMT Assembly (PCBA)</div>
+                  <div class="text-[11px] text-[#69786d]">4/24 lines matched · 5 sets</div>
+                </div>
+                <button class="hq-btn-primary w-full py-1.5 rounded text-xs font-medium opacity-90" onclick="alert('Existing flow: Opens hqpcb.com/mycenter/orders/smt/quote in built-in browser.')">Place assembly order</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact 1-line link strip to Mech tab -->
+          <div class="bg-[#f4f8f5] border border-[#d6e3da] rounded-lg px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex items-center gap-2 text-[#2d3f32]">
+              <span>🧊</span>
+              <span><strong>3 mechanical part(s) detected</strong> in <code>complex_hierarchy</code> (<code>.stl</code> / <code>.step</code> / <code>.stp</code>)</span>
+            </div>
+            <button onclick="switchTab('mech')" class="text-[#1f6a3b] hover:underline font-medium flex items-center gap-1 whitespace-nowrap">
+              Order 3D printing / CNC in Mech tab →
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: ORDERS VIEW (History & Filter Only) -->
+      <div id="view-orders" class="tab-view hidden flex-1 flex flex-col overflow-y-auto p-4 bg-[#fafcfa]">
+        <div class="max-w-4xl w-full mx-auto space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="font-bold text-sm">Huaqiu orders</span>
+              <button class="hq-btn-outline rounded px-2.5 py-0.5 text-xs">Refresh</button>
+            </div>
+            <span class="text-[11px] text-[#708074]">Last refreshed 12/22/2026, 03:14 PM</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button onclick="filterOrders('all')" class="order-filter px-2.5 py-1 rounded text-xs bg-[#1f4d32] text-white font-medium" data-filter="all">All</button>
+            <button onclick="filterOrders('pcb')" class="order-filter px-2.5 py-1 rounded text-xs border border-[#d4ddd6] bg-white" data-filter="pcb">PCB</button>
+            <button onclick="filterOrders('pcba')" class="order-filter px-2.5 py-1 rounded text-xs border border-[#d4ddd6] bg-white" data-filter="pcba">PCBA</button>
+            <button onclick="filterOrders('3dp')" class="order-filter px-2.5 py-1 rounded text-xs border border-[#d4ddd6] bg-white" data-filter="3dp">3D printing</button>
+            <button onclick="filterOrders('cnc')" class="order-filter px-2.5 py-1 rounded text-xs border border-[#b9d2e0] bg-[#eef5fa] text-[#184c66] font-medium flex items-center gap-1" data-filter="cnc">CNC <span class="badge-new">NEW</span></button>
+          </div>
+
+          <div class="space-y-2.5" id="orders-list">
+            <div class="order-card bg-white border border-[#d6e2ea] rounded-lg p-3 flex items-center justify-between gap-3" data-type="cnc">
+              <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded bg-[#e8f1f6] border border-[#cde0ec] flex items-center justify-center text-xl">⚙️</div>
+                <div>
+                  <div class="font-semibold text-xs underline text-[#184c66]">complex_hierarchy.step</div>
+                  <div class="text-[11px] text-[#5e6e78]">CNC · CNC117988621409 · 铝合金6061 · Ra3.2 · GB/T 1804-2000 M级</div>
+                  <div class="text-[11px] text-[#7a8994] mt-0.5">12/21/2026, 04:12 PM · ×1 · ¥185.00 <span class="ml-1 px-1.5 py-0.5 rounded bg-[#f0f4f7] text-[#455a66] text-[10px]">Quoted</span></div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button class="hq-btn-outline rounded px-2.5 py-1 text-[11px]">View details</button>
+                <button class="hq-btn-outline rounded px-2.5 py-1 text-[11px]">View on Huaqiu ↗</button>
+              </div>
+            </div>
+
+            <div class="order-card bg-white border border-[#d8dfd9] rounded-lg p-3 flex items-center justify-between gap-3" data-type="3dp">
+              <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded bg-[#eef4f0] border border-[#d4e0d8] flex items-center justify-center text-xl">🖨️</div>
+                <div>
+                  <div class="font-semibold text-xs underline text-[#1f3b28]">complex_hierarchy.stl</div>
+                  <div class="text-[11px] text-[#5e6d62]">3D printing · DP1179686114152 · HQ 9660 · 白色 · 10.06×8×1.74 cm · 打磨-粗磨</div>
+                  <div class="text-[11px] text-[#76857a] mt-0.5">12/09/2026, 07:02 PM · ×1 · ¥12.80 <span class="ml-1 px-1.5 py-0.5 rounded bg-[#f2f4f2] text-[#4c5b50] text-[10px]">Unpaid</span></div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button class="hq-btn-outline rounded px-2.5 py-1 text-[11px]">View details</button>
+                <button class="hq-btn-outline rounded px-2.5 py-1 text-[11px]">View on Huaqiu ↗</button>
+              </div>
+            </div>
+
+            <div class="order-card bg-white border border-[#d8dfd9] rounded-lg p-3 flex items-center justify-between gap-3" data-type="pcb">
+              <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded bg-[#1d5e37] flex items-center justify-center text-white text-[10px] font-bold">PCB</div>
+                <div>
+                  <div class="font-semibold text-xs underline text-[#1f3b28]">complex_hierarchy.zip</div>
+                  <div class="text-[11px] text-[#5e6d62]">PCB · 3925973 · 2层 · 8×10.07 cm · ROGERS · 绿色</div>
+                  <div class="text-[11px] text-[#76857a] mt-0.5">12/16/2026, 09:22 PM · ×20 · ¥1,611.00 <span class="ml-1 px-1.5 py-0.5 rounded bg-[#e8f2ec] text-[#1f6a3b] text-[10px]">审核通过</span></div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <button class="hq-btn-outline rounded px-2.5 py-1 text-[11px]">View on Huaqiu ↗</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: DYNAMIC 3D PRINTING / CNC ORDER CONFIGURATOR -->
+      <div id="view-config" class="tab-view hidden flex-1 flex flex-col overflow-hidden bg-[#f7f9f7]">
+        <div class="px-4 py-2.5 bg-white border-b border-[#d8dfd9] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div class="flex items-center gap-2">
+            <span id="cfg-badge" class="px-2 py-0.5 rounded bg-[#e3eee7] text-[#1e6a3b] text-[10px] font-bold">/openapi/hq3dp</span>
+            <h2 id="cfg-title" class="font-bold text-sm text-[#1d2b21]">3D Printing Order Setup</h2>
+          </div>
+          <div class="flex items-center gap-1 bg-[#f0f4f1] p-0.5 rounded border border-[#d6ded7] text-xs">
+            <button onclick="openOrderConfig('3dp')" id="mode-btn-3dp" class="px-2.5 py-1 rounded bg-white shadow-sm font-medium text-[#1e6a3b]">3D Printing</button>
+            <button onclick="openOrderConfig('cnc')" id="mode-btn-cnc" class="px-2.5 py-1 rounded text-[#546358]">CNC Machining</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto p-4">
+          <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div class="lg:col-span-2 space-y-3">
+              <!-- Step 1 -->
+              <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm">
+                <div class="flex items-center justify-between mb-2">
+                  <div class="font-semibold text-xs flex items-center gap-1.5">
+                    <span class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">1</span>
+                    Model File Upload & Geometry Parse
+                  </div>
+                  <span id="parse-status-pill" class="text-[10px] px-2 py-0.5 rounded-full bg-[#e3eee7] text-[#1e6a3b] font-medium">Parsed · responseCode: "0"</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs mb-2.5">
+                  <div class="sm:col-span-2">
+                    <label class="text-[10px] text-[#66756a] block mb-0.5">Active Model File (fileBizType: <code>cust_3D_model</code>)</label>
+                    <input id="cfg-filename" type="text" readonly class="w-full border border-[#d4ddd6] rounded px-2 py-1 bg-[#f9fbf9] code-font text-[11px]" />
+                  </div>
+                  <div>
+                    <label class="text-[10px] text-[#66756a] block mb-0.5">Quantity</label>
+                    <input id="cfg-qty" type="number" min="1" value="1" oninput="updatePayloadPreview()" class="w-full border border-[#d4ddd6] rounded px-2 py-1 bg-white text-xs font-medium" />
+                  </div>
+                </div>
+                <div class="grid grid-cols-5 gap-2 bg-[#f5f8f5] border border-[#e0e8e1] rounded p-2 text-center text-[11px]">
+                  <div><div class="text-[9px] text-[#6f7e73]">Length</div><strong class="code-font">10.06</strong> cm</div>
+                  <div><div class="text-[9px] text-[#6f7e73]">Width</div><strong class="code-font">8.00</strong> cm</div>
+                  <div><div class="text-[9px] text-[#6f7e73]">Height</div><strong class="code-font">1.74</strong> cm</div>
+                  <div><div class="text-[9px] text-[#6f7e73]">Volume</div><strong class="code-font">22.09</strong> cm³</div>
+                  <div><div class="text-[9px] text-[#6f7e73]">Area</div><strong class="code-font">311.52</strong> cm²</div>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-[10px] text-[#6f7e73]">
+                  <span>fileId: <code id="cfg-file-id" class="text-[#1f3b28]">1318654000129481</code></span>
+                  <button onclick="simulateReparse()" class="text-[#227a44] hover:underline font-medium">↻ Re-run updateParseFile (simulate 100008 retry)</button>
+                </div>
+              </div>
+
+              <!-- Step 2 -->
+              <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm">
+                <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5">
+                  <span class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">2</span>
+                  Material Selection
+                  <span class="text-[10px] font-normal text-[#6f7e73] ml-auto">queryListMaterialType → queryListMaterial</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label class="text-[10px] text-[#66756a] block mb-1">Material Type (materialTypeCode)</label>
+                    <div id="material-type-list" class="flex flex-wrap gap-1.5"></div>
+                  </div>
+                  <div>
+                    <label class="text-[10px] text-[#66756a] block mb-1">Material (materialId)</label>
+                    <select id="cfg-material" onchange="onMaterialChange()" class="w-full border border-[#d4ddd6] rounded px-2 py-1.5 bg-white text-xs"></select>
+                  </div>
+                </div>
+                <div id="color-section" class="mt-3 pt-3 border-t border-[#ebf0ec]">
+                  <label class="text-[10px] text-[#66756a] block mb-1">Color (materialColorId / materialColor)</label>
+                  <div id="color-list" class="flex flex-wrap gap-2"></div>
+                </div>
+              </div>
+
+              <!-- Step 3 (CNC Only) -->
+              <div id="cnc-spec-section" class="hidden bg-white border border-[#c8dbe6] rounded-lg p-3.5 shadow-sm">
+                <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5 text-[#184c66]">
+                  <span class="w-4 h-4 rounded-full bg-[#1f5673] text-white inline-flex items-center justify-center text-[10px]">3</span>
+                  CNC Precision Specs
+                  <span class="text-[10px] font-normal text-[#5f7685] ml-auto">/cfg/getCfgSelect</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label class="text-[10px] text-[#5c7280] block mb-1">Surface Roughness (roughnessId)</label>
+                    <select id="cfg-roughness" onchange="updatePayloadPreview()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
+                  </div>
+                  <div>
+                    <label class="text-[10px] text-[#5c7280] block mb-1">Tolerance (toleranceId)</label>
+                    <select id="cfg-tolerance" onchange="updatePayloadPreview()" class="w-full border border-[#c8dbe6] rounded px-2 py-1.5 bg-white text-xs"></select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Step 3/4: Process Options -->
+              <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm">
+                <div class="font-semibold text-xs flex items-center gap-1.5 mb-2.5">
+                  <span id="process-step-num" class="w-4 h-4 rounded-full bg-[#227a44] text-white inline-flex items-center justify-center text-[10px]">3</span>
+                  Surface Finish & Process Options
+                  <span class="text-[10px] font-normal text-[#6f7e73] ml-auto">queryListByMaterialId</span>
+                </div>
+                <div id="process-list" class="space-y-2 text-xs"></div>
+              </div>
+            </div>
+
+            <!-- Right Column: Live Payload -->
+            <div class="flex flex-col gap-3">
+              <div class="bg-white border border-[#d6ded7] rounded-lg p-3.5 shadow-sm flex flex-col">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="font-semibold text-xs">Live <code>paramJson</code> Preview</span>
+                  <span class="text-[10px] text-[#6f7e73]">bizType: <code>quoteInitData</code></span>
+                </div>
+                <pre id="payload-preview" class="code-font text-[10px] bg-[#1e2621] text-[#c7e6d1] rounded p-2.5 overflow-x-auto max-h-80 leading-relaxed"></pre>
+                <div class="mt-3 pt-3 border-t border-[#e5ebe6] space-y-2">
+                  <div class="text-[10px] text-[#627066] leading-snug">
+                    Calls <code class="text-[#1f3b28]">POST /tempRecord/saveOrUpdate</code>, retrieves <code>initDataId</code>, and opens the official quote page in a new built-in browser tab.
+                  </div>
+                  <button onclick="submitTempRecord()" id="submit-order-btn" class="hq-btn-primary w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow">
+                    <span>Create Quote & Open in Browser ↗</span>
+                  </button>
+                </div>
+              </div>
+              <div class="bg-[#f1f5f2] border border-[#d8e0d9] rounded-lg p-3 text-[11px] text-[#455449] space-y-1.5">
+                <div class="font-semibold text-[#1e2d22]">Safety & Contract Checks</div>
+                <div class="flex items-center gap-1.5">✅ All IDs serialized as <strong>String</strong></div>
+                <div class="flex items-center gap-1.5">✅ <code>paramJson</code> stringified once</div>
+                <div class="flex items-center gap-1.5">✅ <code>responseCode == "0"</code> verified per step</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: SIMULATED BUILT-IN BROWSER TAB -->
+      <div id="view-browser" class="tab-view hidden flex-1 flex flex-col overflow-hidden bg-white">
+        <div class="h-10 bg-[#f6f8f6] border-b border-[#d8dfd9] flex items-center gap-2 px-3 shrink-0">
+          <div class="flex items-center gap-1.5 text-[#66756a] text-xs">
+            <span class="cursor-pointer hover:text-[#1f2922]">‹</span>
+            <span class="cursor-pointer hover:text-[#1f2922]">›</span>
+            <span class="cursor-pointer hover:text-[#1f2922]" onclick="switchTab('config')">↻</span>
+          </div>
+          <div class="flex-1 bg-white border border-[#cfd8d0] rounded-full px-3 py-1 text-[11px] text-[#2d3b31] code-font truncate" id="browser-url-bar">
+            https://www.hq3dp.cn/quote?token=***&initDataId=1318654715575148589
+          </div>
+          <span class="text-[10px] px-2 py-0.5 rounded bg-[#e3eee7] text-[#1e6a3b] font-medium shrink-0">Built-in Browser</span>
+        </div>
+
+        <div class="flex-1 overflow-y-auto bg-[#f4f6f8] p-6">
+          <div class="max-w-3xl mx-auto bg-white border border-[#e0e6ea] rounded-lg shadow-sm overflow-hidden">
+            <div class="px-5 py-3 bg-[#1d6f42] text-white flex items-center justify-between" id="browser-banner">
+              <div>
+                <div class="font-bold text-sm" id="browser-page-title">华秋 3D 打印 · 在线报价单</div>
+                <div class="text-[11px] opacity-90">Initialized from workbench via <code>initDataId</code>: <strong id="browser-init-id" class="code-font"></strong></div>
+              </div>
+              <span class="px-2 py-0.5 rounded bg-white/20 text-[10px]">SSO Token Applied</span>
+            </div>
+
+            <div class="p-5 space-y-4">
+              <div class="bg-[#eef6f1] border border-[#cde3d5] rounded p-3 text-xs text-[#1f4d32]">
+                ✅ <strong>Workbench handoff complete!</strong> Your model file, dimensions, material, and process parameters were pre-filled on the server.
+              </div>
+              <div class="border border-[#e3e7ea] rounded-md p-4">
+                <div class="font-semibold text-xs text-[#263238] mb-2">Pre-filled Order Item</div>
+                <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs" id="browser-summary-grid"></div>
+              </div>
+              <div class="flex items-center justify-between pt-3 border-t border-[#e8ecef]">
+                <div>
+                  <div class="text-[11px] text-[#607d8b]">Estimated Quote (Mock)</div>
+                  <div class="text-xl font-bold text-[#e65100]" id="browser-mock-price">¥12.80</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button onclick="switchTab('config')" class="hq-btn-outline px-3 py-2 rounded text-xs">← Back to Workbench Form</button>
+                  <button onclick="alert('Final payment/checkout is handled natively on Huaqiu\\'s official web page.')" class="hq-btn-primary px-5 py-2 rounded text-xs font-semibold">提交订单 (Official Page)</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+
+    <!-- Right Vertical Activity Rail -->
+    <aside class="w-12 bg-[#f1f5f2] border-l border-[#d5ddd6] flex flex-col items-center py-2 gap-1 shrink-0 text-[10px] text-[#526257]">
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Schematic"><span class="text-sm">⎐</span><span>Sch</span></div>
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="PCB Layout"><span class="text-sm">▤</span><span>PCB</span></div>
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="3D Board Viewer"><span class="text-sm">⬡</span><span>3D</span></div>
+      <div onclick="switchTab('mech')" id="rail-mech" class="rail-item w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Mechanical & 3D/CNC Entry"><span class="text-sm">🧊</span><span>Mech</span></div>
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Design Review"><span class="text-sm">☑</span><span>Review</span></div>
+      <div onclick="switchTab('fab')" id="rail-fab" class="rail-item w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Manufacture Hub"><span class="text-sm">🏭</span><span>Fab</span></div>
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="DFM Check"><span class="text-sm">✓</span><span>DFM</span></div>
+      <div onclick="switchTab('orders')" id="rail-orders" class="rail-item w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Huaqiu Orders"><span class="text-sm">📋</span><span>Orders</span></div>
+      <div class="w-full py-2 flex flex-col items-center gap-0.5 cursor-pointer hover:bg-[#e4ece6]" title="Tools"><span class="text-sm">🔧</span><span>Tools</span></div>
+    </aside>
+
+  </div>
+
+  <script>
+    const CATALOG = {
+      '3dp': {
+        prefix: '/openapi/hq3dp',
+        title: '3D Printing Order Setup',
+        tabLabel: '3D Printing Order',
+        icon: '🖨️',
+        quoteHost: 'https://www.hq3dp.cn/quote',
+        bannerTitle: '华秋 3D 打印 · 在线报价单',
+        bannerColor: '#1d6f42',
+        mockPrice: '¥12.80',
+        materialTypes: [
+          { materialTypeCode: 'sz', materialTypeName: '光敏树脂 (Resin)' },
+          { materialTypeCode: 'nl', materialTypeName: '尼龙 (Nylon)' },
+          { materialTypeCode: 'js', materialTypeName: '金属 (Metal)' }
+        ],
+        materials: {
+          sz: [
+            { materialId: '1310661609361768401', materialName: 'HQ 9660', colorList: [{ id: '9001', materialColor: '白色' }, { id: '9002', materialColor: '半透明' }] },
+            { materialId: '1310661609361768402', materialName: 'Future 8000', colorList: [{ id: '9003', materialColor: '哑光黑' }] }
+          ],
+          nl: [{ materialId: '1310661609361768410', materialName: 'PA12 (SLS)', colorList: [{ id: '9010', materialColor: '灰白色' }, { id: '9011', materialColor: '染色黑' }] }],
+          js: [{ materialId: '1310661609361768420', materialName: '316L 不锈钢', colorList: [{ id: '9020', materialColor: '原色金属' }] }]
+        },
+        processes: [
+          { processId: '1310660981759672301', processName: '打磨处理 (Sanding)', options: [{ id: '501', propertyValueName: '粗磨' }, { id: '502', propertyValueName: '精磨' }] },
+          { processId: '1310660981759672302', processName: '喷漆 (Painting)', options: [{ id: '510', propertyValueName: '哑光漆' }, { id: '511', propertyValueName: '亮光漆' }] }
+        ]
+      },
+      'cnc': {
+        prefix: '/openapi/hqcnc',
+        title: 'CNC Machining Order Setup',
+        tabLabel: 'CNC Order',
+        icon: '⚙️',
+        quoteHost: 'https://www.hqcncx.cn/quote',
+        bannerTitle: '华秋 CNC 加工 · 在线报价单',
+        bannerColor: '#1f5673',
+        mockPrice: '¥185.00',
+        roughnessList: [
+          { roughnessId: '1312151793102225495', roughnessValue: 'Ra3.2 (Default)', defaultFlag: 1 },
+          { roughnessId: '1312151793102225496', roughnessValue: 'Ra1.6', defaultFlag: 0 }
+        ],
+        toleranceList: [
+          { toleranceId: '1310777603379953691', toleranceValue: 'GB/T 1804-2000 M级 (Default)', defaultFlag: 1 },
+          { toleranceId: '1310777603379953692', toleranceValue: 'GB/T 1804-2000 F级 (±0.05mm)', defaultFlag: 0 }
+        ],
+        materialTypes: [
+          { materialTypeCode: 'LHJ', materialTypeName: '铝合金 (Aluminum)' },
+          { materialTypeCode: 'BXG', materialTypeName: '不锈钢 (Stainless Steel)' },
+          { materialTypeCode: 'GCJS', materialTypeName: '工程塑料 (Plastic)' }
+        ],
+        materials: {
+          LHJ: [
+            { materialId: '1310661609361768490', materialName: '铝合金6061', colorList: [] },
+            { materialId: '1310661609361768491', materialName: '铝合金7075', colorList: [] }
+          ],
+          BXG: [{ materialId: '1310661609361768500', materialName: '304 不锈钢', colorList: [] }],
+          GCJS: [{ materialId: '1310661609361768510', materialName: 'POM (赛钢)', colorList: [] }]
+        },
+        processes: [
+          { processId: '1310660981759672368', processName: '普通阳极氧化 (Anodizing)', options: [{ id: '801', propertyValueName: '本色雾面' }, { id: '802', propertyValueName: '黑色哑光' }] },
+          { processId: '1310660981759672369', processName: '喷砂 (Bead Blast)', options: [] }
+        ]
+      }
+    };
+
+    let state = {
+      mode: '3dp',
+      fileName: 'Body.STL',
+      fileId: '1318654000129481',
+      materialTypeCode: 'sz',
+      materialId: '1310661609361768401',
+      materialName: 'HQ 9660',
+      materialColorId: '9001',
+      materialColor: '白色',
+      selectedProcesses: []
+    };
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-view').forEach(el => el.classList.add('hidden'));
+      const targetView = document.getElementById(`view-${tab}`);
+      if (targetView) targetView.classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('tab-active'));
+      const activeBtn = document.getElementById(`tab-btn-${tab}`);
+      if (activeBtn) {
+        activeBtn.classList.remove('hidden');
+        activeBtn.classList.add('tab-active');
+      }
+
+      document.querySelectorAll('.rail-item').forEach(r => r.classList.remove('rail-item-active'));
+      const activeRail = document.getElementById(`rail-${tab}`);
+      if (activeRail) activeRail.classList.add('rail-item-active');
+    }
+
+    function closeTab(e, tab) {
+      e.stopPropagation();
+      const btn = document.getElementById(`tab-btn-${tab}`);
+      if (btn) btn.classList.add('hidden');
+      switchTab('mech');
+    }
+
+    function onMechFileChange() {
+      const sel = document.getElementById('mech-file-select');
+      const opt = sel.options[sel.selectedIndex];
+      const file = opt.value;
+      const type = opt.dataset.type;
+      document.getElementById('viewport-file-label').textContent = file;
+      const compatEl = document.getElementById('viewport-compat');
+      const cncBtn = document.getElementById('mech-cnc-btn');
+
+      if (type === '3dp') {
+        compatEl.textContent = '3D Printing (.stl)';
+        cncBtn.classList.add('opacity-50');
+        cncBtn.title = 'CNC requires .step or .stp';
+      } else if (type === 'cnc') {
+        compatEl.textContent = 'CNC Machining (.stp)';
+        cncBtn.classList.remove('opacity-50');
+      } else {
+        compatEl.textContent = '3D Printing & CNC Machining (.step)';
+        cncBtn.classList.remove('opacity-50');
+      }
+      state.fileName = file;
+    }
+
+    function openOrderConfig(mode) {
+      state.mode = mode;
+      const cfg = CATALOG[mode];
+      if (mode === 'cnc' && state.fileName.toLowerCase().endsWith('.stl')) {
+        state.fileName = 'complex_hierarchy.step';
+      }
+
+      document.getElementById('config-tab-icon').textContent = cfg.icon;
+      document.getElementById('config-tab-label').textContent = cfg.tabLabel;
+      document.getElementById('cfg-badge').textContent = cfg.prefix;
+      document.getElementById('cfg-title').textContent = cfg.title;
+      document.getElementById('cfg-filename').value = state.fileName;
+
+      const b3 = document.getElementById('mode-btn-3dp');
+      const bc = document.getElementById('mode-btn-cnc');
+      if (mode === '3dp') {
+        b3.className = 'px-2.5 py-1 rounded bg-white shadow-sm font-medium text-[#1e6a3b]';
+        bc.className = 'px-2.5 py-1 rounded text-[#546358]';
+        document.getElementById('color-section').classList.remove('hidden');
+        document.getElementById('cnc-spec-section').classList.add('hidden');
+        document.getElementById('process-step-num').textContent = '3';
+        document.getElementById('submit-order-btn').className = 'hq-btn-primary w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow';
+      } else {
+        bc.className = 'px-2.5 py-1 rounded bg-white shadow-sm font-medium text-[#184c66]';
+        b3.className = 'px-2.5 py-1 rounded text-[#546358]';
+        document.getElementById('color-section').classList.add('hidden');
+        document.getElementById('cnc-spec-section').classList.remove('hidden');
+        document.getElementById('process-step-num').textContent = '4';
+        document.getElementById('submit-order-btn').className = 'w-full py-2 rounded-md font-semibold text-xs flex items-center justify-center gap-1.5 shadow bg-[#1f5673] hover:bg-[#18445c] text-white';
+
+        document.getElementById('cfg-roughness').innerHTML = cfg.roughnessList.map(r => `<option value="${r.roughnessId}">${r.roughnessValue}</option>`).join('');
+        document.getElementById('cfg-tolerance').innerHTML = cfg.toleranceList.map(t => `<option value="${t.toleranceId}">${t.toleranceValue}</option>`).join('');
+      }
+
+      state.materialTypeCode = cfg.materialTypes[0].materialTypeCode;
+      state.selectedProcesses = [];
+      renderMaterialTypes();
+      renderMaterials();
+      renderProcesses();
+      updatePayloadPreview();
+      switchTab('config');
+    }
+
+    function renderMaterialTypes() {
+      const cfg = CATALOG[state.mode];
+      document.getElementById('material-type-list').innerHTML = cfg.materialTypes.map(mt => {
+        const active = mt.materialTypeCode === state.materialTypeCode;
+        return `<button onclick="selectMaterialType('${mt.materialTypeCode}')" class="px-2.5 py-1 rounded border text-[11px] ${active ? 'bg-[#e3eee7] border-[#227a44] text-[#1e6a3b] font-semibold' : 'bg-white border-[#d4ddd6] text-[#455449] hover:bg-[#f4f7f4]'}">${mt.materialTypeName}</button>`;
+      }).join('');
+    }
+
+    function selectMaterialType(code) {
+      state.materialTypeCode = code;
+      renderMaterialTypes();
+      renderMaterials();
+      updatePayloadPreview();
+    }
+
+    function renderMaterials() {
+      const cfg = CATALOG[state.mode];
+      const mats = cfg.materials[state.materialTypeCode] || [];
+      document.getElementById('cfg-material').innerHTML = mats.map(m => `<option value="${m.materialId}">${m.materialName}</option>`).join('');
+      if (mats.length) {
+        state.materialId = mats[0].materialId;
+        state.materialName = mats[0].materialName;
+        renderColors(mats[0].colorList || []);
+      }
+    }
+
+    function onMaterialChange() {
+      const cfg = CATALOG[state.mode];
+      const mats = cfg.materials[state.materialTypeCode] || [];
+      const id = document.getElementById('cfg-material').value;
+      const mat = mats.find(m => m.materialId === id);
+      if (mat) {
+        state.materialId = mat.materialId;
+        state.materialName = mat.materialName;
+        renderColors(mat.colorList || []);
+      }
+      updatePayloadPreview();
+    }
+
+    function renderColors(colors) {
+      const container = document.getElementById('color-list');
+      if (!colors.length) {
+        container.innerHTML = '<span class="text-[11px] text-[#7c8b80]">No color selection required</span>';
+        return;
+      }
+      state.materialColorId = colors[0].id;
+      state.materialColor = colors[0].materialColor;
+      container.innerHTML = colors.map((c, idx) => `
+        <button onclick="selectColor('${c.id}', '${c.materialColor}')" class="color-btn px-2.5 py-1 rounded border text-[11px] ${idx === 0 ? 'bg-[#e3eee7] border-[#227a44] font-medium text-[#1e6a3b]' : 'bg-white border-[#d4ddd6]'}">
+          ${c.materialColor}
+        </button>
+      `).join('');
+    }
+
+    function selectColor(id, name) {
+      state.materialColorId = id;
+      state.materialColor = name;
+      document.querySelectorAll('.color-btn').forEach(b => {
+        b.className = 'color-btn px-2.5 py-1 rounded border text-[11px] ' + (b.textContent.trim() === name ? 'bg-[#e3eee7] border-[#227a44] font-medium text-[#1e6a3b]' : 'bg-white border-[#d4ddd6]');
+      });
+      updatePayloadPreview();
+    }
+
+    function renderProcesses() {
+      const cfg = CATALOG[state.mode];
+      document.getElementById('process-list').innerHTML = cfg.processes.map(p => `
+        <div class="border border-[#e3e9e4] rounded p-2.5 bg-[#fafcfa]">
+          <label class="flex items-center gap-2 font-medium text-[#223026] cursor-pointer">
+            <input type="checkbox" onchange="toggleProcess('${p.processId}', this.checked)" class="accent-[#227a44]" />
+            <span>${p.processName}</span>
+            <span class="text-[10px] text-[#76857a] code-font ml-auto">${p.processId}</span>
+          </label>
+          ${p.options.length ? `
+            <div class="mt-2 pl-5 flex flex-wrap gap-1.5">
+              ${p.options.map(o => `
+                <button onclick="selectProcessOption('${p.processId}', '${o.id}', this)" class="opt-btn-${p.processId} px-2 py-0.5 rounded border border-[#d4ddd6] bg-white text-[11px] text-[#4c5b50] hover:border-[#227a44]">
+                  ${o.propertyValueName}
+                </button>
+              `).join('')}
+            </div>
+          ` : '<div class="pl-5 text-[10px] text-[#7a897e] mt-1">No sub-options (sends processPropertyId: "0")</div>'}
+        </div>
+      `).join('');
+    }
+
+    function toggleProcess(pid, checked) {
+      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
+      if (checked) state.selectedProcesses.push({ processId: pid, processPropertyId: '0', value: '' });
+      updatePayloadPreview();
+    }
+
+    function selectProcessOption(pid, optId, btn) {
+      document.querySelectorAll(`.opt-btn-${pid}`).forEach(b => b.classList.remove('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium'));
+      btn.classList.add('bg-[#e3eee7]', 'border-[#227a44]', 'text-[#1e6a3b]', 'font-medium');
+      state.selectedProcesses = state.selectedProcesses.filter(x => x.processId !== pid);
+      state.selectedProcesses.push({ processId: pid, processPropertyId: optId, value: '' });
+      updatePayloadPreview();
+    }
+
+    function buildParamJson() {
+      const qty = parseInt(document.getElementById('cfg-qty').value || '1', 10);
+      const itemProduct = {
+        materialTypeCode: state.materialTypeCode,
+        materialId: state.materialId,
+        materialName: state.materialName,
+        productWidth: '8.00',
+        productLength: '10.06',
+        productHeight: '1.74',
+        productVolume: '22.09',
+        productSurfaceArea: '311.52',
+        itemProductParamList: state.selectedProcesses
+      };
+      if (state.mode === '3dp') {
+        itemProduct.materialColorId = state.materialColorId;
+        itemProduct.materialColor = state.materialColor;
+      } else {
+        itemProduct.toleranceId = document.getElementById('cfg-tolerance').value;
+        itemProduct.roughnessId = document.getElementById('cfg-roughness').value;
+      }
+      return {
+        itemList: [{
+          productName: state.fileName,
+          quantity: qty,
+          productFileId: state.fileId,
+          itemProduct
+        }]
+      };
+    }
+
+    function updatePayloadPreview() {
+      document.getElementById('payload-preview').textContent = JSON.stringify(buildParamJson(), null, 2);
+    }
+
+    function simulateReparse() {
+      const pill = document.getElementById('parse-status-pill');
+      pill.textContent = '100008 received · Retrying (1/3)...';
+      pill.className = 'text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-medium';
+      setTimeout(() => {
+        pill.textContent = 'Parsed · responseCode: "0"';
+        pill.className = 'text-[10px] px-2 py-0.5 rounded-full bg-[#e3eee7] text-[#1e6a3b] font-medium';
+      }, 900);
+    }
+
+    function submitTempRecord() {
+      const cfg = CATALOG[state.mode];
+      const mockInitDataId = state.mode === '3dp' ? '1318654715575148589' : '1318654715575999104';
+      const url = `${cfg.quoteHost}?token=SSO_SESSION_TOKEN&initDataId=${mockInitDataId}`;
+
+      document.getElementById('browser-tab-label').textContent = cfg.bannerTitle.split('·')[0].trim();
+      document.getElementById('browser-url-bar').textContent = url;
+      document.getElementById('browser-banner').style.backgroundColor = cfg.bannerColor;
+      document.getElementById('browser-page-title').textContent = cfg.bannerTitle;
+      document.getElementById('browser-init-id').textContent = mockInitDataId;
+      document.getElementById('browser-mock-price').textContent = cfg.mockPrice;
+
+      const qty = document.getElementById('cfg-qty').value;
+      const summary = [
+        ['File', state.fileName],
+        ['Quantity', `${qty} pcs`],
+        ['Material', state.materialName],
+        ['Dimensions', '10.06 × 8.00 × 1.74 cm'],
+        ['Volume', '22.09 cm³'],
+        [state.mode === '3dp' ? 'Color' : 'Spec', state.mode === '3dp' ? state.materialColor : 'Ra3.2 / M级']
+      ];
+      document.getElementById('browser-summary-grid').innerHTML = summary.map(([k, v]) => `
+        <div><div class="text-[10px] text-[#738691]">${k}</div><div class="font-medium text-[#223038]">${v}</div></div>
+      `).join('');
+
+      switchTab('browser');
+    }
+
+    function filterOrders(type) {
+      document.querySelectorAll('.order-filter').forEach(btn => {
+        const isTarget = btn.dataset.filter === type;
+        btn.className = `order-filter px-2.5 py-1 rounded text-xs ${isTarget ? 'bg-[#1f4d32] text-white font-medium' : 'border border-[#d4ddd6] bg-white text-[#3b4a3f]'}`;
+      });
+      document.querySelectorAll('.order-card').forEach(card => {
+        card.style.display = (type === 'all' || card.dataset.type === type) ? 'flex' : 'none';
+      });
+    }
+
+    switchTab('mech');
+  </script>
+</body>
+</html>
