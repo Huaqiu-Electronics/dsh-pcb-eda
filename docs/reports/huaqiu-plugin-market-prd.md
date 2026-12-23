@@ -1,6 +1,3 @@
-Here is the complete, updated `huaqiu-plugin-market-prd-v2.md` incorporating all the review updates into the original specification.
-
-```markdown
 # Huaqiu Plugin Market — Product Requirements Document (v2)
 
 **Project:** Huaqiu Plugin Market  
