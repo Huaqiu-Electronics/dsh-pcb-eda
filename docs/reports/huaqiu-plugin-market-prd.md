@@ -1,9 +1,12 @@
-# Huaqiu Plugin Market — Product Requirements Document
+Here is the complete, updated `huaqiu-plugin-market-prd-v2.md` incorporating all the review updates into the original specification.
+
+```markdown
+# Huaqiu Plugin Market — Product Requirements Document (v2)
 
 **Project:** Huaqiu Plugin Market  
 **Repository:** `Huaqiu-Electronics/huaqiu-plugin-market`  
 **Client integration:** `Huaqiu-Electronics/dsh-pcb-eda/packages/dsh-plugin-market`  
-**Status:** Updated POC Specification  
+**Status:** Updated POC Specification (v2)  
 **Priority:** Behavior first, delivery first  
 **Scope:** Full-stack marketplace for DSH plugins and DSH skills
 
@@ -133,6 +136,7 @@ An administrator can:
 - Inspect and manually verify artifact contents.
 - Approve submissions.
 - Reject submissions with a reason.
+- Release abandoned initial name reservations when necessary.
 - View review history.
 - Withdraw or unpublish an artifact when necessary.
 
@@ -247,7 +251,7 @@ When a user installs a skill:
 
 1. The marketplace downloads the selected skill ZIP.
 2. The ZIP is validated and safely extracted.
-3. The skill is installed into the appropriate user-level DSH skill directory.
+3. Only the `<skill-name>/` directory is installed into the appropriate user-level DSH skill directory (`huaqiu-market.json` is not copied into the runtime skill directory).
 4. DSH discovers the skill through its native skill discovery mechanism.
 5. The marketplace records the installed version and marketplace ownership.
 6. The UI refreshes the installed state.
@@ -286,7 +290,14 @@ For the POC, marketplace-managed artifacts must support:
 - Updating.
 - Removing the marketplace-managed installation where supported by the native mechanism.
 
-Removing an artifact must not delete unrelated local artifacts.
+### Removal and drift reconciliation
+
+For marketplace-managed artifacts, removal behaves by type:
+
+- **Plugins:** Invoke the native DSH plugin uninstall mechanism, then remove the entry from `installed.json` only after DSH confirms removal. If the native mechanism does not support programmatic uninstall, direct the user to the native DSH plugin manager.
+- **Skills:** Delete only the marketplace-managed skill directory under the user-level DSH skill location, verify removal, and then delete the entry from `installed.json`. Never delete project-level skills or directories not recorded as marketplace-managed.
+
+**Reconciliation:** Whenever the `Installed` view loads or an update check runs, the client compares `installed.json` against the native DSH plugin list and user-level skill directories. If an entry exists in `installed.json` but is no longer present locally (e.g., manually removed outside the marketplace), mark it as stale and prune it from `installed.json` so it appears as **Not installed** and is excluded from update badges.
 
 ## 4.6 Check for Updates
 
@@ -312,13 +323,14 @@ Example:
     }
   ]
 }
+
 ```
 
 The manifest is a local record of marketplace installation state, not a replacement for DSH's own plugin or skill state.
 
 Update checking must:
 
-1. Read the local manifest.
+1. Reconcile and read the local manifest.
 2. Send installed artifact identities and versions to the backend.
 3. Compare them with the latest published versions.
 4. Return artifacts with newer eligible versions.
@@ -330,10 +342,10 @@ The backend should return only updates that are currently published and availabl
 
 ### Update indicators
 
-- The marketplace sidebar button displays the number of available updates.
-- The marketplace page displays the available updates.
-- Each eligible artifact provides an Update action.
-- The marketplace page provides an Update All action.
+* The marketplace sidebar button displays the number of available updates.
+* The marketplace page displays the available updates.
+* Each eligible artifact provides an Update action.
+* The marketplace page provides an Update All action.
 
 The update badge represents the number of available updates, not failed installations or pending submissions.
 
@@ -346,6 +358,14 @@ For each update:
 3. Install it using the appropriate plugin or skill installation mechanism.
 4. Update the local manifest only after successful installation.
 5. Preserve the previous working installation if the update fails, where the native installation mechanism supports rollback.
+
+For **skills**, the marketplace controls extraction directly and must perform updates atomically:
+
+1. Extract and validate the new version into a temporary staging directory on the same filesystem.
+2. Move the existing skill directory to a temporary backup path.
+3. Rename the staged directory into the target skill path.
+4. Delete the backup only after step 3 succeeds; if step 3 fails, restore the backup path.
+5. Update `installed.json` only after the swap completes.
 
 Update All processes artifacts independently.
 
@@ -361,8 +381,8 @@ Users can share artifacts that are already installed locally.
 
 The Share flow must support both:
 
-- Installed DSH plugins.
-- Installed DSH skills.
+* Installed DSH plugins.
+* Installed DSH skills.
 
 The user should not need to manually locate or prepare ZIP files.
 
@@ -374,7 +394,8 @@ The client:
 2. Uses the existing DSH plugin packaging behavior where available.
 3. Creates a ZIP containing the complete distributable plugin.
 4. Extracts the plugin identity and version from its standard manifest.
-5. Opens the marketplace publishing form.
+5. Generates and injects `huaqiu-market.json` into the ZIP root (without modifying the local installation).
+6. Opens the marketplace publishing form.
 
 Reuse the existing packaging and OSS upload implementation where practical.
 
@@ -386,32 +407,33 @@ The client:
 2. Packages the complete skill directory.
 3. Preserves its directory structure and supporting resources.
 4. Extracts the skill identity from its standard `SKILL.md` metadata.
-5. Opens the marketplace publishing form.
+5. Generates and injects `huaqiu-market.json` into the ZIP root alongside `<skill-name>/` (without modifying the local installation).
+6. Opens the marketplace publishing form.
 
 A skill ZIP must not contain only `SKILL.md` when the skill relies on scripts, references, assets, or other files.
 
 ### Sharing constraints
 
-- Do not package unrelated files.
-- Do not include runtime caches or generated temporary files unless they are part of the distributable artifact.
-- Validate the package before upload.
-- Clearly show the artifact identity and version being submitted.
-- The user must confirm the publishing action.
+* Do not package unrelated files.
+* Do not include runtime caches or generated temporary files unless they are part of the distributable artifact.
+* Validate the package before upload.
+* Clearly show the artifact identity and version being submitted.
+* The user must confirm the publishing action.
 
 ## 4.8 Publish a New Artifact
 
 The publishing form collects:
 
 | Field | Required | Description |
-|---|---|---|
+| --- | --- | --- |
 | Artifact type | Yes | Plugin or Skill |
 | Name | Yes | Standard artifact identity |
-| Version | Yes | Semantic version |
+| Version | Yes | Semantic version (`MAJOR.MINOR.PATCH`) |
 | Short description | Yes | Brief marketplace summary |
 | Long description | No | Markdown description |
 | Category | Yes | Marketplace category |
 | License | Yes | Selected from supported licenses |
-| Icon | No | Optional artifact icon |
+| Icon | No | Optional artifact icon (PNG, WebP, or SVG, max 256 KB) |
 | Release notes | No | Description of this version |
 | Package ZIP | Yes | Complete distributable artifact |
 
@@ -424,19 +446,20 @@ The backend must not trust client-provided artifact identity, version, or packag
 ### Publishing workflow
 
 1. User selects a locally installed artifact.
-2. Client prepares the ZIP.
+2. Client prepares the ZIP and injects `huaqiu-market.json`.
 3. Client validates the ZIP and extracts metadata.
 4. User completes the publishing form.
-5. Client uploads the ZIP to object storage through the backend.
-6. Client creates an artifact or version submission.
+5. Client uploads the ZIP to object storage through the backend and receives a server-generated `uploadId`.
+6. Client creates an artifact or version submission referencing the `uploadId`.
 7. Backend records the submission as pending review.
 8. Client displays the submission status.
 
 The UI must distinguish between:
-- Uploading.
-- Submitted for review.
-- Approved.
-- Rejected.
+
+* Uploading.
+* Submitted for review.
+* Approved.
+* Rejected.
 
 If upload or submission fails, show a useful error and allow the user to retry.
 
@@ -448,10 +471,10 @@ Only the artifact owner can upload new versions.
 
 The new version must:
 
-- Follow Semantic Versioning.
-- Be greater than the highest previously published version.
-- Not replace an existing published version.
-- Pass the relevant artifact validation rules.
+* Follow strict Semantic Versioning (`MAJOR.MINOR.PATCH`).
+* Be greater than the highest previously published version.
+* Not replace an existing published version.
+* Pass the relevant artifact validation rules.
 
 For example, if the latest published version is `1.2.0`, the next submitted version must be greater than `1.2.0`.
 
@@ -471,20 +494,20 @@ Users can access their own submissions.
 
 Each submission displays:
 
-- Artifact name and type.
-- Submitted version.
-- Submission datetime.
-- Current status.
-- Review feedback, if rejected.
-- Relevant actions.
+* Artifact name and type.
+* Submitted version.
+* Submission datetime.
+* Current status.
+* Review feedback, if rejected.
+* Relevant actions.
 
 Possible states:
 
-- Draft, if drafts are supported.
-- Uploading.
-- Pending review.
-- Approved.
-- Rejected.
+* Draft, if drafts are supported.
+* Uploading.
+* Pending review.
+* Approved.
+* Rejected.
 
 The POC does not need a complex editorial workflow.
 
@@ -494,14 +517,14 @@ Administrators have a review interface for pending submissions.
 
 The review page should display:
 
-- Artifact name and type.
-- Publisher.
-- Version.
-- Description and category.
-- License.
-- Submission datetime.
-- ZIP download link.
-- Relevant validation results.
+* Artifact name and type.
+* Publisher.
+* Version.
+* Description and category.
+* License.
+* Submission datetime.
+* ZIP download link.
+* Relevant validation results.
 
 The administrator must be able to download the ZIP and manually inspect it.
 
@@ -509,17 +532,17 @@ The administrator must be able to download the ZIP and manually inspect it.
 
 **Approve**
 
-- Marks the submission as approved.
-- Publishes the version.
-- Makes the artifact visible in the public marketplace.
-- Updates the artifact's latest published version and update datetime.
+* Marks the submission as approved.
+* Publishes the version.
+* Makes the artifact visible in the public marketplace.
+* Updates the artifact's latest published version and update datetime.
 
 **Reject**
 
-- Marks the submission as rejected.
-- Requires a rejection reason.
-- Keeps it out of the public marketplace.
-- Makes the reason visible to the publisher.
+* Marks the submission as rejected.
+* Requires a rejection reason.
+* Keeps it out of the public marketplace.
+* Makes the reason visible to the publisher.
 
 Review actions must be restricted to administrators and recorded in review history.
 
@@ -537,10 +560,11 @@ Administrators should be able to withdraw an artifact from public distribution.
 
 A withdrawn artifact:
 
-- Is no longer available for new installations.
-- Is not offered as an update.
-- Remains visible in the owner's publishing history.
-- Does not automatically delete existing user installations.
+* Is no longer available for new installations.
+* Is not offered as an update.
+* Rejects download requests for historical versions.
+* Remains visible in the owner's publishing history.
+* Does not automatically delete existing user installations.
 
 The POC does not need automated remote removal of already installed artifacts.
 
@@ -575,6 +599,7 @@ pcb-review/
 │   └── checklist.md
 └── assets/
     └── example.png
+
 ```
 
 The `SKILL.md` frontmatter provides the standard skill identity and descriptive metadata.
@@ -598,6 +623,7 @@ Example:
   "name": "pcb-review",
   "version": "1.0.0"
 }
+
 ```
 
 For plugins, the marketplace metadata must agree with the plugin's standard manifest.
@@ -610,15 +636,36 @@ It exists to make artifact type, identity, and marketplace version explicit and 
 
 The backend should validate the metadata against the archive contents.
 
+### Generation and ZIP layout
+
+Users sharing a locally installed artifact are not required to author `huaqiu-market.json` manually. During the **Share** flow (Section 4.7), the client packaging step generates `huaqiu-market.json` from the validated local manifest (`plugin` manifest or `SKILL.md` frontmatter) and injects it into the upload ZIP without modifying the user's local installation.
+
+Expected ZIP layout:
+
+* **Plugin ZIP:** `huaqiu-market.json` sits at the archive root alongside the plugin's standard manifest and distributable files.
+* **Skill ZIP:** `huaqiu-market.json` sits at the archive root alongside the single top-level `<skill-name>/` directory:
+
+```text
+pcb-review-1.0.0.zip
+├── huaqiu-market.json
+└── pcb-review/
+    ├── SKILL.md
+    ├── scripts/
+    └── references/
+
+```
+
+On skill installation, only `<skill-name>/` is extracted into the user-level DSH skill directory. `huaqiu-market.json` is not copied into the runtime skill directory; marketplace ownership and version state are recorded in `<DSH_HOME>/plugin-market/installed.json`.
+
 ## 5.4 Artifact Identity
 
 Each marketplace artifact has:
 
-- An immutable internal artifact ID.
-- An artifact type: `plugin` or `skill`.
-- A type-specific artifact name.
-- An owner.
-- One or more immutable versions.
+* An immutable internal artifact ID.
+* An artifact type: `plugin` or `skill`.
+* A type-specific artifact name.
+* An owner.
+* One or more immutable versions.
 
 The business identity is:
 
@@ -629,6 +676,13 @@ A plugin and skill may use the same name because they are different artifact typ
 An artifact name must be unique within its type.
 
 The backend must enforce ownership and identity uniqueness.
+
+### Name reservation rules
+
+* A `(type, name)` identity is reserved as soon as an initial submission enters `pending` review.
+* While an initial submission is `pending`, other users cannot submit a new artifact with the same `(type, name)` and receive an `ARTIFACT_NAME_RESERVED` error.
+* If an initial submission (with no previously approved versions) is **rejected**, the submitting user may resubmit a corrected version. If the user abandons the submission (or an administrator explicitly releases it), the reservation expires after a configurable window (e.g., 7 days) so the name is not permanently squatted.
+* Once an artifact has at least one approved version, its `(type, name)` identity is permanently bound to the owner, even if the artifact is later withdrawn.
 
 ---
 
@@ -641,25 +695,27 @@ The marketplace should support categories from the broader DSH ecosystem while p
 Initial category suggestions:
 
 **General**
-- Tools
-- Development
-- AI & Agents
-- Browser & Search
-- Memory & Context
-- Automation
-- Integration
-- UI & Themes
+
+* Tools
+* Development
+* AI & Agents
+* Browser & Search
+* Memory & Context
+* Automation
+* Integration
+* UI & Themes
 
 **Hardware Engineering**
-- PCB Design
-- Schematic
-- PCB Layout
-- Component Management
-- BOM
-- Design Review
-- DFM
-- Manufacturing
-- Other
+
+* PCB Design
+* Schematic
+* PCB Layout
+* Component Management
+* BOM
+* Design Review
+* DFM
+* Manufacturing
+* Other
 
 Categories should be maintained centrally by the backend so that the client does not need a release to add or rename categories.
 
@@ -673,15 +729,15 @@ The publishing form provides a predefined license selector.
 
 At minimum, support commonly used open-source licenses such as:
 
-- MIT
-- Apache-2.0
-- GPL-3.0
-- BSD-2-Clause
-- BSD-3-Clause
-- LGPL-3.0
-- MPL-2.0
-- Proprietary
-- Other
+* MIT
+* Apache-2.0
+* GPL-3.0
+* BSD-2-Clause
+* BSD-3-Clause
+* LGPL-3.0
+* MPL-2.0
+* Proprietary
+* Other
 
 For `Other`, allow the publisher to provide a license name.
 
@@ -689,9 +745,9 @@ The selected license is descriptive metadata. The marketplace must not imply tha
 
 ## 6.3 Descriptions
 
-- Short description: required, plain text.
-- Long description: optional, Markdown.
-- Release notes: optional, associated with a specific version.
+* Short description: required, plain text.
+* Long description: optional, Markdown.
+* Release notes: optional, associated with a specific version.
 
 The UI should render Markdown safely and must not execute embedded HTML or scripts.
 
@@ -699,14 +755,14 @@ The UI should render Markdown safely and must not execute embedded HTML or scrip
 
 The backend owns:
 
-- Artifact ID.
-- Publisher identity.
-- Submission status.
-- Review history.
-- Published version.
-- Published datetime.
-- Upload and download references.
-- Integrity metadata.
+* Artifact ID.
+* Publisher identity.
+* Submission status.
+* Review history.
+* Published version.
+* Published datetime.
+* Upload and download references.
+* Integrity metadata.
 
 The client must not be able to set or override server-managed publishing timestamps.
 
@@ -720,10 +776,10 @@ Add a marketplace entry to the DSH sidebar.
 
 It should:
 
-- Open the marketplace.
-- Display the number of available updates.
-- Refresh the badge after installation or update operations.
-- Avoid displaying a badge when there are no updates.
+* Open the marketplace.
+* Display the number of available updates.
+* Refresh the badge after installation or update operations.
+* Avoid displaying a badge when there are no updates.
 
 ## 7.2 Marketplace Views
 
@@ -745,10 +801,10 @@ The Discover or Installed view should provide an Update All action whenever upda
 
 During the operation:
 
-- Show per-artifact progress.
-- Disable duplicate update actions for the same artifact.
-- Allow successful updates to remain successful when another artifact fails.
-- Display a final success/failure summary.
+* Show per-artifact progress.
+* Disable duplicate update actions for the same artifact.
+* Allow successful updates to remain successful when another artifact fails.
+* Display a final success/failure summary.
 
 ## 7.4 Error Handling
 
@@ -756,18 +812,19 @@ All major actions must provide understandable feedback.
 
 Examples:
 
-- Authentication required.
-- Upload failed.
-- Invalid artifact package.
-- Artifact already exists.
-- Version is not greater than the latest published version.
-- Submission failed.
-- Permission denied.
-- Download failed.
-- Integrity verification failed.
-- Plugin installation failed.
-- Skill installation conflict.
-- Update failed.
+* Authentication required.
+* Upload failed.
+* Invalid artifact package.
+* Artifact already exists.
+* Artifact name reserved (`ARTIFACT_NAME_RESERVED`).
+* Version is not greater than the latest published version.
+* Submission failed.
+* Permission denied.
+* Download failed.
+* Integrity verification failed.
+* Plugin installation failed.
+* Skill installation conflict.
+* Update failed.
 
 Do not expose raw stack traces as the primary user-facing error message.
 
@@ -781,18 +838,18 @@ The backend is a standalone part of the POC and defines the target marketplace A
 
 It should support:
 
-- User authentication and identity.
-- Artifact catalog.
-- Artifact ownership.
-- Version management.
-- ZIP uploads.
-- Object storage distribution.
-- Submission management.
-- Administrator review.
-- Categories and license metadata.
-- Update checking.
-- Download access.
-- Artifact withdrawal.
+* User authentication and identity.
+* Artifact catalog.
+* Artifact ownership.
+* Version management.
+* ZIP uploads.
+* Object storage distribution.
+* Submission management.
+* Administrator review.
+* Categories and license metadata.
+* Update checking.
+* Download access.
+* Artifact withdrawal.
 
 The backend may reuse the existing authentication, OSS upload, and approval implementations where practical.
 
@@ -819,6 +876,7 @@ Artifact
 - latestPublishedVersion
 - createdAt
 - updatedAt
+
 ```
 
 ### ArtifactVersion
@@ -836,6 +894,7 @@ ArtifactVersion
 - submittedAt
 - publishedAt
 - createdAt
+
 ```
 
 ### Submission / Review
@@ -850,6 +909,7 @@ Submission
 - reviewedBy
 - reviewedAt
 - createdAt
+
 ```
 
 The implementation may combine or separate submission and review records as appropriate. The required behavior and auditability matter more than the exact table structure.
@@ -863,6 +923,7 @@ Category
 - description
 - sortOrder
 - enabled
+
 ```
 
 ### User
@@ -878,28 +939,33 @@ The following routes are a proposed clean API surface, not a compatibility requi
 ### Public catalog
 
 | Method | Endpoint | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | GET | `/api/artifacts` | Search and list published artifacts |
 | GET | `/api/artifacts/:id` | Artifact details |
 | GET | `/api/artifacts/:id/versions` | Published versions |
 | GET | `/api/artifacts/:id/versions/:version` | Specific version details |
 | GET | `/api/categories` | Available categories |
 
+`GET /api/artifacts` supported query parameters: `type` (`all` | `plugin` | `skill`), `category` (category ID or slug), `q` (keyword search), `sort` (`updated_desc` default), `page` (1-indexed integer), and `limit` (default 20, max 100).
+
 ### Publishing
 
 | Method | Endpoint | Purpose |
-|---|---|---|
-| POST | `/api/uploads` | Upload artifact ZIP |
+| --- | --- | --- |
+| POST | `/api/uploads` | Upload artifact ZIP (returns server-generated `uploadId`) |
 | POST | `/api/artifacts` | Create a new artifact submission |
+| PATCH | `/api/artifacts/:id` | Update permitted descriptive metadata without creating a new version |
 | POST | `/api/artifacts/:id/versions` | Submit a new version |
 | GET | `/api/me/artifacts` | List owned artifacts |
 | GET | `/api/me/submissions` | List user's submissions |
 | GET | `/api/me/submissions/:id` | Submission details |
 
+`PATCH /api/artifacts/:id` accepts only `shortDescription`, `longDescription`, `categoryId`, `license`, and `iconUrl`. Metadata edits apply only to owned artifacts, do not change `latestPublishedVersion` or version history, and do not require re-approval in the POC.
+
 ### Administrator
 
 | Method | Endpoint | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | GET | `/api/admin/submissions` | List submissions awaiting review |
 | GET | `/api/admin/submissions/:id` | Submission details |
 | POST | `/api/admin/submissions/:id/approve` | Approve a submission |
@@ -909,7 +975,7 @@ The following routes are a proposed clean API surface, not a compatibility requi
 ### Update checking
 
 | Method | Endpoint | Purpose |
-|---|---|---|
+| --- | --- | --- |
 | POST | `/api/artifacts/check-updates` | Compare installed versions with published versions |
 
 The update endpoint accepts a list of installed artifact identities and versions and returns available updates.
@@ -931,6 +997,7 @@ Example request:
     }
   ]
 }
+
 ```
 
 Example response:
@@ -943,26 +1010,31 @@ Example response:
       "name": "@example/my-plugin",
       "installedVersion": "1.0.0",
       "latestVersion": "1.1.0",
-      "downloadUrl": "https://example.com/artifacts/my-plugin-1.1.0.zip",
+      "downloadUrl": "[https://example.com/artifacts/my-plugin-1.1.0.zip](https://example.com/artifacts/my-plugin-1.1.0.zip)",
       "sha512": "..."
     }
   ]
 }
+
 ```
 
 The actual response schema should also support the metadata needed by the client to display update information and verify downloads.
 
 ## 8.3 API Design Rules
 
-- Use consistent JSON response structures.
-- Return actionable error codes and messages.
-- Enforce authentication on publishing and user-specific endpoints.
-- Enforce administrator authorization on review and withdrawal endpoints.
-- Enforce artifact ownership on new-version submissions.
-- Enforce immutable published versions.
-- Do not expose pending or rejected artifacts through public catalog endpoints.
-- Use server-generated timestamps.
-- Use object storage for ZIP distribution rather than storing large archives directly in the application database.
+* Use consistent JSON response structures.
+* Return actionable error codes and messages.
+* Enforce authentication on publishing and user-specific endpoints.
+* Enforce administrator authorization on review and withdrawal endpoints.
+* Enforce artifact ownership on new-version submissions and metadata edits.
+* Enforce immutable published versions.
+* Do not expose pending or rejected artifacts through public catalog endpoints.
+* Use server-generated timestamps.
+* Use object storage for ZIP distribution rather than storing large archives directly in the application database.
+* **Upload-to-submission binding:** `POST /api/uploads` returns a server-generated `uploadId` bound to the authenticated user. `POST /api/artifacts` and `POST /api/artifacts/:id/versions` accept only `uploadId` (never a client-supplied `packageUrl` or `sha512`). The backend verifies that the `uploadId` belongs to the caller before creating the submission.
+* **Withdrawn artifact enforcement:** `GET /api/artifacts/:id/versions/:version` and download URL endpoints must reject requests for `withdrawn` artifacts. Object storage download URLs should be short-lived signed URLs rather than permanent public links.
+* **SemVer rule:** For the POC, versions must follow strict `MAJOR.MINOR.PATCH` format (no pre-release tags or build metadata).
+* **Icon handling:** Optional icons are limited to PNG, WebP, or SVG under 256 KB. If SVG is permitted, the client must render it via `<img src="...">` (never inline DOM injection).
 
 ---
 
@@ -974,16 +1046,16 @@ The backend and/or client must validate uploaded archives.
 
 At minimum:
 
-- ZIP archive must be readable.
-- Expected marketplace metadata must exist.
-- Artifact type must be supported.
-- Artifact identity and version must be valid.
-- Standard DSH manifest must be present.
-- Marketplace metadata must match the standard manifest.
-- ZIP must not contain path traversal entries.
-- ZIP must not contain unsafe symbolic links.
-- Duplicate or conflicting archive paths must be rejected.
-- Unreasonable archive size and expansion ratios must be rejected.
+* ZIP archive must be readable.
+* Expected marketplace metadata (`huaqiu-market.json`) must exist at the archive root.
+* Artifact type must be supported.
+* Artifact identity and version must be valid.
+* Standard DSH manifest must be present.
+* Marketplace metadata must match the standard manifest.
+* ZIP must not contain path traversal entries.
+* ZIP must not contain unsafe symbolic links.
+* Duplicate or conflicting archive paths must be rejected.
+* Unreasonable archive size and expansion ratios must be rejected.
 
 Validation must be type-specific where necessary.
 
@@ -993,14 +1065,14 @@ Do not build a generalized plugin execution or security analysis engine.
 
 When an artifact is uploaded:
 
-- Generate or calculate SHA-512.
-- Store the checksum and package size in backend metadata.
-- Return integrity information with download metadata.
+* Generate or calculate SHA-512.
+* Store the checksum and package size in backend metadata.
+* Return integrity information with download metadata.
 
 When downloading:
 
-- Verify the downloaded archive against the expected checksum.
-- Do not install an artifact when integrity verification fails.
+* Verify the downloaded archive against the expected checksum.
+* Do not install an artifact when integrity verification fails.
 
 Update checking itself must not download or hash packages.
 
@@ -1012,7 +1084,7 @@ A publisher cannot upload a different ZIP under the same published version.
 
 A new release must use a higher SemVer version.
 
-The backend should retain previous published versions so that the client can retrieve version details and, where supported, install a selected version.
+The backend should retain previous published versions so that the client can retrieve version details and, where supported, install a selected version (unless the artifact is withdrawn).
 
 ---
 
@@ -1025,47 +1097,53 @@ Suggested responsibilities:
 ### Marketplace UI
 
 Owns:
-- Discover view.
-- Artifact details.
-- Installed view.
-- Publishing form.
-- Submission history.
-- Administrator review UI.
+
+* Discover view.
+* Artifact details.
+* Installed view.
+* Publishing form.
+* Submission history.
+* Administrator review UI.
 
 ### Marketplace API Client
 
 Owns:
-- Authentication integration.
-- Catalog requests.
-- Upload and submission requests.
-- Version requests.
-- Update checks.
-- Error normalization.
+
+* Authentication integration.
+* Catalog requests.
+* Upload and submission requests.
+* Version requests.
+* Update checks.
+* Error normalization.
 
 ### Plugin Adapter
 
 Owns:
-- Reading locally installed plugin metadata.
-- Preparing plugin ZIP packages.
-- Calling the native DSH plugin installation mechanism.
-- Reporting installation results.
+
+* Reading locally installed plugin metadata.
+* Preparing plugin ZIP packages and injecting `huaqiu-market.json`.
+* Calling the native DSH plugin installation/uninstall mechanism.
+* Reporting installation results.
 
 ### Skill Adapter
 
 Owns:
-- Reading locally installed skill metadata.
-- Preparing complete skill ZIP packages.
-- Installing skills into the appropriate user-level DSH skill location.
-- Detecting local and project-level name conflicts.
-- Refreshing or relying on native DSH skill discovery.
+
+* Reading locally installed skill metadata.
+* Preparing complete skill ZIP packages and injecting `huaqiu-market.json`.
+* Atomically installing/updating skills into the appropriate user-level DSH skill location.
+* Detecting local and project-level name conflicts.
+* Removing marketplace-managed skills safely.
+* Refreshing or relying on native DSH skill discovery.
 
 ### Marketplace Local State
 
 Owns:
-- Installed marketplace artifact manifest.
-- Marketplace download cache, if needed.
-- Submission retry state, if needed.
-- Local update state.
+
+* Installed marketplace artifact manifest and drift reconciliation.
+* Marketplace download cache, if needed.
+* Submission retry state, if needed.
+* Local update state.
 
 The marketplace must not duplicate the native DSH plugin manager's installed/enabled state.
 
@@ -1081,6 +1159,7 @@ A proposed structure:
     ├── installed.json
     ├── downloads/
     └── pending-submissions.json
+
 ```
 
 The exact location may follow existing DSH conventions.
@@ -1101,16 +1180,19 @@ The POC should implement practical security controls without building a new secu
 
 Required:
 
-- Authentication for publishing.
-- Server-side ownership validation.
-- Administrator role validation.
-- ZIP path traversal protection.
-- ZIP expansion limits.
-- Integrity verification.
-- Immutable published releases.
-- Safe Markdown rendering.
-- Restricted access to unpublished submissions.
-- Safe handling of local artifact files during packaging and extraction.
+* Authentication for publishing.
+* Server-side ownership validation.
+* Server-side `uploadId` ownership binding.
+* Administrator role validation.
+* ZIP path traversal protection.
+* ZIP expansion limits.
+* Integrity verification.
+* Immutable published releases.
+* Short-lived signed download URLs.
+* Safe Markdown rendering.
+* Safe icon rendering (`<img src="...">` only for SVG).
+* Restricted access to unpublished and withdrawn artifacts.
+* Safe handling of local artifact files during packaging and extraction.
 
 The marketplace does not execute uploaded code during review.
 
@@ -1132,30 +1214,31 @@ Do not introduce microservices or unnecessary abstractions.
 
 ## 12.2 Reliability
 
-- Failed uploads must not create published artifacts.
-- Failed submissions must be retryable.
-- Failed downloads must not corrupt installed artifacts.
-- Failed updates must not be recorded as successful.
-- Update All must isolate failures per artifact.
-- Published versions must remain immutable.
+* Failed uploads must not create published artifacts.
+* Failed submissions must be retryable.
+* Failed downloads must not corrupt installed artifacts.
+* Skill updates must swap atomically and preserve backups on failure.
+* Failed updates must not be recorded as successful.
+* Update All must isolate failures per artifact.
+* Published versions must remain immutable.
 
 ## 12.3 Performance
 
-- Catalog browsing should use pagination.
-- Update checks should send only artifact identities and versions.
-- ZIPs should be distributed through object storage.
-- No full package downloads or hashing during update checks.
+* Catalog browsing should use pagination.
+* Update checks should send only artifact identities and versions.
+* ZIPs should be distributed through object storage.
+* No full package downloads or hashing during update checks.
 
 ## 12.4 Observability
 
 Log important operations:
 
-- Upload started/completed/failed.
-- Submission created.
-- Review approved/rejected.
-- Artifact downloaded.
-- Installation succeeded/failed.
-- Update succeeded/failed.
+* Upload started/completed/failed.
+* Submission created.
+* Review approved/rejected.
+* Artifact downloaded.
+* Installation succeeded/failed.
+* Update succeeded/failed.
 
 Logs should contain useful artifact identifiers and operation context without unnecessarily exposing authentication tokens.
 
@@ -1165,25 +1248,26 @@ Logs should contain useful artifact identifiers and operation context without un
 
 The following are explicitly excluded from this POC:
 
-- npm registry integration.
-- GitHub repository installation.
-- Git-based artifact synchronization.
-- Dependency installation and dependency resolution.
-- Plugin execution sandbox.
-- Custom skill runtime.
-- Ratings and reviews.
-- Comments and discussions.
-- Social sharing.
-- Recommendation algorithms.
-- Automated security scanning platform.
-- Automated publisher verification.
-- Complex analytics.
-- Payment and monetization.
-- Subscription management.
-- Background automatic updates.
-- Cross-device installation synchronization.
-- Remote deletion of previously installed artifacts.
-- Multi-stage enterprise approval workflows.
+* npm registry integration.
+* GitHub repository installation.
+* Git-based artifact synchronization.
+* Dependency installation and dependency resolution.
+* Plugin execution sandbox.
+* Custom skill runtime.
+* Ratings and reviews.
+* Comments and discussions.
+* Social sharing.
+* Recommendation algorithms.
+* Automated security scanning platform.
+* Automated publisher verification.
+* Complex analytics.
+* Payment and monetization.
+* Subscription management.
+* Background automatic updates.
+* Cross-device installation synchronization.
+* Remote deletion of previously installed artifacts.
+* Multi-stage enterprise approval workflows.
+* Pre-release SemVer channels (alpha/beta/rc).
 
 These features can be considered after the end-to-end marketplace behavior is validated.
 
@@ -1195,81 +1279,86 @@ The POC is complete when the following scenarios work end to end.
 
 ## A. Public discovery
 
-- [ ] An authenticated user can open the marketplace.
-- [ ] The user can browse published plugins.
-- [ ] The user can browse published skills.
-- [ ] The user can search by keyword.
-- [ ] The user can filter by artifact type and category.
-- [ ] Pending and rejected artifacts are not publicly visible.
-- [ ] Artifact details display the required metadata and published versions.
+* [ ] An authenticated user can open the marketplace.
+* [ ] The user can browse published plugins.
+* [ ] The user can browse published skills.
+* [ ] The user can search by keyword.
+* [ ] The user can filter by artifact type and category.
+* [ ] Pending and rejected artifacts are not publicly visible.
+* [ ] Artifact details display the required metadata and published versions.
 
 ## B. Plugin installation
 
-- [ ] A user can download a published plugin.
-- [ ] The package is integrity-checked.
-- [ ] The plugin is installed through the native DSH plugin mechanism.
-- [ ] The marketplace records the installed version.
-- [ ] Installation errors are displayed.
-- [ ] A manual download option is available when native installation fails.
+* [ ] A user can download a published plugin.
+* [ ] The package is integrity-checked.
+* [ ] The plugin is installed through the native DSH plugin mechanism.
+* [ ] The marketplace records the installed version.
+* [ ] Installation errors are displayed.
+* [ ] A manual download option is available when native installation fails.
 
 ## C. Skill installation
 
-- [ ] A user can download a published skill.
-- [ ] The ZIP preserves the complete skill directory.
-- [ ] The skill is installed into the appropriate user-level DSH skill location.
-- [ ] DSH can discover the installed skill.
-- [ ] A local or project-level skill collision does not cause silent overwrite.
-- [ ] The marketplace records the installed version.
+* [ ] A user can download a published skill.
+* [ ] The ZIP preserves the complete skill directory.
+* [ ] Only `<skill-name>/` is extracted into the user-level DSH skill location (`huaqiu-market.json` is excluded).
+* [ ] DSH can discover the installed skill.
+* [ ] A local or project-level skill collision does not cause silent overwrite.
+* [ ] The marketplace records the installed version.
+* [ ] Removing a marketplace-managed skill deletes only that directory and updates `installed.json`.
 
 ## D. Publishing
 
-- [ ] A user can share a locally installed plugin.
-- [ ] A user can share a locally installed skill.
-- [ ] Plugin packaging includes its required manifest and distributable files.
-- [ ] Skill packaging includes `SKILL.md` and supporting resources.
-- [ ] Publishing metadata can be entered or edited.
-- [ ] The ZIP is uploaded successfully.
-- [ ] A submission is created with pending-review status.
-- [ ] Only the owner can submit a new version.
+* [ ] A user can share a locally installed plugin.
+* [ ] A user can share a locally installed skill.
+* [ ] Client packaging automatically generates and injects `huaqiu-market.json` at the ZIP root.
+* [ ] Plugin packaging includes its required manifest and distributable files.
+* [ ] Skill packaging includes `<skill-name>/SKILL.md` and supporting resources.
+* [ ] Publishing metadata can be entered or edited.
+* [ ] The ZIP is uploaded and bound to the caller via `uploadId`.
+* [ ] A submission is created with pending-review status.
+* [ ] Only the owner can submit a new version or edit metadata.
+* [ ] Initial pending submissions reserve `(type, name)` against other users.
 
 ## E. Version management
 
-- [ ] The backend rejects invalid SemVer versions.
-- [ ] The backend rejects a version that is not greater than the highest published version.
-- [ ] A published version cannot be replaced.
-- [ ] The current published version remains available while a new version is pending review.
-- [ ] Rejected submissions show their rejection reason.
-- [ ] A corrected submission can be resubmitted.
+* [ ] The backend rejects invalid or non-`MAJOR.MINOR.PATCH` SemVer versions.
+* [ ] The backend rejects a version that is not greater than the highest published version.
+* [ ] A published version cannot be replaced.
+* [ ] The current published version remains available while a new version is pending review.
+* [ ] Rejected submissions show their rejection reason.
+* [ ] A corrected submission can be resubmitted.
 
 ## F. Administrator review
 
-- [ ] An administrator can view pending submissions.
-- [ ] An administrator can download the submitted ZIP.
-- [ ] An administrator can approve a submission.
-- [ ] An administrator can reject a submission with a reason.
-- [ ] Approved versions appear in the public catalog.
-- [ ] Rejected versions remain unpublished.
-- [ ] Non-administrators cannot access review actions.
+* [ ] An administrator can view pending submissions.
+* [ ] An administrator can download the submitted ZIP.
+* [ ] An administrator can approve a submission.
+* [ ] An administrator can reject a submission with a reason.
+* [ ] Approved versions appear in the public catalog.
+* [ ] Rejected versions remain unpublished.
+* [ ] Non-administrators cannot access review actions.
 
 ## G. Update management
 
-- [ ] The client reads its local marketplace installation manifest.
-- [ ] The client can check installed versions against the backend.
-- [ ] The sidebar displays the available update count.
-- [ ] A user can update one artifact.
-- [ ] A user can update all eligible artifacts.
-- [ ] One failed update does not stop other updates.
-- [ ] The manifest is updated only after successful installation.
-- [ ] Integrity verification occurs before installation.
-- [ ] Update checking does not download or hash artifact ZIPs.
+* [ ] The client reconciles and reads its local marketplace installation manifest.
+* [ ] Stale entries removed outside the marketplace are pruned from `installed.json`.
+* [ ] The client can check installed versions against the backend.
+* [ ] The sidebar displays the available update count.
+* [ ] A user can update one artifact.
+* [ ] Skill updates swap atomically and restore the previous version on failure.
+* [ ] A user can update all eligible artifacts.
+* [ ] One failed update does not stop other updates.
+* [ ] The manifest is updated only after successful installation.
+* [ ] Integrity verification occurs before installation.
+* [ ] Update checking does not download or hash artifact ZIPs.
 
 ## H. Artifact lifecycle
 
-- [ ] A publisher can view their own artifacts and submissions.
-- [ ] A publisher cannot modify another user's artifact.
-- [ ] An administrator can withdraw an artifact.
-- [ ] A withdrawn artifact cannot be newly installed or offered as an update.
-- [ ] Existing installations are not silently deleted by withdrawal.
+* [ ] A publisher can view their own artifacts and submissions.
+* [ ] A publisher cannot modify another user's artifact.
+* [ ] An administrator can withdraw an artifact.
+* [ ] A withdrawn artifact cannot be newly installed, downloaded via historical version routes, or offered as an update.
+* [ ] Existing installations are not silently deleted by withdrawal.
 
 ---
 
@@ -1281,13 +1370,13 @@ Implementation should follow the user journeys rather than building all backend 
 
 Goal: make one artifact discoverable, downloadable, and installable.
 
-- Define the unified artifact model.
-- Implement authentication and public catalog APIs.
-- Implement ZIP upload and object storage distribution.
-- Implement artifact detail and version APIs.
-- Integrate plugin installation.
-- Integrate skill installation.
-- Build basic Discover and Installed views.
+* Define the unified artifact model.
+* Implement authentication and public catalog APIs (with pagination/filter params).
+* Implement ZIP upload (`uploadId`) and signed object storage distribution.
+* Implement artifact detail and version APIs.
+* Integrate plugin installation.
+* Integrate skill installation (excluding `huaqiu-market.json` from extraction).
+* Build basic Discover and Installed views with `installed.json` reconciliation.
 
 **Exit condition:** An administrator-approved plugin and skill can both be discovered and installed from DSH.
 
@@ -1295,13 +1384,13 @@ Goal: make one artifact discoverable, downloadable, and installable.
 
 Goal: let users contribute artifacts.
 
-- Implement local plugin packaging.
-- Implement local skill packaging.
-- Implement publishing form.
-- Implement upload and submission workflow.
-- Implement owner and version validation.
-- Implement administrator review.
-- Implement submission history.
+* Implement local plugin packaging with `huaqiu-market.json` injection.
+* Implement local skill packaging with `huaqiu-market.json` injection.
+* Implement publishing form and metadata edit endpoint (`PATCH /api/artifacts/:id`).
+* Implement `uploadId`-bound upload and submission workflow.
+* Implement owner, name-reservation, and strict SemVer validation.
+* Implement administrator review.
+* Implement submission history.
 
 **Exit condition:** A user can publish a new plugin or skill, and an administrator can approve it so it appears in the public catalog.
 
@@ -1309,13 +1398,13 @@ Goal: let users contribute artifacts.
 
 Goal: complete the artifact lifecycle.
 
-- Implement local installed manifest.
-- Implement update-check API.
-- Add sidebar update badge.
-- Add individual update.
-- Add Update All.
-- Add per-artifact result reporting.
-- Handle failed updates and local installation conflicts.
+* Implement local installed manifest reconciliation.
+* Implement update-check API.
+* Add sidebar update badge.
+* Add individual update (with atomic swap for skills).
+* Add Update All.
+* Add per-artifact result reporting.
+* Handle failed updates and local installation conflicts.
 
 **Exit condition:** A publisher can submit a newer version, get it approved, and an existing user can update the installed artifact from DSH.
 
@@ -1323,14 +1412,14 @@ Goal: complete the artifact lifecycle.
 
 Goal: make the POC reliable enough for integration testing.
 
-- Verify ZIP validation.
-- Verify ownership and permissions.
-- Verify version immutability.
-- Verify withdrawal behavior.
-- Test interrupted uploads and downloads.
-- Test plugin and skill installation conflicts.
-- Test update failures and retry behavior.
-- Verify the complete E2E scenarios.
+* Verify ZIP validation.
+* Verify ownership, `uploadId` binding, and permissions.
+* Verify version immutability.
+* Verify withdrawal behavior (including historical version downloads).
+* Test interrupted uploads and downloads.
+* Test plugin and skill installation conflicts and atomic skill rollback.
+* Test update failures and retry behavior.
+* Verify the complete E2E scenarios.
 
 **Exit condition:** All acceptance criteria pass in a repeatable test environment.
 
