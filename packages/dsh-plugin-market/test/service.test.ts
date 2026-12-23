@@ -1,634 +1,1126 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AddPluginPort } from '../src/host/add-service'
 import type { AuthBridge } from '../src/host/auth'
-import type { ResolvedConfig } from '../src/host/config'
-import type { BundleInfoLike, InstallService } from '../src/host/install-service'
-import type { Lifecycle } from '../src/host/lifecycle'
-import { MarketError, type CreateSubmissionInput, type MarketplaceClient } from '../src/host/marketplace-client'
-import type { PackageService, PreparedShare } from '../src/host/package-service'
-import { createPendingStore } from '../src/host/pending'
-import { createPluginMarketService, ServiceError } from '../src/host/service'
-import type { InstalledPlugin, MarketPluginList, MarketSubmission, MarketSubmissionList, MarketUpload } from '../src/shared/contracts'
+import { ServiceError } from '../src/host/errors'
+import { InstallError, type BundleInfoLike, type InstallService } from '../src/host/install-service'
+import type { InstalledStore } from '../src/host/installed-store'
+import { createLifecycle, type Lifecycle } from '../src/host/lifecycle'
+import { MarketError, type MarketplaceClient } from '../src/host/marketplace-client'
+import type { PendingRecord, PendingStore } from '../src/host/pending'
+import type { Reconciler } from '../src/host/reconcile'
+import { createPluginMarketService, type PluginMarketService } from '../src/host/service'
+import type { ShareService } from '../src/host/share-service'
+import { createUpdateService } from '../src/host/update-service'
+import type {
+  ArtifactType,
+  InstalledArtifact,
+  MarketArtifactDetail,
+  MarketArtifactSummary,
+  MarketAvailableUpdate,
+  MarketInstallationMetadata,
+  MarketStatus,
+  MarketSubmission,
+  ShareCandidate,
+  SharePreview,
+  SubmissionResult,
+} from '../src/shared/contracts'
+import { createTestHome, fakePluginManager, type TestHome } from './support/host'
 
-let root: string
-let pendingFile: string
+const SHA = 'a'.repeat(128)
+const NOW = '2026-01-02T03:04:05.000Z'
+const CLOCK = '2026-02-03T04:05:06.000Z'
 
-beforeEach(async () => {
-  root = await mkdtemp(join(tmpdir(), 'hqpm-service-'))
-  pendingFile = join(root, 'pending-submissions.json')
-})
+const cleanups: Array<() => Promise<void>> = []
 
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true })
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
+  vi.restoreAllMocks()
 })
 
-const config: ResolvedConfig = {
-  marketBaseUrl: 'https://market.example.cn',
-  requestTimeoutMs: 1_000,
-  maxArtifactBytes: 1024,
-  maxArchiveEntries: 10,
-  maxExpandedBytes: 1024,
-  maxCompressionRatio: 200,
+// ── Fixtures ────────────────────────────────────────────────────────────────
+function artifact(over: Partial<InstalledArtifact> = {}): InstalledArtifact {
+  return { type: 'plugin', name: '@fixture/plugin', version: '1.0.0', installedAt: NOW, artifactId: 'art_1', ...over }
 }
 
-const eligible: InstalledPlugin = {
-  name: '@fixture/plugin',
-  displayName: 'Fixture',
-  version: '1.0.0',
-  enabled: true,
-  installed: true,
-  official: false,
-  removable: true,
-  rowCount: 1,
-  sourceKind: 'registry',
-  eligibility: { eligible: true, kind: 'registry', reason: 'installed from a registry package' },
-}
-
-/** The bundle record `uninstall` needs: the manager side, not the marketplace view. */
-const fixtureBundle: BundleInfoLike = {
-  name: '@fixture/plugin',
-  official: false,
-  availability: 'profile',
-  installed: true,
-  enabled: true,
-  removable: true,
-  version: '1.0.0',
-  rows: [],
-}
-
-const submission = (overrides: Partial<MarketSubmission> = {}): MarketSubmission => ({
-  id: 's1',
-  uploadId: '101',
-  status: 'submitted',
-  pluginName: '@fixture/plugin',
-  version: '1.0.0',
-  submitter: 'u1',
-  artifact: { url: 'https://www.eda.cn/a.zip', sha512: 'a'.repeat(128), size: 10 },
-  releaseNotes: null,
-  submittedAt: '2026-01-01T00:00:00.000Z',
-  updatedAt: '2026-01-01T00:00:00.000Z',
-  publishedAt: null,
-  rejectionReason: null,
-  reviews: [],
-  ...overrides,
-})
-
-/** What the default upload reply reports: the prepared fixture's own digest and size. */
-const defaultUpload = (): MarketUpload => ({
-  uploadId: '101',
-  fileName: 'fixture-plugin-1.0.0.zip',
-  artifact: { url: 'https://www.eda.cn/datastream/x.zip', sha512: 'b'.repeat(128), size: 3 },
-  createdAt: null,
-})
-
-function harness(options: {
-  readonly plugin?: InstalledPlugin
-  readonly token?: string | null
-  readonly submit?: (input: CreateSubmissionInput) => Promise<MarketSubmission>
-  readonly listSubmissions?: () => Promise<MarketSubmissionList>
-  readonly resubmit?: (id: string, uploadId: string, releaseNotes: string | undefined) => Promise<MarketSubmission>
-  readonly getSubmission?: (id: string) => Promise<MarketSubmission>
-  readonly upload?: () => Promise<MarketUpload>
-  readonly catalog?: () => Promise<MarketPluginList>
-  readonly uninstallApplication?: 'applied' | 'restart-required' | 'failed' | 'cancelled'
-  readonly bundle?: BundleInfoLike | null
-  readonly add?: Partial<AddPluginPort>
-} = {}) {
-  const plugin = options.plugin ?? eligible
-  const uploads: string[] = []
-  const discarded: string[] = []
-  let invalidations = 0
-  const lifecycle: Lifecycle = {
-    list: async () => [plugin],
-    find: async (name) => (name === plugin.name ? plugin : null),
-    bundle: async () => options.bundle === undefined ? null : options.bundle,
-    setEnabled: async () => ({ changed: true, application: 'applied' }),
-    uninstall: async () => ({ changed: true, application: options.uninstallApplication ?? 'applied' }),
-  }
-  const prepared: PreparedShare = {
-    name: plugin.name,
+function bundle(over: Record<string, unknown> = {}): BundleInfoLike {
+  return {
+    name: '@fixture/plugin',
+    official: false,
+    availability: 'profile',
+    installed: true,
+    enabled: true,
+    removable: true,
     version: '1.0.0',
-    manifest: { name: plugin.name, version: '1.0.0', description: 'fixture', engines: { dsh: '^0.2.2-rc.1' } },
-    packageDir: '/tmp/fixture',
-    entries: [],
-    archive: new Uint8Array([1, 2, 3]),
-    preview: {
-      name: plugin.name,
-      version: '1.0.0',
+    source: 'file:/tmp/plugin',
+    rows: [],
+    ...over,
+  } as BundleInfoLike
+}
+
+function summary(over: Partial<MarketArtifactSummary> = {}): MarketArtifactSummary {
+  return {
+    id: 'art_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    displayName: 'Fixture Plugin',
+    shortDescription: 'fixture plugin',
+    categoryId: 'pcb',
+    license: 'MIT',
+    iconUrl: null,
+    publisher: { id: 'u1', name: 'Publisher' },
+    latestVersion: '1.1.0',
+    compatibility: {},
+    updatedAt: NOW,
+    ...over,
+  }
+}
+
+function detail(over: Record<string, unknown> = {}): MarketArtifactDetail {
+  return {
+    ...summary(),
+    longDescription: 'long fixture',
+    repositoryUrl: null,
+    createdAt: NOW,
+    status: 'active',
+    versions: [
+      { version: '1.0.0', releaseNotes: null, publishedAt: NOW, size: 100, compatibility: {} },
+      { version: '1.1.0', releaseNotes: 'new', publishedAt: NOW, size: 120, compatibility: {} },
+    ],
+    ...over,
+  } as MarketArtifactDetail
+}
+
+function update(over: Partial<MarketAvailableUpdate> = {}): MarketAvailableUpdate {
+  return {
+    id: 'art_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    installedVersion: '1.0.0',
+    latestVersion: '1.1.0',
+    releaseNotes: null,
+    publishedAt: NOW,
+    artifact: { url: 'https://www.eda.cn/a.zip', sha512: SHA, size: 100 },
+    compatibility: {},
+    ...over,
+  }
+}
+
+function submission(over: Partial<MarketSubmission> = {}): MarketSubmission {
+  return {
+    id: 'sub_1',
+    uploadId: 'up_1',
+    status: 'under_review',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    version: '1.0.0',
+    displayName: 'Fixture Plugin',
+    shortDescription: 'fixture plugin',
+    longDescription: null,
+    categoryId: 'pcb',
+    license: 'MIT',
+    licenseName: null,
+    releaseNotes: null,
+    artifact: { url: 'https://www.eda.cn/a.zip', sha512: SHA, size: 100 },
+    submittedAt: NOW,
+    updatedAt: NOW,
+    publishedAt: null,
+    rejectionReason: null,
+    reviews: [],
+    ...over,
+  }
+}
+
+function pendingRecord(over: Partial<PendingRecord> = {}): PendingRecord {
+  return {
+    id: 'pend_1',
+    uploadId: 'up_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    version: '1.0.0',
+    artifactUrl: 'https://www.eda.cn/a.zip',
+    sha512: SHA,
+    size: 100,
+    metadata: {
+      displayName: 'Fixture Plugin',
+      shortDescription: 'fixture plugin',
+      categoryId: 'pcb',
+      license: 'MIT',
+    },
+    manifest: { name: '@fixture/plugin', version: '1.0.0' },
+    compatibility: { dsh: '>=0.8.0' },
+    createdAt: NOW,
+    ...over,
+  }
+}
+
+function installResult(
+  input: { readonly type: ArtifactType; readonly artifactId: string; readonly version: string },
+  name = '@fixture/plugin',
+) {
+  return {
+    type: input.type,
+    id: input.artifactId,
+    name,
+    version: input.version,
+    enabled: true,
+    application: 'applied',
+    restartRequired: false,
+    warnings: [],
+  }
+}
+
+function metadataOf(over: Partial<MarketInstallationMetadata> = {}): MarketInstallationMetadata {
+  return {
+    id: 'art_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    displayName: 'Fixture Plugin',
+    version: '1.0.0',
+    description: 'fixture',
+    artifact: { url: 'https://www.eda.cn/a.zip', sha512: SHA, size: 100 },
+    compatibility: {},
+    manifest: {},
+    market: { schemaVersion: 1, type: 'plugin', name: '@fixture/plugin', version: '1.0.0' },
+    publishedAt: NOW,
+    ...over,
+  }
+}
+
+// ── Harness ─────────────────────────────────────────────────────────────────
+interface HarnessOptions {
+  readonly installed?: readonly InstalledArtifact[]
+  readonly bundles?: readonly BundleInfoLike[]
+  readonly pending?: readonly PendingRecord[]
+  readonly dshVersion?: string | null
+  readonly managerVersion?: string
+  readonly authenticated?: boolean
+}
+
+async function harness(options: HarnessOptions = {}) {
+  const home: TestHome = await createTestHome()
+  cleanups.push(home.cleanup)
+  if (options.installed !== undefined) {
+    await home.installed.replace({ schemaVersion: 1, artifacts: [...options.installed] })
+  }
+  for (const record of options.pending ?? []) await home.pending.save(record)
+
+  const manager = fakePluginManager(options.bundles ?? [])
+
+  const client = {
+    listCategories: vi.fn<MarketplaceClient['listCategories']>(async () => ({ items: [] })),
+    listArtifacts: vi.fn<MarketplaceClient['listArtifacts']>(async () => ({
+      items: [], page: 1, pageSize: 24, total: 0, totalPages: 0,
+    })),
+    getArtifact: vi.fn<MarketplaceClient['getArtifact']>(async () => {
+      throw new MarketError('not-found', 'missing artifact')
+    }),
+    listVersions: vi.fn<MarketplaceClient['listVersions']>(),
+    getInstallationMetadata: vi.fn<MarketplaceClient['getInstallationMetadata']>(),
+    uploadArtifact: vi.fn<MarketplaceClient['uploadArtifact']>(),
+    createArtifactSubmission: vi.fn<MarketplaceClient['createArtifactSubmission']>(async () => {
+      throw new MarketError('rejected', 'refused')
+    }),
+    submitArtifactVersion: vi.fn<MarketplaceClient['submitArtifactVersion']>(),
+    resubmitSubmission: vi.fn<MarketplaceClient['resubmitSubmission']>(async () => {
+      throw new MarketError('rejected', 'refused')
+    }),
+    listMyArtifacts: vi.fn<MarketplaceClient['listMyArtifacts']>(),
+    listMySubmissions: vi.fn<MarketplaceClient['listMySubmissions']>(async () => ({
+      items: [], page: 1, pageSize: 50, total: 0, totalPages: 0,
+    })),
+    getMySubmission: vi.fn<MarketplaceClient['getMySubmission']>(async () => {
+      throw new MarketError('not-found', 'missing submission')
+    }),
+    updateArtifactMetadata: vi.fn<MarketplaceClient['updateArtifactMetadata']>(),
+    checkUpdates: vi.fn<MarketplaceClient['checkUpdates']>(async () => []),
+    listAdminSubmissions: vi.fn<MarketplaceClient['listAdminSubmissions']>(),
+    getAdminSubmission: vi.fn<MarketplaceClient['getAdminSubmission']>(),
+    downloadAdminArtifact: vi.fn<MarketplaceClient['downloadAdminArtifact']>(),
+    approveSubmission: vi.fn<MarketplaceClient['approveSubmission']>(),
+    rejectSubmission: vi.fn<MarketplaceClient['rejectSubmission']>(),
+    withdrawArtifact: vi.fn<MarketplaceClient['withdrawArtifact']>(),
+    withdrawArtifactVersion: vi.fn<MarketplaceClient['withdrawArtifactVersion']>(),
+  }
+
+  const installer = {
+    metadata: vi.fn<InstallService['metadata']>(async (_id, version) => metadataOf({ version })),
+    install: vi.fn<InstallService['install']>(async (input) => installResult(input)),
+    remove: vi.fn<InstallService['remove']>(async (type, name) => ({
+      type, name, removed: true, application: 'applied', restartRequired: false,
+    })),
+  }
+
+  const readLifecycle = createLifecycle({
+    pluginManager: manager,
+    isManaged: async (name) => (await home.installed.find('plugin', name)) !== null,
+  })
+  const lifecycle = {
+    list: vi.fn<Lifecycle['list']>(() => readLifecycle.list()),
+    find: vi.fn<Lifecycle['find']>((name) => readLifecycle.find(name)),
+    bundle: vi.fn<Lifecycle['bundle']>((name) => readLifecycle.bundle(name)),
+    bundles: vi.fn<Lifecycle['bundles']>(() => readLifecycle.bundles()),
+    setEnabled: vi.fn<Lifecycle['setEnabled']>((name, enabled) => readLifecycle.setEnabled(name, enabled)),
+    uninstall: vi.fn<Lifecycle['uninstall']>((name) => readLifecycle.uninstall(name)),
+  }
+
+  const reconciler = {
+    reconcile: vi.fn<Reconciler['reconcile']>(async () => ({
+      entries: await home.installed.list(),
+      pruned: [],
+    })),
+  }
+
+  const shares = {
+    candidates: vi.fn<ShareService['candidates']>(async () => ({ items: [] })),
+    preview: vi.fn<ShareService['preview']>(async (type, name, version) => ({
+      type,
+      name,
+      version: version ?? '0.1.0',
       fileCount: 1,
-      byteSize: 3,
-      sha512: 'b'.repeat(128),
-      files: ['package.json'],
+      byteSize: 10,
+      sha512: SHA,
+      files: ['huaqiu-market.json'],
       excluded: [],
       warnings: [],
-    },
+      market: {},
+    })),
+    submit: vi.fn<ShareService['submit']>(async () => ({
+      submission: submission({ status: 'submitted' }),
+      uploaded: true,
+    })),
   }
-  const packages: PackageService = {
-    prepare: async () => prepared,
+
+  const add = {
+    inspect: vi.fn<AddPluginPort['inspect']>(async () => ({
+      status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.2.3',
+    })),
+    install: vi.fn<AddPluginPort['install']>(async () => ({
+      changed: true, application: 'applied', bundle: '@fixture/added', version: '1.2.3', enabled: false,
+    })),
+    registries: vi.fn<AddPluginPort['registries']>(async () => ({ defaultUrl: null, urls: [] })),
   }
-  const client = {
-    listPlugins: options.catalog ?? (async () => ({ items: [], page: 1, pageSize: 24, total: 0, totalPages: 0 })),
-    getPlugin: async () => {
-      throw new MarketError('not-found', 'no such plugin')
-    },
-    listVersions: async () => [],
-    getVersion: async () => {
-      throw new MarketError('not-found', 'no such version')
-    },
-    uploadArchive: async () => {
-      uploads.push('upload')
-      return options.upload === undefined ? defaultUpload() : options.upload()
-    },
-    createSubmission: options.submit ?? (async () => submission()),
-    getSubmission: options.getSubmission ?? (async () => submission()),
-    listSubmissions: options.listSubmissions ?? (async () => ({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 0 })),
-    resubmitSubmission: async (id: string, input: { uploadId: string; releaseNotes?: string }) =>
-      options.resubmit === undefined
-        ? submission({ id, uploadId: input.uploadId })
-        : options.resubmit(id, input.uploadId, input.releaseNotes),
-  } as unknown as MarketplaceClient
+
   const auth: AuthBridge = {
     available: true,
-    isAuthenticated: async () => options.token !== null,
-    token: async () => options.token ?? null,
-    user: async () => ({ id: 'u1', name: 'Fixture' }),
-    invalidate() {
-      invalidations += 1
-    },
-  }
-  const installer = {
-    metadata: async () => {
-      throw new MarketError('not-found', 'no such version')
-    },
-    install: async () => {
-      throw new Error('not used')
-    },
-    isStored: async () => false,
-  } as unknown as InstallService
-
-  const add: AddPluginPort = {
-    inspect: options.add?.inspect ?? (async () => ({ status: 'refused', problem: 'unknown', reason: 'not stubbed' })),
-    install: options.add?.install ?? (async () => ({ changed: false, application: 'failed' })),
-    registries: options.add?.registries ?? (async () => ({ defaultUrl: null, urls: [] })),
+    isAuthenticated: vi.fn(async () => options.authenticated ?? true),
+    token: vi.fn(async () => 'tok'),
+    user: vi.fn(async () => null),
+    invalidate: vi.fn(),
   }
 
-  const service = createPluginMarketService({
-    config,
-    client,
+  const updates = createUpdateService({
+    installed: home.installed as Pick<InstalledStore, 'list'>,
+    reconciler,
+    client: { checkUpdates: client.checkUpdates },
+    installer: { install: installer.install },
+    now: () => new Date(CLOCK),
+  })
+
+  const service: PluginMarketService = createPluginMarketService({
+    config: {
+      marketBaseUrl: 'https://www.eda.cn',
+      requestTimeoutMs: 1_000,
+      maxArtifactBytes: 10_000_000,
+      maxArchiveEntries: 1_000,
+      maxExpandedBytes: 50_000_000,
+      maxCompressionRatio: 100,
+    },
+    client: client as unknown as MarketplaceClient,
     auth,
     lifecycle,
     installer,
     add,
-    packages,
-    pending: createPendingStore(pendingFile),
-    dshVersion: '0.2.2-rc.1',
-    managerVersion: '0.7.32',
+    reconciler,
+    updates,
+    shares,
+    installed: home.installed,
+    pending: home.pending as PendingStore,
+    dshVersion: options.dshVersion === undefined ? '0.8.26' : options.dshVersion,
+    managerVersion: options.managerVersion ?? '0.7.32',
     platform: 'darwin',
-    pluginHome: root,
-    discardStoredArtifacts: async (name) => {
-      discarded.push(name)
-    },
+    pluginHome: home.home.root,
   })
-  return { service, uploads, discarded, invalidations: () => invalidations }
+
+  return { service, home, manager, client, installer, lifecycle, shares, add, auth, updates, reconciler }
 }
 
-describe('shareSubmit', () => {
-  it('uploads, submits, and records the submission locally', async () => {
-    const { service, uploads } = harness({ token: 'sekret' })
-    const result = await service.shareSubmit({ name: '@fixture/plugin', category: 'pcb' })
-    expect(result).toMatchObject({ uploaded: true })
-    expect(result.submission.id).toBe('s1')
-    expect(uploads).toEqual(['upload'])
-
-    const stored = JSON.parse(await readFile(pendingFile, 'utf8')) as { records: { submissionId?: string; sha512: string }[] }
-    expect(stored.records[0]?.submissionId).toBe('s1')
-    expect(stored.records[0]?.sha512).toBe('b'.repeat(128))
-  })
-
-  it('declares the artifact engines range as the submission compatibility', async () => {
-    let submitted: CreateSubmissionInput | null = null
-    const { service } = harness({
-      token: 'sekret',
-      submit: async (input) => {
-        submitted = input
-        return submission()
-      },
+// ── Status & categories ─────────────────────────────────────────────────────
+describe('status', () => {
+  it('probes the marketplace and exposes only renderer-safe fields', async () => {
+    const h = await harness()
+    const status: MarketStatus = await h.service.status()
+    expect(status).toEqual({
+      reachable: true,
+      dshVersion: '0.8.26',
+      managerVersion: '0.7.32',
+      authenticated: true,
+      platform: 'darwin',
+      pluginHome: h.home.home.root,
+      lastCheckedAt: null,
+      availableUpdates: 0,
     })
-    await service.shareSubmit({ name: '@fixture/plugin' })
-    expect(submitted).not.toBeNull()
-    expect(submitted!.compatibility).toEqual({ dsh: '^0.2.2-rc.1' })
-    expect(submitted!.source).toEqual({ kind: 'local' })
+    expect(status).not.toHaveProperty('marketBaseUrl')
+    expect(status).not.toHaveProperty('token')
+    expect(h.client.listArtifacts).toHaveBeenCalledWith({ page: 1, pageSize: 1 })
   })
 
-  it('refuses before uploading when nobody is signed in', async () => {
-    const { service, uploads } = harness({ token: null })
-    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'unauthorized' })
-    expect(uploads).toEqual([])
+  it('reports a marketplace outage as a warning without failing status', async () => {
+    const h = await harness()
+    h.client.listArtifacts.mockRejectedValueOnce(new MarketError('timeout', 'marketplace timed out'))
+    const timedOut = await h.service.status()
+    expect(timedOut).toMatchObject({ reachable: false, warning: 'marketplace timed out', warningCode: 'timeout' })
+
+    h.client.listArtifacts.mockRejectedValueOnce(new Error('boom'))
+    const crashed = await h.service.status()
+    expect(crashed).toMatchObject({ reachable: false, warning: 'boom', warningCode: 'internal' })
   })
 
-  it('refuses a plugin whose source is not shareable', async () => {
-    const ineligible: InstalledPlugin = {
-      ...eligible,
-      sourceKind: 'link',
-      eligibility: { eligible: false, kind: 'link', reason: 'this is a development checkout linked into the profile' },
-    }
-    const { service, uploads } = harness({ token: 'sekret', plugin: ineligible })
-    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toBeInstanceOf(ServiceError)
-    expect(uploads).toEqual([])
-  })
-
-  it('refuses an unknown category', async () => {
-    const { service } = harness({ token: 'sekret' })
-    await expect(service.shareSubmit({ name: '@fixture/plugin', category: 'nope' }))
-      .rejects.toMatchObject({ code: 'invalid_input' })
-  })
-
-  it('keeps the uploaded artifact so a failed submission can be retried without re-uploading', async () => {
-    let attempt = 0
-    const { service, uploads } = harness({
-      token: 'sekret',
-      submit: async () => {
-        attempt += 1
-        if (attempt === 1) throw new MarketError('server', 'the marketplace failed with HTTP 503')
-        return submission({ id: 's2' })
-      },
-    })
-
-    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'server' })
-    expect(uploads).toHaveLength(1)
-
-    const stored = JSON.parse(await readFile(pendingFile, 'utf8')) as {
-      records: { artifactUrl: string; lastError?: string; id: string }[]
-    }
-    const record = stored.records[0]!
-    expect(record.lastError).toMatch(/HTTP 503/)
-    expect(record.artifactUrl).toMatch(/^https:\/\/www\.eda\.cn/)
-
-    // The retry reuses the stored artifact: no second upload.
-    const retried = await service.retrySubmission(record.id)
-    expect(retried).toMatchObject({ uploaded: false })
-    expect(retried.submission.id).toBe('s2')
-    expect(uploads).toHaveLength(1)
-  })
-
-  it('re-submitting the same digest does not upload a second copy', async () => {
-    let attempt = 0
-    const { service, uploads } = harness({
-      token: 'sekret',
-      submit: async () => {
-        attempt += 1
-        if (attempt === 1) throw new MarketError('timeout', 'the marketplace did not answer')
-        return submission({ id: 's3' })
-      },
-    })
-    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'timeout' })
-    const second = await service.shareSubmit({ name: '@fixture/plugin' })
-    expect(second).toMatchObject({ uploaded: false })
-    expect(uploads).toHaveLength(1)
-  })
-
-  it('re-opens a rejected application of the same version with a fresh upload', async () => {
-    const calls: { id: string; uploadId: string; releaseNotes: string | undefined }[] = []
-    let uploadAttempt = 0
-    const { service, uploads } = harness({
-      token: 'sekret',
-      getSubmission: async () => submission({ status: 'rejected', rejectionReason: 'bad manifest' }),
-      upload: async () => {
-        uploadAttempt += 1
-        return uploadAttempt === 1
-          ? defaultUpload()
-          : { ...defaultUpload(), uploadId: '102' }
-      },
-      resubmit: async (id, uploadId, releaseNotes) => {
-        calls.push({ id, uploadId, releaseNotes })
-        return submission({ id, uploadId, status: 'submitted' })
-      },
-    })
-
-    await service.shareSubmit({ name: '@fixture/plugin', releaseNotes: 'original notes' })
-    const result = await service.shareSubmit({ name: '@fixture/plugin', releaseNotes: 'updated notes' })
-
-    expect(result.uploaded).toBe(true)
-    // The rejected application is re-opened, never duplicated, and its notes
-    // are sent explicitly because omission would clear them.
-    expect(calls).toEqual([{ id: 's1', uploadId: '102', releaseNotes: 'updated notes' }])
-    expect(uploads).toHaveLength(2)
-  })
-
-  it('refuses an upload whose recorded digest or size differs from the bytes sent', async () => {
-    let submitted = false
-    const { service } = harness({
-      token: 'sekret',
-      upload: async () => ({
-        ...defaultUpload(),
-        artifact: { url: 'https://www.eda.cn/datastream/x.zip', sha512: 'c'.repeat(128), size: 3 },
-      }),
-      submit: async () => {
-        submitted = true
-        return submission()
-      },
-    })
-
-    await expect(service.shareSubmit({ name: '@fixture/plugin' })).rejects.toMatchObject({ kind: 'contract' })
-    expect(submitted).toBe(false)
-  })
-
-  it('returns an existing application for a version already under review', async () => {
-    let created = 0
-    const { service, uploads } = harness({
-      token: 'sekret',
-      getSubmission: async () => submission({ status: 'under_review' }),
-      submit: async () => {
-        created += 1
-        return submission()
-      },
-    })
-    await service.shareSubmit({ name: '@fixture/plugin' })
-    const second = await service.shareSubmit({ name: '@fixture/plugin' })
-
-    expect(second).toMatchObject({
-      uploaded: false,
-      submission: { id: 's1', status: 'under_review' },
-    })
-    expect(created).toBe(1)
-    expect(uploads).toHaveLength(1)
-  })
-
-  it('recovers the server application when a duplicate submission is refused', async () => {
-    const active = submission({ id: 's9', status: 'under_review' })
-    const { service, uploads } = harness({
-      token: 'sekret',
-      submit: async () => {
-        throw new MarketError('rejected', 'the marketplace refused the request: 该版本正在审核，请勿重复提交')
-      },
-      listSubmissions: async () => ({ items: [active], page: 1, pageSize: 50, total: 1, totalPages: 1 }),
-    })
-
-    const result = await service.shareSubmit({ name: '@fixture/plugin' })
-    expect(result).toMatchObject({ uploaded: true, submission: { id: 's9', status: 'under_review' } })
-    expect(uploads).toHaveLength(1)
+  it('reports an unknown manager version as null and the auth state from the bridge', async () => {
+    const h = await harness({ managerVersion: '', authenticated: false })
+    const status = await h.service.status()
+    expect(status.managerVersion).toBeNull()
+    expect(status.authenticated).toBe(false)
   })
 })
 
-describe('local detail and installed rows', () => {
-  it('opens detail for an installed plugin the public catalog does not list yet', async () => {
-    const { service } = harness({ token: 'sekret' })
-    await service.shareSubmit({ name: '@fixture/plugin', category: 'pcb', releaseNotes: 'notes' })
-
-    // The harness' getPlugin always answers not-found, like the test env does
-    // for a version still under review.
-    const detail = await service.detail('@fixture/plugin')
-    expect(detail).toMatchObject({
-      name: '@fixture/plugin',
-      displayName: 'Fixture',
-      category: 'pcb',
-      installedVersion: '1.0.0',
-      installState: 'installed',
-      submission: { id: 's1' },
+describe('categories', () => {
+  it('delegates to the marketplace client', async () => {
+    const h = await harness()
+    h.client.listCategories.mockResolvedValueOnce({
+      items: [{ id: 'pcb', name: 'PCB', description: null, sortOrder: 1, enabled: true }],
     })
-    expect(detail.versions.map((version) => version.version)).toEqual(['1.0.0'])
+    await expect(h.service.categories()).resolves.toEqual({
+      items: [{ id: 'pcb', name: 'PCB', description: null, sortOrder: 1, enabled: true }],
+    })
+  })
+})
+
+// ── Discover & detail ───────────────────────────────────────────────────────
+describe('discover', () => {
+  it('normalizes the query and merges install state, compatibility and eligibility', async () => {
+    const h = await harness({
+      installed: [
+        artifact(),
+        artifact({ type: 'skill', name: 'demo-skill', version: '0.2.0', artifactId: 'art_skill' }),
+      ],
+      bundles: [bundle()],
+    })
+    h.client.listArtifacts.mockResolvedValueOnce({
+      items: [
+        summary(),
+        summary({ id: 'art_skill', type: 'skill', name: 'demo-skill', latestVersion: '0.2.0' }),
+        summary({ id: 'art_new', name: '@fixture/new', latestVersion: '2.0.0', compatibility: { dsh: '>=0.9.0' } }),
+      ],
+      page: 1,
+      pageSize: 24,
+      total: 3,
+      totalPages: 1,
+    })
+
+    const result = await h.service.discover({})
+
+    expect(h.client.listArtifacts).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 24,
+      type: 'all',
+      sort: 'updated',
+      dsh: '0.8.26',
+      manager: '0.7.32',
+    })
+    expect(result).toMatchObject({ page: 1, pageSize: 24, total: 3, totalPages: 1, lastCheckedAt: null })
+
+    const [plugin, skill, fresh] = result.items
+    expect(plugin).toMatchObject({
+      installState: 'update_available',
+      installedVersion: '1.0.0',
+      compatible: true,
+      eligibility: { eligible: true, kind: 'market' },
+    })
+    expect(skill).toMatchObject({
+      installState: 'installed',
+      installedVersion: '0.2.0',
+      compatible: true,
+      eligibility: { eligible: true, kind: 'market' },
+    })
+    expect(fresh).toMatchObject({
+      installState: 'incompatible',
+      installedVersion: null,
+      compatible: false,
+      eligibility: null,
+    })
   })
 
-  it('uses the installed bundle description for a local-only detail', async () => {
-    const { service } = harness({ plugin: { ...eligible, description: 'Blinks an LED on GP0' } })
-    // No submission exists yet: the public catalog has nothing to answer with,
-    // so the detail view falls back to the installed row's own description.
-    const detail = await service.detail('@fixture/plugin')
-    expect(detail).toMatchObject({
-      name: '@fixture/plugin',
-      description: 'Blinks an LED on GP0',
+  it('trims q/category, clamps pageSize and omits unavailable runtime constraints', async () => {
+    const h = await harness({ dshVersion: null, managerVersion: '' })
+    await h.service.discover({
+      page: 2,
+      pageSize: 500,
+      type: 'skill',
+      q: '  led ',
+      category: ' pcb ',
+      sort: 'name',
+      compatibleOnly: true,
+    })
+    expect(h.client.listArtifacts).toHaveBeenCalledWith({
+      page: 2,
+      pageSize: 100,
+      type: 'skill',
+      sort: 'name',
+      q: 'led',
+      category: 'pcb',
+    })
+
+    await h.service.discover({ pageSize: 0, q: '   ', category: '  ' })
+    expect(h.client.listArtifacts).toHaveBeenLastCalledWith({
+      page: 1,
+      pageSize: 1,
+      type: 'all',
+      sort: 'updated',
+    })
+  })
+
+  it('survives catalog transport failures with a localized warning', async () => {
+    const h = await harness()
+    h.client.listArtifacts.mockRejectedValueOnce(new MarketError('network', 'marketplace unreachable'))
+    const degraded = await h.service.discover({ page: 3, pageSize: 10 })
+    expect(degraded).toMatchObject({
+      items: [],
+      page: 3,
+      pageSize: 10,
+      total: 0,
+      totalPages: 0,
+      warning: 'marketplace unreachable',
+      warningCode: 'network',
+    })
+
+    h.client.listArtifacts.mockRejectedValueOnce(new MarketError('unauthorized', 'sign in first'))
+    await expect(h.service.discover({})).rejects.toBeInstanceOf(MarketError)
+  })
+})
+
+describe('detail', () => {
+  it('merges installed version, compatibility error and pending submission', async () => {
+    const h = await harness({
+      installed: [artifact()],
+      bundles: [bundle()],
+      pending: [
+        pendingRecord({
+          id: 'pend_1',
+          submissionId: 'sub_9',
+          submission: submission({ id: 'sub_9', status: 'under_review' }),
+        }),
+      ],
+    })
+    h.client.getArtifact.mockResolvedValueOnce(detail({ latestVersion: '1.1.0', compatibility: { dsh: '>=9.0.0' } }))
+
+    const result = await h.service.detail('art_1')
+    expect(result).toMatchObject({
+      id: 'art_1',
+      installedVersion: '1.0.0',
+      installState: 'update_available',
+      compatibilityError: 'requires DSH >=9.0.0',
+      eligibility: { eligible: true, kind: 'market' },
+      submission: { id: 'sub_9', status: 'under_review' },
+    })
+  })
+
+  it('reports a never-installed artifact without local eligibility', async () => {
+    const h = await harness()
+    h.client.getArtifact.mockResolvedValueOnce(detail({ latestVersion: '1.0.0', versions: [] }))
+    const result = await h.service.detail('art_1')
+    expect(result).toMatchObject({
+      installedVersion: null,
+      installState: 'not_installed',
+      eligibility: null,
       submission: null,
     })
+    expect(result).not.toHaveProperty('compatibilityError')
   })
 
-  it('attaches the last known application to installed rows', async () => {
-    const { service } = harness({ token: 'sekret' })
-    await service.shareSubmit({ name: '@fixture/plugin' })
-    const installed = await service.installed()
-    expect(installed[0]).toMatchObject({ name: '@fixture/plugin', submission: { id: 's1' } })
-  })
-})
-
-describe('retrySubmission', () => {
-  it('refreshes an existing submission instead of creating a second one', async () => {
-    const { service } = harness({
-      token: 'sekret',
-      getSubmission: async () => submission({ status: 'approved', publishedAt: '2026-01-02T00:00:00.000Z' }),
-    })
-    const first = await service.shareSubmit({ name: '@fixture/plugin' })
-    const refreshed = await service.retrySubmission(first.submission.id)
-    expect(refreshed.submission.status).toBe('approved')
-    expect(refreshed.uploaded).toBe(false)
-  })
-
-  it('refuses an id it does not know', async () => {
-    const { service } = harness({ token: 'sekret' })
-    await expect(service.retrySubmission('nope')).rejects.toMatchObject({ code: 'invalid_input' })
-  })
-
-  it('resends the stored upload when the server still holds the old rejected one', async () => {
-    const resubmitted: { id: string; uploadId: string; releaseNotes: string | undefined }[] = []
-    const { service, uploads } = harness({
-      token: 'sekret',
-      getSubmission: async () => submission({ status: 'rejected', uploadId: '99' }),
-      resubmit: async (id, uploadId, releaseNotes) => {
-        resubmitted.push({ id, uploadId, releaseNotes })
-        return submission({ id, uploadId, status: 'submitted' })
-      },
-    })
-    const first = await service.shareSubmit({ name: '@fixture/plugin' })
-    const retried = await service.retrySubmission(first.submission.id)
-
-    expect(retried).toMatchObject({ uploaded: false, submission: { status: 'submitted' } })
-    expect(resubmitted).toEqual([{ id: 's1', uploadId: '101', releaseNotes: '' }])
-    expect(uploads).toHaveLength(1)
+  it('forwards marketplace refusals', async () => {
+    const h = await harness()
+    h.client.getArtifact.mockRejectedValueOnce(new MarketError('not-found', 'no such artifact'))
+    await expect(h.service.detail('gone')).rejects.toMatchObject({ kind: 'not-found' })
   })
 })
 
-describe('discover', () => {
-  it('survives a marketplace outage with a warning instead of an error', async () => {
-    const { service } = harness({
-      catalog: async () => {
-        throw new MarketError('network', 'the marketplace is unreachable')
-      },
+// ── Installed list ──────────────────────────────────────────────────────────
+describe('installed', () => {
+  it('joins installed.json entries with live bundles, cached updates and pending submissions', async () => {
+    const h = await harness({
+      installed: [
+        artifact(),
+        artifact({ type: 'skill', name: 'demo-skill', version: '0.2.0', artifactId: 'art_skill', installedAt: NOW }),
+        artifact({ type: 'plugin', name: '@fixture/ghost', version: '1.0.0', artifactId: 'art_ghost' }),
+      ],
+      bundles: [bundle({ meta: { title: 'Fixture Plugin' } })],
+      pending: [
+        pendingRecord({
+          id: 'pend_skill',
+          type: 'skill',
+          name: 'demo-skill',
+          version: '0.2.0',
+          submissionId: 'sub_skill',
+          submission: submission({
+            id: 'sub_skill',
+            type: 'skill',
+            name: 'demo-skill',
+            version: '0.2.0',
+            status: 'approved',
+          }),
+        }),
+      ],
     })
-    const result = await service.discover({})
-    expect(result.items).toEqual([])
-    expect(result.warning).toMatch(/unreachable/)
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+
+    const items = await h.service.installed()
+    expect(items).toHaveLength(2)
+
+    expect(items[0]).toMatchObject({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      displayName: 'Fixture Plugin',
+      version: '1.0.0',
+      artifactId: 'art_1',
+      enabled: true,
+      removable: true,
+      sourceKind: 'market',
+      latestVersion: '1.1.0',
+      updateAvailable: true,
+      submission: null,
+      eligibility: { eligible: true, kind: 'market' },
+    })
+
+    expect(items[1]).toMatchObject({
+      type: 'skill',
+      name: 'demo-skill',
+      displayName: 'demo-skill',
+      version: '0.2.0',
+      artifactId: 'art_skill',
+      enabled: true,
+      removable: true,
+      sourceKind: 'market',
+      latestVersion: '0.2.0',
+      updateAvailable: false,
+      submission: { id: 'sub_skill', status: 'approved' },
+      eligibility: { eligible: true, kind: 'market' },
+    })
+
+    const status = await h.service.status()
+    expect(status.availableUpdates).toBe(1)
+    expect(status.lastCheckedAt).toBe(CLOCK)
   })
 
-  it('marks an entry compatible or not from this Host’s own versions', async () => {
-    const { service } = harness({
-      catalog: async () => ({
-        items: [
-          {
-            name: '@fixture/plugin',
-            displayName: 'Fixture',
-            description: 'd',
-            category: 'pcb',
-            iconUrl: null,
-            publisher: { id: 'u', name: 'p' },
-            latestVersion: '1.0.0',
-            compatibility: { dsh: '^0.3.0' },
-            updatedAt: '2026-01-01T00:00:00.000Z',
-          },
+  it('falls back to the package name when the bundle has no title', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    const [item] = await h.service.installed()
+    expect(item?.displayName).toBe('@fixture/plugin')
+  })
+})
+
+// ── Install / update / remove ───────────────────────────────────────────────
+describe('install', () => {
+  it('installs through the installer and forgets any cached update', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+    expect((await h.service.status()).availableUpdates).toBe(1)
+
+    const result = await h.service.install({ type: 'plugin', artifactId: 'art_1', version: '1.1.0' })
+    expect(h.installer.install).toHaveBeenCalledWith({ type: 'plugin', artifactId: 'art_1', version: '1.1.0' })
+    expect(result).toMatchObject({ type: 'plugin', id: 'art_1', version: '1.1.0' })
+    expect((await h.service.status()).availableUpdates).toBe(0)
+  })
+
+  it('propagates installer failures', async () => {
+    const h = await harness()
+    h.installer.install.mockRejectedValueOnce(new InstallError('verify', 'digest mismatch'))
+    await expect(h.service.install({ type: 'plugin', artifactId: 'art_1', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'verify' })
+  })
+})
+
+describe('update', () => {
+  it('updates one artifact to the cached latest version', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+
+    h.installer.install.mockImplementationOnce(async (input) => {
+      await h.home.installed.replace({
+        schemaVersion: 1,
+        artifacts: [artifact({ version: input.version })],
+      })
+      return installResult(input)
+    })
+
+    const result = await h.service.update('plugin', '@fixture/plugin')
+    expect(result).toEqual({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      status: 'succeeded',
+      installedVersion: '1.1.0',
+      targetVersion: '1.1.0',
+    })
+    expect(h.installer.install).toHaveBeenCalledWith({ type: 'plugin', artifactId: 'art_1', version: '1.1.0' })
+    expect((await h.service.status()).availableUpdates).toBe(0)
+  })
+
+  it('returns a failed result instead of throwing when the installer fails', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+    h.installer.install.mockRejectedValueOnce(new InstallError('verify', 'digest mismatch'))
+
+    await expect(h.service.update('plugin', '@fixture/plugin')).resolves.toEqual({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      status: 'failed',
+      installedVersion: '1.0.0',
+      targetVersion: '1.1.0',
+      error: { code: 'install_verify', message: 'digest mismatch' },
+    })
+  })
+
+  it('refuses unknown artifacts and artifacts without an available update', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    await expect(h.service.update('plugin', '@fixture/missing')).rejects.toMatchObject({ code: 'not_installed' })
+
+    h.client.checkUpdates.mockResolvedValueOnce([])
+    await expect(h.service.update('plugin', '@fixture/plugin')).rejects.toMatchObject({ code: 'no_update' })
+  })
+
+  it('isolates failures inside updateAll', async () => {
+    const h = await harness({
+      installed: [
+        artifact(),
+        artifact({ type: 'skill', name: 'demo-skill', version: '0.2.0', artifactId: 'art_skill' }),
+      ],
+      bundles: [bundle()],
+    })
+    h.client.checkUpdates.mockResolvedValue([
+      update(),
+      update({ id: 'art_skill', type: 'skill', name: 'demo-skill', installedVersion: '0.2.0', latestVersion: '0.3.0' }),
+    ])
+    h.installer.install.mockImplementation(async (input) => {
+      if (input.type === 'skill') throw new InstallError('download', 'artifact download failed')
+      await h.home.installed.replace({
+        schemaVersion: 1,
+        artifacts: [
+          artifact({ version: input.version }),
+          artifact({ type: 'skill', name: 'demo-skill', version: '0.2.0', artifactId: 'art_skill' }),
         ],
-        page: 1,
-        pageSize: 24,
-        total: 1,
-        totalPages: 1,
-      }),
+      })
+      return installResult(input)
     })
-    const result = await service.discover({})
-    // Installed locally, so "installed" is the honest state even though the
-    // catalog entry's requirement is not met by this Host.
-    expect(result.items[0]).toMatchObject({ compatible: false, installState: 'installed' })
+
+    const batch = await h.service.updateAll()
+    expect(batch.results).toEqual([
+      { type: 'plugin', name: '@fixture/plugin', status: 'succeeded', installedVersion: '1.1.0', targetVersion: '1.1.0' },
+      {
+        type: 'skill',
+        name: 'demo-skill',
+        status: 'failed',
+        installedVersion: '0.2.0',
+        targetVersion: '0.3.0',
+        error: { code: 'install_download', message: 'artifact download failed' },
+      },
+    ])
+    expect((await h.service.status()).availableUpdates).toBe(1)
   })
 
-  it('accepts a 0.2.x range on the shipped prerelease runtime', async () => {
-    // The live combination that reported "no installable plugins in the market
-    // yet": runtime 0.2.2-rc.1, plugin declaring >=0.2.0-rc.1 <0.3.0-0 and
-    // pinning no manager. Every part of it must read as compatible.
-    const { service } = harness({
-      catalog: async () => ({
-        items: [
-          {
-            name: 'dsh-theme-holo',
-            displayName: 'Holo',
-            description: 'd',
-            category: 'other',
-            iconUrl: null,
-            publisher: { id: 'u', name: 'p' },
-            latestVersion: '1.0.11',
-            compatibility: { dsh: '>=0.2.0-rc.1 <0.3.0-0' },
-            updatedAt: '2026-12-08T08:49:10.406Z',
-          },
-        ],
-        page: 1,
-        pageSize: 24,
-        total: 1,
-        totalPages: 1,
-      }),
-    })
-    const result = await service.discover({})
-    expect(result.items[0]).toMatchObject({ compatible: true, installState: 'not_installed' })
-  })
-})
-
-describe('status', () => {
-  it('reports reachability, versions and the store location', async () => {
-    const { service } = harness({ token: 'sekret' })
-    const status = await service.status()
-    expect(status).toMatchObject({
-      marketBaseUrl: 'https://market.example.cn',
-      reachable: true,
-      authenticated: true,
-      dshVersion: '0.2.2-rc.1',
-      pluginHome: root,
-    })
+  it('returns an empty batch when everything is current', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([])
+    await expect(h.service.updateAll()).resolves.toEqual({ results: [] })
   })
 })
 
 describe('uninstall', () => {
-  it('removes the artifacts this plugin stored once the manager applied the removal', async () => {
-    const { service, discarded } = harness({ bundle: fixtureBundle })
-    const result = await service.uninstall('@fixture/plugin')
-    expect(result).toMatchObject({ name: '@fixture/plugin', enabled: false, application: 'applied' })
-    expect(discarded).toEqual(['@fixture/plugin'])
+  it('removes through the installer and forgets the cached update', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+
+    const result = await h.service.uninstall('plugin', '@fixture/plugin')
+    expect(h.installer.remove).toHaveBeenCalledWith('plugin', '@fixture/plugin')
+    expect(result).toMatchObject({ type: 'plugin', name: '@fixture/plugin', removed: true })
+    expect((await h.service.status()).availableUpdates).toBe(0)
   })
 
-  it('keeps the artifacts when the manager could not remove the package', async () => {
-    const { service, discarded } = harness({ bundle: fixtureBundle, uninstallApplication: 'failed' })
-    const result = await service.uninstall('@fixture/plugin')
-    expect(result.application).toBe('failed')
-    // The bytes are the retry's only copy, so a failed uninstall must not
-    // delete them.
-    expect(discarded).toEqual([])
-  })
-
-  it('refuses a package that is not part of the profile', async () => {
-    const { service, discarded } = harness({ bundle: null })
-    await expect(service.uninstall('@fixture/other')).rejects.toMatchObject({ code: 'not_installed' })
-    expect(discarded).toEqual([])
+  it('propagates installer refusals', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.installer.remove.mockRejectedValueOnce(new InstallError('remove', 'not managed'))
+    await expect(h.service.uninstall('plugin', '@fixture/plugin')).rejects.toMatchObject({ stage: 'remove' })
   })
 })
 
-describe('a marketplace refusal is not a credential verdict', () => {
-  it('does not sign the Host out of Huaqiu when the marketplace answers 401', async () => {
-    const { service, invalidations } = harness({
-      submit: async () => {
-        throw new MarketError('unauthorized', 'sign in to Huaqiu to use /api/v1/submissions: authentication is required')
-      },
+describe('setEnabled', () => {
+  it('toggles a bundle and reports whether a restart is required', async () => {
+    const h = await harness({ bundles: [bundle({ enabled: true })] })
+    await expect(h.service.setEnabled('@fixture/plugin', false)).resolves.toEqual({
+      name: '@fixture/plugin',
+      enabled: false,
+      application: 'applied',
+      restartRequired: false,
     })
-    await expect(
-      service.shareSubmit({ name: '@fixture/plugin', displayName: 'Fixture', description: '', category: 'other' }),
-    ).rejects.toBeInstanceOf(MarketError)
-    // The marketplace is one consumer of the credential, not its authority: a
-    // 401 there must not log the person out of every other Huaqiu surface
-    // (ordering included). It is usually the marketplace's own config anyway.
-    expect(invalidations()).toBe(0)
+    expect(h.manager.calls).toContain('enable:@fixture/plugin:false')
+
+    h.lifecycle.setEnabled.mockResolvedValueOnce({ changed: true, application: 'restart-required' })
+    await expect(h.service.setEnabled('@fixture/plugin', true)).resolves.toMatchObject({
+      application: 'restart-required',
+      restartRequired: true,
+    })
+
+    h.lifecycle.setEnabled.mockResolvedValueOnce({
+      changed: false,
+      application: 'failed',
+      error: { code: 'lock-error' },
+    })
+    await expect(h.service.setEnabled('@fixture/plugin', true)).resolves.toMatchObject({
+      application: 'failed',
+      restartRequired: false,
+      detail: 'lock-error',
+    })
+  })
+
+  it('refuses an unknown bundle', async () => {
+    const h = await harness()
+    const error = await h.service.setEnabled('@fixture/ghost', true).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(ServiceError)
+    expect(error).toMatchObject({ code: 'not_installed', params: { name: '@fixture/ghost' } })
   })
 })
 
-describe('add plugin', () => {
-  it('checks a trimmed spec with its registry through DSH plugin manager', async () => {
-    const seen: unknown[][] = []
-    const { service } = harness({
-      add: {
-        inspect: async (spec, registry) => {
-          seen.push([spec, registry])
-          return { status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.0.0' }
-        },
-      },
-    })
-    const result = await service.addInspect({ spec: '  @fixture/added  ', registry: '  https://registry.npmmirror.com/  ' })
-    expect(result).toMatchObject({ status: 'accepted', name: '@fixture/added' })
-    expect(seen).toEqual([['@fixture/added', 'https://registry.npmmirror.com/']])
-  })
+// ── Updates check ───────────────────────────────────────────────────────────
+describe('checkUpdates', () => {
+  it('asks the marketplace only when explicitly invoked', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    await h.service.status()
+    await h.service.installed()
+    expect(h.client.checkUpdates).not.toHaveBeenCalled()
 
-  it('refuses an empty spec and a registry that is not an http(s) URL', async () => {
-    const { service } = harness()
-    await expect(service.addInspect({ spec: '   ' })).rejects.toMatchObject({ code: 'invalid_input' })
-    await expect(service.addInstall({ spec: '@fixture/added', registry: 'ftp://wrong.example' }))
-      .rejects.toMatchObject({ code: 'invalid_input' })
-  })
-
-  it('installs disabled by default, passes approvals through, and leaves enable explicit', async () => {
-    const calls: unknown[] = []
-    const { service } = harness({
-      add: {
-        install: async (spec, registry, options) => {
-          calls.push([spec, registry, options])
-          return { changed: true, application: 'applied', bundle: spec, enabled: options.enable }
-        },
-      },
-    })
-    const first = await service.addInstall({ spec: '@fixture/added' })
-    expect(first.application).toBe('applied')
-    expect(first.enabled).toBe(false)
-
-    await service.addInstall({
-      spec: '@fixture/added',
-      registry: 'https://registry.npmjs.org/',
-      enable: true,
-      approvedBuilds: ['esbuild'],
-    })
-    expect(calls).toEqual([
-      ['@fixture/added', undefined, { enable: false }],
-      ['@fixture/added', 'https://registry.npmjs.org/', { enable: true, approvedBuilds: ['esbuild'] }],
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    const result = await h.service.checkUpdates()
+    expect(h.client.checkUpdates).toHaveBeenCalledTimes(1)
+    expect(h.client.checkUpdates).toHaveBeenCalledWith([
+      { type: 'plugin', name: '@fixture/plugin', version: '1.0.0' },
     ])
+    expect(result).toEqual({ count: 1, lastCheckedAt: CLOCK, updates: [update()] })
+
+    const status = await h.service.status()
+    expect(status).toMatchObject({ lastCheckedAt: CLOCK, availableUpdates: 1 })
+  })
+})
+
+// ── Share delegation ────────────────────────────────────────────────────────
+describe('share', () => {
+  it('reconciles before delegating candidates, preview and submit', async () => {
+    const h = await harness()
+    const candidate: ShareCandidate = {
+      type: 'plugin',
+      name: '@fixture/plugin',
+      displayName: 'Fixture Plugin',
+      version: '1.0.0',
+      sourceKind: 'market',
+      eligible: true,
+      managed: true,
+    }
+    h.shares.candidates.mockResolvedValueOnce({ items: [candidate] })
+
+    await expect(h.service.shareCandidates()).resolves.toEqual({ items: [candidate] })
+    const preview: SharePreview = {
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      fileCount: 1,
+      byteSize: 10,
+      sha512: SHA,
+      files: ['huaqiu-market.json'],
+      excluded: [],
+      warnings: [],
+      market: {},
+    }
+    h.shares.preview.mockResolvedValueOnce(preview)
+    await expect(h.service.sharePreview('plugin', '@fixture/plugin', '1.0.0')).resolves.toEqual(preview)
+    expect(h.shares.preview).toHaveBeenCalledWith('plugin', '@fixture/plugin', '1.0.0')
+
+    const input = {
+      type: 'plugin' as const,
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      displayName: 'Fixture Plugin',
+      shortDescription: 'fixture',
+      categoryId: 'pcb',
+      license: 'MIT',
+    }
+    const submitted: SubmissionResult = {
+      submission: submission({ status: 'submitted' }),
+      uploaded: true,
+    }
+    h.shares.submit.mockResolvedValueOnce(submitted)
+    await expect(h.service.shareSubmit(input)).resolves.toEqual(submitted)
+    expect(h.shares.submit).toHaveBeenCalledWith(input)
+    expect(h.reconciler.reconcile).toHaveBeenCalledTimes(3)
   })
 
-  it('reports the install sources DSH offers', async () => {
-    const { service } = harness({
-      add: { registries: async () => ({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] }) },
+  it('keeps sharing working when local reconciliation fails', async () => {
+    const h = await harness()
+    h.reconciler.reconcile.mockRejectedValue(new Error('io'))
+    await expect(h.service.shareCandidates()).resolves.toEqual({ items: [] })
+  })
+})
+
+// ── Submissions ─────────────────────────────────────────────────────────────
+describe('submissions', () => {
+  it('normalizes the query and projects only actionable pending uploads', async () => {
+    const h = await harness({
+      pending: [
+        pendingRecord({ id: 'pend_plain', createdAt: '2026-01-03T00:00:00.000Z', artifactUrl: 'https://www.eda.cn/secret.zip', sha512: SHA, size: 999 }),
+        pendingRecord({ id: 'pend_failed', createdAt: '2026-01-04T00:00:00.000Z', submissionId: 'sub_2', lastError: 'boom' }),
+        pendingRecord({
+          id: 'pend_done',
+          createdAt: '2026-01-05T00:00:00.000Z',
+          submissionId: 'sub_3',
+          submission: submission({ id: 'sub_3', status: 'approved' }),
+        }),
+      ],
     })
-    await expect(service.addRegistries()).resolves.toEqual({
-      defaultUrl: 'https://registry.npmjs.org/',
-      urls: ['https://registry.npmmirror.com/'],
+    h.client.listMySubmissions.mockResolvedValueOnce({
+      items: [submission()],
+      page: 2,
+      pageSize: 100,
+      total: 1,
+      totalPages: 1,
     })
+
+    const result = await h.service.submissions({ page: 2, pageSize: 500, q: '  led ', status: 'rejected', type: 'skill' })
+    expect(h.client.listMySubmissions).toHaveBeenCalledWith({
+      page: 2,
+      pageSize: 100,
+      q: 'led',
+      status: 'rejected',
+      type: 'skill',
+    })
+    expect(result).toMatchObject({ page: 2, pageSize: 100, total: 1, totalPages: 1 })
+    expect(result.items).toHaveLength(1)
+    expect(result.pending.map((item) => item.id)).toEqual(['pend_failed', 'pend_plain'])
+    const plain = result.pending[1] as unknown as Record<string, unknown>
+    expect(plain).not.toHaveProperty('artifactUrl')
+    expect(plain).not.toHaveProperty('sha512')
+    expect(plain).not.toHaveProperty('size')
+    expect(result.pending[0]).toMatchObject({ lastError: 'boom', submissionId: 'sub_2' })
+  })
+
+  it('refreshes one submission and records it against its pending upload', async () => {
+    const h = await harness({
+      pending: [pendingRecord({ id: 'pend_1', submissionId: 'sub_1', lastError: 'stale' })],
+    })
+    const fresh = submission({ id: 'sub_1', status: 'approved' })
+    h.client.getMySubmission.mockResolvedValueOnce(fresh)
+
+    await expect(h.service.submission('sub_1')).resolves.toEqual(fresh)
+    const stored = await h.home.pending.find('pend_1')
+    expect(stored).toMatchObject({ submissionId: 'sub_1', submission: fresh })
+    expect(stored?.lastError).toBeUndefined()
+  })
+
+  it('resubmits a rejected submission through the marketplace and updates the pending record', async () => {
+    const h = await harness({
+      pending: [pendingRecord({ id: 'pend_1', submissionId: 'sub_1', uploadId: 'up_old', lastError: 'old' })],
+    })
+    const resubmitted = submission({ id: 'sub_1', status: 'submitted', uploadId: 'up_new' })
+    h.client.resubmitSubmission.mockResolvedValueOnce(resubmitted)
+
+    await expect(h.service.resubmitSubmission('sub_1', { uploadId: 'up_new', releaseNotes: 'fixed' }))
+      .resolves.toEqual({ submission: resubmitted, uploaded: false })
+    expect(h.client.resubmitSubmission).toHaveBeenCalledWith('sub_1', { uploadId: 'up_new', releaseNotes: 'fixed' })
+    const stored = await h.home.pending.find('pend_1')
+    expect(stored).toMatchObject({ uploadId: 'up_new', submissionId: 'sub_1', submission: resubmitted })
+    expect(stored?.lastError).toBeUndefined()
+  })
+
+  it('validates the uploadId before resubmitting', async () => {
+    const h = await harness()
+    await expect(h.service.resubmitSubmission('sub_1', { uploadId: '  ' })).rejects.toMatchObject({
+      code: 'invalid_input',
+      params: { field: 'uploadId' },
+    })
+    expect(h.client.resubmitSubmission).not.toHaveBeenCalled()
+  })
+})
+
+describe('retrySubmission', () => {
+  it('rejects an unknown pending id', async () => {
+    const h = await harness()
+    await expect(h.service.retrySubmission('nope')).rejects.toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('returns the current submission when it is no longer rejected', async () => {
+    const h = await harness({
+      pending: [pendingRecord({ id: 'pend_1', submissionId: 'sub_1', lastError: 'old' })],
+    })
+    const current = submission({ id: 'sub_1', status: 'under_review' })
+    h.client.getMySubmission.mockResolvedValueOnce(current)
+
+    await expect(h.service.retrySubmission('pend_1')).resolves.toEqual({ submission: current, uploaded: false })
+    expect(h.client.resubmitSubmission).not.toHaveBeenCalled()
+    const stored = await h.home.pending.find('pend_1')
+    expect(stored?.lastError).toBeUndefined()
+    expect(stored?.submission).toEqual(current)
+  })
+
+  it('resubmits a still-rejected submission with the stored upload', async () => {
+    const h = await harness({
+      pending: [pendingRecord({
+        id: 'pend_1',
+        submissionId: 'sub_1',
+        metadata: { displayName: 'Fixture Plugin', shortDescription: 'fixture', categoryId: 'pcb', license: 'MIT', releaseNotes: 'notes' },
+      })],
+    })
+    h.client.getMySubmission.mockResolvedValueOnce(submission({ id: 'sub_1', status: 'rejected' }))
+    const accepted = submission({ id: 'sub_1', status: 'submitted' })
+    h.client.resubmitSubmission.mockResolvedValueOnce(accepted)
+
+    await expect(h.service.retrySubmission('pend_1')).resolves.toEqual({ submission: accepted, uploaded: false })
+    expect(h.client.resubmitSubmission).toHaveBeenCalledWith('sub_1', { uploadId: 'up_1', releaseNotes: 'notes' })
+    const stored = await h.home.pending.find('pend_1')
+    expect(stored).toMatchObject({ submissionId: 'sub_1', submission: accepted })
+    expect(stored?.lastError).toBeUndefined()
+  })
+
+  it('recovers from a submission_not_rejected conflict by fetching the current submission', async () => {
+    const h = await harness({
+      pending: [pendingRecord({ id: 'pend_1', submissionId: 'sub_1' })],
+    })
+    const approved = submission({ id: 'sub_1', status: 'approved' })
+    h.client.getMySubmission
+      .mockResolvedValueOnce(submission({ id: 'sub_1', status: 'rejected' }))
+      .mockResolvedValueOnce(approved)
+    h.client.resubmitSubmission.mockRejectedValueOnce(
+      new MarketError('conflict', 'conflict', { status: 409, code: 'conflict', details: { reason: 'submission_not_rejected' } }),
+    )
+
+    await expect(h.service.retrySubmission('pend_1')).resolves.toEqual({ submission: approved, uploaded: false })
+  })
+
+  it('recreates the submission from a pending upload that never reached the marketplace', async () => {
+    const h = await harness({
+      pending: [pendingRecord({ id: 'pend_2', uploadId: 'up_2' })],
+    })
+    const created = submission({ id: 'sub_new', status: 'submitted', uploadId: 'up_2' })
+    h.client.createArtifactSubmission.mockResolvedValueOnce(created)
+
+    await expect(h.service.retrySubmission('pend_2')).resolves.toEqual({ submission: created, uploaded: false })
+    expect(h.client.createArtifactSubmission).toHaveBeenCalledWith({
+      uploadId: 'up_2',
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      displayName: 'Fixture Plugin',
+      shortDescription: 'fixture plugin',
+      categoryId: 'pcb',
+      license: 'MIT',
+      manifest: { name: '@fixture/plugin', version: '1.0.0' },
+      compatibility: { dsh: '>=0.8.0' },
+      source: { kind: 'local' },
+    })
+    const stored = await h.home.pending.find('pend_2')
+    expect(stored).toMatchObject({ submissionId: 'sub_new', submission: created })
+    expect(stored?.lastError).toBeUndefined()
+  })
+
+  it('recovers a version_pending conflict by resubmitting the rejected version', async () => {
+    const h = await harness({ pending: [pendingRecord({ id: 'pend_3' })] })
+    const rejected = submission({ id: 'sub_rej', status: 'rejected', version: '1.0.0' })
+    h.client.createArtifactSubmission.mockRejectedValueOnce(
+      new MarketError('conflict', 'pending', { status: 409, code: 'conflict', details: { reason: 'version_pending' } }),
+    )
+    h.client.listMySubmissions.mockResolvedValueOnce({
+      items: [rejected], page: 1, pageSize: 50, total: 1, totalPages: 1,
+    })
+    const resubmitted = submission({ id: 'sub_rej', status: 'submitted' })
+    h.client.resubmitSubmission.mockResolvedValueOnce(resubmitted)
+
+    await expect(h.service.retrySubmission('pend_3')).resolves.toEqual({ submission: resubmitted, uploaded: false })
+    expect(h.client.listMySubmissions).toHaveBeenCalledWith({ page: 1, pageSize: 50, status: 'rejected' })
+    expect(h.client.resubmitSubmission).toHaveBeenCalledWith('sub_rej', { uploadId: 'up_1' })
+  })
+
+  it('recovers a version_pending conflict by returning the active submission', async () => {
+    const h = await harness({ pending: [pendingRecord({ id: 'pend_4' })] })
+    h.client.createArtifactSubmission.mockRejectedValueOnce(
+      new MarketError('conflict', 'pending', { status: 409, code: 'conflict', details: { reason: 'version_pending' } }),
+    )
+    const active = submission({ id: 'sub_active', status: 'under_review' })
+    h.client.listMySubmissions
+      .mockResolvedValueOnce({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 0 })
+      .mockResolvedValueOnce({ items: [active], page: 1, pageSize: 50, total: 1, totalPages: 1 })
+
+    await expect(h.service.retrySubmission('pend_4')).resolves.toEqual({ submission: active, uploaded: false })
+  })
+
+  it('stores the failure on the pending record and never invalidates the Host credential on 401', async () => {
+    const h = await harness({ pending: [pendingRecord({ id: 'pend_5' })] })
+    const unauthorized = new MarketError('unauthorized', 'sign in to Huaqiu', { status: 401, code: 'unauthorized' })
+    h.client.createArtifactSubmission.mockRejectedValueOnce(unauthorized)
+
+    await expect(h.service.retrySubmission('pend_5')).rejects.toBe(unauthorized)
+    expect((await h.home.pending.find('pend_5'))?.lastError).toBe('sign in to Huaqiu')
+    expect(h.auth.invalidate).not.toHaveBeenCalled()
+    expect(await h.auth.isAuthenticated()).toBe(true)
+  })
+
+  it('wraps an unexpected transport error as submission_failed', async () => {
+    const h = await harness({ pending: [pendingRecord({ id: 'pend_6' })] })
+    h.client.createArtifactSubmission.mockRejectedValueOnce(new Error('socket closed'))
+
+    await expect(h.service.retrySubmission('pend_6')).rejects.toMatchObject({
+      code: 'submission_failed',
+      message: 'socket closed',
+    })
+    expect((await h.home.pending.find('pend_6'))?.lastError).toBe('socket closed')
+  })
+})
+
+// ── Add plugin delegation ───────────────────────────────────────────────────
+describe('add plugin', () => {
+  it('validates the spec and registry URL before asking the Host', async () => {
+    const h = await harness()
+    await expect(h.service.addInspect({ spec: '   ' })).rejects.toMatchObject({
+      code: 'invalid_input',
+      message: 'spec is required',
+    })
+    await expect(h.service.addInspect({ spec: 'pkg', registry: 'ftp://registry.example' }))
+      .rejects.toMatchObject({ code: 'invalid_input', message: 'registry must be an http:// or https:// URL' })
+    expect(h.add.inspect).not.toHaveBeenCalled()
+  })
+
+  it('delegates inspection, installation flags and registries', async () => {
+    const h = await harness()
+    await expect(h.service.addInspect({ spec: '  @fixture/added  ', registry: '  ' }))
+      .resolves.toMatchObject({ status: 'accepted', name: '@fixture/added' })
+    expect(h.add.inspect).toHaveBeenCalledWith('@fixture/added', undefined)
+
+    await h.service.addInstall({ spec: '@fixture/added' })
+    expect(h.add.install).toHaveBeenLastCalledWith('@fixture/added', undefined, { enable: false })
+
+    await h.service.addInstall({
+      spec: '@fixture/native',
+      registry: 'https://registry.example/',
+      enable: true,
+      approvedBuilds: ['esbuild', 'sharp'],
+    })
+    expect(h.add.install).toHaveBeenLastCalledWith('@fixture/native', 'https://registry.example/', {
+      enable: true,
+      approvedBuilds: ['esbuild', 'sharp'],
+    })
+
+    await h.service.addInstall({ spec: '@fixture/added', approvedBuilds: [] })
+    expect(h.add.install).toHaveBeenLastCalledWith('@fixture/added', undefined, { enable: false })
+
+    await expect(h.service.addRegistries()).resolves.toEqual({ defaultUrl: null, urls: [] })
+    expect(h.add.registries).toHaveBeenCalledTimes(1)
   })
 })

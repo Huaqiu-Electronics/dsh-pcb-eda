@@ -1,42 +1,39 @@
 /**
- * Marketplace response validators.
+ * Marketplace v2 response validators.
  *
- * Every response the Host accepts from the plugin-market user API
- * (`{marketBaseUrl}/api/plugin`, the chiplet-rest deployment) passes through
- * one of these decoders first: a marketplace that starts returning a different
- * shape (or an HTML error page) must fail at the boundary, not inside the
- * installer.
+ * Every response the Host accepts from `{marketBaseUrl}/api/v1` passes through
+ * one of these decoders first. The marketplace answers plain JSON on success and
+ * `{ error: { code, message, details? } }` on failure; a proxy HTML page or a
+ * shape change fails at this boundary, never inside the installer.
  *
- * The wire format is the project's `{ code, message, result }` envelope:
- * business success is `code === 200000` on an HTTP 200, list pagination lives
- * at the top level (`pageNum`, `pageSize`, `pages`, `total`, `result`), and
- * timestamps are millisecond integers. This module normalises all three into
- * the shapes in `contracts` (ISO strings, `items`/`page`/`totalPages`) so the
- * rest of the plugin never reads the envelope's quirks.
- *
- * Hand-written rather than schema-library-driven: this package ships inside DSH,
- * and a decoder that reads like the contract is easier to audit than a schema
- * table whose defaults hide what is optional.
+ * Hand-written on purpose: this package ships inside DSH, and a decoder that
+ * reads like the contract is easier to audit than a schema table whose defaults
+ * hide what is optional.
  *
  * @module @huaqiu/dsh-plugin-market/shared/validate
  */
 import type {
-  MarketArtifact,
+  ArtifactType,
+  MarketArtifactBytes,
+  MarketArtifactDetail,
+  MarketArtifactList,
+  MarketArtifactSummary,
+  MarketAvailableUpdate,
+  MarketCategory,
+  MarketCategoryList,
+  MarketCheckUpdatesResult,
   MarketCompatibility,
   MarketInstallationMetadata,
-  MarketPluginDetail,
-  MarketPluginList,
-  MarketPluginSummary,
+  MarketOwnedArtifact,
+  MarketOwnedArtifactList,
   MarketReviewView,
   MarketSubmission,
   MarketSubmissionList,
   MarketSubmissionStatus,
   MarketUpload,
+  MarketVersionList,
   MarketVersionSummary,
 } from './contracts'
-
-/** The user API's business success code. */
-export const API_SUCCESS_CODE = 200_000
 
 /** A response that does not match the published contract. */
 export class ContractError extends Error {
@@ -64,13 +61,16 @@ function text(value: unknown, path: string): string {
   return typeof value === 'string' ? value : fail('expected a string', path)
 }
 
-function optionalText(value: unknown, path: string): string | undefined {
-  return value === undefined ? undefined : text(value, path)
+function nonEmpty(value: unknown, path: string): string {
+  return typeof value === 'string' && value !== '' ? value : fail('expected a non-empty string', path)
 }
 
-/** A field the API documents as optional and nullable: both map to `null`. */
 function nullableText(value: unknown, path: string): string | null {
   return value === undefined || value === null ? null : text(value, path)
+}
+
+function optionalText(value: unknown, path: string): string | undefined {
+  return value === undefined || value === null ? undefined : text(value, path)
 }
 
 function integer(value: unknown, path: string): number {
@@ -88,32 +88,20 @@ function positiveInteger(value: unknown, path: string): number {
   return parsed > 0 ? parsed : fail('expected a positive integer', path)
 }
 
-/** The API's ids are JSON integers; the plugin keeps them as opaque strings. */
-function idText(value: unknown, path: string): string {
-  if (typeof value === 'number' && Number.isInteger(value)) return String(value)
-  if (typeof value === 'string' && value.trim() !== '') return value
-  return fail('expected an integer id', path)
+function bool(value: unknown, path: string): boolean {
+  return typeof value === 'boolean' ? value : fail('expected a boolean', path)
 }
 
-/**
- * Normalise a wire timestamp to an ISO string.
- *
- * The test deployment returns millisecond integers and allows null. A string is
- * accepted too so an older/other environment answering ISO does not break the
- * boundary, and the plugin always exposes one shape.
- */
-function timestamp(value: unknown, path: string): string | null {
-  if (value === undefined || value === null) return null
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value)) return fail('expected a millisecond timestamp', path)
-    return new Date(value).toISOString()
-  }
-  if (typeof value === 'string') {
-    const parsed = new Date(value)
-    if (Number.isNaN(parsed.getTime())) return fail('expected a millisecond timestamp', path)
-    return parsed.toISOString()
-  }
-  return fail('expected a millisecond timestamp', path)
+/** ISO-8601 timestamp string, normalized to `toISOString()` form. */
+function timestamp(value: unknown, path: string): string {
+  if (typeof value !== 'string') return fail('expected an ISO timestamp string', path)
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return fail('expected an ISO timestamp string', path)
+  return parsed.toISOString()
+}
+
+function nullableTimestamp(value: unknown, path: string): string | null {
+  return value === undefined || value === null ? null : timestamp(value, path)
 }
 
 function list<T>(value: unknown, path: string, decode: (entry: unknown, path: string) => T): T[] {
@@ -121,18 +109,9 @@ function list<T>(value: unknown, path: string, decode: (entry: unknown, path: st
   return value.map((entry, index) => decode(entry, `${path}[${index}]`))
 }
 
-/** The `{ code, message, result }` envelope, required to carry the success code. */
-function envelope(value: unknown, path: string): Record<string, unknown> {
-  const source = record(value, path)
-  if (source.code !== API_SUCCESS_CODE) {
-    fail(`expected business code ${API_SUCCESS_CODE}`, `${path}.code`)
-  }
-  return source
-}
-
-/** The `result` object of a successful envelope. */
-function resultOf(value: unknown, path: string): Record<string, unknown> {
-  return record(envelope(value, path).result, `${path}.result`)
+function artifactType(value: unknown, path: string): ArtifactType {
+  if (value !== 'plugin' && value !== 'skill') return fail('expected "plugin" or "skill"', path)
+  return value
 }
 
 function compatibility(value: unknown, path: string): MarketCompatibility {
@@ -143,16 +122,12 @@ function compatibility(value: unknown, path: string): MarketCompatibility {
   return { ...(dsh === undefined ? {} : { dsh }), ...(minManagerVersion === undefined ? {} : { minManagerVersion }) }
 }
 
-function publisher(value: unknown, path: string): MarketPluginSummary['publisher'] {
+function publisher(value: unknown, path: string): MarketArtifactSummary['publisher'] {
   const source = record(value, path)
-  return {
-    // Documented as a string today; tolerate a numeric id from an older row.
-    id: typeof source.id === 'number' && Number.isInteger(source.id) ? String(source.id) : text(source.id, `${path}.id`),
-    name: text(source.name, `${path}.name`),
-  }
+  return { id: text(source.id, `${path}.id`), name: text(source.name, `${path}.name`) }
 }
 
-function artifact(value: unknown, path: string): MarketArtifact {
+function artifactBytes(value: unknown, path: string): MarketArtifactBytes {
   const source = record(value, path)
   const url = text(source.url, `${path}.url`)
   let parsed: URL
@@ -171,22 +146,23 @@ function artifact(value: unknown, path: string): MarketArtifact {
   return { url, sha512, size: positiveInteger(source.size, `${path}.size`) }
 }
 
-function pluginSummary(value: unknown, path: string): MarketPluginSummary {
+function artifactSummary(value: unknown, path: string): MarketArtifactSummary {
   const source = record(value, path)
-  const latestVersion = optionalText(source.latestVersion, `${path}.latestVersion`)
-  const iconUrl = nullableText(source.iconUrl, `${path}.iconUrl`)
+  const licenseName = optionalText(source.licenseName, `${path}.licenseName`)
   return {
+    id: nonEmpty(source.id, `${path}.id`),
+    type: artifactType(source.type, `${path}.type`),
     name: text(source.name, `${path}.name`),
     displayName: text(source.displayName, `${path}.displayName`),
-    description: nullableText(source.description, `${path}.description`) ?? '',
-    category: text(source.category, `${path}.category`),
-    iconUrl,
+    shortDescription: text(source.shortDescription, `${path}.shortDescription`),
+    categoryId: text(source.categoryId, `${path}.categoryId`),
+    license: text(source.license, `${path}.license`),
+    ...(licenseName === undefined ? {} : { licenseName }),
+    iconUrl: nullableText(source.iconUrl, `${path}.iconUrl`),
     publisher: publisher(source.publisher, `${path}.publisher`),
-    ...(latestVersion === undefined ? {} : { latestVersion }),
-    ...(source.compatibility === undefined || source.compatibility === null
-      ? {}
-      : { compatibility: compatibility(source.compatibility, `${path}.compatibility`) }),
-    updatedAt: timestamp(source.updateTime, `${path}.updateTime`),
+    latestVersion: text(source.latestVersion, `${path}.latestVersion`),
+    compatibility: compatibility(source.compatibility, `${path}.compatibility`),
+    updatedAt: timestamp(source.updatedAt, `${path}.updatedAt`),
   }
 }
 
@@ -194,86 +170,96 @@ function versionSummary(value: unknown, path: string): MarketVersionSummary {
   const source = record(value, path)
   return {
     version: text(source.version, `${path}.version`),
-    description: nullableText(source.description, `${path}.description`),
-    compatibility: compatibility(source.compatibility, `${path}.compatibility`),
+    releaseNotes: nullableText(source.releaseNotes, `${path}.releaseNotes`),
     publishedAt: timestamp(source.publishedAt, `${path}.publishedAt`),
+    size: positiveInteger(source.size, `${path}.size`),
+    compatibility: compatibility(source.compatibility, `${path}.compatibility`),
   }
 }
 
-/**
- * Decode `GET /api/plugin/plugins`.
- *
- * The page numbers are the API's top-level `pageNum`/`pageSize`/`pages`/
- * `total`; the rows are `result` (which may be `null`). Some empty branches
- * answer `pageNum: 0, pageSize: 0`, so zero falls back to what was asked.
- */
-export function decodePluginList(
-  value: unknown,
-  fallback: { readonly page?: number; readonly pageSize?: number } = {},
-): MarketPluginList {
-  const source = envelope(value, 'pluginList')
-  const raw = source.result
-  const items = raw === null || raw === undefined ? [] : list(raw, 'pluginList.result', pluginSummary)
-  const pageNum = nonNegativeInteger(source.pageNum ?? 1, 'pluginList.pageNum')
-  const pageSize = nonNegativeInteger(source.pageSize ?? 0, 'pluginList.pageSize')
+function page<T>(source: Record<string, unknown>, path: string, items: T[]): {
+  items: T[]
+  page: number
+  pageSize: number
+  total: number
+  totalPages: number
+} {
   return {
     items,
-    page: pageNum >= 1 ? pageNum : (fallback.page ?? 1),
-    pageSize: pageSize >= 1 ? pageSize : (fallback.pageSize ?? items.length),
-    total: nonNegativeInteger(source.total ?? 0, 'pluginList.total'),
-    totalPages: nonNegativeInteger(source.pages ?? 0, 'pluginList.pages'),
+    page: nonNegativeInteger(source.page, `${path}.page`),
+    pageSize: nonNegativeInteger(source.pageSize, `${path}.pageSize`),
+    total: nonNegativeInteger(source.total, `${path}.total`),
+    totalPages: nonNegativeInteger(source.totalPages, `${path}.totalPages`),
   }
 }
 
-/** Decode `GET /api/plugin/plugins/:name`. */
-export function decodePluginDetail(value: unknown): MarketPluginDetail {
-  const source = resultOf(value, 'pluginDetail')
-  const summary = pluginSummary(source, 'pluginDetail')
+export function decodeCategoryList(value: unknown): MarketCategoryList {
+  const source = record(value, 'categoryList')
+  const items = list(source.items, 'categoryList.items', (entry, path): MarketCategory => {
+    const item = record(entry, path)
+    return {
+      id: text(item.id, `${path}.id`),
+      name: text(item.name, `${path}.name`),
+      description: nullableText(item.description, `${path}.description`),
+      sortOrder: integer(item.sortOrder, `${path}.sortOrder`),
+      enabled: bool(item.enabled, `${path}.enabled`),
+    }
+  })
+  return { items }
+}
+
+export function decodeArtifactList(value: unknown): MarketArtifactList {
+  const source = record(value, 'artifactList')
+  return page(source, 'artifactList', list(source.items, 'artifactList.items', artifactSummary))
+}
+
+export function decodeArtifactDetail(value: unknown): MarketArtifactDetail {
+  const source = record(value, 'artifactDetail')
+  const summary = artifactSummary(source, 'artifactDetail')
   return {
     ...summary,
-    repositoryUrl: nullableText(source.repositoryUrl, 'pluginDetail.repositoryUrl'),
-    createdAt: timestamp(source.createTime, 'pluginDetail.createTime'),
-    versions: list(source.versions ?? [], 'pluginDetail.versions', versionSummary),
+    longDescription: nullableText(source.longDescription, 'artifactDetail.longDescription'),
+    repositoryUrl: nullableText(source.repositoryUrl, 'artifactDetail.repositoryUrl'),
+    createdAt: timestamp(source.createdAt, 'artifactDetail.createdAt'),
+    status: 'active',
+    versions: list(source.versions, 'artifactDetail.versions', versionSummary),
   }
 }
 
-/** Decode `GET /api/plugin/plugins/:name/versions` — the rows are `result.items`. */
-export function decodeVersionList(value: unknown): {
-  readonly name: string
-  readonly items: readonly MarketVersionSummary[]
-} {
-  const source = resultOf(value, 'versionList')
+export function decodeVersionList(value: unknown): MarketVersionList {
+  const source = record(value, 'versionList')
   return {
+    id: nonEmpty(source.id, 'versionList.id'),
+    type: artifactType(source.type, 'versionList.type'),
     name: text(source.name, 'versionList.name'),
-    items: list(source.items ?? [], 'versionList.items', versionSummary),
+    items: list(source.items, 'versionList.items', versionSummary),
   }
 }
 
-/** Decode `GET /api/plugin/plugins/:name/versions/:version`. */
 export function decodeInstallationMetadata(value: unknown): MarketInstallationMetadata {
-  const source = resultOf(value, 'installationMetadata')
-  const decodedArtifact = artifact(source.artifact, 'installationMetadata.artifact')
-  const manifest = record(source.manifest, 'installationMetadata.manifest')
+  const source = record(value, 'installationMetadata')
   return {
+    id: nonEmpty(source.id, 'installationMetadata.id'),
+    type: artifactType(source.type, 'installationMetadata.type'),
     name: text(source.name, 'installationMetadata.name'),
     displayName: text(source.displayName, 'installationMetadata.displayName'),
     version: text(source.version, 'installationMetadata.version'),
     description: nullableText(source.description, 'installationMetadata.description'),
-    artifact: decodedArtifact,
+    artifact: artifactBytes(source.artifact, 'installationMetadata.artifact'),
     compatibility: compatibility(source.compatibility, 'installationMetadata.compatibility'),
-    manifest,
+    manifest: record(source.manifest, 'installationMetadata.manifest'),
+    market: record(source.market, 'installationMetadata.market'),
     publishedAt: timestamp(source.publishedAt, 'installationMetadata.publishedAt'),
   }
 }
 
-/** Decode `POST /api/plugin/uploads` — `result.id` is the `uploadId`. */
 export function decodeUpload(value: unknown): MarketUpload {
-  const source = resultOf(value, 'upload')
+  const source = record(value, 'upload')
   return {
-    uploadId: idText(source.id, 'upload.id'),
+    id: nonEmpty(source.id, 'upload.id'),
     fileName: text(source.fileName, 'upload.fileName'),
-    artifact: artifact(source.artifact, 'upload.artifact'),
-    createdAt: timestamp(source.createTime, 'upload.createTime'),
+    artifact: artifactBytes(source.artifact, 'upload.artifact'),
+    createdAt: timestamp(source.createdAt, 'upload.createdAt'),
   }
 }
 
@@ -302,90 +288,107 @@ function review(value: unknown, path: string): MarketReviewView {
     decision: decision as MarketReviewView['decision'],
     comment: nullableText(source.comment, `${path}.comment`),
     reviewer: nullableText(source.reviewer, `${path}.reviewer`),
-    createdAt: timestamp(source.createTime, `${path}.createTime`),
+    createdAt: timestamp(source.createdAt, `${path}.createdAt`),
   }
 }
 
-/** Decode one submission object (the `result` of an envelope or a list row). */
-function submissionObject(value: unknown, path: string): MarketSubmission {
-  const source = record(value, path)
-  return {
-    id: idText(source.id, `${path}.id`),
-    uploadId: idText(source.uploadId, `${path}.uploadId`),
-    status: submissionStatus(source.status, `${path}.status`),
-    pluginName: nullableText(source.pluginName, `${path}.pluginName`),
-    version: text(source.version, `${path}.version`),
-    submitter: nullableText(source.submitter, `${path}.submitter`),
-    artifact: artifact(source.artifact, `${path}.artifact`),
-    releaseNotes: nullableText(source.releaseNotes, `${path}.releaseNotes`),
-    submittedAt: timestamp(source.submittedAt, `${path}.submittedAt`),
-    updatedAt: timestamp(source.updateTime, `${path}.updateTime`),
-    publishedAt: timestamp(source.publishedAt, `${path}.publishedAt`),
-    rejectionReason: nullableText(source.rejectionReason, `${path}.rejectionReason`),
-    reviews: list(source.reviews ?? [], `${path}.reviews`, review),
-  }
-}
-
-/** Decode a submission object (`POST /submissions`, `GET /submissions/:id`, resubmit). */
 export function decodeSubmission(value: unknown): MarketSubmission {
-  return submissionObject(resultOf(value, 'submission'), 'submission')
-}
-
-/**
- * Decode `GET /api/plugin/submissions` — paginated at the top level, rows in
- * `result` (nullable).
- */
-export function decodeSubmissionList(
-  value: unknown,
-  fallback: { readonly page?: number; readonly pageSize?: number } = {},
-): MarketSubmissionList {
-  const source = envelope(value, 'submissionList')
-  const raw = source.result
-  const items = raw === null || raw === undefined ? [] : list(raw, 'submissionList.result', submissionObject)
-  const pageNum = nonNegativeInteger(source.pageNum ?? 1, 'submissionList.pageNum')
-  const pageSize = nonNegativeInteger(source.pageSize ?? 0, 'submissionList.pageSize')
+  const source = record(value, 'submission')
   return {
-    items,
-    page: pageNum >= 1 ? pageNum : (fallback.page ?? 1),
-    pageSize: pageSize >= 1 ? pageSize : (fallback.pageSize ?? items.length),
-    total: nonNegativeInteger(source.total ?? 0, 'submissionList.total'),
-    totalPages: nonNegativeInteger(source.pages ?? 0, 'submissionList.pages'),
+    id: nonEmpty(source.id, 'submission.id'),
+    uploadId: nonEmpty(source.uploadId, 'submission.uploadId'),
+    status: submissionStatus(source.status, 'submission.status'),
+    type: artifactType(source.type, 'submission.type'),
+    name: text(source.name, 'submission.name'),
+    version: text(source.version, 'submission.version'),
+    displayName: text(source.displayName, 'submission.displayName'),
+    shortDescription: text(source.shortDescription, 'submission.shortDescription'),
+    longDescription: nullableText(source.longDescription, 'submission.longDescription'),
+    categoryId: text(source.categoryId, 'submission.categoryId'),
+    license: text(source.license, 'submission.license'),
+    licenseName: nullableText(source.licenseName, 'submission.licenseName'),
+    releaseNotes: nullableText(source.releaseNotes, 'submission.releaseNotes'),
+    artifact: artifactBytes(source.artifact, 'submission.artifact'),
+    submittedAt: timestamp(source.submittedAt, 'submission.submittedAt'),
+    updatedAt: timestamp(source.updatedAt, 'submission.updatedAt'),
+    publishedAt: nullableTimestamp(source.publishedAt, 'submission.publishedAt'),
+    rejectionReason: nullableText(source.rejectionReason, 'submission.rejectionReason'),
+    reviews: list(source.reviews, 'submission.reviews', review),
   }
 }
 
-/** A non-success business envelope: `{ code, message, result: null }`. */
+export function decodeSubmissionList(value: unknown): MarketSubmissionList {
+  const source = record(value, 'submissionList')
+  return page(source, 'submissionList', list(source.items, 'submissionList.items', decodeSubmission))
+}
+
+export function decodeOwnedArtifactList(value: unknown): MarketOwnedArtifactList {
+  const source = record(value, 'ownedArtifactList')
+  const items = list(source.items, 'ownedArtifactList.items', (entry, path): MarketOwnedArtifact => {
+    const item = record(entry, path)
+    return {
+      id: nonEmpty(item.id, `${path}.id`),
+      type: artifactType(item.type, `${path}.type`),
+      name: text(item.name, `${path}.name`),
+      displayName: text(item.displayName, `${path}.displayName`),
+      shortDescription: text(item.shortDescription, `${path}.shortDescription`),
+      longDescription: nullableText(item.longDescription, `${path}.longDescription`),
+      categoryId: text(item.categoryId, `${path}.categoryId`),
+      license: text(item.license, `${path}.license`),
+      licenseName: nullableText(item.licenseName, `${path}.licenseName`),
+      repositoryUrl: nullableText(item.repositoryUrl, `${path}.repositoryUrl`),
+      status: item.status === 'withdrawn' ? 'withdrawn' : 'active',
+      latestVersion: nullableText(item.latestVersion, `${path}.latestVersion`),
+      createdAt: timestamp(item.createdAt, `${path}.createdAt`),
+      updatedAt: timestamp(item.updatedAt, `${path}.updatedAt`),
+    }
+  })
+  return { items }
+}
+
+export function decodeCheckUpdates(value: unknown): MarketCheckUpdatesResult {
+  const source = record(value, 'checkUpdates')
+  const updates = list(source.updates, 'checkUpdates.updates', (entry, path): MarketAvailableUpdate => {
+    const item = record(entry, path)
+    return {
+      id: nonEmpty(item.id, `${path}.id`),
+      type: artifactType(item.type, `${path}.type`),
+      name: text(item.name, `${path}.name`),
+      installedVersion: text(item.installedVersion, `${path}.installedVersion`),
+      latestVersion: text(item.latestVersion, `${path}.latestVersion`),
+      releaseNotes: nullableText(item.releaseNotes, `${path}.releaseNotes`),
+      publishedAt: timestamp(item.publishedAt, `${path}.publishedAt`),
+      artifact: artifactBytes(item.artifact, `${path}.artifact`),
+      compatibility: compatibility(item.compatibility, `${path}.compatibility`),
+    }
+  })
+  return { updates }
+}
+
+/** A parsed backend failure body. */
 export interface ApiFailure {
-  readonly code: number
+  readonly code: string
   readonly message: string
+  readonly details?: Readonly<Record<string, unknown>>
 }
 
 /**
- * Read a business failure envelope, when the body is one.
- *
- * Returns `null` for a success envelope (`code === 200000`) and for a body that
- * is not an envelope at all, so the caller can tell "the server said no" from
- * "the server said something unreadable".
+ * Read a backend refusal body (`{ error: { code, message, details? } }`).
+ * Returns null when the body is not the contract's error envelope.
  */
 export function decodeApiFailure(value: unknown): ApiFailure | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const source = value as Record<string, unknown>
-  if (typeof source.code !== 'number' || !Number.isInteger(source.code)) return null
-  if (source.code === API_SUCCESS_CODE) return null
-  return {
-    code: source.code,
-    message: typeof source.message === 'string' && source.message !== '' ? source.message : String(source.code),
-  }
-}
-
-/** Best-effort message from any failure body (envelope, `{error}`, or plain). */
-export function failureMessageOf(value: unknown): string | undefined {
-  if (typeof value !== 'object' || value === null) return undefined
-  const source = value as Record<string, unknown>
-  if (typeof source.message === 'string' && source.message !== '') return source.message
   const nested = source.error
-  if (typeof nested === 'object' && nested !== null) {
-    const message = (nested as Record<string, unknown>).message
-    if (typeof message === 'string' && message !== '') return message
+  if (typeof nested !== 'object' || nested === null || Array.isArray(nested)) return null
+  const error = nested as Record<string, unknown>
+  if (typeof error.code !== 'string' || typeof error.message !== 'string') return null
+  const details = typeof error.details === 'object' && error.details !== null && !Array.isArray(error.details)
+    ? (error.details as Record<string, unknown>)
+    : undefined
+  return {
+    code: error.code,
+    message: error.message,
+    ...(details === undefined ? {} : { details }),
   }
-  return undefined
 }

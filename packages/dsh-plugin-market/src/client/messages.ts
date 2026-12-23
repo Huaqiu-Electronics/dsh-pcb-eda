@@ -1,30 +1,45 @@
 /**
  * Resolution of Host-written sentences into the host language.
  *
- * The Host keeps an English `text` for diagnostics and older callers, and a
- * stable `code` (plus optional params) for the UI. Anything without a known
- * code is shown verbatim — marketplace-owned content such as a publisher's
- * description or a reviewer's comment is deliberately never translated here.
+ * The Host keeps an English `text` for diagnostics and a stable `code` (plus
+ * optional params) for the UI. Anything without a known code is shown
+ * verbatim — marketplace-owned content such as a publisher's description or a
+ * reviewer's comment is deliberately never translated here.
  *
  * @module @huaqiu/dsh-plugin-market/client/messages
  */
-import type { DisplayNotice } from '../shared/contracts'
+import type { DisplayNotice, HostError } from '../shared/contracts'
 import { ApiError } from './api'
 import { formatCopy, type MarketCopy } from './locales'
 
 const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
-  'eligibility.registry': 'eligibilityRegistry',
-  'eligibility.market': 'eligibilityMarket',
-  'eligibility.link': 'eligibilityLink',
-  'eligibility.file': 'eligibilityFile',
-  'eligibility.git': 'eligibilityGit',
-  'eligibility.bundled': 'eligibilityBundled',
-  'eligibility.unknown': 'eligibilityUnknown',
-  'eligibility.notInstalled': 'eligibilityNotInstalled',
+  'share.managed': 'shareReasonManaged',
+  'share.registry': 'shareReasonRegistry',
+  'share.notInstalled': 'shareReasonNotInstalled',
+  'share.bundled': 'shareReasonBundled',
+  'share.link': 'shareReasonLink',
+  'share.file': 'shareReasonFile',
+  'share.git': 'shareReasonGit',
+  'share.unknown': 'shareReasonUnknown',
+  'share.projectLevel': 'shareReasonProjectLevel',
+  'share.invalidManifest': 'shareReasonInvalidManifest',
+  'share.invalidFrontmatter': 'shareReasonInvalidFrontmatter',
+  'share.managedConflict': 'shareReasonManagedConflict',
+
+  // Legacy eligibility codes remain resolvable for older Host messages.
+  'eligibility.registry': 'shareReasonRegistry',
+  'eligibility.market': 'shareReasonManaged',
+  'eligibility.link': 'shareReasonLink',
+  'eligibility.file': 'shareReasonFile',
+  'eligibility.git': 'shareReasonGit',
+  'eligibility.bundled': 'shareReasonBundled',
+  'eligibility.unknown': 'shareReasonUnknown',
+  'eligibility.notInstalled': 'shareReasonNotInstalled',
 
   'notice.skippedLocalState': 'noticeSkippedLocalState',
   'notice.skippedDependencies': 'noticeSkippedDependencies',
   'notice.brokenSymlink': 'noticeBrokenSymlink',
+  'notice.excludedMarker': 'noticeExcludedMarker',
   'notice.installStored': 'noticeInstallStored',
   'notice.installConcurrent': 'noticeInstallConcurrent',
   'notice.installRestart': 'noticeInstallRestart',
@@ -36,12 +51,17 @@ const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
 
   not_installed: 'errorNotInstalled',
   not_shareable: 'errorNotShareable',
+  not_eligible: 'errorNotEligible',
+  no_update: 'errorNoUpdate',
   invalid_input: 'errorInvalidInput',
   submission_failed: 'errorSubmissionFailed',
   manager_unavailable: 'errorManagerUnavailable',
   unauthorized: 'errorUnauthorized',
+  forbidden: 'errorForbidden',
   'not-found': 'errorNotFound',
+  not_found: 'errorNotFound',
   'rate-limited': 'errorRateLimited',
+  conflict: 'errorConflict',
   rejected: 'errorRejected',
   server: 'errorRejected',
   contract: 'errorContract',
@@ -50,6 +70,7 @@ const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
   network: 'errorNetwork',
   client_network: 'errorClientNetwork',
   http_error: 'errorHttp',
+  method_not_allowed: 'errorInvalidInput',
   unsafe_archive: 'errorUnsafeArchive',
   internal: 'errorInternal',
   unknown: 'errorUnknown',
@@ -63,12 +84,18 @@ const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
   install_manifest: 'errorInstallManifest',
   install_register: 'errorInstallRegister',
   install_enable: 'errorInstallEnable',
+  install_update: 'errorInstallUpdate',
+  install_remove: 'errorInstallRemove',
 
   share_unresolved: 'errorShareUnresolved',
   'share_invalid-package': 'errorShareInvalidPackage',
+  'share_invalid-skill': 'errorShareInvalidSkill',
   'share_too-large': 'errorShareTooLarge',
   share_unsafe: 'errorShareUnsafe',
   share_empty: 'errorShareEmpty',
+
+  local_state_unsupported_schema: 'errorLocalStateUnsupported',
+  local_state_io: 'errorLocalStateIo',
 })
 
 /** Localized sentence for a Host code, falling back to its original text. */
@@ -88,23 +115,45 @@ export function noticeText(notice: DisplayNotice, copy: MarketCopy): string {
   return messageText(notice.code, notice.text, copy, notice.params ?? {})
 }
 
+interface FailureLike {
+  readonly code: string
+  readonly message: string
+  readonly params?: Readonly<Record<string, string>>
+  readonly status?: number
+}
+
+function isFailureLike(error: unknown): error is FailureLike {
+  if (typeof error !== 'object' || error === null) return false
+  const record = error as { code?: unknown; message?: unknown }
+  return typeof record.code === 'string' && typeof record.message === 'string'
+}
+
 /** Localized message for any failure the Host routes to the browser. */
 export function errorText(error: unknown, copy: MarketCopy): string {
-  if (!(error instanceof ApiError)) return error instanceof Error ? error.message : String(error)
+  if (!(error instanceof ApiError) && !isFailureLike(error)) {
+    return error instanceof Error ? error.message : String(error)
+  }
+  const code = error.code
+  const message = error.message
   const params = error.params ?? {}
-  if (error.code === 'not_eligible') {
+  const status = error instanceof ApiError ? error.status : typeof error.status === 'number' ? error.status : undefined
+  if (code === 'not_eligible') {
     const reason = params.reasonCode === undefined
       ? copy.errorNotEligibleGeneric
       : messageText(params.reasonCode, copy.errorNotEligibleGeneric, copy)
     return formatCopy(copy.errorNotEligible, { reason })
   }
-  if (error.code === 'not_installed' && params.name === undefined) return copy.errorNotInstalledGeneric
-  if (error.code === 'not_shareable' && params.name === undefined) return copy.errorNotShareableGeneric
-  if (error.code === 'invalid_input' && params.category !== undefined) {
-    return formatCopy(copy.errorInvalidCategory, { category: params.category })
-  }
-  if (error.code === 'http_error') return formatCopy(copy.errorHttp, { status: String(error.status) })
-  return messageText(error.code, error.message, copy, params)
+  if (code === 'not_installed' && params.name === undefined) return copy.errorNotInstalledGeneric
+  if (code === 'not_shareable' && params.name === undefined) return copy.errorNotShareableGeneric
+  if (code === 'http_error') return formatCopy(copy.errorHttp, { status: String(status ?? 0) })
+  if (code === 'invalid_input' && params.field === 'licenseName') return copy.shareLicenseNameRequired
+  if (code === 'share.managedConflict') return copy.shareReasonManagedConflict
+  return messageText(code, message, copy, params)
+}
+
+/** Localized message for a HostError carried inline in a result object. */
+export function hostErrorText(error: HostError, copy: MarketCopy): string {
+  return errorText({ code: error.code, message: error.message, ...(error.params === undefined ? {} : { params: error.params }) }, copy)
 }
 
 const SOURCE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({

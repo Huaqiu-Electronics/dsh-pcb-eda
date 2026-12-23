@@ -2,9 +2,8 @@
  * The browser half's HTTP client.
  *
  * Every call lands on this plugin's own same-origin prefix. The renderer never
- * learns the marketplace URL, never holds a Huaqiu token, and never names a
- * filesystem path — it only ever sees the shapes in `shared/contracts`
- * (spec §6, §9, §15).
+ * learns the marketplace base URL, never holds a Huaqiu token, and never names
+ * a filesystem path — it only ever sees the shapes in `shared/contracts`.
  *
  * @module @huaqiu/dsh-plugin-market/client/api
  */
@@ -12,16 +11,26 @@ import type {
   AddInspection,
   AddInstallResult,
   AddRegistries,
+  ArtifactDetailView,
+  ArtifactType,
   DiscoverResult,
+  EnableResult,
   ErrorBody,
   InstallResult,
-  InstalledPlugin,
+  InstalledItem,
+  MarketCategoryList,
   MarketInstallationMetadata,
   MarketStatus,
   MarketSubmission,
-  PluginDetailView,
+  MarketSubmissionStatus,
+  MySubmissionsResult,
+  RemoveResult,
+  ShareCandidatesResult,
   SharePreview,
   SubmissionResult,
+  UpdateArtifactResult,
+  UpdateBatchResult,
+  UpdateCheckResult,
   Version,
 } from '../shared/contracts'
 import { PLUGIN_MARKET_ROUTE_PREFIX } from '../shared/contracts'
@@ -82,45 +91,112 @@ function post<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: 'POST', body: JSON.stringify(body) })
 }
 
-/** `@scope/name` stays one path segment. */
-function encodeName(name: string): string {
-  return encodeURIComponent(name)
+function queryString(query: Record<string, string | number | undefined>): string {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined) continue
+    const text = String(value)
+    if (text === '') continue
+    params.set(key, text)
+  }
+  const suffix = params.toString()
+  return suffix === '' ? '' : `?${suffix}`
+}
+
+export interface DiscoverRequest {
+  readonly page?: number
+  readonly pageSize?: number
+  readonly type?: ArtifactType | 'all'
+  readonly q?: string
+  readonly category?: string
+  readonly sort?: 'name' | 'updated' | 'created'
+  readonly compatibleOnly?: boolean
+}
+
+export interface SubmissionsRequest {
+  readonly page?: number
+  readonly pageSize?: number
+  readonly status?: MarketSubmissionStatus
+  readonly q?: string
+  readonly type?: ArtifactType
+}
+
+export interface ShareSubmitRequest {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly version: Version
+  readonly displayName: string
+  readonly shortDescription: string
+  readonly longDescription?: string
+  readonly categoryId: string
+  readonly license: string
+  readonly licenseName?: string
+  readonly repositoryUrl?: string
+  readonly releaseNotes?: string
+  readonly resubmitSubmissionId?: string
 }
 
 export const api = {
   status: () => request<MarketStatus>('/status'),
 
-  discover(query: {
-    page?: number
-    pageSize?: number
-    q?: string
-    category?: string
-    sort?: string
-    compatibleOnly?: boolean
-  }): Promise<DiscoverResult> {
-    const params = new URLSearchParams()
-    if (query.page !== undefined) params.set('page', String(query.page))
-    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize))
-    if (query.q !== undefined && query.q !== '') params.set('q', query.q)
-    if (query.category !== undefined) params.set('category', query.category)
-    if (query.sort !== undefined) params.set('sort', query.sort)
-    if (query.compatibleOnly === true) params.set('compatibleOnly', 'true')
-    const suffix = params.toString()
-    return request<DiscoverResult>(`/discover${suffix === '' ? '' : `?${suffix}`}`)
+  categories: () => request<MarketCategoryList>('/categories'),
+
+  discover(query: DiscoverRequest): Promise<DiscoverResult> {
+    return request<DiscoverResult>(`/discover${queryString({
+      page: query.page,
+      pageSize: query.pageSize,
+      type: query.type,
+      q: query.q,
+      category: query.category,
+      sort: query.sort,
+      compatibleOnly: query.compatibleOnly === true ? 'true' : undefined,
+    })}`)
   },
 
-  async installed(): Promise<InstalledPlugin[]> {
-    const body = await request<{ items: InstalledPlugin[] }>('/installed')
+  async installed(): Promise<InstalledItem[]> {
+    const body = await request<{ items: InstalledItem[] }>('/installed')
     return body.items
   },
 
-  detail: (name: string) => request<PluginDetailView>(`/plugins/${encodeName(name)}`),
+  detail: (id: string) => request<ArtifactDetailView>(`/artifacts/${encodeURIComponent(id)}`),
 
-  metadata: (name: string, version: Version) =>
-    request<MarketInstallationMetadata>(`/plugins/${encodeName(name)}/versions/${encodeURIComponent(version)}`),
+  metadata: (id: string, version: Version) =>
+    request<MarketInstallationMetadata>(`/artifacts/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`),
 
-  install: (name: string, version: Version, enable = true) =>
-    post<InstallResult>('/install', { name, version, enable }),
+  install: (input: { type: ArtifactType; artifactId: string; version: Version }) =>
+    post<InstallResult>('/install', input),
+
+  update: (type: ArtifactType, name: string) => post<UpdateArtifactResult>('/update', { type, name }),
+
+  updateAll: () => post<UpdateBatchResult>('/update-all', {}),
+
+  uninstall: (type: ArtifactType, name: string) => post<RemoveResult>('/uninstall', { type, name }),
+
+  checkUpdates: () => post<UpdateCheckResult>('/updates/check', {}),
+
+  shareCandidates: () => request<ShareCandidatesResult>('/share/candidates'),
+
+  sharePreview: (type: ArtifactType, name: string, version?: Version) =>
+    post<SharePreview>('/share/preview', { type, name, ...(version === undefined ? {} : { version }) }),
+
+  shareSubmit: (input: ShareSubmitRequest) => post<SubmissionResult>('/share/submit', input),
+
+  submissions: (query: SubmissionsRequest = {}) =>
+    request<MySubmissionsResult>(`/submissions${queryString({
+      page: query.page,
+      pageSize: query.pageSize,
+      status: query.status,
+      q: query.q,
+      type: query.type,
+    })}`),
+
+  submission: (id: string) => request<MarketSubmission>(`/submissions/${encodeURIComponent(id)}`),
+
+  resubmitSubmission: (id: string, input: { uploadId: string; releaseNotes?: string }) =>
+    post<SubmissionResult>(`/submissions/${encodeURIComponent(id)}/resubmit`, input),
+
+  retrySubmission: (id: string) =>
+    post<SubmissionResult>(`/submissions/${encodeURIComponent(id)}/retry`, {}),
 
   addRegistries: () => request<AddRegistries>('/add/registries'),
 
@@ -135,22 +211,5 @@ export const api = {
   }) => post<AddInstallResult>('/add/install', input),
 
   setEnabled: (name: string, enabled: boolean) =>
-    post<{ name: string; enabled: boolean; restartRequired: boolean; detail?: string }>('/enable', { name, enabled }),
-
-  uninstall: (name: string) =>
-    post<{ name: string; application: string; restartRequired: boolean; detail?: string }>('/uninstall', { name }),
-
-  sharePreview: (name: string) => post<SharePreview>('/share/preview', { name }),
-
-  shareSubmit: (input: {
-    name: string
-    category?: string
-    displayName?: string
-    description?: string
-    releaseNotes?: string
-  }) => post<SubmissionResult>('/share/submit', input),
-
-  retrySubmission: (id: string) => post<SubmissionResult>(`/submissions/${encodeURIComponent(id)}/retry`, {}),
-
-  submission: (id: string) => request<MarketSubmission>(`/submissions/${encodeURIComponent(id)}`),
+    post<EnableResult>('/enable', { name, enabled }),
 }

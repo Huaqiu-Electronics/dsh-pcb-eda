@@ -9,19 +9,27 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { BundleInfoLike, ChangeResultLike, PluginManagerPort } from '../../src/host/install-service'
+import { createInstalledStore, type InstalledStore } from '../../src/host/installed-store'
+import { createPendingStore, type PendingStore } from '../../src/host/pending'
 import { pluginHome, type PluginHome } from '../../src/host/store'
 
 export interface TestHome {
+  /** The resolved DSH home root (parent of `skills/` and `plugin-market/`). */
   readonly root: string
   readonly home: PluginHome
+  readonly installed: InstalledStore
+  readonly pending: PendingStore
   cleanup(): Promise<void>
 }
 
 export async function createTestHome(): Promise<TestHome> {
   const root = await mkdtemp(join(tmpdir(), 'hqpm-test-'))
+  const home = pluginHome(root)
   return {
     root,
-    home: pluginHome(root),
+    home,
+    installed: createInstalledStore(home.installedFile),
+    pending: createPendingStore(home.pendingFile),
     cleanup: () => rm(root, { recursive: true, force: true }),
   }
 }

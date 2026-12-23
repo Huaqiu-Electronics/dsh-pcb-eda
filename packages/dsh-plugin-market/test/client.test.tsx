@@ -7,8 +7,9 @@ import { AddPluginDialog } from '../src/client/add-dialog'
 import { MarketPage } from '../src/client/app'
 import { ApiError } from '../src/client/api'
 import { PANEL_ICON_ATTRIBUTE, PANEL_ID, MarketPanelIcon, apply } from '../src/client/index'
-import { copyFor } from '../src/client/locales'
-import { errorText, formatByteSize } from '../src/client/messages'
+import { copyFor, formatCopy, type MarketCopy } from '../src/client/locales'
+import { errorText, formatByteSize, messageText } from '../src/client/messages'
+import { __resetMarketState, patchMarketState } from '../src/client/state'
 import { PLUGIN_MARKET_ROUTE_PREFIX } from '../src/shared/contracts'
 
 // React's `act` asks for this flag outside its own test renderer (jsdom environment).
@@ -66,12 +67,286 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
   return [...container.querySelectorAll('button')].find((button) => button.textContent?.trim() === text) as HTMLButtonElement | undefined
 }
 
+function buttonContaining(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll('button')].find((button) => (button.textContent ?? '').includes(text)) as HTMLButtonElement | undefined
+}
+
+function tabByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((button) => (button.textContent ?? '').includes(text))
+}
+
+function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+  const proto = el instanceof HTMLTextAreaElement
+    ? HTMLTextAreaElement.prototype
+    : el instanceof HTMLSelectElement
+      ? HTMLSelectElement.prototype
+      : HTMLInputElement.prototype
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set
+  setter?.call(el, value)
+  el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+}
+
+interface StubFailure {
+  readonly __failure: true
+  readonly status: number
+  readonly code: string
+  readonly message: string
+  readonly params?: Record<string, string>
+}
+
+function failure(status: number, code: string, message: string, params?: Record<string, string>): StubFailure {
+  return { __failure: true, status, code, message, ...(params === undefined ? {} : { params }) }
+}
+
+function isFailure(value: unknown): value is StubFailure {
+  return typeof value === 'object' && value !== null && (value as { __failure?: unknown }).__failure === true
+}
+
+type RouteHandler = (body: unknown, path: string) => unknown
+
+interface RecordedCall {
+  readonly method: string
+  readonly path: string
+  readonly body: unknown
+}
+
+function jsonResponse(body: unknown, status: number): Response {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    text: async () => JSON.stringify(body),
+  } as unknown as Response
+}
+
+/** A `fetch` double for the plugin's own same-origin routes, keyed `METHOD /path`. */
+function stubFetch(routes: Record<string, RouteHandler>) {
+  const calls: RecordedCall[] = []
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
+    const method = (init?.method ?? 'GET').toUpperCase()
+    const parsed = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : undefined
+    calls.push({ method, path, body: parsed })
+    const key = `${method} ${path.split('?')[0]}`
+    const handler = routes[key]
+    if (handler === undefined) {
+      return jsonResponse({ error: { code: 'not_found', message: `no stub for ${key}` } }, 404)
+    }
+    const result = handler(parsed, path)
+    if (isFailure(result)) {
+      return jsonResponse(
+        { error: { code: result.code, message: result.message, ...(result.params === undefined ? {} : { params: result.params }) } },
+        result.status,
+      )
+    }
+    return jsonResponse(result, 200)
+  })
+  vi.stubGlobal('fetch', fetchMock)
+  return {
+    fetchMock,
+    calls,
+    called: (method: string, prefix: string) => calls.some((call) => call.method === method && call.path.startsWith(prefix)),
+    bodyOf: (method: string, path: string) => calls.find((call) => call.method === method && call.path.split('?')[0] === path)?.body,
+  }
+}
+
+async function flush(ms = 20): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, ms))
+  })
+}
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+const SHA = 'a'.repeat(128)
+const NOW = '2026-01-02T03:04:05.000Z'
+
+function category(id: string, name: string, sortOrder: number, enabled = true) {
+  return { id, name, description: null, sortOrder, enabled }
+}
+
+function summary(over: Record<string, unknown> = {}) {
+  return {
+    id: 'art_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    displayName: 'Fixture Plugin',
+    shortDescription: 'fixture plugin',
+    categoryId: 'pcb',
+    license: 'MIT',
+    iconUrl: null,
+    publisher: { id: 'u1', name: 'Publisher' },
+    latestVersion: '1.0.0',
+    compatibility: { dsh: '>=0.8.0' },
+    updatedAt: NOW,
+    ...over,
+  }
+}
+
+function discoverItem(over: Record<string, unknown> = {}) {
+  return {
+    ...summary(),
+    installState: 'not_installed',
+    installedVersion: null,
+    compatible: true,
+    eligibility: null,
+    ...over,
+  }
+}
+
+function installedItem(over: Record<string, unknown> = {}) {
+  return {
+    type: 'plugin',
+    name: '@fixture/plugin',
+    displayName: 'Fixture Plugin',
+    version: '1.0.0',
+    installedAt: NOW,
+    artifactId: 'art_1',
+    enabled: true,
+    removable: true,
+    sourceKind: 'market',
+    eligibility: { eligible: true, kind: 'market' },
+    latestVersion: null,
+    updateAvailable: false,
+    submission: null,
+    ...over,
+  }
+}
+
+function submission(over: Record<string, unknown> = {}) {
+  return {
+    id: 'sub_1',
+    uploadId: 'up_1',
+    status: 'approved',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    version: '1.0.0',
+    displayName: 'Fixture Plugin',
+    shortDescription: 'fixture plugin',
+    longDescription: null,
+    categoryId: 'pcb',
+    license: 'MIT',
+    licenseName: null,
+    releaseNotes: null,
+    artifact: { url: 'https://www.eda.cn/a.zip', sha512: SHA, size: 100 },
+    submittedAt: NOW,
+    updatedAt: NOW,
+    publishedAt: NOW,
+    rejectionReason: null,
+    reviews: [],
+    ...over,
+  }
+}
+
+function artifactDetail(over: Record<string, unknown> = {}) {
+  return {
+    ...summary({ latestVersion: '1.2.0' }),
+    longDescription: 'Long description for the fixture',
+    repositoryUrl: null,
+    createdAt: NOW,
+    status: 'active',
+    versions: [
+      { version: '1.0.0', releaseNotes: 'first release', publishedAt: NOW, size: 2048, compatibility: {} },
+      { version: '1.1.0', releaseNotes: null, publishedAt: NOW, size: 2048, compatibility: {} },
+      { version: '1.2.0', releaseNotes: 'latest notes', publishedAt: NOW, size: 4096, compatibility: { dsh: '>=0.8.0' } },
+    ],
+    installedVersion: '1.1.0',
+    installState: 'update_available',
+    compatibility: { dsh: '>=0.8.0' },
+    eligibility: null,
+    submission: null,
+    ...over,
+  }
+}
+
+function metadata(over: Record<string, unknown> = {}) {
+  return {
+    id: 'art_1',
+    type: 'plugin',
+    name: '@fixture/plugin',
+    displayName: 'Fixture Plugin',
+    version: '1.2.0',
+    description: 'fixture plugin',
+    artifact: { url: 'https://www.eda.cn/data/a.zip', sha512: SHA, size: 4096 },
+    compatibility: {},
+    manifest: {},
+    market: { schemaVersion: 1, type: 'plugin', name: '@fixture/plugin', version: '1.2.0' },
+    publishedAt: NOW,
+    ...over,
+  }
+}
+
+function sharePreview(over: Record<string, unknown> = {}) {
+  return {
+    type: 'plugin',
+    name: '@fixture/plugin',
+    version: '1.0.0',
+    fileCount: 3,
+    byteSize: 2048,
+    sha512: SHA,
+    files: ['huaqiu-market.json', 'package.json', 'lib/index.mjs'],
+    excluded: ['node_modules/', '.env.local'],
+    warnings: [],
+    notices: [{ code: 'notice.skippedLocalState', text: 'skipped local state' }],
+    market: { schemaVersion: 1, type: 'plugin', name: '@fixture/plugin', version: '1.0.0' },
+    ...over,
+  }
+}
+
+function baseRoutes(): Record<string, RouteHandler> {
+  return {
+    'GET /status': () => ({
+      reachable: true,
+      dshVersion: '0.8.26',
+      managerVersion: '0.7.32',
+      authenticated: true,
+      platform: 'darwin',
+      pluginHome: '/tmp/plugin-market',
+      lastCheckedAt: null,
+      availableUpdates: 0,
+    }),
+    'POST /updates/check': () => ({ count: 0, lastCheckedAt: NOW, updates: [] }),
+    'GET /categories': () => ({
+      items: [
+        category('pcb', 'PCB', 1),
+        category('schematic', '原理图', 2),
+        category('other', '其他', 9),
+        category('hidden', '隐藏分类', 10, false),
+      ],
+    }),
+    'GET /discover': () => ({ items: [], page: 1, pageSize: 24, total: 0, totalPages: 0 }),
+    'GET /installed': () => ({ items: [] }),
+  }
+}
+
+async function mountPage(overrides: Record<string, RouteHandler> = {}, copy: MarketCopy = copyFor('zh')) {
+  const stub = stubFetch({ ...baseRoutes(), ...overrides })
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root: Root = createRoot(container)
+  await act(async () => {
+    root.render(<MarketPage copy={copy} language={copy === copyFor('en') ? 'en' : 'zh'} />)
+  })
+  await flush(30)
+  return {
+    ...stub,
+    container,
+    root,
+    unmount: async () => {
+      await act(async () => { root.unmount() })
+      container.remove()
+    },
+  }
+}
+
 beforeEach(() => {
+  __resetMarketState()
   setLanguage('zh-CN')
 })
 
 afterEach(() => {
+  __resetMarketState()
   document.getElementById('hqpm-style')?.remove()
+  document.body.innerHTML = ''
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -105,7 +380,7 @@ describe('client slot registration', () => {
     expect(englishLabel()).toBe('Plugin Market')
   })
 
-  it('installs the page stylesheet once with the active-row check pattern and add dialog styles', () => {
+  it('installs the page stylesheet once with badge, tabs and share grid styles', () => {
     apply(createHost())
     apply(createHost())
 
@@ -113,8 +388,9 @@ describe('client slot registration', () => {
     expect(styles).toHaveLength(1)
     const text = styles[0]?.textContent ?? ''
     expect(text).toContain('.hqpm-page')
-    expect(text).toContain('panelEntryActive')
-    expect(text).toContain('hqpm-nav-icon')
+    expect(text).toContain('.hqpm-nav-badge')
+    expect(text).toContain('.hqpm-share-grid')
+    expect(text).toContain('.hqpm-modal')
     expect(text).toContain('.hqpm-add-dialog')
   })
 
@@ -134,59 +410,715 @@ describe('client slot registration', () => {
 describe('MarketPanelIcon', () => {
   it('renders the store glyph inside the marker span the active-row CSS scopes to', () => {
     const html = renderToStaticMarkup(<MarketPanelIcon size={18} active />)
-    expect(html).toContain(`class="hqpm-nav-icon"`)
+    expect(html).toContain('class="hqpm-nav-icon"')
     expect(html).toContain(`${PANEL_ICON_ATTRIBUTE}=""`)
     expect(html).toContain('<svg')
     expect(html).toContain('aria-hidden="true"')
   })
-})
 
-describe('MarketPage header', () => {
-  it('offers Add plugin as a toolbar action instead of a Discover link', () => {
-    const zh = renderToStaticMarkup(<MarketPage copy={copyFor('zh')} language="zh" />)
-    expect(zh).toContain('添加插件')
-    expect(zh).toContain('已安装')
-    expect(zh).toContain('发现')
+  it('hides the update badge at zero and shows the shared count when updates exist', () => {
+    const zero = renderToStaticMarkup(<MarketPanelIcon />)
+    expect(zero).not.toContain('hqpm-nav-badge')
 
-    const en = renderToStaticMarkup(<MarketPage copy={copyFor('en')} language="en" />)
-    expect(en).toContain('Add plugin')
+    patchMarketState({ availableUpdates: 3 })
+    const withUpdates = renderToStaticMarkup(<MarketPanelIcon />)
+    expect(withUpdates).toContain('class="hqpm-nav-badge"')
+    expect(withUpdates).toContain('aria-label="3 可更新"')
+    expect(withUpdates).toMatch(/hqpm-nav-badge[^>]*>3</)
+
+    patchMarketState({ availableUpdates: 0 })
+    expect(renderToStaticMarkup(<MarketPanelIcon />)).not.toContain('hqpm-nav-badge')
   })
 })
 
-describe('MarketPage Discover categories', () => {
-  function jsonResponse(body: unknown): Response {
-    return { ok: true, status: 200, text: async () => JSON.stringify(body) } as unknown as Response
+describe('MarketPage header and tabs', () => {
+  it('renders the title, subtitle, brand badge, actions and four tabs', () => {
+    const zh = renderToStaticMarkup(<MarketPage copy={copyFor('zh')} language="zh" />)
+    expect(zh).toContain('插件市场')
+    expect(zh).toContain('huaqiu-market')
+    expect(zh).toContain('发现适用于 DSH Desktop 的插件与技能')
+    expect(zh).toContain('添加插件')
+    expect(zh).toContain('提交制品')
+    expect(zh).toContain('发现')
+    expect(zh).toContain('已安装')
+    expect(zh).toContain('分享制品')
+    expect(zh).toContain('我的提交')
+    expect(zh).toContain('检查更新')
+
+    const en = renderToStaticMarkup(<MarketPage copy={copyFor('en')} language="en" />)
+    expect(en).toContain('Discover')
+    expect(en).toContain('Submit artifact')
+    expect(en).toContain('Share Artifact')
+    expect(en).toContain('My Submissions')
+  })
+
+  it('shows the installed count and the update pill on the Installed tab', async () => {
+    const page = await mountPage({
+      'GET /status': () => ({
+        reachable: true,
+        dshVersion: '0.8.26',
+        managerVersion: '0.7.32',
+        authenticated: true,
+        platform: 'darwin',
+        pluginHome: '/tmp/plugin-market',
+        lastCheckedAt: NOW,
+        availableUpdates: 2,
+      }),
+      'POST /updates/check': () => ({ count: 2, lastCheckedAt: NOW, updates: [] }),
+      'GET /installed': () => ({
+        items: [
+          installedItem({ updateAvailable: true, latestVersion: '1.1.0' }),
+          installedItem({ type: 'skill', name: 'demo-skill', displayName: 'Demo Skill', version: '0.2.0', artifactId: 'art_skill', updateAvailable: true, latestVersion: '0.3.0' }),
+        ],
+      }),
+    })
+
+    const installedTab = tabByText(page.container, '已安装')
+    expect(installedTab?.textContent).toContain('已安装 (2)')
+    expect(installedTab?.querySelector('.hqpm-tab__upd')?.textContent).toBe('2 可更新')
+    await page.unmount()
+  })
+})
+
+describe('Discover tab', () => {
+  it('renders cards from the API, filters by category/type/search and loads more', async () => {
+    let searchHits = 0
+    const page = await mountPage({
+      'GET /discover': (_body, path) => {
+        const params = new URLSearchParams(path.split('?')[1] ?? '')
+        if (params.get('q') === 'led') {
+          searchHits += 1
+          return { items: [discoverItem({ id: 'art_q', name: '@fixture/led', displayName: 'LED Helper', shortDescription: 'led helper' })], page: 1, pageSize: 24, total: 1, totalPages: 1 }
+        }
+        if (params.get('category') === 'schematic') {
+          return { items: [discoverItem({ id: 'art_s', type: 'skill', name: 'demo-skill', displayName: 'Demo Skill', categoryId: 'schematic', latestVersion: '0.2.0' })], page: 1, pageSize: 24, total: 1, totalPages: 1 }
+        }
+        if (params.get('page') === '2') {
+          return {
+            items: [discoverItem({ id: 'art_2', type: 'skill', name: 'demo-skill', displayName: 'Demo Skill', categoryId: 'other', shortDescription: 'demo skill', latestVersion: '0.2.0' })],
+            page: 2, pageSize: 24, total: 3, totalPages: 2,
+          }
+        }
+        return {
+          items: [
+            discoverItem({ installState: 'installed', installedVersion: '1.0.0' }),
+            discoverItem({ id: 'art_2', type: 'skill', name: 'demo-skill', displayName: 'Demo Skill', categoryId: 'other', shortDescription: 'demo skill', latestVersion: '0.2.0', license: 'Apache-2.0' }),
+          ],
+          page: 1, pageSize: 24, total: 3, totalPages: 2,
+        }
+      },
+    })
+
+    const pills = [...page.container.querySelectorAll('.hqpm-pills button')].map((button) => button.textContent?.trim())
+    expect(pills).toEqual(['全部', 'PCB', '原理图', '其他'])
+    expect(page.container.textContent).not.toContain('隐藏分类')
+
+    const cards = [...page.container.querySelectorAll('.hqpm-card')]
+    expect(cards).toHaveLength(2)
+    expect(cards[0]?.textContent).toContain('Fixture Plugin')
+    expect(cards[0]?.textContent).toContain('Publisher · v1.0.0')
+    expect(cards[0]?.textContent).toContain('PCB')
+    expect(cards[0]?.textContent).toContain('插件')
+    expect(cards[0]?.textContent).toContain('MIT')
+    expect(cards[0]?.querySelector('.hqpm-card__footer button')?.textContent).toContain('已安装')
+    expect((cards[0]?.querySelector('.hqpm-card__footer button') as HTMLButtonElement | null)?.disabled).toBe(true)
+    expect(cards[1]?.textContent).toContain('Demo Skill')
+    expect(cards[1]?.querySelector('.hqpm-card__footer button')?.textContent).toBe('安装')
+
+    await act(async () => { buttonByText(page.container, '原理图')?.click() })
+    await flush(30)
+    expect(page.calls.some((call) => call.path.includes('category=schematic'))).toBe(true)
+    expect(page.container.querySelectorAll('.hqpm-card')).toHaveLength(1)
+
+    await act(async () => { buttonByText(page.container, '全部')?.click() })
+    await flush(30)
+    await act(async () => { buttonByText(page.container, '技能')?.click() })
+    await flush(30)
+    expect(page.calls.some((call) => call.path.includes('type=skill'))).toBe(true)
+
+    const search = page.container.querySelector('input[type="search"]') as HTMLInputElement
+    await act(async () => { setValue(search, 'led') })
+    await flush(360)
+    expect(searchHits).toBeGreaterThan(0)
+    expect(page.calls.some((call) => call.path.includes('q=led'))).toBe(true)
+
+    await page.unmount()
+  })
+
+  it('appends the next page when Load more is pressed', async () => {
+    const page = await mountPage({
+      'GET /discover': (_body, path) => {
+        const params = new URLSearchParams(path.split('?')[1] ?? '')
+        if (params.get('page') === '2') {
+          return { items: [discoverItem({ id: 'art_2', type: 'skill', name: 'demo-skill', displayName: 'Demo Skill' })], page: 2, pageSize: 24, total: 2, totalPages: 2 }
+        }
+        return { items: [discoverItem()], page: 1, pageSize: 24, total: 2, totalPages: 2 }
+      },
+    })
+    expect(page.container.querySelectorAll('.hqpm-card')).toHaveLength(1)
+    await act(async () => { buttonByText(page.container, '加载更多')?.click() })
+    await flush(30)
+    expect(page.container.querySelectorAll('.hqpm-card')).toHaveLength(2)
+    expect(page.container.textContent).toContain('Demo Skill')
+    await page.unmount()
+  })
+
+  it('installs from a card, shows the install toast and surfaces catalog warnings', async () => {
+    const page = await mountPage({
+      'GET /discover': () => ({
+        items: [discoverItem()],
+        page: 1, pageSize: 24, total: 1, totalPages: 1,
+        warning: '目录暂时不可用', warningCode: 'custom_warning',
+      }),
+      'POST /install': () => ({
+        type: 'plugin',
+        id: 'art_1',
+        name: '@fixture/plugin',
+        version: '1.0.0',
+        enabled: true,
+        application: 'applied',
+        restartRequired: false,
+        warnings: [],
+      }),
+    })
+
+    expect(page.container.querySelector('.hqpm-alert--warning')?.textContent).toContain('目录暂时不可用')
+
+    await act(async () => { buttonByText(page.container, '安装')?.click() })
+    await flush(30)
+
+    expect(page.bodyOf('POST', '/install')).toEqual({ type: 'plugin', artifactId: 'art_1', version: '1.0.0' })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已安装 @fixture/plugin 1.0.0')
+    await page.unmount()
+  })
+
+  it('reports a failed install in the dismissible error alert', async () => {
+    const page = await mountPage({
+      'GET /discover': () => ({ items: [discoverItem()], page: 1, pageSize: 24, total: 1, totalPages: 1 }),
+      'POST /install': () => failure(409, 'not_eligible', 'refused', { reasonCode: 'share.bundled' }),
+    })
+    await act(async () => { buttonByText(page.container, '安装')?.click() })
+    await flush(30)
+    const alert = page.container.querySelector('.hqpm-alert--error')
+    expect(alert?.textContent).toContain('暂不可分享')
+    expect(alert?.textContent).toContain('DSH')
+    await page.unmount()
+  })
+})
+
+describe('Installed tab', () => {
+  it('lists managed artifacts and reports a per-artifact update result', async () => {
+    const page = await mountPage({
+      'GET /status': () => ({
+        reachable: true,
+        dshVersion: '0.8.26',
+        managerVersion: '0.7.32',
+        authenticated: true,
+        platform: 'darwin',
+        pluginHome: '/tmp/plugin-market',
+        lastCheckedAt: NOW,
+        availableUpdates: 1,
+      }),
+      'POST /updates/check': () => ({ count: 1, lastCheckedAt: NOW, updates: [] }),
+      'GET /installed': () => ({
+        items: [
+          installedItem({
+            updateAvailable: true,
+            latestVersion: '1.1.0',
+            submission: submission({ status: 'under_review' }),
+          }),
+          installedItem({
+            type: 'skill',
+            name: 'demo-skill',
+            displayName: 'Demo Skill',
+            version: '0.2.0',
+            artifactId: 'art_skill',
+            sourceKind: 'unknown',
+          }),
+        ],
+      }),
+      'POST /update': () => ({
+        type: 'plugin',
+        name: '@fixture/plugin',
+        status: 'succeeded',
+        installedVersion: '1.1.0',
+        targetVersion: '1.1.0',
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+
+    expect(page.container.querySelector('.hqpm-trackbar')?.textContent).toContain('由 installed.json 记录')
+    expect(buttonByText(page.container, '全部更新 (1)')).toBeDefined()
+
+    const cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(2)
+    expect(cards[0]?.textContent).toContain('Fixture Plugin')
+    expect(cards[0]?.textContent).toContain('v1.0.0')
+    expect(cards[0]?.textContent).toContain('最新 v1.1.0')
+    expect(cards[0]?.querySelector('.hqpm-status')?.textContent).toBe('审核中')
+    expect(cards[0]?.textContent).toContain('更新至 v1.1.0')
+    expect(cards[0]?.textContent).toContain('移除')
+    expect(cards[1]?.textContent).toContain('已是最新')
+
+    await act(async () => { buttonByText(page.container, '更新至 v1.1.0')?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/update')).toEqual({ type: 'plugin', name: '@fixture/plugin' })
+    expect(page.container.querySelector('.hqpm-installed__result--ok')?.textContent).toContain('已更新 Fixture Plugin 至 v1.1.0')
+    await page.unmount()
+  })
+
+  it('keeps Update All failure-isolated and removes an artifact', async () => {
+    const page = await mountPage({
+      'GET /status': () => ({
+        reachable: true,
+        dshVersion: '0.8.26',
+        managerVersion: '0.7.32',
+        authenticated: true,
+        platform: 'darwin',
+        pluginHome: '/tmp/plugin-market',
+        lastCheckedAt: NOW,
+        availableUpdates: 2,
+      }),
+      'POST /updates/check': () => ({ count: 2, lastCheckedAt: NOW, updates: [] }),
+      'GET /installed': () => ({
+        items: [
+          installedItem({ updateAvailable: true, latestVersion: '1.1.0' }),
+          installedItem({
+            type: 'skill',
+            name: 'demo-skill',
+            displayName: 'Demo Skill',
+            version: '0.2.0',
+            artifactId: 'art_skill',
+            latestVersion: '0.3.0',
+            updateAvailable: true,
+          }),
+        ],
+      }),
+      'POST /update-all': () => ({
+        results: [
+          { type: 'plugin', name: '@fixture/plugin', status: 'succeeded', installedVersion: '1.1.0', targetVersion: '1.1.0' },
+          {
+            type: 'skill',
+            name: 'demo-skill',
+            status: 'failed',
+            installedVersion: '0.2.0',
+            targetVersion: '0.3.0',
+            error: { code: 'install_verify', message: 'digest mismatch' },
+          },
+        ],
+      }),
+      'POST /uninstall': () => ({ type: 'skill', name: 'demo-skill', removed: true }),
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    await act(async () => { buttonByText(page.container, '全部更新 (2)')?.click() })
+    await flush(30)
+
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('更新完成：1 成功，1 失败')
+    const ok = page.container.querySelector('.hqpm-installed__result--ok')
+    const bad = page.container.querySelector('.hqpm-installed__result--error')
+    expect(ok?.textContent).toContain('已更新 @fixture/plugin 至 v1.1.0')
+    expect(bad?.textContent).toContain('demo-skill 更新失败')
+    expect(bad?.textContent).toContain('插件包校验失败')
+
+    const removeButtons = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-card--installed button')]
+      .filter((button) => button.textContent?.trim() === '移除')
+    expect(removeButtons).toHaveLength(2)
+    await act(async () => { removeButtons[1]?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/uninstall')).toEqual({ type: 'skill', name: 'demo-skill' })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已移除 Demo Skill')
+    await page.unmount()
+  })
+})
+
+describe('Detail modal', () => {
+  it('selects versions, installs, downloads and closes on Escape', async () => {
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const page = await mountPage({
+      'GET /discover': () => ({ items: [discoverItem()], page: 1, pageSize: 24, total: 1, totalPages: 1 }),
+      'GET /artifacts/art_1': () => artifactDetail(),
+      'POST /install': () => ({
+        type: 'plugin',
+        id: 'art_1',
+        name: '@fixture/plugin',
+        version: '1.2.0',
+        enabled: true,
+        application: 'applied',
+        restartRequired: false,
+        warnings: [],
+      }),
+      'GET /artifacts/art_1/versions/1.2.0': () => metadata(),
+    })
+
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-card__main')?.click() })
+    await flush(30)
+
+    const modal = page.container.querySelector('.hqpm-modal')
+    expect(modal).not.toBeNull()
+    expect(modal?.textContent).toContain('Fixture Plugin')
+    expect(modal?.textContent).toContain('Long description for the fixture')
+    expect(modal?.textContent).toContain('版本历史')
+    expect(modal?.textContent).toContain('latest notes')
+
+    const select = page.container.querySelector('#hqpm-detail-version') as HTMLSelectElement
+    expect(select.value).toBe('1.2.0')
+    const actions = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-versionbox__actions button')]
+    expect(actions[0]?.textContent).toBe('更新至 v1.2.0')
+    expect(actions[0]?.disabled).toBe(false)
+
+    await act(async () => { setValue(select, '1.1.0') })
+    const installedAction = page.container.querySelector<HTMLButtonElement>('.hqpm-versionbox__actions button')
+    expect(installedAction?.textContent).toBe('已安装 v1.1.0')
+    expect(installedAction?.disabled).toBe(true)
+
+    await act(async () => { setValue(select, '1.0.0') })
+    expect(page.container.querySelector('.hqpm-versionbox__actions button')?.textContent).toBe('降级至 v1.0.0')
+
+    await act(async () => { setValue(select, '1.2.0') })
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-versionbox__actions button')?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/install')).toEqual({ type: 'plugin', artifactId: 'art_1', version: '1.2.0' })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已安装 @fixture/plugin 1.2.0')
+
+    await act(async () => { page.container.querySelectorAll<HTMLButtonElement>('.hqpm-versionbox__actions button')[1]?.click() })
+    await flush(30)
+    expect(page.called('GET', '/artifacts/art_1/versions/1.2.0')).toBe(true)
+    expect(open).toHaveBeenCalledWith('https://www.eda.cn/data/a.zip', '_blank', 'noopener,noreferrer')
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已在新窗口打开下载地址')
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(page.container.querySelector('.hqpm-modal')).toBeNull()
+    await page.unmount()
+  })
+
+  it('shows an incompatible requirement and disables installation at the latest version', async () => {
+    const page = await mountPage({
+      'GET /discover': () => ({ items: [discoverItem()], page: 1, pageSize: 24, total: 1, totalPages: 1 }),
+      'GET /artifacts/art_1': () => artifactDetail({
+        installedVersion: null,
+        installState: 'incompatible',
+        compatibility: { dsh: '>=9.0.0' },
+        compatibilityError: 'DSH >=9.0.0',
+      }),
+    })
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-card__main')?.click() })
+    await flush(30)
+
+    const warning = page.container.querySelector('.hqpm-modal .hqpm-alert--warning')
+    expect(warning?.textContent).toContain('与当前 DSH 版本不兼容：DSH >=9.0.0')
+    const action = page.container.querySelector<HTMLButtonElement>('.hqpm-versionbox__actions button')
+    expect(action?.textContent).toBe('版本不兼容')
+    expect(action?.disabled).toBe(true)
+
+    const select = page.container.querySelector('#hqpm-detail-version') as HTMLSelectElement
+    await act(async () => { setValue(select, '1.0.0') })
+    const older = page.container.querySelector<HTMLButtonElement>('.hqpm-versionbox__actions button')
+    expect(older?.textContent).toBe('安装 v1.0.0')
+    expect(older?.disabled).toBe(false)
+    await page.unmount()
+  })
+
+  it('offers plain install when the artifact is not installed yet', async () => {
+    const page = await mountPage({
+      'GET /discover': () => ({ items: [discoverItem()], page: 1, pageSize: 24, total: 1, totalPages: 1 }),
+      'GET /artifacts/art_1': () => artifactDetail({ installedVersion: null, installState: 'not_installed' }),
+    })
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-card__main')?.click() })
+    await flush(30)
+    expect(page.container.querySelector('.hqpm-versionbox__actions button')?.textContent).toBe('安装 v1.2.0')
+    await page.unmount()
+  })
+})
+
+describe('Share Artifact tab', () => {
+  const candidates = {
+    items: [
+      {
+        type: 'plugin',
+        name: '@fixture/plugin',
+        displayName: 'Fixture Plugin',
+        version: '1.0.0',
+        sourceKind: 'market',
+        eligible: true,
+        managed: true,
+        description: 'fixture plugin',
+      },
+      {
+        type: 'skill',
+        name: 'demo-skill',
+        displayName: 'Demo Skill',
+        version: null,
+        sourceKind: 'unknown',
+        eligible: false,
+        reason: 'not installed',
+        reasonCode: 'share.notInstalled',
+        managed: false,
+        description: null,
+      },
+      {
+        type: 'skill',
+        name: 'another-skill',
+        displayName: 'Another Skill',
+        version: null,
+        sourceKind: 'market',
+        eligible: true,
+        managed: true,
+        description: 'another skill',
+      },
+    ],
   }
 
-  it('offers only API categories and sends the selected one to the catalog', async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
-      if (path.startsWith('/discover')) return jsonResponse({ items: [], page: 1, pageSize: 48, total: 0, totalPages: 0 })
-      if (path === '/status') return jsonResponse({ reachable: true, marketBaseUrl: 'https://example.test' })
-      if (path === '/installed') return jsonResponse({ items: [] })
-      return jsonResponse({ error: { code: 'not_found', message: `no stub for ${path}` } })
+  it('selects a candidate, previews the injected archive and submits after confirmation', async () => {
+    const page = await mountPage({
+      'GET /status': () => ({
+        reachable: true,
+        dshVersion: '0.8.26',
+        managerVersion: '0.7.32',
+        authenticated: true,
+        platform: 'darwin',
+        pluginHome: '/tmp/plugin-market',
+        lastCheckedAt: NOW,
+        availableUpdates: 0,
+      }),
+      'GET /share/candidates': () => candidates,
+      'POST /share/preview': () => sharePreview(),
+      'POST /share/submit': () => ({
+        submission: submission({ id: 'sub_42', status: 'submitted', submittedAt: NOW, updatedAt: NOW, publishedAt: null }),
+        uploaded: true,
+      }),
+      'GET /submissions': () => ({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 0, pending: [] }),
     })
-    vi.stubGlobal('fetch', fetchMock)
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root: Root = createRoot(container)
 
-    await act(async () => { root.render(<MarketPage copy={copyFor('zh')} language="zh" />) })
-    await act(async () => { buttonByText(container, '发现')?.click() })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
+    await act(async () => { buttonByText(page.container, '提交制品')?.click() })
+    await flush(40)
 
-    const pills = [...container.querySelectorAll('.hqpm-pills button')].map((button) => button.textContent?.trim())
-    expect(pills).toEqual(['全部', 'PCB', '原理图', '元件库', '制造', '工作流', '其他'])
-    expect(container.textContent).not.toContain('Tools & Capabilities')
-    expect(container.textContent).not.toContain('Just for Fun')
+    const select = page.container.querySelector('#hqpm-share-candidate') as HTMLSelectElement
+    const options = [...select.options]
+    expect(options.map((option) => option.textContent)).toEqual([
+      '选择本机已安装的制品',
+      '[插件] @fixture/plugin（本地 v1.0.0）',
+      '[技能] demo-skill — 该制品未安装在当前 profile 中',
+      '[技能] another-skill（本机）',
+    ])
+    expect(options[2]?.disabled).toBe(true)
+    expect(page.container.textContent).toContain('请选择一个可分享的制品以查看打包预览')
 
-    await act(async () => { buttonByText(container, '原理图')?.click() })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('category=schematic'))).toBe(true)
+    await act(async () => { setValue(select, 'plugin:@fixture/plugin') })
+    await flush(360)
 
-    await act(async () => { root.unmount() })
-    container.remove()
+    expect(page.bodyOf('POST', '/share/preview')).toEqual({ type: 'plugin', name: '@fixture/plugin', version: '1.0.0' })
+    const versionInput = page.container.querySelector('#hqpm-share-version') as HTMLInputElement
+    expect(versionInput.value).toBe('1.0.0')
+    expect(versionInput.disabled).toBe(true)
+    expect(page.container.textContent).toContain('插件版本由 package.json 决定，不可在此修改')
+    expect((page.container.querySelector('#hqpm-share-display-name') as HTMLInputElement).value).toBe('Fixture Plugin')
+    expect((page.container.querySelector('#hqpm-share-short') as HTMLInputElement).value).toBe('fixture plugin')
+    expect((page.container.querySelector('#hqpm-share-category') as HTMLSelectElement).value).toBe('other')
+
+    const previewPanel = page.container.querySelector('.hqpm-share-preview')
+    expect(previewPanel?.querySelector('.hqpm-tree__root')?.textContent).toContain('@fixture/plugin-1.0.0.zip')
+    expect(previewPanel?.querySelector('.hqpm-tree__item--injected')?.textContent).toBe('huaqiu-market.json')
+    expect([...previewPanel?.querySelectorAll('.hqpm-tree__item') ?? []].map((item) => item.textContent)).toEqual([
+      'huaqiu-market.json',
+      'package.json',
+      'lib/index.mjs',
+    ])
+    expect(previewPanel?.textContent).toContain('3 个文件')
+    expect(previewPanel?.textContent).toContain('2 KB')
+    expect(previewPanel?.textContent).toContain(SHA)
+    expect(previewPanel?.querySelector('.hqpm-json')?.textContent).toContain('"schemaVersion": 1')
+    expect(previewPanel?.querySelector('.hqpm-details')?.textContent).toContain('node_modules/')
+    expect(previewPanel?.querySelector('summary')?.textContent).toContain('不会打包以下内容 (2)')
+    expect(previewPanel?.querySelector('.hqpm-warnings')?.textContent).toBeTruthy()
+
+    const submit = buttonByText(page.container, '打包并提交审核')
+    expect(submit?.disabled).toBe(false)
+    await act(async () => { submit?.click() })
+    const confirm = page.container.querySelector('.hqpm-confirm')
+    expect(confirm).not.toBeNull()
+    expect(confirm?.textContent).toContain('确认提交发布')
+    expect(confirm?.textContent).toContain('@fixture/plugin v1.0.0（3 个文件')
+    expect(page.called('POST', '/share/submit')).toBe(false)
+
+    await act(async () => { buttonByText(page.container, '确认提交')?.click() })
+    await flush(40)
+
+    expect(page.bodyOf('POST', '/share/submit')).toEqual({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      displayName: 'Fixture Plugin',
+      shortDescription: 'fixture plugin',
+      categoryId: 'other',
+      license: 'MIT',
+    })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已提交审核，提交 ID：sub_42')
+    expect(page.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('我的提交')
+    expect(page.called('GET', '/submissions')).toBe(true)
+    await page.unmount()
+  })
+
+  it('requires a license name for Other and validates a skill version', async () => {
+    const page = await mountPage({
+      'GET /share/candidates': () => candidates,
+      'POST /share/preview': () => sharePreview({ type: 'skill', name: 'another-skill', version: '0.1.0' }),
+    })
+    await act(async () => { tabByText(page.container, '分享制品')?.click() })
+    await flush(40)
+
+    const select = page.container.querySelector('#hqpm-share-candidate') as HTMLSelectElement
+    await act(async () => { setValue(select, 'skill:another-skill') })
+    const versionInput = page.container.querySelector('#hqpm-share-version') as HTMLInputElement
+    expect(versionInput.disabled).toBe(false)
+    expect(versionInput.value).toBe('0.1.0')
+    await flush(360)
+
+    const license = page.container.querySelector('#hqpm-share-license') as HTMLSelectElement
+    expect(page.container.querySelector('#hqpm-share-license-name')).toBeNull()
+    await act(async () => { setValue(license, 'Other') })
+    expect(page.container.querySelector('#hqpm-share-license-name')).not.toBeNull()
+
+    await act(async () => { buttonByText(page.container, '打包并提交审核')?.click() })
+    expect(page.container.querySelector('.hqpm-share-form .hqpm-alert--error')?.textContent).toBe('许可证为 Other 时必须填写许可证名称')
+    expect(page.container.querySelector('.hqpm-confirm')).toBeNull()
+    expect(page.called('POST', '/share/submit')).toBe(false)
+
+    const licenseName = page.container.querySelector('#hqpm-share-license-name') as HTMLInputElement
+    await act(async () => { setValue(licenseName, 'Custom-1.0') })
+    await act(async () => { buttonByText(page.container, '打包并提交审核')?.click() })
+    expect(page.container.querySelector('.hqpm-confirm')).not.toBeNull()
+
+    await act(async () => { buttonByText(page.container, '取消')?.click() })
+    expect(page.container.querySelector('.hqpm-confirm')).toBeNull()
+
+    await act(async () => { setValue(versionInput, 'v1') })
+    expect(page.container.textContent).toContain('版本号需符合 SemVer（MAJOR.MINOR.PATCH）')
+    expect(buttonByText(page.container, '打包并提交审核')?.disabled).toBe(true)
+    await page.unmount()
+  })
+})
+
+describe('My Submissions tab', () => {
+  it('shows statuses, rejection feedback, pending retry and prefilled resubmission', async () => {
+    const rejected = submission({
+      id: 'sub_rej',
+      uploadId: 'up_2',
+      status: 'rejected',
+      name: '@fixture/rejected',
+      displayName: 'Rejected Plugin',
+      shortDescription: 'rejected desc',
+      releaseNotes: 'resubmit notes',
+      rejectionReason: '缺少许可证',
+      reviews: [{ decision: 'reject', comment: '请补充说明', reviewer: '审阅人', createdAt: NOW }],
+    })
+    const page = await mountPage({
+      'GET /submissions': () => ({
+        items: [submission(), rejected],
+        page: 1,
+        pageSize: 50,
+        total: 2,
+        totalPages: 1,
+        pending: [{
+          id: 'pend_1',
+          uploadId: 'up_7',
+          type: 'plugin',
+          name: '@fixture/pending',
+          version: '1.0.0',
+          displayName: 'Pending Plugin',
+          shortDescription: 'pending desc',
+          createdAt: NOW,
+          lastError: 'network down',
+        }],
+      }),
+      'POST /submissions/pend_1/retry': () => ({
+        submission: submission({ id: 'sub_retry', status: 'submitted' }),
+        uploaded: true,
+      }),
+      'GET /share/candidates': () => ({
+        items: [{
+          type: 'plugin',
+          name: '@fixture/rejected',
+          displayName: 'Rejected Plugin',
+          version: '1.0.0',
+          sourceKind: 'market',
+          eligible: true,
+          managed: true,
+          description: 'rejected desc',
+        }],
+      }),
+      'POST /share/preview': () => sharePreview({ name: '@fixture/rejected', version: '1.0.0' }),
+      'POST /share/submit': () => ({
+        submission: submission({ id: 'sub_resub', status: 'submitted' }),
+        uploaded: true,
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '我的提交')?.click() })
+    await flush(40)
+
+    const cards = [...page.container.querySelectorAll('.hqpm-sub')]
+    expect(page.container.querySelector('.hqpm-status--approved')?.textContent).toBe('已通过')
+    expect(page.container.querySelector('.hqpm-status--rejected')?.textContent).toBe('已驳回')
+    expect([...page.container.querySelectorAll('.hqpm-reject__line')].map((line) => line.textContent)).toEqual([
+      '缺少许可证',
+      '审阅人: 请补充说明',
+    ])
+    expect(page.bodyOf('GET', '/submissions')).toBeUndefined()
+
+    const pendingSection = page.container.querySelector('.hqpm-pending-section')
+    expect(pendingSection?.textContent).toContain('待重试的上传')
+    expect(pendingSection?.querySelector('.hqpm-status--pending')?.textContent).toBe('待提交')
+    expect(pendingSection?.querySelector('.hqpm-pending__error')?.textContent).toBe('上次尝试失败：network down')
+
+    await act(async () => { buttonByText(page.container, '重试')?.click() })
+    await flush(40)
+    expect(page.called('POST', '/submissions/pend_1/retry')).toBe(true)
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已提交审核，提交 ID：sub_retry')
+
+    expect(cards.filter((card) => card.textContent?.includes('重新提交'))).toHaveLength(1)
+    await act(async () => { buttonByText(page.container, '重新提交')?.click() })
+    await flush(80)
+
+    expect(page.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('分享制品')
+    expect(page.container.querySelector('.hqpm-alert--warning')?.textContent).toContain('正在重新提交被驳回的提交 sub_rej')
+    expect((page.container.querySelector('#hqpm-share-display-name') as HTMLInputElement).value).toBe('Rejected Plugin')
+    expect((page.container.querySelector('#hqpm-share-version') as HTMLInputElement).value).toBe('1.0.0')
+    expect((page.container.querySelector('#hqpm-share-short') as HTMLInputElement).value).toBe('rejected desc')
+    expect((page.container.querySelector('#hqpm-share-category') as HTMLSelectElement).value).toBe('pcb')
+    expect((page.container.querySelector('#hqpm-share-notes') as HTMLTextAreaElement).value).toBe('resubmit notes')
+
+    await flush(360)
+    await act(async () => { buttonByText(page.container, '打包并提交审核')?.click() })
+    await act(async () => { buttonByText(page.container, '确认提交')?.click() })
+    await flush(40)
+    expect(page.bodyOf('POST', '/share/submit')).toMatchObject({
+      type: 'plugin',
+      name: '@fixture/rejected',
+      version: '1.0.0',
+      displayName: 'Rejected Plugin',
+      shortDescription: 'rejected desc',
+      categoryId: 'pcb',
+      releaseNotes: 'resubmit notes',
+      resubmitSubmissionId: 'sub_rej',
+    })
+    await page.unmount()
+  })
+
+  it('asks the person to sign in on 401 instead of logging them out', async () => {
+    const page = await mountPage({
+      'GET /submissions': () => failure(401, 'unauthorized', 'sign in first'),
+    })
+    await act(async () => { tabByText(page.container, '我的提交')?.click() })
+    await flush(40)
+    expect(page.container.querySelector('.hqpm-empty-card')?.textContent).toContain('登录华秋账号后查看你的提交')
+    expect(page.container.querySelector('.hqpm-alert--error')).toBeNull()
+    await page.unmount()
   })
 })
 
@@ -199,10 +1131,55 @@ describe('host message i18n', () => {
       }),
       zh,
     )
+    expect(reason).toContain('暂不可分享')
     expect(reason).toContain('开发目录')
     expect(reason).not.toContain('development checkout')
+    expect(errorText(new ApiError(409, 'not_eligible', 'raw'), zh)).toContain('暂不可分享')
     expect(errorText(new ApiError(500, 'internal', 'boom'), zh)).toBe('操作失败，请稍后重试')
     expect(errorText(new ApiError(502, 'something_new', 'raw diagnostic'), zh)).toBe('raw diagnostic')
+    expect(errorText(new ApiError(400, 'invalid_input', 'bad', { field: 'licenseName' }), zh)).toBe('许可证为 Other 时必须填写许可证名称')
+    expect(errorText(new ApiError(404, 'http_error', 'HTTP 404'), zh)).toBe('服务返回 HTTP 404')
+    expect(errorText(new ApiError(0, 'client_network', 'offline'), zh)).toBe('网络连接失败')
+    expect(messageText('share.notInstalled', 'raw', zh)).toBe('该制品未安装在当前 profile 中')
+    expect(messageText('share.managedConflict', 'raw', zh)).toBe('本地目录不由插件市场管理，无法替换')
+  })
+
+  it('renders eligibility reasons and market warnings in the host language', async () => {
+    const page = await mountPage({
+      'GET /installed': () => ({
+        items: [{
+          type: 'plugin',
+          name: '@fixture/linked',
+          displayName: 'Linked plugin',
+          version: '1.0.0',
+          installedAt: NOW,
+          enabled: true,
+          removable: true,
+          sourceKind: 'link',
+          eligibility: {
+            eligible: false,
+            kind: 'link',
+            reason: 'this is a development checkout linked into the profile, not a distributable package',
+            reasonCode: 'eligibility.link',
+          },
+          latestVersion: null,
+          updateAvailable: false,
+          submission: null,
+        }],
+      }),
+      'GET /discover': () => ({
+        items: [discoverItem()],
+        page: 1, pageSize: 24, total: 1, totalPages: 1,
+        warning: 'the marketplace is unreachable', warningCode: 'network',
+      }),
+    })
+
+    expect(page.container.querySelector('.hqpm-alert--warning')?.textContent).toBe('无法连接插件市场，请检查网络')
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    expect(page.container.querySelector('.hqpm-card--installed')?.textContent).toContain('开发目录')
+    await page.unmount()
   })
 
   it('scales artifact sizes from bytes to KB or MB', () => {
@@ -213,66 +1190,6 @@ describe('host message i18n', () => {
     expect(formatByteSize(2342888, copyFor('en'))).toBe('2.2 MB')
     expect(formatByteSize(2342888, copyFor('zh'))).toBe('2.2 MB')
     expect(formatByteSize(3 * 1024 * 1024, copyFor('en'))).toBe('3 MB')
-  })
-
-  it('renders eligibility reasons and market warnings in the host language', async () => {
-    const jsonResponse = (body: unknown): Response =>
-      ({ ok: true, status: 200, text: async () => JSON.stringify(body) }) as unknown as Response
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
-      if (path === '/status') return jsonResponse({ reachable: true })
-      if (path === '/installed') {
-        return jsonResponse({
-          items: [{
-            name: '@fixture/linked',
-            displayName: 'Linked plugin',
-            version: '1.0.0',
-            enabled: true,
-            installed: true,
-            official: false,
-            removable: true,
-            rowCount: 1,
-            sourceKind: 'link',
-            eligibility: {
-              eligible: false,
-              kind: 'link',
-              reason: 'this is a development checkout linked into the profile, not a distributable package',
-              reasonCode: 'eligibility.link',
-            },
-          }],
-        })
-      }
-      if (path.startsWith('/discover')) {
-        return jsonResponse({
-          items: [], page: 1, pageSize: 48, total: 0, totalPages: 0,
-          warning: 'the marketplace is unreachable', warningCode: 'network',
-        })
-      }
-      return jsonResponse({ error: { code: 'not_found', message: `no stub for ${path}` } })
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root: Root = createRoot(container)
-
-    await act(async () => { root.render(<MarketPage copy={copyFor('zh')} language="zh" />) })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
-
-    expect(container.querySelector('.hqpm-row__reason')?.textContent).toContain('开发目录')
-    expect(container.textContent).not.toContain('development checkout')
-
-    await act(async () => { buttonByText(container, '发现')?.click() })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)) })
-    expect(container.textContent).toContain('无法连接插件市场')
-
-    await act(async () => { root.unmount() })
-    container.remove()
-  })
-
-  it('keeps untranslated host text when no code is supplied', () => {
-    const raw = 'a sentence from an older Host'
-    expect(errorText(new ApiError(400, 'legacy_code', raw), copyFor('zh'))).toBe(raw)
   })
 })
 
@@ -291,28 +1208,6 @@ describe('AddPluginDialog', () => {
     expect(html).toContain('>安装<')
   })
 
-  function jsonResponse(body: unknown): Response {
-    return { ok: true, status: 200, text: async () => JSON.stringify(body) } as unknown as Response
-  }
-
-  function installFetch(routes: Record<string, (body: Record<string, unknown>) => unknown>): ReturnType<typeof vi.fn> {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      const path = url.startsWith(PLUGIN_MARKET_ROUTE_PREFIX) ? url.slice(PLUGIN_MARKET_ROUTE_PREFIX.length) : url
-      const handler = routes[`${init?.method ?? 'GET'} ${path}`]
-      if (handler === undefined) return jsonResponse({ error: { code: 'not_found', message: `no stub for ${path}` } })
-      return jsonResponse(handler(init?.body === undefined ? {} : JSON.parse(String(init.body)) as Record<string, unknown>))
-    })
-    vi.stubGlobal('fetch', fetchMock)
-    return fetchMock
-  }
-
-  function typeInto(input: HTMLInputElement, value: string): void {
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-    setter?.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-
   async function waitFor(assertion: () => void): Promise<void> {
     const deadline = Date.now() + 1_500
     for (;;) {
@@ -326,105 +1221,102 @@ describe('AddPluginDialog', () => {
     }
   }
 
-  it('checks the spec, installs it, and offers Enable now on the installed screen', async () => {
-    const calls: string[] = []
-    const fetchMock = installFetch({
-      'GET /add/registries': () => ({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] }),
-      'POST /add/inspect': (body) => {
-        calls.push(`inspect:${String(body.spec)}`)
-        return { status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.2.3', description: 'Added fixture' }
-      },
-      'POST /add/install': (body) => {
-        calls.push(`install:${String(body.spec)}:${String(body.enable)}`)
-        return { changed: true, application: 'applied', bundle: '@fixture/added', version: '1.2.3', enabled: false }
-      },
-      'POST /enable': (body) => ({ name: body.name, enabled: true, application: 'applied', restartRequired: false }),
-    })
+  async function mountDialog() {
     const onClose = vi.fn()
     const onChanged = vi.fn()
     const onNotice = vi.fn()
     const container = document.createElement('div')
     document.body.appendChild(container)
-    const root: Root = createRoot(container)
-
+    const root = createRoot(container)
     await act(async () => {
       root.render(<AddPluginDialog copy={copyFor('zh')} onClose={onClose} onChanged={onChanged} onNotice={onNotice} />)
     })
-    const input = container.querySelector('#hqpm-add-spec') as HTMLInputElement
+    return {
+      container,
+      onClose,
+      onChanged,
+      onNotice,
+      unmount: async () => {
+        await act(async () => { root.unmount() })
+        container.remove()
+      },
+    }
+  }
+
+  it('checks the spec, installs it, and offers Enable now on the installed screen', async () => {
+    const calls: string[] = []
+    const stub = stubFetch({
+      'GET /add/registries': () => ({ defaultUrl: 'https://registry.npmjs.org/', urls: ['https://registry.npmmirror.com/'] }),
+      'POST /add/inspect': (body) => {
+        const input = body as { spec: string }
+        calls.push(`inspect:${input.spec}`)
+        return { status: 'accepted', kind: 'registry', name: '@fixture/added', version: '1.2.3', description: 'Added fixture' }
+      },
+      'POST /add/install': (body) => {
+        const input = body as { spec: string; enable?: boolean }
+        calls.push(`install:${input.spec}:${String(input.enable)}`)
+        return { changed: true, application: 'applied', bundle: '@fixture/added', version: '1.2.3', enabled: false }
+      },
+      'POST /enable': (body) => {
+        const input = body as { name: string }
+        return { name: input.name, enabled: true, application: 'applied', restartRequired: false }
+      },
+    })
+    const dialog = await mountDialog()
+    const input = dialog.container.querySelector('#hqpm-add-spec') as HTMLInputElement
     expect(input).not.toBeNull()
-    await act(async () => {
-      typeInto(input, '  @fixture/added  ')
-    })
-    const install = buttonByText(container, '安装')
+    await act(async () => { setValue(input, '  @fixture/added  ') })
+    const install = buttonByText(dialog.container, '安装')
     expect(install?.disabled).toBe(false)
-    await act(async () => {
-      install?.click()
-    })
+    await act(async () => { install?.click() })
 
     await waitFor(() => {
-      expect(container.querySelector('.hqpm-dialog__title')?.textContent).toBe('已安装')
+      expect(dialog.container.querySelector('.hqpm-dialog__title')?.textContent).toBe('已安装')
     })
     expect(calls).toEqual(['inspect:@fixture/added', 'install:@fixture/added:false'])
-    expect(container.textContent).toContain('@fixture/added')
-    expect(container.textContent).toContain('版本 1.2.3')
+    expect(dialog.container.textContent).toContain('@fixture/added')
+    expect(dialog.container.textContent).toContain('版本 1.2.3')
 
-    const enable = buttonByText(container, '立即启用')
+    const enable = buttonByText(dialog.container, '立即启用')
     expect(enable).toBeDefined()
-    await act(async () => {
-      enable?.click()
-    })
+    await act(async () => { enable?.click() })
     await waitFor(() => {
-      expect(onNotice).toHaveBeenCalledWith('@fixture/added 已启用')
+      expect(dialog.onNotice).toHaveBeenCalledWith('@fixture/added 已启用')
     })
-    expect(onChanged).toHaveBeenCalled()
-    const enableCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/enable'))
-    expect(enableCall).toBeDefined()
+    expect(dialog.onChanged).toHaveBeenCalled()
+    expect(stub.called('POST', '/enable')).toBe(true)
 
-    await act(async () => {
-      buttonByText(container, '完成')?.click()
-    })
-    expect(onClose).toHaveBeenCalledTimes(1)
-
-    await act(async () => { root.unmount() })
-    container.remove()
+    await act(async () => { buttonByText(dialog.container, '完成')?.click() })
+    expect(dialog.onClose).toHaveBeenCalledTimes(1)
+    await dialog.unmount()
   })
 
   it('shows the Host refusal under the field instead of installing', async () => {
-    const fetchMock = installFetch({
+    const stub = stubFetch({
       'GET /add/registries': () => ({ defaultUrl: null, urls: [] }),
       'POST /add/inspect': () => ({ status: 'refused', problem: 'already-installed', reason: '@fixture/added is already installed' }),
     })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(<AddPluginDialog copy={copyFor('zh')} onClose={() => undefined} onChanged={() => undefined} onNotice={() => undefined} />)
-    })
-    const input = container.querySelector('#hqpm-add-spec') as HTMLInputElement
-    await act(async () => {
-      typeInto(input, '@fixture/added')
-    })
-    await act(async () => {
-      buttonByText(container, '安装')?.click()
-    })
+    const dialog = await mountDialog()
+    const input = dialog.container.querySelector('#hqpm-add-spec') as HTMLInputElement
+    await act(async () => { setValue(input, '@fixture/added') })
+    await act(async () => { buttonByText(dialog.container, '安装')?.click() })
 
     await waitFor(() => {
-      expect(container.querySelector('.hqpm-add__error')?.textContent).toBe('该插件已安装。如需升级，请卸载后重新安装')
+      expect(dialog.container.querySelector('.hqpm-add__error')?.textContent).toBe('该插件已安装。如需升级，请卸载后重新安装')
     })
-    expect(container.querySelector('.hqpm-dialog__title')?.textContent).toBe('添加插件')
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/add/install'))).toBe(false)
-
-    await act(async () => { root.unmount() })
-    container.remove()
+    expect(dialog.container.querySelector('.hqpm-dialog__title')?.textContent).toBe('添加插件')
+    expect(stub.called('POST', '/add/install')).toBe(false)
+    await dialog.unmount()
   })
 
   it('explains a failed install, offers script approval, and retries with the approved packages', async () => {
     const installBodies: Record<string, unknown>[] = []
-    installFetch({
+    stubFetch({
       'GET /add/registries': () => ({ defaultUrl: null, urls: [] }),
       'POST /add/inspect': () => ({ status: 'accepted', kind: 'registry', name: '@fixture/native', version: '0.1.0' }),
       'POST /add/install': (body) => {
-        installBodies.push(body)
+        const input = body as Record<string, unknown>
+        installBodies.push(input)
         if (installBodies.length === 1) {
           return {
             changed: false,
@@ -437,76 +1329,50 @@ describe('AddPluginDialog', () => {
         return { changed: true, application: 'applied', bundle: '@fixture/native', version: '0.1.0', enabled: false }
       },
     })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(<AddPluginDialog copy={copyFor('zh')} onClose={() => undefined} onChanged={() => undefined} onNotice={() => undefined} />)
-    })
-    const input = container.querySelector('#hqpm-add-spec') as HTMLInputElement
-    await act(async () => {
-      typeInto(input, '@fixture/native')
-    })
-    await act(async () => {
-      buttonByText(container, '安装')?.click()
-    })
+    const dialog = await mountDialog()
+    const input = dialog.container.querySelector('#hqpm-add-spec') as HTMLInputElement
+    await act(async () => { setValue(input, '@fixture/native') })
+    await act(async () => { buttonByText(dialog.container, '安装')?.click() })
 
     await waitFor(() => {
-      expect(container.querySelector('.hqpm-dialog__title')?.textContent).toBe('插件安装失败')
+      expect(dialog.container.querySelector('.hqpm-dialog__title')?.textContent).toBe('插件安装失败')
     })
-    expect(container.textContent).toContain('需要允许安装脚本')
-    expect(container.textContent).toContain('esbuild')
+    expect(dialog.container.textContent).toContain('需要允许安装脚本')
+    expect(dialog.container.textContent).toContain('esbuild')
     expect(installBodies).toHaveLength(1)
 
-    const approve = buttonByText(container, '允许这些脚本并重试')
+    const approve = buttonByText(dialog.container, '允许这些脚本并重试')
     expect(approve).toBeDefined()
-    await act(async () => {
-      approve?.click()
-    })
+    await act(async () => { approve?.click() })
     await waitFor(() => {
-      expect(container.querySelector('.hqpm-dialog__title')?.textContent).toBe('已安装')
+      expect(dialog.container.querySelector('.hqpm-dialog__title')?.textContent).toBe('已安装')
     })
     expect(installBodies).toHaveLength(2)
     expect(installBodies[1]?.approvedBuilds).toEqual(['esbuild'])
-
-    await act(async () => { root.unmount() })
-    container.remove()
+    await dialog.unmount()
   })
 
   it('validates a custom registry address before checking', async () => {
-    const fetchMock = installFetch({
+    const stub = stubFetch({
       'GET /add/registries': () => ({ defaultUrl: null, urls: [] }),
       'POST /add/inspect': () => ({ status: 'accepted', kind: 'registry' }),
     })
-    const container = document.createElement('div')
-    document.body.appendChild(container)
-    const root = createRoot(container)
-    await act(async () => {
-      root.render(<AddPluginDialog copy={copyFor('zh')} onClose={() => undefined} onChanged={() => undefined} onNotice={() => undefined} />)
-    })
-    const input = container.querySelector('#hqpm-add-spec') as HTMLInputElement
-    await act(async () => {
-      typeInto(input, '@fixture/added')
-    })
-    const select = container.querySelector('select') as HTMLSelectElement
-    await act(async () => {
-      select.value = 'custom'
-      select.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    const custom = container.querySelector('.hqpm-add__custom input') as HTMLInputElement
-    await act(async () => {
-      typeInto(custom, 'ftp://wrong.example')
-    })
-    await act(async () => {
-      buttonByText(container, '安装')?.click()
-    })
+    const dialog = await mountDialog()
+    const input = dialog.container.querySelector('#hqpm-add-spec') as HTMLInputElement
+    await act(async () => { setValue(input, '@fixture/added') })
+    const select = dialog.container.querySelector('select') as HTMLSelectElement
+    await act(async () => { setValue(select, 'custom') })
+    const custom = dialog.container.querySelector('.hqpm-add__custom input') as HTMLInputElement
+    await act(async () => { setValue(custom, 'ftp://wrong.example') })
+    await act(async () => { buttonByText(dialog.container, '安装')?.click() })
 
     await waitFor(() => {
-      expect(container.querySelector('.hqpm-add__error')?.textContent).toBe('请输入以 http:// 或 https:// 开头的地址')
+      expect(dialog.container.querySelector('.hqpm-add__error')?.textContent).toBe('请输入以 http:// 或 https:// 开头的地址')
     })
-    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith('/add/inspect'))).toBe(false)
-
-    await act(async () => { root.unmount() })
-    container.remove()
+    expect(stub.called('POST', '/add/inspect')).toBe(false)
+    await dialog.unmount()
   })
 })
+
+// Keep `formatCopy` referenced for type-checking parity with locale tests.
+void formatCopy

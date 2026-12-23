@@ -1,14 +1,13 @@
 /**
- * Wire contracts shared by the Host and browser halves.
+ * Wire contracts shared by the Host and browser halves (v2).
  *
- * Two distinct groups live here and they must not be confused:
+ * Two groups live here:
  *
- * - **Marketplace shapes** (`Market*`) mirror `huaqiu-plugin-market`'s OpenAPI
- *   contract. The Host validates every response into one of these before any of
- *   it reaches the renderer.
- * - **Plugin shapes** (`InstalledPlugin`, `DiscoverItem`, `SharePreview`, …) are
- *   this plugin's own HTTP surface. They carry no credential and no filesystem
- *   path: the renderer sees identities, states and human-readable reasons only.
+ * - **Marketplace shapes** mirror `huaqiu-plugin-market`'s `/api/v1` OpenAPI
+ *   contract. The Host validates every response before any of it reaches the
+ *   renderer.
+ * - **Plugin-local shapes** are this plugin's own Host HTTP surface. They carry
+ *   no credentials, no backend base URLs and no filesystem paths.
  *
  * @module @huaqiu/dsh-plugin-market/shared
  */
@@ -16,37 +15,21 @@
 /** SemVer-shaped version string; validated at the boundary, not here. */
 export type Version = string
 
-/**
- * The Host's same-origin route prefix.
- *
- * Shared rather than duplicated so the browser half cannot drift from the row
- * the Host actually registers — a mismatch would look like "the marketplace is
- * down" instead of "the URL is wrong".
- */
+export type ArtifactType = 'plugin' | 'skill'
+
+/** The Host's same-origin route prefix. */
 export const PLUGIN_MARKET_ROUTE_PREFIX = '/api/v1/huaqiu/plugin-market'
 
-/**
- * Categories accepted by the marketplace API (see §6.1 of
- * `docs/reports/插件市场用户端接口文档.md`). Shared so no UI surface can offer
- * a category the server would reject on submission or never return on lookup.
- */
-export const MARKET_CATEGORIES = Object.freeze([
-  'pcb',
-  'schematic',
-  'library',
-  'manufacturing',
-  'workflow',
-  'other',
-] as const)
-
-/**
- * A sentence written by this plugin, not by the marketplace or the package
- * manager. `text` stays the English fallback; `code` and `params` let the
- * renderer show the same sentence in the host language.
- */
 export interface DisplayNotice {
   readonly code: string
   readonly text: string
+  readonly params?: Readonly<Record<string, string>>
+}
+
+/** A normalized refusal shape used inside Host-local results. */
+export interface HostError {
+  readonly code: string
+  readonly message: string
   readonly params?: Readonly<Record<string, string>>
 }
 
@@ -62,21 +45,24 @@ export interface MarketCompatibility {
   readonly minManagerVersion?: string
 }
 
-export interface MarketPluginSummary {
+export interface MarketArtifactSummary {
+  readonly id: string
+  readonly type: ArtifactType
   readonly name: string
   readonly displayName: string
-  readonly description: string
-  readonly category: string
+  readonly shortDescription: string
+  readonly categoryId: string
+  readonly license: string
+  readonly licenseName?: string | null
   readonly iconUrl: string | null
   readonly publisher: MarketPublisher
-  readonly latestVersion?: Version
-  readonly compatibility?: MarketCompatibility
-  /** ISO string; the wire field `updateTime` is a millisecond timestamp. */
-  readonly updatedAt: string | null
+  readonly latestVersion: Version
+  readonly compatibility: MarketCompatibility
+  readonly updatedAt: string
 }
 
-export interface MarketPluginList {
-  readonly items: readonly MarketPluginSummary[]
+export interface MarketArtifactList {
+  readonly items: readonly MarketArtifactSummary[]
   readonly page: number
   readonly pageSize: number
   readonly total: number
@@ -85,74 +71,97 @@ export interface MarketPluginList {
 
 export interface MarketVersionSummary {
   readonly version: Version
-  readonly description: string | null
+  readonly releaseNotes: string | null
+  readonly publishedAt: string
+  readonly size: number
   readonly compatibility: MarketCompatibility
-  readonly publishedAt: string | null
 }
 
-export interface MarketPluginDetail extends MarketPluginSummary {
+export interface MarketArtifactDetail extends MarketArtifactSummary {
+  readonly longDescription: string | null
   readonly repositoryUrl: string | null
-  readonly createdAt: string | null
+  readonly createdAt: string
+  readonly status: 'active'
   readonly versions: readonly MarketVersionSummary[]
 }
 
-export interface MarketArtifact {
+export interface MarketVersionList {
+  readonly id: string
+  readonly type: ArtifactType
+  readonly name: string
+  readonly items: readonly MarketVersionSummary[]
+}
+
+export interface MarketArtifactBytes {
   readonly url: string
   readonly sha512: string
   readonly size: number
 }
 
-/**
- * A file uploaded to `POST /uploads`.
- *
- * `uploadId` is the upload record the submission references; it is a different
- * identifier from the artifact URL and from the submission id.
- */
-export interface MarketUpload {
-  readonly uploadId: string
-  readonly fileName: string
-  readonly artifact: MarketArtifact
-  readonly createdAt: string | null
-}
-
 export interface MarketInstallationMetadata {
+  readonly id: string
+  readonly type: ArtifactType
   readonly name: string
   readonly displayName: string
   readonly version: Version
   readonly description: string | null
-  readonly artifact: MarketArtifact
+  readonly artifact: MarketArtifactBytes
   readonly compatibility: MarketCompatibility
   readonly manifest: Readonly<Record<string, unknown>>
-  readonly publishedAt: string | null
+  readonly market: Readonly<Record<string, unknown>>
+  readonly publishedAt: string
 }
+
+export interface MarketCategory {
+  readonly id: string
+  readonly name: string
+  readonly description: string | null
+  readonly sortOrder: number
+  readonly enabled: boolean
+}
+
+export interface MarketCategoryList {
+  readonly items: readonly MarketCategory[]
+}
+
+export interface MarketUpload {
+  readonly id: string
+  readonly fileName: string
+  readonly artifact: MarketArtifactBytes
+  readonly createdAt: string
+}
+
+export type MarketSubmissionStatus = 'submitted' | 'under_review' | 'approved' | 'rejected' | 'withdrawn'
 
 export interface MarketReviewView {
   readonly decision: 'approve' | 'reject' | 'withdraw' | 'request_changes'
   readonly comment: string | null
   readonly reviewer: string | null
-  readonly createdAt: string | null
+  readonly createdAt: string
 }
-
-export type MarketSubmissionStatus = 'submitted' | 'under_review' | 'approved' | 'rejected' | 'withdrawn'
 
 export interface MarketSubmission {
   readonly id: string
-  /** The upload record this submission currently references. */
   readonly uploadId: string
   readonly status: MarketSubmissionStatus
-  readonly pluginName: string | null
+  readonly type: ArtifactType
+  readonly name: string
   readonly version: Version
-  readonly submitter: string | null
-  readonly artifact: MarketArtifact
+  readonly displayName: string
+  readonly shortDescription: string
+  readonly longDescription: string | null
+  readonly categoryId: string
+  readonly license: string
+  readonly licenseName: string | null
   readonly releaseNotes: string | null
-  readonly submittedAt: string | null
-  readonly updatedAt: string | null
+  readonly artifact: MarketArtifactBytes
+  readonly submittedAt: string
+  readonly updatedAt: string
   readonly publishedAt: string | null
   readonly rejectionReason: string | null
   readonly reviews: readonly MarketReviewView[]
 }
 
-/** One page of the signed-in user's applications (`GET /submissions`). */
 export interface MarketSubmissionList {
   readonly items: readonly MarketSubmission[]
   readonly page: number
@@ -161,47 +170,94 @@ export interface MarketSubmissionList {
   readonly totalPages: number
 }
 
-// ── Plugin-local wire ────────────────────────────────────────────────────────
+export interface MarketOwnedArtifact {
+  readonly id: string
+  readonly type: ArtifactType
+  readonly name: string
+  readonly displayName: string
+  readonly shortDescription: string
+  readonly longDescription: string | null
+  readonly categoryId: string
+  readonly license: string
+  readonly licenseName: string | null
+  readonly repositoryUrl: string | null
+  readonly status: 'active' | 'withdrawn'
+  readonly latestVersion: Version | null
+  readonly createdAt: string
+  readonly updatedAt: string
+}
 
-/** How an installed bundle got here, as DSH's own source metadata reports it. */
+export interface MarketOwnedArtifactList {
+  readonly items: readonly MarketOwnedArtifact[]
+}
+
+export interface MarketAvailableUpdate {
+  readonly id: string
+  readonly type: ArtifactType
+  readonly name: string
+  readonly installedVersion: Version
+  readonly latestVersion: Version
+  readonly releaseNotes: string | null
+  readonly publishedAt: string
+  readonly artifact: MarketArtifactBytes
+  readonly compatibility: MarketCompatibility
+}
+
+export interface MarketCheckUpdatesResult {
+  readonly updates: readonly MarketAvailableUpdate[]
+}
+
+// ── Host-local wire ──────────────────────────────────────────────────────────
+
+export interface InstalledArtifact {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly version: Version
+  readonly installedAt: string
+  readonly artifactId?: string
+}
+
+export interface InstalledManifest {
+  readonly schemaVersion: 1
+  readonly artifacts: readonly InstalledArtifact[]
+}
+
+export interface MarketplaceSkillMarker {
+  readonly schemaVersion: 1
+  readonly artifactId?: string
+  readonly name: string
+  readonly version: Version
+  readonly managedBy: 'huaqiu-plugin-market'
+}
+
 export type BundleSourceKind = 'registry' | 'market' | 'file' | 'link' | 'git' | 'bundled' | 'unknown'
 
-/**
- * Whether this installed plugin can be shared, and why not when it cannot.
- *
- * `kind` is the classification the decision was based on; `reason` is the one
- * sentence a user reads. A path never leaves the Host.
- */
 export interface ShareEligibility {
   readonly eligible: boolean
   readonly kind: BundleSourceKind
-  /** English fallback; kept for callers that predate localized reasons. */
   readonly reason: string
-  readonly reasonCode?: string
+  readonly reasonCode: string
 }
 
-export interface InstalledPlugin {
-  readonly name: string
-  readonly displayName: string
-  readonly version: Version | null
-  readonly enabled: boolean
-  readonly installed: boolean
-  readonly official: boolean
-  readonly removable: boolean
-  /** Rows the bundle's patch inserts, as a size hint for the detail view. */
-  readonly rowCount: number
-  /** Package description from DSH's bundle metadata, when one is available. */
-  readonly description?: string | null
-  readonly sourceKind: BundleSourceKind
-  readonly eligibility: ShareEligibility
-  /** Last known marketplace application for this package, when one exists. */
-  readonly submission?: MarketSubmission | null
-}
-
-/** Install state of one catalog entry, as the Discover list shows it. */
 export type InstallState = 'installed' | 'update_available' | 'not_installed' | 'incompatible'
 
-export interface DiscoverItem extends MarketPluginSummary {
+export interface InstalledItem {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly displayName: string
+  readonly version: Version
+  readonly installedAt: string
+  readonly artifactId?: string
+  readonly enabled: boolean
+  readonly removable: boolean
+  readonly sourceKind: BundleSourceKind
+  readonly eligibility: ShareEligibility
+  readonly latestVersion: Version | null
+  readonly updateAvailable: boolean
+  readonly submission: MarketSubmission | null
+}
+
+export interface DiscoverItem extends MarketArtifactSummary {
   readonly installState: InstallState
   readonly installedVersion: Version | null
   readonly compatible: boolean
@@ -214,21 +270,87 @@ export interface DiscoverResult {
   readonly pageSize: number
   readonly total: number
   readonly totalPages: number
-  /** Present when the catalog could not be read; `warningCode` localizes it. */
+  readonly lastCheckedAt?: string | null
   readonly warning?: string
   readonly warningCode?: string
 }
 
-export interface PluginDetailView extends MarketPluginDetail {
+export interface ArtifactDetailView extends MarketArtifactDetail {
   readonly installedVersion: Version | null
   readonly installState: InstallState
+  readonly compatibility: MarketCompatibility
+  readonly compatibilityError?: string
   readonly eligibility: ShareEligibility | null
   readonly submission: MarketSubmission | null
-  readonly compatibility: MarketCompatibility
+}
+
+export interface InstallResult {
+  readonly type: ArtifactType
+  readonly id: string
+  readonly name: string
+  readonly version: Version
+  readonly enabled: boolean
+  readonly application: string
+  readonly restartRequired: boolean
+  readonly warnings: readonly string[]
+  readonly notices?: readonly DisplayNotice[]
+}
+
+export interface RemoveResult {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly removed: boolean
+  readonly application?: string
+  readonly restartRequired?: boolean
+}
+
+export interface EnableResult {
+  readonly name: string
+  readonly enabled: boolean
+  readonly application: string
+  readonly restartRequired: boolean
+  readonly detail?: string
+}
+
+export interface UpdateCheckResult {
+  readonly count: number
+  readonly lastCheckedAt: string
+  readonly updates: readonly MarketAvailableUpdate[]
+}
+
+export interface UpdateArtifactResult {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly status: 'succeeded' | 'failed'
+  readonly installedVersion: Version
+  readonly targetVersion: Version
+  readonly error?: HostError
+}
+
+export interface UpdateBatchResult {
+  readonly results: readonly UpdateArtifactResult[]
+}
+
+export interface ShareCandidate {
+  readonly type: ArtifactType
+  readonly name: string
+  readonly displayName: string
+  readonly version: Version | null
+  readonly sourceKind: BundleSourceKind
+  readonly eligible: boolean
+  readonly reason?: string
+  readonly reasonCode?: string
+  readonly description?: string | null
+  readonly managed: boolean
+}
+
+export interface ShareCandidatesResult {
+  readonly items: readonly ShareCandidate[]
 }
 
 /** Everything a share dialog shows before the user commits. */
 export interface SharePreview {
+  readonly type: ArtifactType
   readonly name: string
   readonly version: Version
   readonly fileCount: number
@@ -238,38 +360,74 @@ export interface SharePreview {
   readonly excluded: readonly string[]
   readonly warnings: readonly string[]
   readonly notices?: readonly DisplayNotice[]
+  readonly market: Readonly<Record<string, unknown>>
 }
 
-/**
- * Install/update progress. The Host streams nothing; it returns the settled
- * result, because a half-finished install has no state a UI may act on.
- */
-export interface InstallResult {
+export interface ShareMetadataInput {
+  readonly displayName: string
+  readonly shortDescription: string
+  readonly longDescription?: string
+  readonly categoryId: string
+  readonly license: string
+  readonly licenseName?: string
+  readonly repositoryUrl?: string
+  readonly releaseNotes?: string
+}
+
+export interface ShareSubmitInput extends ShareMetadataInput {
+  readonly type: ArtifactType
   readonly name: string
   readonly version: Version
-  readonly enabled: boolean
-  readonly activated: boolean
-  readonly warnings: readonly string[]
-  readonly notices?: readonly DisplayNotice[]
 }
 
 export interface SubmissionResult {
   readonly submission: MarketSubmission
-  /** True when the artifact was uploaded in this call; false on a retry. */
+  /** True when bytes were uploaded in this call; false on retry/recovery. */
   readonly uploaded: boolean
 }
 
-// ── Add plugin: install an arbitrary spec through DSH's plugin manager ───────
+export interface PendingSubmissionView {
+  readonly id: string
+  readonly uploadId: string
+  readonly type: ArtifactType
+  readonly name: string
+  readonly version: Version
+  readonly displayName: string
+  readonly shortDescription: string
+  readonly createdAt: string
+  readonly lastError?: string
+  readonly submissionId?: string
+}
 
-/** Install sources DSH's plugin manager offers for the Add plugin dialog. */
+export interface MySubmissionsResult {
+  readonly items: readonly MarketSubmission[]
+  readonly page: number
+  readonly pageSize: number
+  readonly total: number
+  readonly totalPages: number
+  readonly pending: readonly PendingSubmissionView[]
+}
+
+export interface MarketStatus {
+  readonly reachable: boolean
+  readonly dshVersion: string | null
+  readonly managerVersion: string | null
+  readonly authenticated: boolean
+  readonly platform: string
+  readonly pluginHome: string
+  readonly lastCheckedAt: string | null
+  readonly availableUpdates: number
+  readonly warning?: string
+  readonly warningCode?: string
+}
+
+// ── Add plugin (preserved from the previous integration) ────────────────────
+
 export interface AddRegistries {
-  /** The source asked first when the dialog names none; null when pnpm's own configuration decides. */
   readonly defaultUrl: string | null
-  /** The other sources offered, deduplicated. */
   readonly urls: readonly string[]
 }
 
-/** What the Host read for one spec: the package it names, or why it was refused. */
 export type AddInspection =
   | {
     readonly status: 'accepted'
@@ -286,11 +444,9 @@ export type AddInspection =
     readonly reasonCode?: string
   }
 
-/** One add-plugin install attempt settled by DSH's plugin manager. */
 export interface AddInstallResult {
   readonly changed: boolean
   readonly application: 'applied' | 'restart-required' | 'overridden' | 'failed' | 'cancelled'
-  /** The bundle a successful install added. */
   readonly bundle?: string
   readonly version?: string
   readonly enabled?: boolean
@@ -298,26 +454,11 @@ export interface AddInstallResult {
   readonly error?: {
     readonly code: string
     readonly diagnostic?: string
-    /** Packages the running DSH version rejects (`name@version`), for an incompatibility. */
     readonly incompatible?: readonly string[]
   }
-  /** Packages whose install scripts pnpm blocked and that await explicit approval. */
   readonly pendingBuilds?: readonly string[]
-  /** Tail of the package manager output, for the failure details. */
   readonly output?: string
   readonly logPath?: string
-}
-
-export interface MarketStatus {
-  readonly marketBaseUrl: string
-  readonly reachable: boolean
-  readonly dshVersion: string | null
-  readonly managerVersion: string | null
-  readonly authenticated: boolean
-  readonly platform: string
-  readonly pluginHome: string
-  readonly warning?: string
-  readonly warningCode?: string
 }
 
 /** Every Host response body is either a payload or this. */

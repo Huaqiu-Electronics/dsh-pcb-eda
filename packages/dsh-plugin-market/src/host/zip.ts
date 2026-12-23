@@ -132,13 +132,46 @@ function detectRoot(entries: readonly ZipEntry[]): string {
 }
 
 /**
+ * Determine the package root from `huaqiu-market.json` (plugins and skills):
+ * the root is the top level, or exactly one wrapper directory.
+ */
+function detectMarketRoot(entries: readonly ZipEntry[]): string {
+  const files = entries.filter((entry) => !entry.isDirectory)
+  if (files.length === 0) throw new UnsafeArchiveError('the archive contains no files')
+  const markets = files
+    .map((entry) => entry.path.split('/'))
+    .filter((segments) => segments[segments.length - 1] === 'huaqiu-market.json')
+  if (markets.length === 0) throw new UnsafeArchiveError('the archive contains no huaqiu-market.json')
+  if (markets.length > 1) throw new UnsafeArchiveError('the archive contains more than one huaqiu-market.json')
+  const segments = markets[0] as string[]
+  if (segments.length > 2) {
+    throw new UnsafeArchiveError('huaqiu-market.json is nested more than one directory deep')
+  }
+  const root = segments.length === 2 ? (segments[0] as string) : ''
+  if (root !== '') {
+    const outside = files.find((entry) => !entry.path.startsWith(`${root}/`))
+    if (outside !== undefined) {
+      throw new UnsafeArchiveError(`the archive contains an entry outside the package root: ${outside.path}`)
+    }
+  }
+  return root
+}
+
+export interface ZipReadOptions {
+  /** Which marker determines the archive root. Defaults to the plugin rule. */
+  readonly rootFrom?: 'package' | 'market'
+}
+
+/**
  * Read and validate an archive's central directory.
  *
  * @param bytes - the complete archive.
  * @param limits - count, size and ratio bounds.
+ * @param options - root detection rule (`package.json` for plugins,
+ *   `huaqiu-market.json` for skills).
  * @throws UnsafeArchiveError for every structural refusal.
  */
-export function readZip(bytes: Buffer, limits: ZipLimits): ZipArchive {
+export function readZip(bytes: Buffer, limits: ZipLimits, options: ZipReadOptions = {}): ZipArchive {
   if (bytes.length < 22) throw new UnsafeArchiveError('the artifact is not a ZIP archive')
   const eocd = findEndOfCentralDirectory(bytes)
   const entryCount = bytes.readUInt16LE(eocd + 10)
@@ -232,7 +265,8 @@ export function readZip(bytes: Buffer, limits: ZipLimits): ZipArchive {
     cursor += 46 + nameLength + extraLength + commentLength
   }
 
-  return { entries, root: detectRoot(entries), expandedBytes, bytes }
+  const root = options.rootFrom === 'market' ? detectMarketRoot(entries) : detectRoot(entries)
+  return { entries, root, expandedBytes, bytes }
 }
 
 /** Read one entry's bytes, inflating DEFLATE entries and verifying its CRC. */

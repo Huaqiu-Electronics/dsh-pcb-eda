@@ -48,14 +48,19 @@ import {
   type RawRegistries,
 } from './host/add-service'
 import { createInstallService } from './host/install-service'
+import { ServiceError } from './host/errors'
+import { createInstalledStore } from './host/installed-store'
 import { createLifecycle } from './host/lifecycle'
 import { createMarketplaceClient } from './host/marketplace-client'
 import { createPackageService } from './host/package-service'
 import { createPendingStore } from './host/pending'
+import { createReconciler } from './host/reconcile'
 import { MARKET_ROUTE_PREFIX, createMarketHandler } from './host/routes'
 import { resolveDshVersion, resolveManagerVersion } from './host/runtime'
-import { createPluginMarketService, ServiceError } from './host/service'
-import { ensurePluginHome, pluginHome, removeAllVersions, resolveHome } from './host/store'
+import { createPluginMarketService } from './host/service'
+import { createShareService } from './host/share-service'
+import { ensurePluginHome, hasVersion, pluginHome, resolveHome, versionDir } from './host/store'
+import { createUpdateService } from './host/update-service'
 
 /** Plugin id — matches package.json. */
 export const name = '@huaqiu/dsh-plugin-market'
@@ -175,8 +180,10 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
   const services = ctx as unknown as HostServices
   const profile = services.profileContext
 
-  const home = pluginHome(resolveHome(profile))
+  const homeRoot = resolveHome(profile)
+  const home = pluginHome(homeRoot)
   const pending = createPendingStore(home.pendingFile)
+  const installed = createInstalledStore(home.installedFile)
   const auth = createAuthBridge(() => serviceOf('huaqiuAuth') as HuaqiuAuthServiceLike | undefined)
 
   /**
@@ -249,12 +256,18 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     userAgent: `@huaqiu/dsh-plugin-market/${resolveManagerVersion() ?? '0.0.0'}`,
   })
 
-  const lifecycle = createLifecycle({ pluginManager: managerPort })
+  const lifecycle = createLifecycle({
+    pluginManager: managerPort,
+    isManaged: async (name) => (await installed.find('plugin', name)) !== null,
+  })
   const locatePackage = createPackageLocator(serviceOf, profile?.dir)
+  const dshVersion = resolveDshVersion()
+  const managerVersion = resolveManagerVersion() ?? ''
 
   const installer = createInstallService(
     {
       home,
+      homeRoot,
       limits: {
         archive: {
           maxEntries: config.maxArchiveEntries,
@@ -268,16 +281,40 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
         },
       },
       pluginManager: managerPort,
-      dshVersion: resolveDshVersion(),
-      managerVersion: resolveManagerVersion() ?? '',
+      installed,
+      dshVersion,
+      managerVersion,
       platform: process.platform,
+      ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
     },
-    (packageName, version) => client.getVersion(packageName, version),
+    (artifactId, version) => client.getInstallationMetadata(artifactId, version),
   )
 
+  /** Marketplace-installed plugins are packaged from their immutable store copy. */
+  const locatePlugin = async (name: string): Promise<string | undefined> => {
+    const entry = await installed.find('plugin', name)
+    if (entry !== null && (await hasVersion(home, name, entry.version))) {
+      return versionDir(home, name, entry.version)
+    }
+    return locatePackage(name)
+  }
+
   const packages = createPackageService({
-    locatePackage,
+    locatePlugin,
+    homeRoot,
     maxBytes: config.maxArtifactBytes,
+  })
+
+  const reconciler = createReconciler({ installed, lifecycle, home, homeRoot })
+  const updates = createUpdateService({ installed, reconciler, client, installer })
+  const shares = createShareService({
+    installed,
+    lifecycle,
+    homeRoot,
+    ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
+    packages,
+    client,
+    pending,
   })
 
   const service = createPluginMarketService({
@@ -287,13 +324,16 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     lifecycle,
     installer,
     add: addPort,
-    packages,
+    reconciler,
+    updates,
+    shares,
+    installed,
     pending,
-    dshVersion: resolveDshVersion(),
-    managerVersion: resolveManagerVersion() ?? '',
+    dshVersion,
+    managerVersion,
     platform: process.platform,
     pluginHome: home.root,
-    discardStoredArtifacts: async (packageName) => removeAllVersions(home, packageName),
+    ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
   })
 
   // The store is created eagerly so the first install does not race the first

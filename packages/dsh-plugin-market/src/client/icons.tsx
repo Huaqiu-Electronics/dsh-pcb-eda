@@ -179,3 +179,92 @@ export function AlertCircleIcon(props: IconProps) {
     </Glyph>
   )
 }
+
+export function SparklesIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M9.94 3.6a.5.5 0 0 1 .94 0l1.2 3.3a1 1 0 0 0 .6.6l3.3 1.2a.5.5 0 0 1 0 .94l-3.3 1.2a1 1 0 0 0-.6.6l-1.2 3.3a.5.5 0 0 1-.94 0l-1.2-3.3a1 1 0 0 0-.6-.6l-3.3-1.2a.5.5 0 0 1 0-.94l3.3-1.2a1 1 0 0 0 .6-.6Z" />
+      <path d="M18 14v4" />
+      <path d="M16 16h4" />
+    </Glyph>
+  )
+}
+
+export function UploadIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m17 8-5-5-5 5" />
+      <path d="M12 3v12" />
+    </Glyph>
+  )
+}
+
+export function TrashIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 6h18" />
+      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+      <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+    </Glyph>
+  )
+}
+
+export function DownloadIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </Glyph>
+  )
+}
+
+export function UserIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+      <circle cx="12" cy="7" r="4" />
+    </Glyph>
+  )
+}
+
+export function AlertTriangleIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+      <path d="M12 9v4" />
+      <path d="M12 17h.01" />
+    </Glyph>
+  )
+}
+
+export function ArrowUpCircleIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="m16 12-4-4-4 4" />
+      <path d="M12 16V8" />
+    </Glyph>
+  )
+}
+
+export function LayersIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+      <path d="m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5" />
+      <path d="m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5" />
+    </Glyph>
+  )
+}
+
+export function MoreHorizontalIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+      <circle cx="5" cy="12" r="1" />
+    </Glyph>
+  )
+}

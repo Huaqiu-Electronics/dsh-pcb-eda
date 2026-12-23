@@ -18,11 +18,12 @@
  *
  * @module @huaqiu/dsh-plugin-market/client
  */
-import { useEffect, useState, type ReactElement } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { detectHostLocale, observeHostLocale, type HostLocale } from '@huaqiu/dsh-sidebar-entry'
 import { MarketPage } from './app'
 import { StoreIcon } from './icons'
-import { copyFor, type MarketLanguage } from './locales'
+import { copyFor, formatCopy, type MarketLanguage } from './locales'
+import { getMarketState, loadWorkspace, subscribeMarket } from './state'
 import { STYLE_TEXT } from './styles'
 
 /** Minimal structural client context — declared, never imported. */
@@ -56,12 +57,26 @@ function ensureStyles(): void {
   document.head.appendChild(style)
 }
 
-/** The sidebar's Panel Market glyph; DSH's panel row supplies layout and state. */
+/**
+ * The sidebar's Plugin Market glyph; DSH's panel row supplies layout and
+ * state. A small count badge appears only when updates are available, read
+ * from the shared marketplace state so it matches the page and the tab pill.
+ */
 export function MarketPanelIcon(props: { readonly size?: number; readonly active?: boolean }): ReactElement {
   const size = props.size ?? 16
+  const shared = useSyncExternalStore(subscribeMarket, getMarketState, getMarketState)
+  useEffect(() => {
+    // Refresh once when the workspace shell mounts (deduplicated with the page).
+    void loadWorkspace()
+  }, [])
+  const count = shared.availableUpdates
+  const badgeLabel = formatCopy(copyFor(languageOf(detectHostLocale())).tabUpdatesBadge, { count: String(count) })
   return (
     <span className="hqpm-nav-icon" {...{ [PANEL_ICON_ATTRIBUTE]: '' }}>
       <StoreIcon size={size} strokeWidth={1.6} />
+      {count > 0
+        ? <span className="hqpm-nav-badge" aria-label={badgeLabel} title={badgeLabel}>{count}</span>
+        : null}
     </span>
   )
 }

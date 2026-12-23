@@ -2,12 +2,13 @@
  * The plugin's own service layer: everything the HTTP routes and the browser
  * half ask for, in one place.
  *
- * Division of labour, restated because it is the whole design:
+ * Division of labour:
  *
  * - **The marketplace** decides what exists and what is approved.
  * - **DSH's plugin manager** decides what is installed and enabled.
- * - **This plugin** decides what happens between those two — and owns exactly
- *   one thing itself: the extracted artifacts under `DSH_HOME/plugin-market`.
+ * - **This plugin** owns `DSH_HOME/plugin-market/` (its extracted artifacts,
+ *   `installed.json`, `pending-submissions.json`) and the ownership marker of
+ *   marketplace-installed skills.
  *
  * Nothing here returns a credential, and nothing here returns a filesystem path
  * except the store's own directory in {@link PluginMarketService.status}.
@@ -18,114 +19,80 @@ import type {
   AddInspection,
   AddInstallResult,
   AddRegistries,
+  ArtifactDetailView,
+  ArtifactType,
   DiscoverItem,
   DiscoverResult,
   InstallResult,
-  InstalledPlugin,
+  InstalledItem,
+  MarketArtifactDetail,
+  MarketCategoryList,
   MarketInstallationMetadata,
-  MarketPluginDetail,
-  MarketPluginSummary,
   MarketStatus,
   MarketSubmission,
-  PluginDetailView,
+  MarketSubmissionStatus,
+  MySubmissionsResult,
+  RemoveResult,
+  ShareCandidatesResult,
   SharePreview,
   SubmissionResult,
+  UpdateArtifactResult,
+  UpdateBatchResult,
+  UpdateCheckResult,
   Version,
 } from '../shared/contracts'
-import { MARKET_CATEGORIES } from '../shared/contracts'
 import { isRegistryUrl, type AddPluginPort } from './add-service'
 import type { AuthBridge } from './auth'
+import { compareVersions, satisfies } from './semver'
 import type { ResolvedConfig } from './config'
+import { ServiceError } from './errors'
+import { evaluateShareEligibility, skillEligibility } from './eligibility'
+import type { InstalledStore } from './installed-store'
+import type { InstallService } from './install-service'
 import type { Lifecycle } from './lifecycle'
 import { installStateOf } from './lifecycle'
-import type { InstallService } from './install-service'
-import { InstallError, declaredDshRange } from './install-service'
-import { MarketError, type CreateSubmissionInput, type MarketplaceClient, type PluginListQuery } from './marketplace-client'
-import { artifactFilename } from './package-service'
-import type { PackageService, PreparedShare } from './package-service'
-import { ShareError } from './package-service'
-import type { PendingRecord, PendingStore } from './pending'
-import { newPendingId } from './pending'
-import { compareVersions, satisfies } from './semver'
+import { MarketError, type ArtifactListQuery, type MarketplaceClient } from './marketplace-client'
+import { newPendingId, toPendingView, type PendingRecord, type PendingStore } from './pending'
+import type { Reconciler } from './reconcile'
+import type { ShareService, ShareSubmitInput } from './share-service'
+import type { UpdateService } from './update-service'
 
-/** Categories the marketplace accepts; a submission must name one. */
-export const SUBMISSION_CATEGORIES: readonly string[] = MARKET_CATEGORIES
+export { ServiceError }
+export type { ServiceErrorCode } from './errors'
+export type { ShareSubmitInput }
 
-/** A request this service refuses, with the wire code the route reports. */
-export class ServiceError extends Error {
-  override readonly name = 'ServiceError'
-  readonly code:
-    | 'not_installed'
-    | 'not_eligible'
-    | 'invalid_input'
-    | 'not_shareable'
-    | 'submission_failed'
-    /** The DSH plugin manager is not available in this profile. */
-    | 'manager_unavailable'
-  constructor(
-    code: ServiceError['code'],
-    message: string,
-    readonly params?: Readonly<Record<string, string>>,
-  ) {
-    super(message)
-    this.code = code
-  }
+/** A request this service refuses with a wire code. */
+export type InstallInput = {
+  readonly type: ArtifactType
+  readonly artifactId: string
+  readonly version: Version
 }
 
 export interface DiscoverQuery {
   readonly page?: number
   readonly pageSize?: number
+  readonly type?: ArtifactType | 'all'
   readonly q?: string
   readonly category?: string
   readonly sort?: 'name' | 'updated' | 'created'
-  /** Filter to plugins compatible with this Host; the UI sets it from status. */
+  /** Filter to artifacts compatible with this Host; the UI sets it from status. */
   readonly compatibleOnly?: boolean
 }
 
-export interface InstallInput {
-  readonly name: string
-  readonly version: Version
-  readonly enable?: boolean
+export interface SubmissionQuery {
+  readonly page?: number
+  readonly pageSize?: number
+  readonly status?: MarketSubmissionStatus
+  readonly q?: string
+  readonly type?: ArtifactType
 }
 
-export interface ShareSubmitInput {
-  readonly name: string
-  readonly releaseNotes?: string
-  readonly category?: string
-  readonly displayName?: string
-  readonly description?: string
-  /** Reuse the upload of a previous attempt when its digest matches. */
-  readonly reuseUpload?: boolean
-}
-
-export interface EnableResult {
+export interface EnableResultShape {
   readonly name: string
   readonly enabled: boolean
   readonly application: string
   readonly restartRequired: boolean
   readonly detail?: string
-}
-
-export interface PluginMarketService {
-  status(): Promise<MarketStatus>
-  discover(query: DiscoverQuery): Promise<DiscoverResult>
-  installed(): Promise<InstalledPlugin[]>
-  detail(name: string): Promise<PluginDetailView>
-  install(input: InstallInput): Promise<InstallResult>
-  setEnabled(name: string, enabled: boolean): Promise<EnableResult>
-  uninstall(name: string): Promise<EnableResult>
-  sharePreview(name: string): Promise<SharePreview>
-  shareSubmit(input: ShareSubmitInput): Promise<SubmissionResult>
-  retrySubmission(id: string): Promise<SubmissionResult>
-  submission(id: string): Promise<MarketSubmission>
-  /** Metadata for one version, used by the install button before it commits. */
-  metadata(name: string, version: Version): Promise<MarketInstallationMetadata>
-  /** Check what an arbitrary install spec names through DSH's plugin manager. */
-  addInspect(input: AddInspectInput): Promise<AddInspection>
-  /** Install an arbitrary spec (npm package, git URL, tarball, local path) through DSH's plugin manager. */
-  addInstall(input: AddInstallInput): Promise<AddInstallResult>
-  /** The install sources DSH's plugin manager offers. */
-  addRegistries(): Promise<AddRegistries>
 }
 
 export interface AddInspectInput {
@@ -141,6 +108,40 @@ export interface AddInstallInput extends AddInspectInput {
   readonly approvedBuilds?: readonly string[]
 }
 
+export interface ResubmitInput {
+  readonly uploadId: string
+  readonly releaseNotes?: string
+}
+
+export interface PluginMarketService {
+  status(): Promise<MarketStatus>
+  categories(): Promise<MarketCategoryList>
+  discover(query: DiscoverQuery): Promise<DiscoverResult>
+  detail(id: string): Promise<ArtifactDetailView>
+  /** Installation metadata for one version; used before an install commits. */
+  metadata(artifactId: string, version: Version): Promise<MarketInstallationMetadata>
+  installed(): Promise<readonly InstalledItem[]>
+  install(input: InstallInput): Promise<InstallResult>
+  update(type: ArtifactType, name: string): Promise<UpdateArtifactResult>
+  updateAll(): Promise<UpdateBatchResult>
+  uninstall(type: ArtifactType, name: string): Promise<RemoveResult>
+  setEnabled(name: string, enabled: boolean): Promise<EnableResultShape>
+  checkUpdates(): Promise<UpdateCheckResult>
+  shareCandidates(): Promise<ShareCandidatesResult>
+  sharePreview(type: ArtifactType, name: string, version?: Version): Promise<SharePreview>
+  shareSubmit(input: ShareSubmitInput): Promise<SubmissionResult>
+  submissions(query: SubmissionQuery): Promise<MySubmissionsResult>
+  submission(id: string): Promise<MarketSubmission>
+  resubmitSubmission(id: string, input: ResubmitInput): Promise<SubmissionResult>
+  retrySubmission(id: string): Promise<SubmissionResult>
+  /** Check what an arbitrary install spec names through DSH's plugin manager. */
+  addInspect(input: AddInspectInput): Promise<AddInspection>
+  /** Install an arbitrary spec (npm package, git URL, tarball, local path) through DSH's plugin manager. */
+  addInstall(input: AddInstallInput): Promise<AddInstallResult>
+  /** The install sources DSH's plugin manager offers. */
+  addRegistries(): Promise<AddRegistries>
+}
+
 export interface ServiceOptions {
   readonly config: ResolvedConfig
   readonly client: MarketplaceClient
@@ -148,91 +149,38 @@ export interface ServiceOptions {
   readonly lifecycle: Lifecycle
   readonly installer: InstallService
   readonly add: AddPluginPort
-  readonly packages: PackageService
+  readonly reconciler: Reconciler
+  readonly updates: UpdateService
+  readonly shares: ShareService
+  readonly installed: InstalledStore
   readonly pending: PendingStore
   readonly dshVersion: string | null
   readonly managerVersion: string
   readonly platform: string
-  /** Absolute plugin store root, reported in {@link PluginMarketService.status}. */
   readonly pluginHome: string
-  /**
-   * Delete the artifacts this plugin stored for one package.
-   *
-   * Injected rather than called through `store.ts` directly so the service
-   * layer stays free of filesystem work, and so a test can assert the call
-   * without a store on disk. Only ever invoked for a package whose uninstall
-   * the manager already applied — see {@link PluginMarketService.uninstall}.
-   */
-  readonly discardStoredArtifacts: (name: string) => Promise<void>
+  readonly profileDir?: string
+  /** For logging/diagnostics only; not exposed in responses. */
+  readonly now?: () => Date
 }
 
 const CATALOG_WARNING_KINDS = new Set(['network', 'timeout', 'server', 'contract', 'rejected', 'rate-limited'])
-
-/** A version in one of these states already has an application on the server. */
-const ACTIVE_SUBMISSION_STATUSES: ReadonlySet<MarketSubmission['status']> = new Set([
+const ACTIVE_SUBMISSION_STATUSES: ReadonlySet<MarketSubmissionStatus> = new Set([
   'submitted',
   'under_review',
   'approved',
 ])
 
-/** The API's refusal when the same version is already pending or published. */
-const DUPLICATE_SUBMISSION_MESSAGE = /正在审核|重复提交/
-
-/**
- * A detail view for an installed plugin the public catalog does not list yet.
- *
- * A version under review (or one whose application is still pending) is not a
- * published catalog entry, so `GET /plugins/{name}` answers 插件不存在. The
- * Installed list still has to open: its local metadata plus the last known
- * application carry the whole detail view.
- */
-function localDetailView(plugin: InstalledPlugin, record: PendingRecord | null): PluginDetailView {
-  const version = plugin.version
-  const submission = record?.submission ?? null
-  const dsh = record === null ? undefined : declaredDshRange(record.manifest)
-  const compatibility = dsh === undefined ? {} : { dsh }
-  return {
-    name: plugin.name,
-    displayName: plugin.displayName,
-    description: record?.description ?? plugin.description ?? '',
-    category: record?.category ?? 'other',
-    iconUrl: null,
-    publisher: { id: '', name: '' },
-    ...(version === null ? {} : { latestVersion: version }),
-    compatibility,
-    updatedAt: submission?.updatedAt ?? null,
-    repositoryUrl: null,
-    createdAt: submission?.submittedAt ?? null,
-    versions: version === null
-      ? []
-      : [{
-        version,
-        description: null,
-        compatibility,
-        publishedAt: submission?.publishedAt ?? null,
-      }],
-    installedVersion: version,
-    installState: installStateOf(version, {
-      ...(version === null ? {} : { latestVersion: version }),
-      compatible: true,
-    }),
-    eligibility: plugin.eligibility,
-    submission,
-  }
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
-/** Word-for-word why a catalog entry cannot be installed on this Host. */
-function incompatibilityOf(entry: MarketPluginSummary, options: ServiceOptions): string | null {
+function isCompatible(
+  entry: { readonly compatibility?: { readonly dsh?: string; readonly minManagerVersion?: string } },
+  options: { readonly dshVersion: string | null; readonly managerVersion: string },
+): boolean {
   const dsh = entry.compatibility?.dsh
-  if (dsh === undefined || dsh.trim() === '') return null
-  if (options.dshVersion === null) return null
-  return satisfies(options.dshVersion, dsh) ? null : `requires DSH ${dsh}`
-}
-
-function isCompatible(entry: MarketPluginSummary, options: ServiceOptions): boolean {
-  const dsh = entry.compatibility?.dsh
-  if (dsh !== undefined && dsh.trim() !== '' && options.dshVersion !== null && !satisfies(options.dshVersion, dsh)) {
-    return false
+  if (dsh !== undefined && dsh.trim() !== '') {
+    if (options.dshVersion !== null && !satisfies(options.dshVersion, dsh)) return false
   }
   const manager = entry.compatibility?.minManagerVersion
   if (manager !== undefined && manager.trim() !== '') {
@@ -242,15 +190,46 @@ function isCompatible(entry: MarketPluginSummary, options: ServiceOptions): bool
   return true
 }
 
-/**
- * Build the service.
- *
- * @param options - resolved configuration plus the collaborators this plugin owns.
- */
-export function createPluginMarketService(options: ServiceOptions): PluginMarketService {
-  const { client, lifecycle, installer, packages, pending } = options
+function incompatibilityOf(
+  entry: { readonly compatibility?: { readonly dsh?: string; readonly minManagerVersion?: string } },
+  options: { readonly dshVersion: string | null; readonly managerVersion: string },
+): string | undefined {
+  const dsh = entry.compatibility?.dsh
+  if (dsh !== undefined && dsh.trim() !== '') {
+    if (options.dshVersion !== null && !satisfies(options.dshVersion, dsh)) return `requires DSH ${dsh}`
+  }
+  const manager = entry.compatibility?.minManagerVersion
+  if (manager !== undefined && manager.trim() !== '') {
+    const order = compareVersions(options.managerVersion, manager)
+    if (order === null || order < 0) return `requires Plugin Manager ${manager}`
+  }
+  return undefined
+}
 
-  /** Validate the optional registry request shared by inspect and install. */
+function submissionInputFromRecord(record: PendingRecord) {
+  return {
+    uploadId: record.uploadId,
+    type: record.type,
+    name: record.name,
+    version: record.version,
+    displayName: record.metadata.displayName,
+    shortDescription: record.metadata.shortDescription,
+    ...(record.metadata.longDescription === undefined ? {} : { longDescription: record.metadata.longDescription }),
+    categoryId: record.metadata.categoryId,
+    license: record.metadata.license,
+    ...(record.metadata.licenseName === undefined ? {} : { licenseName: record.metadata.licenseName }),
+    ...(record.metadata.repositoryUrl === undefined ? {} : { repositoryUrl: record.metadata.repositoryUrl }),
+    ...(record.metadata.releaseNotes === undefined ? {} : { releaseNotes: record.metadata.releaseNotes }),
+    ...(record.manifest === undefined ? {} : { manifest: record.manifest }),
+    compatibility: record.compatibility ?? {},
+    source: { kind: 'local' as const },
+  }
+}
+
+export function createPluginMarketService(options: ServiceOptions): PluginMarketService {
+  const { client, lifecycle, installer, reconciler, updates, shares, installed, pending } = options
+  const constraintOptions = { dshVersion: options.dshVersion, managerVersion: options.managerVersion }
+
   function addRegistryOf(registry: string | undefined): string | undefined {
     if (registry === undefined) return undefined
     const trimmed = registry.trim()
@@ -267,123 +246,129 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     return trimmed
   }
 
-  /**
-   * The installed set, as a lookup.
-   *
-   * A profile without the plugin manager has no installed set to report — but
-   * the catalog is still browsable, so a missing manager empties the map rather
-   * than failing the whole Discover request.
-   */
-  async function installedMap(): Promise<Map<string, InstalledPlugin>> {
+  async function safeReconcile(): Promise<void> {
     try {
-      const listed = await lifecycle.list()
-      return new Map(listed.map((plugin) => [plugin.name, plugin]))
+      await reconciler.reconcile()
     } catch {
-      return new Map()
+      // Never let local bookkeeping break a catalog or mutation response.
     }
   }
 
-  async function submissionFor(name: string): Promise<MarketSubmission | null> {
-    const record = await pending.latest(name)
-    return record?.submission ?? null
-  }
-
-  /** Refresh the local snapshot of the last known application, if any. */
-  async function refreshLatest(previous: PendingRecord | null): Promise<MarketSubmission | null> {
-    const knownId = previous?.submissionId
-    if (previous === null || knownId === undefined) return null
-    const latest = await client.getSubmission(knownId).catch((error: unknown) => {
-      // An application the server no longer knows is treated as absent;
-      // any other failure (network, server) is the caller's to see.
-      if (error instanceof MarketError && error.kind === 'not-found') return null
-      throw error
-    })
-    if (latest !== null) await pending.save({ ...previous, submission: latest, lastError: undefined })
-    return latest
-  }
-
-  /**
-   * The server's own record of an active application for this version.
-   *
-   * Used only when a submission was refused as a duplicate: the local store
-   * may have been cleared or the application made from another machine, and
-   * the server list recovers the authoritative id.
-   */
-  async function findActiveSubmission(name: string, version: Version): Promise<MarketSubmission | null> {
+  async function safeSync(): Promise<void> {
     try {
-      const page = await client.listSubmissions({ page: 1, pageSize: 50, keyword: name })
-      return page.items.find(
-        (item) => item.pluginName === name && item.version === version && ACTIVE_SUBMISSION_STATUSES.has(item.status),
-      ) ?? null
+      await updates.sync()
+    } catch {
+      // See above.
+    }
+  }
+
+  async function installedEntries() {
+    await safeReconcile()
+    return installed.list()
+  }
+
+  async function eligibilityOf(
+    type: ArtifactType,
+    name: string,
+    entryExists: boolean,
+  ): Promise<DiscoverItem['eligibility']> {
+    if (!entryExists) return null
+    if (type === 'skill') {
+      return skillEligibility({ managed: true, projectLevel: false, valid: true })
+    }
+    try {
+      return (await lifecycle.find(name))?.eligibility ?? null
     } catch {
       return null
     }
   }
 
-  /**
-   * The local record behind a submission.
-   *
-   * The renderer only ever knows the *marketplace* submission id, so the lookup
-   * accepts either that or this machine's own record id: asking the user to
-   * distinguish two opaque uuids would be a bug, not an interface.
-   */
-  async function recordFor(id: string): Promise<PendingRecord | null> {
-    const direct = await pending.find(id)
-    if (direct !== null) return direct
-    return pending.findBySubmission(id)
-  }
-
-  /** Probe the catalog with the smallest possible request. */
   async function probe(): Promise<{ reachable: boolean; warning?: string; warningCode?: string }> {
     try {
-      await client.listPlugins({ page: 1, pageSize: 1 })
+      await client.listArtifacts({ page: 1, pageSize: 1 })
       return { reachable: true }
     } catch (error) {
-      if (error instanceof MarketError) return { reachable: false, warning: error.message, warningCode: error.kind }
-      return { reachable: false, warning: error instanceof Error ? error.message : String(error), warningCode: 'internal' }
+      if (error instanceof MarketError) {
+        return { reachable: false, warning: error.message, warningCode: error.kind }
+      }
+      return { reachable: false, warning: messageOf(error), warningCode: 'internal' }
     }
   }
 
-  async function eligibilityFor(name: string): Promise<InstalledPlugin['eligibility'] | null> {
-    const plugin = await lifecycle.find(name)
-    return plugin?.eligibility ?? null
+  function activeSubmissionOf(record: PendingRecord | null): MarketSubmission | null {
+    return record?.submission ?? null
+  }
+
+  async function findSubmissionFor(
+    predicate: (item: MarketSubmission) => boolean,
+    status?: MarketSubmissionStatus,
+  ): Promise<MarketSubmission | null> {
+    try {
+      const page = await client.listMySubmissions({
+        page: 1,
+        pageSize: 50,
+        ...(status === undefined ? {} : { status }),
+      })
+      return page.items.find(predicate) ?? null
+    } catch {
+      return null
+    }
+  }
+
+  async function submissionStatusOf(record: PendingRecord): Promise<MarketSubmission | null> {
+    if (record.submissionId === undefined) return record.submission ?? null
+    try {
+      const current = await client.getMySubmission(record.submissionId)
+      await pending.save({ ...record, submission: current, lastError: undefined })
+      return current
+    } catch {
+      return record.submission ?? null
+    }
+  }
+
+  async function status(): Promise<MarketStatus> {
+    await safeSync()
+    const [probeResult, authenticated] = await Promise.all([probe(), options.auth.isAuthenticated()])
+    const state = updates.state()
+    return {
+      reachable: probeResult.reachable,
+      dshVersion: options.dshVersion,
+      managerVersion: options.managerVersion === '' ? null : options.managerVersion,
+      authenticated,
+      platform: options.platform,
+      pluginHome: options.pluginHome,
+      lastCheckedAt: state.lastCheckedAt,
+      availableUpdates: state.updates.length,
+      ...(probeResult.warning === undefined ? {} : { warning: probeResult.warning }),
+      ...(probeResult.warningCode === undefined ? {} : { warningCode: probeResult.warningCode }),
+    }
   }
 
   return {
-    async status() {
-      const [probeResult, authenticated] = await Promise.all([probe(), options.auth.isAuthenticated()])
-      return {
-        marketBaseUrl: options.config.marketBaseUrl,
-        reachable: probeResult.reachable,
-        dshVersion: options.dshVersion,
-        managerVersion: options.managerVersion === '' ? null : options.managerVersion,
-        authenticated,
-        platform: options.platform,
-        pluginHome: options.pluginHome,
-        ...(probeResult.warning === undefined ? {} : { warning: probeResult.warning }),
-        ...(probeResult.warningCode === undefined ? {} : { warningCode: probeResult.warningCode }),
-      }
+    status,
+
+    async categories() {
+      return client.listCategories()
     },
 
     async discover(query) {
-      const request: PluginListQuery = {
+      const request: ArtifactListQuery = {
         page: query.page ?? 1,
         pageSize: Math.min(Math.max(query.pageSize ?? 24, 1), 100),
-        ...(query.q === undefined || query.q.trim() === '' ? {} : { q: query.q.trim() }),
-        ...(query.category === undefined ? {} : { category: query.category }),
+        type: query.type ?? 'all',
         sort: query.sort ?? 'updated',
-        // The server-side filters mirror what this Host is actually running, so
-        // a page is not half-full of plugins the user cannot install.
+        ...(query.q === undefined || query.q.trim() === '' ? {} : { q: query.q.trim() }),
+        ...(query.category === undefined || query.category.trim() === '' ? {} : { category: query.category.trim() }),
         ...(options.dshVersion === null ? {} : { dsh: options.dshVersion }),
         ...(options.managerVersion === '' ? {} : { manager: options.managerVersion }),
       }
 
       let page
       try {
-        page = await client.listPlugins(request)
+        page = await client.listArtifacts(request)
       } catch (error) {
         // Browsing must survive a marketplace outage: the panel shows the
-        // warning and still lists what is installed locally.
+        // warning and still offers local state.
         if (error instanceof MarketError && CATALOG_WARNING_KINDS.has(error.kind)) {
           return {
             items: [],
@@ -393,72 +378,321 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
             totalPages: 0,
             warning: error.message,
             warningCode: error.kind,
+            lastCheckedAt: updates.state().lastCheckedAt,
           }
         }
         throw error
       }
 
-      const installed = await installedMap()
-      const items: DiscoverItem[] = page.items.map((entry) => {
-        const local = installed.get(entry.name)
-        const compatible = isCompatible(entry, options)
-        const state = installStateOf(local?.version ?? null, {
-          ...(entry.latestVersion === undefined ? {} : { latestVersion: entry.latestVersion }),
-          compatible,
-        })
-        return {
+      const entries = await installedEntries()
+      const installedMap = new Map(entries.map((entry) => [`${entry.type}:${entry.name}`, entry]))
+      const items: DiscoverItem[] = []
+      for (const entry of page.items) {
+        const local = installedMap.get(`${entry.type}:${entry.name}`)
+        const installedVersion = local?.version ?? null
+        const compatible = isCompatible(entry, constraintOptions)
+        let state = installStateOf(installedVersion, { latestVersion: entry.latestVersion, compatible })
+        if (query.compatibleOnly === true && !compatible) state = 'incompatible'
+        const eligibility = await eligibilityOf(entry.type, entry.name, local !== undefined)
+        items.push({
           ...entry,
-          installState: query.compatibleOnly === true && !compatible ? 'incompatible' : state,
-          installedVersion: local?.version ?? null,
+          installState: state,
+          installedVersion,
           compatible,
-          eligibility: local?.eligibility ?? null,
-        }
-      })
+          eligibility,
+        })
+      }
 
-      return { ...page, items }
+      return {
+        ...page,
+        items,
+        lastCheckedAt: updates.state().lastCheckedAt,
+      }
+    },
+
+    async detail(id) {
+      const detail: MarketArtifactDetail = await client.getArtifact(id)
+      const entries = await installedEntries()
+      const local = entries.find((entry) => entry.type === detail.type && entry.name === detail.name)
+      const installedVersion = local?.version ?? null
+      const compatible = isCompatible(detail, constraintOptions)
+      const compatibilityError = incompatibilityOf(detail, constraintOptions)
+      const eligibility = await eligibilityOf(detail.type, detail.name, local !== undefined)
+      const record = await pending.latest(detail.type, detail.name)
+      return {
+        ...detail,
+        installedVersion,
+        installState: installStateOf(installedVersion, { latestVersion: detail.latestVersion, compatible }),
+        eligibility,
+        submission: activeSubmissionOf(record),
+        ...(compatibilityError === undefined ? {} : { compatibilityError }),
+      }
+    },
+
+    metadata(artifactId, version) {
+      return installer.metadata(artifactId, version)
     },
 
     async installed() {
-      const items = await lifecycle.list()
-      return Promise.all(items.map(async (plugin) => ({
-        ...plugin,
-        submission: (await pending.latest(plugin.name))?.submission ?? null,
-      })))
-    },
-
-    async detail(name) {
-      const local = await lifecycle.find(name)
-      let detail: MarketPluginDetail
-      try {
-        detail = await client.getPlugin(name)
-      } catch (error) {
-        if (local !== null && error instanceof MarketError && error.kind === 'not-found') {
-          return localDetailView(local, await pending.latest(name))
+      const synced = await updates.sync()
+      const entries = await installed.list()
+      const items: InstalledItem[] = []
+      for (const entry of entries) {
+        const update = synced.updates.find((item) => item.type === entry.type && item.name === entry.name)
+        const latestVersion = update?.latestVersion ?? entry.version
+        const record = await pending.latest(entry.type, entry.name)
+        if (entry.type === 'plugin') {
+          let bundle = null
+          try {
+            bundle = await lifecycle.bundle(entry.name)
+          } catch {
+            bundle = null
+          }
+          if (bundle === null) continue
+          const eligibility = evaluateShareEligibility({
+            name: entry.name,
+            official: bundle.official,
+            availability: bundle.availability,
+            installed: bundle.installed,
+            ...(bundle.source === undefined ? {} : { source: bundle.source }),
+            ...(bundle.readOnlyReason === undefined ? {} : { readOnlyReason: bundle.readOnlyReason }),
+            managed: true,
+          })
+          items.push({
+            type: entry.type,
+            name: entry.name,
+            displayName: bundleDisplayName((bundle as { meta?: unknown }).meta, entry.name),
+            version: entry.version,
+            installedAt: entry.installedAt,
+            ...(entry.artifactId === undefined ? {} : { artifactId: entry.artifactId }),
+            enabled: bundle.enabled,
+            removable: true,
+            sourceKind: eligibility.kind,
+            eligibility,
+            latestVersion,
+            updateAvailable: update !== undefined && update.latestVersion !== entry.version,
+            submission: activeSubmissionOf(record),
+          })
+          continue
         }
-        throw error
+        const eligibility = skillEligibility({ managed: true, projectLevel: false, valid: true })
+        items.push({
+          type: entry.type,
+          name: entry.name,
+          displayName: entry.name,
+          version: entry.version,
+          installedAt: entry.installedAt,
+          ...(entry.artifactId === undefined ? {} : { artifactId: entry.artifactId }),
+          enabled: true,
+          removable: true,
+          sourceKind: eligibility.kind,
+          eligibility,
+          latestVersion,
+          updateAvailable: update !== undefined && update.latestVersion !== entry.version,
+          submission: activeSubmissionOf(record),
+        })
       }
-      const latest = detail.latestVersion ?? detail.versions[0]?.version
-      const compatible = isCompatible(detail, options)
-      const incompatibility = incompatibilityOf(detail, options)
+      return items
+    },
+
+    async install(input) {
+      const result = await installer.install(input)
+      updates.forget(result.type, result.name)
+      await safeSync()
+      return result
+    },
+
+    async update(type, name) {
+      const result = await updates.updateArtifact(type, name)
+      await safeSync()
+      return result
+    },
+
+    async updateAll() {
+      const result = await updates.updateAll()
+      await safeSync()
+      return result
+    },
+
+    async uninstall(type, name) {
+      const result = await installer.remove(type, name)
+      updates.forget(type, name)
+      await safeSync()
+      return result
+    },
+
+    async setEnabled(name, enabled) {
+      let bundle = null
+      try {
+        bundle = await lifecycle.bundle(name)
+      } catch {
+        bundle = null
+      }
+      if (bundle === null) {
+        throw new ServiceError('not_installed', `${name} is not part of this profile`, { name })
+      }
+      const result = await lifecycle.setEnabled(name, enabled)
+      const after = await lifecycle.bundle(name)
       return {
-        ...detail,
-        installedVersion: local?.version ?? null,
-        installState: installStateOf(local?.version ?? null, {
-          ...(latest === undefined ? {} : { latestVersion: latest }),
-          compatible: incompatibility === null,
-        }),
-        eligibility: local?.eligibility ?? null,
-        submission: await submissionFor(name),
-        compatibility: detail.versions[0]?.compatibility ?? detail.compatibility ?? {},
+        name,
+        enabled: after?.enabled ?? enabled,
+        application: result.application,
+        restartRequired: result.application === 'restart-required',
+        ...(result.error === undefined ? {} : { detail: result.error.code }),
       }
     },
 
-    install(input) {
-      return installer.install({
-        name: input.name,
-        version: input.version,
-        ...(input.enable === undefined ? {} : { enable: input.enable }),
-      })
+    checkUpdates() {
+      return updates.checkUpdates()
+    },
+
+    async shareCandidates() {
+      await safeReconcile()
+      return shares.candidates()
+    },
+
+    async sharePreview(type, name, version) {
+      await safeReconcile()
+      return shares.preview(type, name, version)
+    },
+
+    async shareSubmit(input) {
+      await safeReconcile()
+      return shares.submit(input)
+    },
+
+    async submissions(query) {
+      const request = {
+        page: query.page ?? 1,
+        pageSize: Math.min(Math.max(query.pageSize ?? 20, 1), 100),
+        ...(query.status === undefined ? {} : { status: query.status }),
+        ...(query.q === undefined || query.q.trim() === '' ? {} : { q: query.q.trim() }),
+        ...(query.type === undefined ? {} : { type: query.type }),
+      }
+      const page = await client.listMySubmissions(request)
+      const records = await pending.list()
+      return {
+        ...page,
+        pending: records
+          .filter((record) => record.submissionId === undefined || record.lastError !== undefined)
+          .sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0))
+          .map(toPendingView),
+      }
+    },
+
+    async submission(id) {
+      const submission = await client.getMySubmission(id)
+      const record = (await pending.findBySubmission(id)) ?? (await pending.find(id))
+      if (record !== null) {
+        await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
+      }
+      return submission
+    },
+
+    async resubmitSubmission(id, input) {
+      if (typeof input.uploadId !== 'string' || input.uploadId.trim() === '') {
+        throw new ServiceError('invalid_input', 'uploadId is required', { field: 'uploadId' })
+      }
+      let submission: MarketSubmission
+      try {
+        submission = await client.resubmitSubmission(id, {
+          uploadId: input.uploadId,
+          ...(input.releaseNotes === undefined ? {} : { releaseNotes: input.releaseNotes }),
+        })
+      } catch (error) {
+        if (error instanceof MarketError || error instanceof ServiceError) throw error
+        throw new ServiceError('submission_failed', messageOf(error))
+      }
+      const record = await pending.findBySubmission(id)
+      if (record !== null) {
+        await pending.save({
+          ...record,
+          uploadId: input.uploadId,
+          submissionId: submission.id,
+          submission,
+          lastError: undefined,
+        })
+      }
+      return { submission, uploaded: false }
+    },
+
+    async retrySubmission(id) {
+      const record = (await pending.find(id)) ?? (await pending.findBySubmission(id))
+      if (record === null) throw new ServiceError('invalid_input', `unknown pending submission ${id}`, { id })
+
+      const finish = async (submission: MarketSubmission): Promise<SubmissionResult> => {
+        await pending.save({
+          ...record,
+          submissionId: submission.id,
+          submission,
+          lastError: undefined,
+        })
+        return { submission, uploaded: false }
+      }
+
+      try {
+        if (record.submissionId !== undefined) {
+          try {
+            const current = await client.getMySubmission(record.submissionId)
+            if (current.status !== 'rejected') return await finish(current)
+          } catch {
+            // Fall through and try the resubmission with the stored upload.
+          }
+          try {
+            const submission = await client.resubmitSubmission(record.submissionId, {
+              uploadId: record.uploadId,
+              ...(record.metadata.releaseNotes === undefined
+                ? {}
+                : { releaseNotes: record.metadata.releaseNotes }),
+            })
+            return await finish(submission)
+          } catch (error) {
+            if (
+              error instanceof MarketError
+              && error.kind === 'conflict'
+              && (error.details?.reason === 'submission_not_rejected'
+                || error.details?.reason === 'version_published')
+            ) {
+              const current = await client.getMySubmission(record.submissionId).catch(() => null)
+              if (current !== null) return await finish(current)
+            }
+            throw error
+          }
+        }
+
+        const body = submissionInputFromRecord(record)
+        try {
+          const submission = await client.createArtifactSubmission(body)
+          return await finish(submission)
+        } catch (error) {
+          if (error instanceof MarketError && error.kind === 'conflict' && error.details?.reason === 'version_pending') {
+            const matches = (item: MarketSubmission) =>
+              item.type === record.type
+              && item.name === record.name
+              && item.version === record.version
+            const rejected = await findSubmissionFor((item) => matches(item) && item.status === 'rejected', 'rejected')
+            if (rejected !== null) {
+              const submission = await client.resubmitSubmission(rejected.id, {
+                uploadId: record.uploadId,
+                ...(record.metadata.releaseNotes === undefined
+                  ? {}
+                  : { releaseNotes: record.metadata.releaseNotes }),
+              })
+              return await finish(submission)
+            }
+            const active = await findSubmissionFor(
+              (item) => matches(item) && ACTIVE_SUBMISSION_STATUSES.has(item.status),
+            )
+            if (active !== null) return await finish(active)
+          }
+          throw error
+        }
+      } catch (error) {
+        const message = messageOf(error)
+        await pending.save({ ...record, lastError: message })
+        if (error instanceof MarketError || error instanceof ServiceError) throw error
+        throw new ServiceError('submission_failed', message)
+      }
     },
 
     async addInspect(input) {
@@ -482,296 +716,18 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     addRegistries() {
       return options.add.registries()
     },
-
-    async setEnabled(name, enabled) {
-      const bundle = await lifecycle.bundle(name)
-      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`, { name })
-      const result = await lifecycle.setEnabled(name, enabled)
-      const after = await lifecycle.bundle(name)
-      return {
-        name,
-        enabled: after?.enabled ?? enabled,
-        application: result.application,
-        restartRequired: result.application === 'restart-required',
-        ...(result.error === undefined ? {} : { detail: result.error.code }),
-      }
-    },
-
-    async uninstall(name) {
-      const bundle = await lifecycle.bundle(name)
-      if (bundle === null) throw new ServiceError('not_installed', `${name} is not part of this profile`, { name })
-      const result = await lifecycle.uninstall(name)
-      // The bytes are the one thing this plugin owns (spec §10: uninstall must
-      // not remove data it does not own, and must remove what it does). They go
-      // only after the manager reports the package gone: a failed uninstall
-      // keeps them so the retry does not have to download again.
-      if (result.application !== 'failed' && result.application !== 'cancelled') {
-        await options.discardStoredArtifacts(name).catch(() => undefined)
-      }
-      return {
-        name,
-        enabled: false,
-        application: result.application,
-        restartRequired: result.application === 'restart-required',
-        ...(result.error === undefined ? {} : { detail: result.error.code }),
-      }
-    },
-
-    async sharePreview(name) {
-      const plugin = await lifecycle.find(name)
-      if (plugin === null) throw new ServiceError('not_installed', `${name} is not installed in this profile`, { name })
-      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason, (plugin.eligibility.reasonCode === undefined ? {} : { reasonCode: plugin.eligibility.reasonCode }))
-      if (plugin.version === null) throw new ServiceError('not_shareable', `${name} declares no version`, { name })
-      const prepared = await packages.prepare(name, plugin.version)
-      return prepared.preview
-    },
-
-    async shareSubmit(input) {
-      const plugin = await lifecycle.find(input.name)
-      if (plugin === null) throw new ServiceError('not_installed', `${input.name} is not installed in this profile`, { name: input.name })
-      if (!plugin.eligibility.eligible) throw new ServiceError('not_eligible', plugin.eligibility.reason, (plugin.eligibility.reasonCode === undefined ? {} : { reasonCode: plugin.eligibility.reasonCode }))
-      if (plugin.version === null) throw new ServiceError('not_shareable', `${input.name} declares no version`, { name: input.name })
-      if (input.category !== undefined && !SUBMISSION_CATEGORIES.includes(input.category)) {
-        throw new ServiceError('invalid_input', `unknown category ${JSON.stringify(input.category)}`, { category: input.category })
-      }
-
-      // Signed in is a precondition, checked before an upload rather than after:
-      // uploading an artifact the marketplace will refuse to accept wastes the
-      // contributor's bandwidth and leaves an orphaned file behind.
-      const token = await options.auth.token()
-      if (token === null) throw new MarketError('unauthorized', 'sign in to Huaqiu before sharing a plugin')
-
-      // Refresh the last known application before packaging or uploading: an
-      // active one for this same version means there is nothing to submit, and
-      // a rejected one is re-opened rather than duplicated.
-      const previous = await pending.latest(input.name)
-      const latest = await refreshLatest(previous)
-      if (latest !== null && latest.version === plugin.version && ACTIVE_SUBMISSION_STATUSES.has(latest.status)) {
-        return { submission: latest, uploaded: false }
-      }
-
-      const prepared: PreparedShare = await packages.prepare(input.name, plugin.version)
-      const resubmitOf = latest !== null && latest.status === 'rejected' && latest.version === prepared.version
-        ? latest
-        : null
-
-      // A digest-identical artifact from an earlier attempt is already hosted;
-      // re-uploading it would just create a second copy of the same bytes. Not
-      // when resubmitting a rejected application: the API's flow is a fresh
-      // upload against the same application id.
-      const reuse = resubmitOf === null
-        && previous !== null
-        && previous.version === prepared.version
-        && previous.sha512 === prepared.preview.sha512
-        && input.reuseUpload !== false
-
-      let uploadId: string
-      let artifactUrl: string
-      let artifactSize: number
-      let uploaded = false
-      if (reuse && previous !== null) {
-        uploadId = previous.uploadId
-        artifactUrl = previous.artifactUrl
-        artifactSize = previous.artifactSize
-      } else {
-        const upload = await client.uploadArchive({
-          bytes: prepared.archive,
-          filename: artifactFilename(prepared.name, prepared.version),
-        })
-        // The submission references the upload record, so the record must
-        // describe the bytes this Host packaged — not something else.
-        if (upload.artifact.sha512 !== prepared.preview.sha512 || upload.artifact.size !== prepared.preview.byteSize) {
-          throw new MarketError(
-            'contract',
-            'the marketplace recorded a different artifact than the bytes that were uploaded',
-          )
-        }
-        uploadId = upload.uploadId
-        artifactUrl = upload.artifact.url
-        artifactSize = upload.artifact.size
-        uploaded = true
-      }
-
-      const record: PendingRecord = {
-        id: reuse && previous !== null ? previous.id : newPendingId(),
-        name: prepared.name,
-        version: prepared.version,
-        uploadId,
-        artifactUrl,
-        sha512: prepared.preview.sha512,
-        artifactSize,
-        displayName: input.displayName ?? displayNameOfManifest(prepared.manifest) ?? prepared.name,
-        description: input.description ?? descriptionOfManifest(prepared.manifest) ?? '',
-        category: input.category ?? 'other',
-        ...(input.releaseNotes === undefined ? {} : { releaseNotes: input.releaseNotes }),
-        manifest: prepared.manifest,
-        createdAt: reuse && previous !== null ? previous.createdAt : new Date().toISOString(),
-        ...(resubmitOf === null ? {} : { submissionId: resubmitOf.id, submission: resubmitOf }),
-      }
-      // Persisted *before* the submission call: if the process dies between the
-      // upload and the submission, the uploaded artifact is still recoverable.
-      await pending.save(record)
-
-      const body: CreateSubmissionInput = {
-        uploadId: record.uploadId,
-        name: record.name,
-        version: record.version,
-        displayName: record.displayName,
-        description: record.description,
-        category: record.category,
-        ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
-        manifest: record.manifest,
-        compatibility: compatibilityOfSubmission(record.manifest),
-        source: { kind: 'local' },
-      }
-
-      try {
-        // A rejected application is re-opened, never duplicated: same
-        // application id, new upload. `releaseNotes` is sent explicitly because
-        // omitting it clears the version's notes under the API's current
-        // behaviour.
-        let submission: MarketSubmission
-        if (resubmitOf !== null) {
-          submission = await client.resubmitSubmission(resubmitOf.id, {
-            uploadId: record.uploadId,
-            releaseNotes: input.releaseNotes ?? '',
-          })
-        } else {
-          try {
-            submission = await client.createSubmission(body)
-          } catch (error) {
-            // The server may already hold an active application this machine
-            // has no record of (another machine, or a cleared store). Recover
-            // it rather than reporting "do not submit again" as a failure.
-            if (
-              error instanceof MarketError
-              && error.kind === 'rejected'
-              && DUPLICATE_SUBMISSION_MESSAGE.test(error.message)
-            ) {
-              const existing = await findActiveSubmission(input.name, plugin.version)
-              if (existing !== null) {
-                await pending.save({ ...record, submissionId: existing.id, submission: existing, lastError: undefined })
-                return { submission: existing, uploaded }
-              }
-            }
-            throw error
-          }
-        }
-        await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
-        return { submission, uploaded }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        await pending.save({ ...record, lastError: message })
-        // A 401 here is the *marketplace's* answer, not the credential
-        // authority's. Invalidating the Host's Huaqiu session because a
-        // third-party service refused a request would sign the person out of
-        // every other Huaqiu surface too (ordering included), and the panel
-        // would report "signed out" for something that is usually the
-        // marketplace's own configuration. dsh-auth re-validates the token
-        // upstream on its own schedule, so a genuinely dead credential heals
-        // there without this plugin forcing it.
-        throw error instanceof MarketError
-          ? error
-          : new ServiceError('submission_failed', message)
-      }
-    },
-
-    async retrySubmission(id) {
-      const record = await recordFor(id)
-      if (record === null) throw new ServiceError('invalid_input', `unknown pending submission ${id}`)
-      try {
-        if (record.submissionId !== undefined) {
-          const current = await client.getSubmission(record.submissionId)
-          // A rejected application whose stored upload is no longer the one the
-          // server holds means the resubmission itself failed: send the new
-          // upload again instead of reporting the stale rejection.
-          if (current.status === 'rejected' && current.uploadId !== record.uploadId) {
-            const submission = await client.resubmitSubmission(current.id, {
-              uploadId: record.uploadId,
-              releaseNotes: record.releaseNotes ?? '',
-            })
-            await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
-            return { submission, uploaded: false }
-          }
-          await pending.save({ ...record, submission: current, lastError: undefined })
-          return { submission: current, uploaded: false }
-        }
-        let submission: MarketSubmission
-        try {
-          submission = await client.createSubmission({
-            uploadId: record.uploadId,
-            name: record.name,
-            version: record.version,
-            displayName: record.displayName,
-            description: record.description,
-            category: record.category,
-            ...(record.releaseNotes === undefined ? {} : { releaseNotes: record.releaseNotes }),
-            manifest: record.manifest,
-            compatibility: compatibilityOfSubmission(record.manifest),
-            source: { kind: 'local' },
-          })
-        } catch (error) {
-          if (
-            error instanceof MarketError
-            && error.kind === 'rejected'
-            && DUPLICATE_SUBMISSION_MESSAGE.test(error.message)
-          ) {
-            const existing = await findActiveSubmission(record.name, record.version)
-            if (existing !== null) {
-              await pending.save({ ...record, submissionId: existing.id, submission: existing, lastError: undefined })
-              return { submission: existing, uploaded: false }
-            }
-          }
-          throw error
-        }
-        await pending.save({ ...record, submissionId: submission.id, submission, lastError: undefined })
-        return { submission, uploaded: false }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        await pending.save({ ...record, lastError: message })
-        // Same reasoning as `shareSubmit`: the marketplace is not the credential
-        // authority, so its 401 must not sign the Host out of Huaqiu.
-        throw error instanceof MarketError ? error : new ServiceError('submission_failed', message)
-      }
-    },
-
-    async submission(id) {
-      const submission = await client.getSubmission(id)
-      const record = await recordFor(id)
-      // Keep the local snapshot in step with the authoritative answer.
-      if (record !== null) await pending.save({ ...record, submission, lastError: undefined })
-      return submission
-    },
-
-    metadata(name, version) {
-      return installer.metadata(name, version)
-    },
   }
 }
 
-function displayNameOfManifest(manifest: Readonly<Record<string, unknown>>): string | null {
-  const value = manifest.displayName ?? manifest.title
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+function bundleDisplayName(meta: unknown, fallback: string): string {
+  if (typeof meta === 'object' && meta !== null) {
+    const title = (meta as { title?: unknown }).title
+    if (typeof title === 'string' && title.trim() !== '') return title.trim()
+    if (typeof title === 'object' && title !== null) {
+      for (const value of Object.values(title as Record<string, unknown>)) {
+        if (typeof value === 'string' && value.trim() !== '') return value.trim()
+      }
+    }
+  }
+  return fallback
 }
-
-function descriptionOfManifest(manifest: Readonly<Record<string, unknown>>): string | null {
-  const value = manifest.description
-  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
-}
-
-/**
- * The compatibility a submission declares.
- *
- * Taken from the artifact's own `engines.dsh` when present — the marketplace
- * re-reads the same field from the ZIP and rejects a mismatch, so declaring it
- * here saves a rejection instead of causing one.
- */
-function compatibilityOfSubmission(
-  manifest: Readonly<Record<string, unknown>>,
-): { readonly dsh?: string; readonly minManagerVersion?: string } {
-  const dsh = declaredDshRange(manifest)
-  return dsh === undefined ? {} : { dsh }
-}
-
-/** Re-exported so routes can distinguish "not installed" from "server broke". */
-export { InstallError, ShareError }

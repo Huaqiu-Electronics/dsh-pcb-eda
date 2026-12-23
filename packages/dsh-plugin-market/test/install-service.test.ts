@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -6,16 +6,19 @@ import {
   createInstallService,
   declaredDshRange,
   InstallError,
+  verifyArtifact,
+  type MetadataFetcher,
   type PluginManagerPort,
 } from '../src/host/install-service'
-import type { MarketInstallationMetadata } from '../src/shared/contracts'
-import { hasVersion } from '../src/host/store'
+import { readSkillMarker } from '../src/host/skill'
+import { hasVersion, skillsRoot } from '../src/host/store'
+import type { ArtifactType, MarketInstallationMetadata } from '../src/shared/contracts'
 import { createTestHome, fakeFetch, fakePluginManager, type TestHome } from './support/host'
-import { pluginArtifact, sha512Hex } from './support/zip'
-
-const ARTIFACT_URL = 'https://www.eda.cn/artifacts/fixture-1.0.0.zip'
+import { pluginArtifact, rawZip, sha512Hex } from './support/zip'
 
 let home: TestHome
+
+const PLUGIN_URL = 'https://www.eda.cn/artifacts/fixture-1.0.0.zip'
 
 beforeEach(async () => {
   home = await createTestHome()
@@ -25,44 +28,91 @@ afterEach(async () => {
   await home.cleanup()
 })
 
+async function expectStagingEmpty(): Promise<void> {
+  const entries = await readdir(home.home.staging).catch(() => [] as string[])
+  expect(entries).toEqual([])
+}
+
 function metadataFor(
   bytes: Buffer,
   overrides: Partial<MarketInstallationMetadata> & { readonly dsh?: string } = {},
 ): MarketInstallationMetadata {
   const { dsh, ...rest } = overrides
   return {
+    id: 'art_plugin',
+    type: 'plugin',
     name: '@fixture/plugin',
     displayName: 'Fixture Plugin',
     version: '1.0.0',
     description: 'fixture',
-    artifact: { url: ARTIFACT_URL, sha512: sha512Hex(bytes), size: bytes.length },
+    artifact: { url: PLUGIN_URL, sha512: sha512Hex(bytes), size: bytes.length },
     compatibility: dsh === undefined ? {} : { dsh },
     manifest: { name: '@fixture/plugin', version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } },
+    market: { schemaVersion: 1 },
     publishedAt: '2026-01-01T00:00:00.000Z',
     ...rest,
   }
 }
 
+function skillBytes(name: string, version: string): Buffer {
+  return rawZip([
+    {
+      name: 'huaqiu-market.json',
+      data: JSON.stringify({ schemaVersion: 1, type: 'skill', name, version }),
+    },
+    {
+      name: `${name}/SKILL.md`,
+      data: `---\nname: ${name}\ndescription: Demo skill ${version}\n---\n\n# ${name} ${version}\n`,
+    },
+    { name: `${name}/README.md`, data: `# ${name} ${version}\n` },
+  ])
+}
+
+function skillMetadata(
+  name: string,
+  version: string,
+  bytes: Buffer,
+  overrides: Partial<MarketInstallationMetadata> = {},
+): MarketInstallationMetadata {
+  return {
+    id: 'art_skill',
+    type: 'skill',
+    name,
+    displayName: 'Demo Skill',
+    version,
+    description: null,
+    artifact: { url: `https://www.eda.cn/artifacts/${name}-${version}.zip`, sha512: sha512Hex(bytes), size: bytes.length },
+    compatibility: {},
+    manifest: { name, version },
+    market: { schemaVersion: 1, type: 'skill', name, version },
+    publishedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  }
+}
+
 function installerFor(
-  metadata: MarketInstallationMetadata,
+  metadata: MarketInstallationMetadata | MetadataFetcher,
   manager: PluginManagerPort,
   fetchImpl: typeof fetch,
   options: { dshVersion?: string | null; platform?: string } = {},
 ) {
+  const fetchMetadata: MetadataFetcher = typeof metadata === 'function' ? metadata : async () => metadata
   return createInstallService(
     {
       home: home.home,
+      homeRoot: home.root,
       limits: {
         archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
         download: { maxBytes: 1024 * 1024, timeoutMs: 2_000, maxRedirects: 2 },
       },
       pluginManager: manager,
+      installed: home.installed,
       dshVersion: options.dshVersion === undefined ? '0.2.2-rc.1' : options.dshVersion,
       managerVersion: '0.7.32',
       platform: options.platform ?? 'darwin',
       fetchImpl,
     },
-    async () => metadata,
+    fetchMetadata,
   )
 }
 
@@ -97,101 +147,129 @@ describe('declaredDshRange', () => {
   })
 })
 
-describe('install', () => {
-  it('downloads, verifies, extracts and registers one version', async () => {
+describe('verifyArtifact', () => {
+  it('accepts matching bytes and refuses a digest or size mismatch', () => {
+    const bytes = Buffer.from('artifact bytes')
+    const metadata = { artifact: { sha512: sha512Hex(bytes), size: bytes.length } }
+    expect(() => verifyArtifact(bytes, metadata)).not.toThrow()
+    expect(() => verifyArtifact(bytes, { artifact: { ...metadata.artifact, sha512: 'a'.repeat(128) } }))
+      .toThrowError(/does not match/)
+    expect(() => verifyArtifact(bytes, { artifact: { ...metadata.artifact, size: bytes.length + 1 } }))
+      .toThrowError(/bytes but the marketplace recorded/)
+  })
+})
+
+describe('install plugin', () => {
+  it('downloads, verifies, extracts and registers one version through the plugin manager', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
     const manager = fakePluginManager()
-    const result = await installerFor(metadataFor(bytes), manager, fakeFetch({ [ARTIFACT_URL]: { body: bytes } }))
-      .install({ name: '@fixture/plugin', version: '1.0.0' })
+    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    const result = await installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' })
 
-    expect(result).toMatchObject({ name: '@fixture/plugin', version: '1.0.0', enabled: true })
+    expect(result).toMatchObject({
+      type: 'plugin',
+      id: 'art_plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      enabled: true,
+      application: 'applied',
+      restartRequired: false,
+    })
     expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(true)
+    expect(manager.calls).toHaveLength(1)
     expect(manager.calls[0]).toMatch(/^install:file:.*fixture__plugin\/1\.0\.0$/)
-    expect(await readdir(home.home.staging)).toEqual([])
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toMatchObject({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      artifactId: 'art_plugin',
+    })
+    await expectStagingEmpty()
   })
 
   it('refuses a digest mismatch before extracting anything', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
     const metadata = metadataFor(bytes)
-    const tampered = { ...metadata, artifact: { ...metadata.artifact, sha512: 'a'.repeat(128) } }
+    const tampered: MarketInstallationMetadata = {
+      ...metadata,
+      artifact: { ...metadata.artifact, sha512: 'a'.repeat(128) },
+    }
     const manager = fakePluginManager()
-    const installer = createInstallService(
-      {
-        home: home.home,
-        limits: {
-          archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
-        },
-        pluginManager: manager,
-        dshVersion: '0.2.2-rc.1',
-        managerVersion: '0.7.32',
-        platform: 'darwin',
-        fetchImpl: fakeFetch({ [ARTIFACT_URL]: { body: bytes } }),
-      },
-      async () => tampered,
-    )
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'verify' })
+    const installer = installerFor(tampered, manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'verify' })
     expect(manager.calls).toEqual([])
-    expect(await readdir(home.home.staging)).toEqual([])
+    await expectStagingEmpty()
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toBeNull()
   })
 
   it('refuses a size mismatch', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
     const metadata = metadataFor(bytes)
-    const wrongSize = { ...metadata, artifact: { ...metadata.artifact, size: bytes.length + 1 } }
-    const installer = createInstallService(
-      {
-        home: home.home,
-        limits: {
-          archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
-        },
-        pluginManager: fakePluginManager(),
-        dshVersion: '0.2.2-rc.1',
-        managerVersion: '0.7.32',
-        platform: 'darwin',
-        fetchImpl: fakeFetch({ [ARTIFACT_URL]: { body: bytes } }),
-      },
-      async () => wrongSize,
-    )
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'verify' })
+    const wrongSize: MarketInstallationMetadata = {
+      ...metadata,
+      artifact: { ...metadata.artifact, size: bytes.length + 1 },
+    }
+    const installer = installerFor(wrongSize, fakePluginManager(), fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'verify' })
   })
 
   it('refuses an incompatible runtime before downloading', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    const fetchImpl = fakeFetch({ [ARTIFACT_URL]: { body: bytes } })
+    const fetchImpl = fakeFetch({ [PLUGIN_URL]: { body: bytes } })
     const installer = installerFor(metadataFor(bytes, { dsh: '^0.3.0' }), fakePluginManager(), fetchImpl)
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'compatibility' })
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'compatibility' })
     expect(fetchImpl.asked).toEqual([])
+  })
+
+  it('refuses metadata whose type or version disagrees with the request', async () => {
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
+    const installerVersion = installerFor(
+      metadataFor(bytes, { version: '2.0.0' }),
+      fakePluginManager(),
+      fakeFetch({}),
+    )
+    await expect(installerVersion.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'metadata' })
+
+    const installerType = installerFor(
+      metadataFor(bytes, { type: 'skill' as ArtifactType }),
+      fakePluginManager(),
+      fakeFetch({}),
+    )
+    await expect(installerType.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'metadata' })
   })
 
   it('refuses an artifact whose manifest names another package', async () => {
     const bytes = pluginArtifact({ name: '@fixture/other', version: '1.0.0' })
     const manager = fakePluginManager()
-    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [ARTIFACT_URL]: { body: bytes } }))
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'manifest' })
+    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'manifest' })
     expect(manager.calls).toEqual([])
-    expect(await readdir(home.home.staging)).toEqual([])
+    await expectStagingEmpty()
   })
 
   it('refuses an artifact whose manifest declares a different version', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
-    const installer = installerFor(metadataFor(bytes), fakePluginManager(), fakeFetch({ [ARTIFACT_URL]: { body: bytes } }))
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'manifest' })
+    const installer = installerFor(metadataFor(bytes), fakePluginManager(), fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'manifest' })
   })
 
   it('refuses a traversal archive even when its digest matches', async () => {
-    const bytes = Buffer.from(
-      // A valid artifact plus an escaping entry: the digest is honest, the archive is not.
-      (await import('./support/zip')).rawZip([
-        { name: 'package/package.json', data: '{"name":"@fixture/plugin","version":"1.0.0","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}' },
-        { name: 'package/cordis.patch.yml', data: '- insert: []' },
-        { name: '../escape.txt', data: 'x' },
-      ]),
-    )
+    const bytes = rawZip([
+      { name: 'package/package.json', data: '{"name":"@fixture/plugin","version":"1.0.0","dsh":{"bundle":{"patch":"./cordis.patch.yml"}}}' },
+      { name: 'package/cordis.patch.yml', data: '- insert: []' },
+      { name: '../escape.txt', data: 'x' },
+    ])
     const manager = fakePluginManager()
-    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [ARTIFACT_URL]: { body: bytes } }))
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'inspect' })
+    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'inspect' })
     expect(manager.calls).toEqual([])
   })
 
@@ -199,152 +277,161 @@ describe('install', () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
     const manager = fakePluginManager()
     manager.failInstall('pnpm refused the link')
-    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [ARTIFACT_URL]: { body: bytes } }))
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'register' })
+    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'register' })
     expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(false)
-    expect(await readdir(home.home.staging)).toEqual([])
+    await expectStagingEmpty()
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toBeNull()
   })
 
-  it('keeps the previous version and puts it back when an update fails', async () => {
-    // A previous version is installed and stored.
-    const previous = pluginArtifact({ name: '@fixture/plugin', version: '0.9.0' })
-    const manager = fakePluginManager([
-      {
+  it('refuses an artifact that declares another platform before downloading', async () => {
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0', platforms: ['win32'] })
+    const fetchImpl = fakeFetch({ [PLUGIN_URL]: { body: bytes } })
+    const metadata = metadataFor(bytes, {
+      manifest: {
         name: '@fixture/plugin',
-        official: false,
-        availability: 'profile',
-        installed: true,
-        enabled: true,
-        removable: true,
-        version: '0.9.0',
-        source: 'file:/tmp/previous',
-        rows: [],
+        version: '1.0.0',
+        dsh: { bundle: { patch: './cordis.patch.yml', platforms: ['win32'] } },
       },
-    ])
-    const previousDir = join(home.home.packages, 'fixture__plugin', '0.9.0')
-    await mkdir(previousDir, { recursive: true })
-    await writeFile(join(previousDir, 'package.json'), JSON.stringify({ name: '@fixture/plugin', version: '0.9.0' }))
-
-    const next = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    const fetchImpl = fakeFetch({ [ARTIFACT_URL]: { body: next } })
-    const installer = installerFor(metadataFor(next), manager, fetchImpl)
-
-    manager.failInstall('activation failed')
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'register' })
-
-    // The new artifact is gone, the old one survived, and the rollback tried
-    // to re-register the previous directory.
-    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(false)
-    expect(await hasVersion(home.home, '@fixture/plugin', '0.9.0')).toBe(true)
-    expect(manager.calls.some((call) => call.includes('0.9.0'))).toBe(true)
-  })
-
-  it('reuses an already stored artifact instead of downloading again, and still registers it', async () => {
-    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    const stored = join(home.home.packages, 'fixture__plugin', '1.0.0')
-    await mkdir(stored, { recursive: true })
-    await writeFile(join(stored, 'package.json'), JSON.stringify({ name: '@fixture/plugin', version: '1.0.0' }))
-    await writeFile(join(stored, 'cordis.patch.yml'), '- insert: []')
-
-    const fetchImpl = fakeFetch({ [ARTIFACT_URL]: { body: bytes } })
-    const manager = fakePluginManager()
-    const result = await installerFor(metadataFor(bytes), manager, fetchImpl)
-      .install({ name: '@fixture/plugin', version: '1.0.0' })
-    expect(fetchImpl.asked).toEqual([])
-    expect(result.warnings.join(' ')).toMatch(/already extracted/)
-    // A stored directory is bytes on disk, not an installed plugin: skipping
-    // the download must not skip the step that joins the profile.
-    expect(manager.calls).toEqual([`install:file:${stored}`])
-    expect(result).toMatchObject({ enabled: true, activated: true })
-  })
-
-  it('does not re-register a version the profile already runs', async () => {
-    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    const stored = join(home.home.packages, 'fixture__plugin', '1.0.0')
-    await mkdir(stored, { recursive: true })
-    await writeFile(join(stored, 'package.json'), JSON.stringify({ name: '@fixture/plugin', version: '1.0.0' }))
-    await writeFile(join(stored, 'cordis.patch.yml'), '- insert: []')
-
-    const manager = fakePluginManager([{
-      name: '@fixture/plugin',
-      official: false,
-      availability: 'profile',
-      installed: true,
-      enabled: true,
-      removable: true,
-      version: '1.0.0',
-      rows: [],
-    }])
-    const fetchImpl = fakeFetch({ [ARTIFACT_URL]: { body: bytes } })
-    const result = await installerFor(metadataFor(bytes), manager, fetchImpl)
-      .install({ name: '@fixture/plugin', version: '1.0.0' })
-    // DSH refuses `already-installed` under HMR, and the rollback after that
-    // refusal would delete the bytes the live install runs from.
-    expect(manager.calls).toEqual([])
-    expect(result.warnings.join(' ')).toMatch(/already installed/)
-    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(true)
-  })
-
-  it('refuses an artifact that declares another platform', async () => {
-    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0', platforms: ['linux'] })
-    const fetchImpl = fakeFetch({ [ARTIFACT_URL]: { body: bytes } })
-    const installer = createInstallService(
-      {
-        home: home.home,
-        limits: {
-          archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
-        },
-        pluginManager: fakePluginManager(),
-        dshVersion: '0.2.2-rc.1',
-        managerVersion: '0.7.32',
-        platform: 'linux',
-        fetchImpl,
-      },
-      async () => {
-        const metadata = metadataFor(bytes)
-        return {
-          ...metadata,
-          manifest: {
-            name: '@fixture/plugin',
-            version: '1.0.0',
-            dsh: { bundle: { patch: './cordis.patch.yml', platforms: ['win32'] } },
-          },
-        }
-      },
-    )
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'compatibility' })
+    })
+    const installer = installerFor(metadata, fakePluginManager(), fetchImpl, { platform: 'linux' })
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'compatibility' })
     expect(fetchImpl.asked).toEqual([])
   })
 
-  it('cleans up the staging directory when extraction is interrupted', async () => {
+  it('cleans up the staging directory when the download is truncated', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    // A truncated body: the declared length is honest but the stream ends early,
-    // so the digest cannot match and nothing is extracted.
     const truncated = bytes.subarray(0, bytes.length - 10)
-    const metadata = metadataFor(bytes)
-    const installer = createInstallService(
-      {
-        home: home.home,
-        limits: {
-          archive: { maxEntries: 50, maxExpandedBytes: 1024 * 1024, maxCompressionRatio: 200 },
-          download: { maxBytes: 1024 * 1024, timeoutMs: 2_000 },
-        },
-        pluginManager: fakePluginManager(),
-        dshVersion: '0.2.2-rc.1',
-        managerVersion: '0.7.32',
-        platform: 'darwin',
-        fetchImpl: fakeFetch({ [ARTIFACT_URL]: { body: truncated } }),
-      },
-      async () => metadata,
-    )
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'verify' })
-    expect(await readdir(home.home.staging)).toEqual([])
+    const installer = installerFor(metadataFor(bytes), fakePluginManager(), fakeFetch({ [PLUGIN_URL]: { body: truncated } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
+      .rejects.toMatchObject({ stage: 'verify' })
+    await expectStagingEmpty()
   })
 
-  it('reports a marketplace answer for another version as a metadata failure', async () => {
+  it('removes a previously installed plugin through the plugin manager', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
-    const installer = installerFor(metadataFor(bytes, { version: '2.0.0' }), fakePluginManager(), fakeFetch({}))
-    await expect(installer.install({ name: '@fixture/plugin', version: '1.0.0' })).rejects.toMatchObject({ stage: 'metadata' })
+    const manager = fakePluginManager()
+    const installer = installerFor(metadataFor(bytes), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' })
+
+    const removed = await installer.remove('plugin', '@fixture/plugin')
+    expect(removed).toMatchObject({ type: 'plugin', name: '@fixture/plugin', removed: true })
+    expect(manager.calls.some((call) => call === 'remove:@fixture/plugin')).toBe(true)
+    expect(manager.installed.has('@fixture/plugin')).toBe(false)
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toBeNull()
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(false)
+
+    await expect(installer.remove('plugin', '@fixture/plugin')).rejects.toMatchObject({ stage: 'remove' })
+  })
+})
+
+describe('install skill', () => {
+  const SKILL = 'demo-skill'
+
+  it('extracts the skill under the user skills root with an ownership marker and records it', async () => {
+    const bytes = skillBytes(SKILL, '0.1.0')
+    const metadata = skillMetadata(SKILL, '0.1.0', bytes)
+    const manager = fakePluginManager()
+    const installer = installerFor(metadata, manager, fakeFetch({ [metadata.artifact.url]: { body: bytes } }))
+    const result = await installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.1.0' })
+
+    expect(result).toMatchObject({
+      type: 'skill',
+      id: 'art_skill',
+      name: SKILL,
+      version: '0.1.0',
+      enabled: true,
+      application: 'applied',
+      restartRequired: false,
+    })
+    expect(manager.calls).toEqual([])
+    const target = join(skillsRoot(home.root), SKILL)
+    expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toMatch(/# demo-skill 0\.1\.0/)
+    expect(await readSkillMarker(target)).toMatchObject({
+      schemaVersion: 1,
+      name: SKILL,
+      version: '0.1.0',
+      managedBy: 'huaqiu-plugin-market',
+    })
+    expect(await home.installed.find('skill', SKILL)).toMatchObject({
+      type: 'skill',
+      name: SKILL,
+      version: '0.1.0',
+      artifactId: 'art_skill',
+    })
+    expect(await readdir(skillsRoot(home.root))).toEqual([SKILL])
+  })
+
+  it('updates an existing managed skill atomically and keeps no staging leftovers', async () => {
+    const first = skillBytes(SKILL, '0.1.0')
+    const second = skillBytes(SKILL, '0.2.0')
+    const table = {
+      'https://www.eda.cn/artifacts/demo-skill-0.1.0.zip': { body: first },
+      'https://www.eda.cn/artifacts/demo-skill-0.2.0.zip': { body: second },
+    }
+    const installer = installerFor(
+      async (_id, version) => skillMetadata(SKILL, version, version === '0.1.0' ? first : second),
+      fakePluginManager(),
+      fakeFetch(table),
+    )
+    await installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.1.0' })
+    const result = await installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.2.0' })
+
+    expect(result).toMatchObject({ version: '0.2.0' })
+    const target = join(skillsRoot(home.root), SKILL)
+    expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toMatch(/# demo-skill 0\.2\.0/)
+    expect(await readSkillMarker(target)).toMatchObject({ name: SKILL, version: '0.2.0' })
+    expect(await home.installed.find('skill', SKILL)).toMatchObject({ version: '0.2.0' })
+    expect(await readdir(skillsRoot(home.root))).toEqual([SKILL])
+  })
+
+  it('refuses to replace a same-named directory it does not own', async () => {
+    const target = join(skillsRoot(home.root), SKILL)
+    await mkdir(target, { recursive: true })
+    await writeFile(join(target, 'SKILL.md'), 'user owned\n')
+
+    const bytes = skillBytes(SKILL, '0.1.0')
+    const metadata = skillMetadata(SKILL, '0.1.0', bytes)
+    const installer = installerFor(metadata, fakePluginManager(), fakeFetch({ [metadata.artifact.url]: { body: bytes } }))
+    await expect(installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.1.0' }))
+      .rejects.toMatchObject({ stage: 'register' })
+    expect(await readFile(join(target, 'SKILL.md'), 'utf8')).toBe('user owned\n')
+    expect(await home.installed.find('skill', SKILL)).toBeNull()
+  })
+
+  it('refuses an archive whose skill identity disagrees with the metadata', async () => {
+    const bytes = skillBytes('other-skill', '0.1.0')
+    const metadata = skillMetadata(SKILL, '0.1.0', bytes)
+    const installer = installerFor(metadata, fakePluginManager(), fakeFetch({ [metadata.artifact.url]: { body: bytes } }))
+    await expect(installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.1.0' }))
+      .rejects.toMatchObject({ stage: 'manifest' })
+  })
+
+  it('removes a managed skill and refuses to remove an unowned directory', async () => {
+    const bytes = skillBytes(SKILL, '0.1.0')
+    const metadata = skillMetadata(SKILL, '0.1.0', bytes)
+    const installer = installerFor(metadata, fakePluginManager(), fakeFetch({ [metadata.artifact.url]: { body: bytes } }))
+    await installer.install({ type: 'skill', artifactId: 'art_skill', version: '0.1.0' })
+
+    const removed = await installer.remove('skill', SKILL)
+    expect(removed).toMatchObject({ type: 'skill', name: SKILL, removed: true })
+    expect(await readdir(skillsRoot(home.root))).toEqual([])
+    expect(await home.installed.find('skill', SKILL)).toBeNull()
+
+    // A same-named directory without the marketplace marker is never deleted.
+    const unowned = join(skillsRoot(home.root), SKILL)
+    await mkdir(unowned, { recursive: true })
+    await writeFile(join(unowned, 'SKILL.md'), 'keep me\n')
+    await home.installed.upsert({
+      type: 'skill',
+      name: SKILL,
+      version: '0.1.0',
+      installedAt: new Date().toISOString(),
+    })
+    await expect(installer.remove('skill', SKILL)).rejects.toMatchObject({ stage: 'remove' })
+    expect(await readFile(join(unowned, 'SKILL.md'), 'utf8')).toBe('keep me\n')
+    await rm(unowned, { recursive: true, force: true })
   })
 })

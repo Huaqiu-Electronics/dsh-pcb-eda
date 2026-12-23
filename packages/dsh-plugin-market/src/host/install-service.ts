@@ -1,53 +1,51 @@
 /**
- * Installing one approved version from its immutable ZIP URL.
- *
- * The pipeline is the spec's, step for step, and each step is separately
- * observable so a failure names where it happened:
+ * Type-aware marketplace installation (v2).
  *
  * ```
- * metadata → compatibility → download → verify → inspect → extract
- *          → manifest → register → enable → activate
+ * metadata → compatibility → download → verify SHA-512/size → inspect ZIP
+ *          → dispatched installer (plugin | skill) → installed.json
  * ```
  *
- * Three properties are load-bearing:
- *
- * - **Nothing extracts before the digest matches.** Verification runs over the
- *   downloaded bytes and refuses a missing digest; only then is the archive
- *   inspected (spec §9).
- * - **The marketplace's approval does not excuse local validation.** The ZIP is
- *   re-validated here: traversal, duplicates, symlinks, roots, counts, expansion
- *   and compression ratios (spec §9 "The marketplace's approval status does not
- *   remove the need for local archive validation").
- * - **Registration is DSH's.** The extracted artifact becomes a profile
- *   dependency through `pluginManager.installBundle`, so DSH keeps owning the
- *   installed/enabled truth; this plugin only owns the bytes on disk (spec §10
- *   "Avoid creating a second independent source of truth for plugin enabled
- *   state").
- *
- * Configuration and activation are different outcomes: `application:
- * 'applied'` means the rows started; `'restart-required'` means the install
- * succeeded but the user must restart. Both are reported, neither is guessed.
+ * Plugins are registered through DSH's `pluginManager.installBundle`; skills
+ * are extracted into `$DSH_HOME/skills/<name>/` with an ownership marker and
+ * updated atomically with backup/restore.
  *
  * @module @huaqiu/dsh-plugin-market/host/install-service
  */
-import { readFile, stat, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto'
-import type { DisplayNotice, InstallResult, MarketInstallationMetadata, Version } from '../shared/contracts'
-import { downloadArtifact, type DownloadDeps, type DownloadLimits } from './download'
+import { join } from 'node:path'
+import type {
+  ArtifactType,
+  DisplayNotice,
+  InstallResult,
+  MarketInstallationMetadata,
+  RemoveResult,
+  Version,
+} from '../shared/contracts'
+import { downloadArtifact, type DownloadLimits } from './download'
 import { compareVersions, satisfies } from './semver'
 import {
   commitVersion,
   discardStaging,
   ensurePluginHome,
   hasVersion,
+  removeAllVersions,
   removeVersion,
-  versionDir,
+  skillsRoot,
   type PluginHome,
 } from './store'
-import { extractZip, readZip, UnsafeArchiveError, type ZipLimits } from './zip'
+import { extractZip, readZip, UnsafeArchiveError, type ZipArchive, type ZipLimits } from './zip'
+import {
+  readSkillDirectory,
+  readSkillMarker,
+  skillRoots,
+  verifySkillArchive,
+  writeSkillMarker,
+} from './skill'
+import type { InstalledStore } from './installed-store'
+import { HIDDEN_BUNDLES } from './lifecycle'
 
-/** Which step refused, so the UI can say "the download failed" instead of "error". */
 export type InstallStage =
   | 'metadata'
   | 'compatibility'
@@ -58,8 +56,9 @@ export type InstallStage =
   | 'manifest'
   | 'register'
   | 'enable'
+  | 'update'
+  | 'remove'
 
-/** An install that did not complete. */
 export class InstallError extends Error {
   override readonly name = 'InstallError'
   readonly stage: InstallStage
@@ -72,7 +71,6 @@ export class InstallError extends Error {
   }
 }
 
-/** The `ChangeResult` fields this plugin reads; DSH's own type is wider. */
 export interface ChangeResultLike {
   readonly changed: boolean
   readonly application: 'applied' | 'restart-required' | 'overridden' | 'failed' | 'cancelled'
@@ -86,7 +84,6 @@ export interface ChangeResultLike {
   readonly logPath?: string
 }
 
-/** The `BundleInfo` fields this plugin reads. */
 export interface BundleInfoLike {
   readonly name: string
   readonly official: boolean
@@ -102,13 +99,6 @@ export interface BundleInfoLike {
   readonly error?: { readonly code: string }
 }
 
-/**
- * The DSH plugin lifecycle this plugin drives.
- *
- * Deliberately structural rather than the harness's own type: this package is
- * loaded by a Host that may be a different build, and a structural port makes
- * both the shape of the dependency and the tests explicit.
- */
 export interface PluginManagerPort {
   listBundles(): Promise<readonly BundleInfoLike[]>
   installBundle(
@@ -125,40 +115,37 @@ export interface PluginManagerPort {
 }
 
 export interface InstallServiceOptions {
+  /** The marketplace's own state directory. */
   readonly home: PluginHome
+  /** The resolved DSH home root (parent of `skills/` and `plugin-market/`). */
+  readonly homeRoot: string
   readonly limits: {
     readonly archive: ZipLimits
     readonly download: DownloadLimits
   }
   readonly pluginManager: PluginManagerPort
-  /** The running DSH version, for `engines.dsh` compatibility. */
+  readonly installed: InstalledStore
   readonly dshVersion: string | null
-  /** This plugin's own version, for `compatibility.minManagerVersion`. */
   readonly managerVersion: string
   readonly platform: string
+  readonly profileDir?: string
   readonly fetchImpl?: typeof fetch
 }
 
 export interface InstallRequest {
-  readonly name: string
+  readonly type: ArtifactType
+  readonly artifactId: string
   readonly version: Version
-  /** Enable the bundle after registering it. Defaults to true. */
-  readonly enable?: boolean
-  readonly signal?: AbortSignal
 }
 
 export interface InstallService {
-  /** Fetch one version's installation metadata. */
-  metadata(name: string, version: Version): Promise<MarketInstallationMetadata>
-  /** Download, verify, extract and register one version. */
+  metadata(artifactId: string, version: Version): Promise<MarketInstallationMetadata>
   install(request: InstallRequest): Promise<InstallResult>
-  /** Whether this exact artifact is already extracted in the store. */
-  isStored(name: string, version: Version): Promise<boolean>
+  remove(type: ArtifactType, name: string): Promise<RemoveResult>
 }
 
-type MetadataFetcher = (name: string, version: Version) => Promise<MarketInstallationMetadata>
+export type MetadataFetcher = (artifactId: string, version: Version) => Promise<MarketInstallationMetadata>
 
-/** Declared platform support, when a manifest carries `dsh.bundle.platforms`. */
 function declaredPlatforms(manifest: Readonly<Record<string, unknown>>): readonly string[] | undefined {
   const bundle = (manifest.dsh as { bundle?: unknown } | undefined)?.bundle
   if (typeof bundle !== 'object' || bundle === null) return undefined
@@ -168,7 +155,6 @@ function declaredPlatforms(manifest: Readonly<Record<string, unknown>>): readonl
   return listed.length === 0 ? undefined : listed
 }
 
-/** Read `engines.dsh` out of a manifest, when it is a string range. */
 export function declaredDshRange(manifest: Readonly<Record<string, unknown>>): string | undefined {
   const engines = manifest.engines
   if (typeof engines !== 'object' || engines === null) return undefined
@@ -176,13 +162,6 @@ export function declaredDshRange(manifest: Readonly<Record<string, unknown>>): s
   return typeof dsh === 'string' && dsh.trim() !== '' ? dsh.trim() : undefined
 }
 
-/**
- * Check one version against this Host before anything is downloaded.
- *
- * A catalog listing is not installation authorization (spec §6), so the
- * compatibility check runs on the *version* metadata — and again against the
- * manifest inside the ZIP, because the two could disagree.
- */
 export function checkCompatibility(
   metadata: { readonly compatibility: { readonly dsh?: string; readonly minManagerVersion?: string } },
   context: { readonly dshVersion: string | null; readonly managerVersion: string },
@@ -192,13 +171,13 @@ export function checkCompatibility(
     if (context.dshVersion === null) {
       throw new InstallError(
         'compatibility',
-        'the marketplace requires a DSH version for this plugin, but the running DSH version could not be determined',
+        'the marketplace requires a DSH version for this artifact, but the running DSH version could not be determined',
       )
     }
     if (!satisfies(context.dshVersion, requested)) {
       throw new InstallError(
         'compatibility',
-        `${context.dshVersion} does not satisfy the plugin's DSH requirement (${requested})`,
+        `${context.dshVersion} does not satisfy the artifact's DSH requirement (${requested})`,
       )
     }
   }
@@ -214,242 +193,6 @@ export function checkCompatibility(
   }
 }
 
-/** Add one warning in both shapes: the English fallback and its i18n code. */
-function addWarning(
-  warnings: string[],
-  notices: DisplayNotice[],
-  code: string,
-  text: string,
-  params?: Readonly<Record<string, string>>,
-): void {
-  warnings.push(text)
-  notices.push({ code, text, ...(params === undefined ? {} : { params }) })
-}
-
-/**
- * Build the installer.
- *
- * @param options - store layout, limits, the DSH lifecycle port and runtime facts.
- * @param fetchMetadata - reads installation metadata; injected by the caller so
- *   the same code installs from the marketplace and from a test fixture.
- */
-export function createInstallService(
-  options: InstallServiceOptions,
-  fetchMetadata: MetadataFetcher,
-): InstallService {
-  const { home, limits, pluginManager } = options
-
-  async function install(request: InstallRequest): Promise<InstallResult> {
-    const warnings: string[] = []
-    const notices: DisplayNotice[] = []
-
-    // ── 1. Metadata ────────────────────────────────────────────────────────
-    const metadata = await fetchMetadata(request.name, request.version)
-    if (metadata.name !== request.name) {
-      throw new InstallError(
-        'metadata',
-        `the marketplace answered for ${metadata.name} when ${request.name} was requested`,
-      )
-    }
-    if (metadata.version !== request.version) {
-      throw new InstallError(
-        'metadata',
-        `the marketplace answered with version ${metadata.version} when ${request.version} was requested`,
-      )
-    }
-
-    // ── 2. Compatibility ───────────────────────────────────────────────────
-    checkCompatibility(metadata, {
-      dshVersion: options.dshVersion,
-      managerVersion: options.managerVersion,
-    })
-    const platforms = declaredPlatforms(metadata.manifest)
-    if (platforms !== undefined && !platforms.includes(options.platform)) {
-      throw new InstallError(
-        'compatibility',
-        `${request.name} supports ${platforms.join(', ')} but this Host runs on ${options.platform}`,
-      )
-    }
-
-    await ensurePluginHome(home)
-
-    // Read before anything changes: the register step's rollback needs it, and
-    // it also identifies the one cheap case — the requested version is already
-    // the installed one.
-    const previous = await previousInstalled(request.name)
-    const alreadyInstalled = previous !== null && previous.version === request.version
-
-    // A stored artifact is reused rather than downloaded twice: the URL names
-    // an *immutable* version, so a second download cannot produce different
-    // bytes for the same digest. Only steps 3–7 are skipped — registration is
-    // what makes the package part of the profile, and a stored directory alone
-    // installs nothing.
-    const stored = await hasVersion(home, request.name, request.version)
-    if (stored) {
-      addWarning(warnings, notices, 'notice.installStored',
-        `${request.name}@${request.version} was already extracted locally; the download was skipped`,
-        { name: request.name, version: request.version })
-    } else {
-      // ── 3. Download ──────────────────────────────────────────────────────
-      const download = await downloadArtifact(
-        metadata.artifact.url,
-        limits.download,
-        options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl },
-        request.signal,
-      ).catch((error: unknown) => {
-        throw new InstallError('download', messageOf(error), detailOf(error))
-      })
-
-      // ── 4. Verify ────────────────────────────────────────────────────────
-      verifyArtifact(download.bytes, metadata)
-
-      // ── 5. Inspect ───────────────────────────────────────────────────────
-      let archive
-      try {
-        archive = readZip(download.bytes, limits.archive)
-      } catch (error) {
-        throw new InstallError('inspect', messageOf(error), detailOf(error))
-      }
-
-      // ── 6. Extract ───────────────────────────────────────────────────────
-      const staging = join(home.staging, `install-${randomUUID()}`)
-      try {
-        await mkdir(staging, { recursive: true })
-        await extractZip(archive, staging)
-        // ── 7. Manifest ────────────────────────────────────────────────────
-        await readStagedManifest(staging, metadata)
-
-        const committed = await commitVersion(home, request.name, request.version, staging)
-        if (committed.alreadyPresent) {
-          addWarning(warnings, notices, 'notice.installConcurrent',
-            `${request.name}@${request.version} was stored concurrently; the existing copy was used`,
-            { name: request.name, version: request.version })
-        }
-      } catch (error) {
-        await discardStaging(staging)
-        if (error instanceof InstallError) throw error
-        if (error instanceof UnsafeArchiveError) throw new InstallError('extract', error.message)
-        throw new InstallError('extract', messageOf(error), detailOf(error))
-      }
-    }
-
-    // ── 8. Register ──────────────────────────────────────────────────────────
-    // Outside the branch above on purpose: a reused artifact still has to join
-    // the profile, and only registration does that.
-    if (!alreadyInstalled) {
-      const target = versionDir(home, request.name, request.version)
-      let change: ChangeResultLike
-      try {
-        change = await pluginManager.installBundle(`file:${target}`, { enabled: request.enable !== false })
-      } catch (error) {
-        // The artifact is ours to remove and the previous version is untouched,
-        // so a failed registration leaves the machine exactly as it was.
-        await removeVersion(home, request.name, request.version)
-        await restorePrevious(request.name, previous)
-        throw new InstallError('register', messageOf(error), detailOf(error))
-      }
-      if (change.application === 'failed' || change.application === 'cancelled') {
-        await removeVersion(home, request.name, request.version)
-        await restorePrevious(request.name, previous)
-        throw new InstallError(
-          'register',
-          `DSH refused to register ${request.name}@${request.version}`,
-          change.error === undefined ? undefined : `${change.error.code}${change.error.diagnostic === undefined ? '' : `: ${change.error.diagnostic}`}`,
-        )
-      }
-      if (change.application === 'restart-required') {
-        addWarning(warnings, notices, 'notice.installRestart', 'the new version is registered but starts at the next DSH restart')
-      }
-      if (change.application === 'overridden') {
-        addWarning(warnings, notices, 'notice.installOverridden', 'the plugin is enabled in the profile but a running instance kept its previous state')
-      }
-    } else {
-      // Re-registering an installed version is DSH's own `already-installed`
-      // refusal, and the rollback after it would delete the bytes the live
-      // install is running from. The request is already satisfied, so say so.
-      addWarning(warnings, notices, 'notice.installAlready',
-        `${request.name}@${request.version} is already installed; registration was skipped`,
-        { name: request.name, version: request.version })
-    }
-
-    // ── 9. Enable / activate ───────────────────────────────────────────────
-    const bundle = (await pluginManager.listBundles()).find((item) => item.name === request.name)
-    let enabled = bundle?.enabled ?? false
-    if (request.enable !== false && bundle !== undefined && !bundle.enabled) {
-      try {
-        const result = await pluginManager.setBundleEnabled(request.name, true)
-        enabled = result.application !== 'failed'
-        if (result.application === 'restart-required') {
-          addWarning(warnings, notices, 'notice.enableRestart', 'the plugin is enabled and starts at the next DSH restart')
-        }
-        if (result.application === 'failed') {
-          throw new InstallError(
-            'enable',
-            `DSH could not enable ${request.name}`,
-            result.error === undefined ? undefined : result.error.code,
-          )
-        }
-      } catch (error) {
-        if (error instanceof InstallError) throw error
-        throw new InstallError('enable', `DSH could not enable ${request.name}`, messageOf(error))
-      }
-    }
-
-    const settled = await pluginManager.listBundles()
-    const final = settled.find((item) => item.name === request.name)
-    return {
-      name: request.name,
-      version: request.version,
-      enabled: final?.enabled ?? enabled,
-      activated: final?.enabled === true && final?.error === undefined,
-      warnings,
-      notices,
-    }
-  }
-
-  /** The version currently recorded for a bundle, so a failed update can go back. */
-  async function previousInstalled(name: string): Promise<{ version: string; enabled: boolean } | null> {
-    const bundle = (await pluginManager.listBundles()).find((item) => item.name === name)
-    if (bundle === undefined || !bundle.installed || bundle.version === undefined) return null
-    return { version: bundle.version, enabled: bundle.enabled }
-  }
-
-  /**
-   * Put the previous version back after a failed registration.
-   *
-   * Best-effort by design: the failure that brought us here is the one worth
-   * reporting, and the previous artifact may not even be on this machine (an
-   * update over a registry install). A rollback failure is therefore silent —
-   * DSH's own profile manifest still names whatever it named before.
-   */
-  async function restorePrevious(
-    name: string,
-    previous: { version: string; enabled: boolean } | null,
-  ): Promise<void> {
-    if (previous === null) return
-    if (!(await hasVersion(home, name, previous.version))) return
-    try {
-      await pluginManager.installBundle(`file:${versionDir(home, name, previous.version)}`, {
-        enabled: previous.enabled,
-      })
-    } catch {
-      // Documented above: the original failure is the one the user sees.
-    }
-  }
-
-  return {
-    metadata: fetchMetadata,
-    install,
-    isStored: (name, version) => hasVersion(home, name, version),
-  }
-}
-
-/**
- * Verify the downloaded bytes against the marketplace's own facts.
- *
- * A missing digest is refused rather than skipped: "no checksum" must never
- * mean "trust it" (spec §9 "Reject missing or mismatched checksums").
- */
 export function verifyArtifact(
   bytes: Buffer,
   metadata: { readonly artifact: { readonly sha512: string; readonly size: number } },
@@ -474,47 +217,15 @@ export function verifyArtifact(
   }
 }
 
-/** Read and validate the staged manifest against the marketplace's metadata. */
-async function readStagedManifest(
-  staging: string,
-  metadata: MarketInstallationMetadata,
-): Promise<Record<string, unknown>> {
-  const path = join(staging, 'package.json')
-  const info = await stat(path).catch(() => null)
-  if (info === null || !info.isFile()) {
-    throw new InstallError('manifest', 'the artifact has no package.json at its root')
-  }
-  let manifest: Record<string, unknown>
-  try {
-    manifest = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
-  } catch {
-    throw new InstallError('manifest', 'the artifact package.json is not valid JSON')
-  }
-  if (manifest.name !== metadata.name) {
-    throw new InstallError(
-      'manifest',
-      `the artifact package.json calls itself ${String(manifest.name)}, but the marketplace lists ${metadata.name}`,
-    )
-  }
-  if (manifest.version !== metadata.version) {
-    throw new InstallError(
-      'manifest',
-      `the artifact package.json declares ${String(manifest.version)}, but the marketplace lists ${metadata.version}`,
-    )
-  }
-  const dsh = manifest.dsh
-  if (typeof dsh !== 'object' || dsh === null || (dsh as { bundle?: unknown }).bundle === undefined) {
-    throw new InstallError('manifest', 'the artifact package.json declares no DSH bundle patch')
-  }
-  const patch = ((dsh as { bundle: { patch?: unknown } }).bundle).patch
-  if (typeof patch !== 'string' || patch.trim() === '') {
-    throw new InstallError('manifest', 'the artifact package.json declares no DSH bundle patch file')
-  }
-  const patchInfo = await stat(join(staging, patch.replace(/^\.\//, ''))).catch(() => null)
-  if (patchInfo === null || !patchInfo.isFile()) {
-    throw new InstallError('manifest', `the artifact does not contain the declared bundle patch ${patch}`)
-  }
-  return manifest
+function addWarning(
+  warnings: string[],
+  notices: DisplayNotice[],
+  code: string,
+  text: string,
+  params?: Readonly<Record<string, string>>,
+): void {
+  warnings.push(text)
+  notices.push({ code, text, ...(params === undefined ? {} : { params }) })
 }
 
 function messageOf(error: unknown): string {
@@ -527,3 +238,404 @@ function detailOf(error: unknown): string | undefined {
   }
   return undefined
 }
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Validate the staged plugin manifest against installation metadata. */
+async function readStagedPluginManifest(
+  staging: string,
+  metadata: MarketInstallationMetadata,
+): Promise<Record<string, unknown>> {
+  const path = join(staging, 'package.json')
+  const info = await stat(path).catch(() => null)
+  if (info === null || !info.isFile()) {
+    throw new InstallError('manifest', 'the plugin artifact has no package.json at its root')
+  }
+  let manifest: Record<string, unknown>
+  try {
+    manifest = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>
+  } catch {
+    throw new InstallError('manifest', 'the plugin artifact package.json is not valid JSON')
+  }
+  if (manifest.name !== metadata.name) {
+    throw new InstallError('manifest', 'the plugin artifact package.json name disagrees with the marketplace metadata')
+  }
+  if (manifest.version !== metadata.version) {
+    throw new InstallError('manifest', 'the plugin artifact package.json version disagrees with the marketplace metadata')
+  }
+  const dsh = manifest.dsh
+  if (typeof dsh !== 'object' || dsh === null || (dsh as { bundle?: unknown }).bundle === undefined) {
+    throw new InstallError('manifest', 'the plugin artifact package.json declares no DSH bundle patch')
+  }
+  const patch = ((dsh as { bundle: { patch?: unknown } }).bundle).patch
+  if (typeof patch !== 'string' || patch.trim() === '') {
+    throw new InstallError('manifest', 'the plugin artifact package.json declares no DSH bundle patch file')
+  }
+  const patchInfo = await stat(join(staging, patch.replace(/^\.\//, ''))).catch(() => null)
+  if (patchInfo === null || !patchInfo.isFile()) {
+    throw new InstallError('manifest', `the plugin artifact does not contain the declared bundle patch ${patch}`)
+  }
+  return manifest
+}
+
+interface PluginInstallerDeps {
+  readonly home: PluginHome
+  readonly pluginManager: PluginManagerPort
+}
+
+async function installPlugin(
+  deps: PluginInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  archive: ZipArchive,
+): Promise<{ enabled: boolean; application: string; restartRequired: boolean; warnings: string[]; notices: DisplayNotice[] }> {
+  const warnings: string[] = []
+  const notices: DisplayNotice[] = []
+  await ensurePluginHome(deps.home)
+  const staging = join(deps.home.staging, `install-${randomUUID()}`)
+  let committedDir: string | null = null
+  let committedAlreadyPresent = false
+  try {
+    await mkdir(staging, { recursive: true })
+    await extractZip(archive, staging, { root: archive.root })
+    await readStagedPluginManifest(staging, metadata)
+    const committed = await commitVersion(deps.home, metadata.name, metadata.version, staging)
+    committedDir = committed.directory
+    committedAlreadyPresent = committed.alreadyPresent
+  } catch (error) {
+    await discardStaging(staging)
+    if (error instanceof InstallError) throw error
+    if (error instanceof UnsafeArchiveError) throw new InstallError('extract', error.message)
+    throw new InstallError('extract', messageOf(error), detailOf(error))
+  }
+
+  let application: ChangeResultLike['application']
+  try {
+    const change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
+      enabled: true,
+      saveExact: false,
+    })
+    application = change.application
+    if (change.application === 'failed' || change.application === 'cancelled') {
+      throw new InstallError(
+        'register',
+        `DSH refused to register ${metadata.name}@${metadata.version}`,
+        change.error === undefined
+          ? undefined
+          : `${change.error.code}${change.error.diagnostic === undefined ? '' : `: ${change.error.diagnostic}`}`,
+      )
+    }
+    if (change.application === 'restart-required') {
+      addWarning(
+        warnings,
+        notices,
+        'notice.installRestart',
+        'the new version is registered but starts at the next DSH restart',
+      )
+    }
+    if (change.application === 'overridden') {
+      addWarning(
+        warnings,
+        notices,
+        'notice.installOverridden',
+        'the plugin is installed but a running instance kept its previous state',
+      )
+    }
+  } catch (error) {
+    if (!committedAlreadyPresent) await removeVersion(deps.home, metadata.name, metadata.version).catch(() => undefined)
+    if (error instanceof InstallError) throw error
+    throw new InstallError('register', messageOf(error), detailOf(error))
+  }
+
+  let enabled = true
+  try {
+    const listed = await deps.pluginManager.listBundles()
+    const bundle = listed.find((item) => item.name === metadata.name)
+    enabled = bundle?.enabled ?? true
+  } catch {
+    enabled = true
+  }
+  return {
+    enabled,
+    application,
+    restartRequired: application === 'restart-required',
+    warnings,
+    notices,
+  }
+}
+
+interface SkillInstallerDeps {
+  readonly homeRoot: string
+  readonly installed: InstalledStore
+  readonly profileDir?: string
+}
+
+async function installSkill(
+  deps: SkillInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  archive: ZipArchive,
+  bytes: Buffer,
+  existingInstalled: { version: Version; installedAt: string } | null,
+): Promise<{ enabled: boolean; application: string; restartRequired: boolean; warnings: string[]; notices: DisplayNotice[] }> {
+  const facts = verifySkillArchive(archive, bytes)
+  if (facts.name !== metadata.name || facts.version !== metadata.version) {
+    throw new InstallError('manifest', 'the skill archive identity disagrees with the marketplace metadata')
+  }
+  const root = skillsRoot(deps.homeRoot)
+  const target = join(root, facts.name)
+
+  // Name conflicts across every root DSH may load from.
+  for (const scan of skillRoots(deps.homeRoot, deps.profileDir)) {
+    if (scan.label === 'user') continue
+    if (await exists(join(scan.path, facts.name))) {
+      throw new InstallError(
+        'register',
+        `a ${scan.label}-level skill named ${facts.name} already exists and is not managed by the marketplace`,
+      )
+    }
+  }
+  const targetExists = await exists(target)
+  const existingMarker = targetExists ? await readSkillMarker(target) : null
+  if (targetExists) {
+    if (existingMarker === null || existingMarker.name !== facts.name) {
+      throw new InstallError(
+        'register',
+        `a directory named ${facts.name} already exists under skills and is not managed by the marketplace`,
+      )
+    }
+    if (existingMarker.managedBy !== 'huaqiu-plugin-market') {
+      throw new InstallError('register', `the existing ${facts.name} skill is not managed by the marketplace`)
+    }
+  }
+
+  await mkdir(root, { recursive: true })
+  const stagingRoot = join(root, `.marketplace-staging-${randomUUID()}`)
+  const backup = join(root, `.marketplace-backup-${facts.name}-${randomUUID()}`)
+  const stagedSkill = join(stagingRoot, facts.name)
+  let movedOld = false
+  let movedNew = false
+  try {
+    await mkdir(stagingRoot, { recursive: true })
+    await extractZip(archive, stagingRoot, { root: archive.root })
+    // Re-verify the staged skill directory (frontmatter, marker excluded).
+    const stagedFacts = await readSkillDirectory(stagedSkill, facts.name)
+    if (stagedFacts.description !== facts.description) {
+      throw new InstallError('manifest', 'the staged SKILL.md disagrees with the archive metadata')
+    }
+    await writeSkillMarker(stagedSkill, {
+      schemaVersion: 1,
+      artifactId: metadata.id,
+      name: facts.name,
+      version: facts.version,
+      managedBy: 'huaqiu-plugin-market',
+    })
+
+    if (targetExists) {
+      await rename(target, backup)
+      movedOld = true
+    }
+    await rename(stagedSkill, target)
+    movedNew = true
+
+    // Verify the final directory and marker.
+    const finalFacts = await readSkillDirectory(target, facts.name)
+    const marker = await readSkillMarker(target)
+    if (finalFacts.name !== facts.name || marker === null || marker.name !== facts.name || marker.version !== facts.version) {
+      throw new InstallError('update', 'the installed skill failed final verification')
+    }
+  } catch (error) {
+    if (movedNew) await rm(target, { recursive: true, force: true }).catch(() => undefined)
+    if (movedOld) {
+      try {
+        await rename(backup, target)
+      } catch {
+        throw new InstallError(
+          'update',
+          'the update failed and the previous skill could not be restored; the backup directory was preserved',
+          backup,
+        )
+      }
+    }
+    await rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined)
+    if (error instanceof InstallError) throw error
+    if (error instanceof UnsafeArchiveError) throw new InstallError('extract', error.message)
+    throw new InstallError('update', messageOf(error), detailOf(error))
+  }
+  await rm(backup, { recursive: true, force: true }).catch(() => undefined)
+  await rm(stagingRoot, { recursive: true, force: true }).catch(() => undefined)
+  void existingInstalled
+  return {
+    enabled: true,
+    application: 'applied',
+    restartRequired: false,
+    warnings: [],
+    notices: [],
+  }
+}
+
+function notManaged(name: string, type: ArtifactType): InstallError {
+  return new InstallError('remove', `${name} is not a marketplace-managed ${type}`)
+}
+
+async function removePlugin(
+  deps: { home: PluginHome; pluginManager: PluginManagerPort },
+  name: string,
+): Promise<RemoveResult> {
+  const before = (await deps.pluginManager.listBundles()).find((item) => item.name === name)
+  if (before === undefined || HIDDEN_BUNDLES.has(before.name)) throw notManaged(name, 'plugin')
+  let change: ChangeResultLike
+  try {
+    change = await deps.pluginManager.removeBundle(name)
+  } catch (error) {
+    throw new InstallError('remove', messageOf(error), detailOf(error))
+  }
+  if (change.application === 'failed' || change.application === 'cancelled') {
+    throw new InstallError(
+      'remove',
+      `DSH refused to remove ${name}`,
+      change.error === undefined ? undefined : change.error.code,
+    )
+  }
+  const listed = await deps.pluginManager.listBundles()
+  const after = listed.find((item) => item.name === name)
+  if (after !== undefined && (after.installed || after.enabled || after.availability === 'profile')) {
+    throw new InstallError('remove', `DSH reported ${name} still installed after removal`)
+  }
+  await removeAllVersions(deps.home, name).catch(() => undefined)
+  return {
+    type: 'plugin',
+    name,
+    removed: true,
+    application: change.application,
+    restartRequired: change.application === 'restart-required',
+  }
+}
+
+async function removeSkill(
+  deps: { homeRoot: string; installed: InstalledStore },
+  name: string,
+): Promise<RemoveResult> {
+  const target = join(skillsRoot(deps.homeRoot), name)
+  const marker = await readSkillMarker(target)
+  if (marker === null || marker.name !== name || marker.managedBy !== 'huaqiu-plugin-market') {
+    throw new InstallError('remove', `${name} is not owned by the plugin market; refusing to delete it`)
+  }
+  await rm(target, { recursive: true, force: true })
+  if (await exists(target)) throw new InstallError('remove', `${name} could not be removed`)
+  return { type: 'skill', name, removed: true }
+}
+
+export function createInstallService(
+  options: InstallServiceOptions,
+  fetchMetadata: MetadataFetcher,
+): InstallService {
+  const { home, homeRoot, pluginManager, installed } = options
+  void homeRoot
+
+  async function install(request: InstallRequest): Promise<InstallResult> {
+    // ── 1. Metadata ────────────────────────────────────────────────────────
+    const metadata = await fetchMetadata(request.artifactId, request.version)
+    if (metadata.type !== request.type) {
+      throw new InstallError('metadata', 'the marketplace answered with a different artifact type')
+    }
+    if (metadata.version !== request.version) {
+      throw new InstallError('metadata', 'the marketplace answered with a different version than requested')
+    }
+
+    // ── 2. Compatibility ───────────────────────────────────────────────────
+    checkCompatibility(metadata, {
+      dshVersion: options.dshVersion,
+      managerVersion: options.managerVersion,
+    })
+    const platforms = declaredPlatforms(metadata.manifest)
+    if (platforms !== undefined && !platforms.includes(options.platform)) {
+      throw new InstallError(
+        'compatibility',
+        `${metadata.name} supports ${platforms.join(', ')} but this Host runs on ${options.platform}`,
+      )
+    }
+
+    // ── 3. Download ────────────────────────────────────────────────────────
+    const download = await downloadArtifact(
+      metadata.artifact.url,
+      options.limits.download,
+      options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl },
+    ).catch((error: unknown) => {
+      throw new InstallError('download', messageOf(error), detailOf(error))
+    })
+
+    // ── 4. Verify ──────────────────────────────────────────────────────────
+    verifyArtifact(download.bytes, metadata)
+
+    // ── 5. Inspect ZIP ─────────────────────────────────────────────────────
+    let archive: ZipArchive
+    try {
+      archive = readZip(download.bytes, options.limits.archive, {
+        rootFrom: metadata.type === 'plugin' ? 'package' : 'market',
+      })
+    } catch (error) {
+      throw new InstallError('inspect', messageOf(error), detailOf(error))
+    }
+
+    const existingInstalled = await installed.find(metadata.type, metadata.name)
+
+    // ── 6. Dispatch ────────────────────────────────────────────────────────
+    const outcome = metadata.type === 'plugin'
+      ? await installPlugin({ home, pluginManager }, metadata, archive)
+      : await installSkill(
+          { homeRoot, installed, ...(options.profileDir === undefined ? {} : { profileDir: options.profileDir }) },
+          metadata,
+          archive,
+          download.bytes,
+          existingInstalled === null ? null : { version: existingInstalled.version, installedAt: existingInstalled.installedAt },
+        )
+
+    // ── 7. Record only after native installation succeeded ────────────────
+    await installed.upsert({
+      type: metadata.type,
+      name: metadata.name,
+      version: metadata.version,
+      installedAt: existingInstalled?.installedAt ?? new Date().toISOString(),
+      artifactId: metadata.id,
+    })
+
+    return {
+      type: metadata.type,
+      id: metadata.id,
+      name: metadata.name,
+      version: metadata.version,
+      enabled: outcome.enabled,
+      application: outcome.application,
+      restartRequired: outcome.restartRequired,
+      warnings: outcome.warnings,
+      notices: outcome.notices,
+    }
+  }
+
+  async function remove(type: ArtifactType, name: string): Promise<RemoveResult> {
+    const entry = await installed.find(type, name)
+    if (entry === null) throw notManaged(name, type)
+    const result = type === 'plugin'
+      ? await removePlugin({ home, pluginManager }, name)
+      : await removeSkill({ homeRoot, installed }, name)
+    if (result.removed) await installed.remove(type, name)
+    return result
+  }
+
+  return {
+    metadata(id, version) {
+      return fetchMetadata(id, version)
+    },
+    install,
+    remove,
+  }
+}
+
+export { hasVersion }
+export type { Version }

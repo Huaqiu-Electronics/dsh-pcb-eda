@@ -1,21 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { classifySource, evaluateShareEligibility } from '../src/host/eligibility'
+import {
+  classifySource,
+  evaluateShareEligibility,
+  shareRefusal,
+  skillEligibility,
+  type EligibilityFacts,
+} from '../src/host/eligibility'
 import type { BundleInfoLike } from '../src/host/install-service'
-import { factsOf, installStateOf, toInstalledPlugin } from '../src/host/lifecycle'
+import { installStateOf, toInstalledPlugin } from '../src/host/lifecycle'
 
-function facts(overrides: Partial<BundleInfoLike> = {}) {
-  const bundle: BundleInfoLike = {
+function facts(overrides: Partial<EligibilityFacts> = {}): EligibilityFacts {
+  return {
     name: '@fixture/plugin',
     official: false,
     availability: 'profile',
     installed: true,
-    enabled: true,
-    removable: true,
-    version: '1.0.0',
-    rows: [],
     ...overrides,
   }
-  return factsOf(bundle)
 }
 
 describe('classifySource', () => {
@@ -37,44 +38,75 @@ describe('classifySource', () => {
 describe('evaluateShareEligibility', () => {
   it('allows a registry installation to proceed to packaging', () => {
     const eligibility = evaluateShareEligibility(facts({ source: '@fixture/plugin@1.0.0' }))
-    expect(eligibility).toMatchObject({ eligible: true, kind: 'registry' })
+    expect(eligibility).toMatchObject({ eligible: true, kind: 'registry', reasonCode: 'share.registry' })
     expect(eligibility.reason).toMatch(/registry package/)
+  })
+
+  it('allows a marketplace-managed artifact regardless of its recorded source', () => {
+    const eligibility = evaluateShareEligibility(facts({ managed: true, source: 'file:/tmp/whatever' }))
+    expect(eligibility).toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
   })
 
   it('refuses every source the spec refuses, each with its own sentence', () => {
     const link = evaluateShareEligibility(facts({ source: 'link:/dev/plugin' }))
     expect(link.eligible).toBe(false)
     expect(link.kind).toBe('link')
+    expect(link.reasonCode).toBe('share.link')
     expect(link.reason).toMatch(/development checkout/)
-    expect(link.reasonCode).toBe('eligibility.link')
 
     const file = evaluateShareEligibility(facts({ source: 'file:/dev/plugin' }))
-    expect(file.kind).toBe('file')
+    expect(file).toMatchObject({ eligible: false, kind: 'file', reasonCode: 'share.file' })
 
     const git = evaluateShareEligibility(facts({ source: 'git+ssh://git@example.com/o/r' }))
     expect(git.kind).toBe('git')
+    expect(git.reasonCode).toBe('share.git')
     expect(git.reason).toMatch(/revision/)
 
     const unknown = evaluateShareEligibility(facts())
-    expect(unknown).toMatchObject({ eligible: false, kind: 'unknown' })
+    expect(unknown).toMatchObject({ eligible: false, kind: 'unknown', reasonCode: 'share.unknown' })
   })
 
-  it('never offers an installation-owned or optional bundle for sharing', () => {
+  it('never offers an installation-owned or official bundle for sharing', () => {
     const shipped = evaluateShareEligibility(facts({ availability: 'installation', source: '@fixture/plugin@1.0.0' }))
-    expect(shipped).toMatchObject({ eligible: false, kind: 'bundled' })
+    expect(shipped).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
 
-    const official = evaluateShareEligibility(facts({ official: true }))
-    expect(official.kind).toBe('bundled')
+    const official = evaluateShareEligibility(facts({ official: true, managed: true }))
+    expect(official).toMatchObject({ eligible: false, kind: 'bundled' })
   })
 
   it('reports a plugin that is not installed at all', () => {
-    expect(evaluateShareEligibility(facts({ installed: false })).reason).toMatch(/not installed/)
+    const missing = evaluateShareEligibility(facts({ installed: false }))
+    expect(missing).toMatchObject({ eligible: false, reasonCode: 'share.notInstalled' })
+    expect(missing.reason).toMatch(/not installed/)
+  })
+})
+
+describe('skillEligibility', () => {
+  it('distinguishes managed, user-level, project-level and invalid skills', () => {
+    expect(skillEligibility({ managed: true, projectLevel: false, valid: true }))
+      .toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
+    expect(skillEligibility({ managed: false, projectLevel: false, valid: true }))
+      .toMatchObject({ eligible: true, kind: 'unknown', reasonCode: 'share.registry' })
+    expect(skillEligibility({ managed: false, projectLevel: true, valid: true }))
+      .toMatchObject({ eligible: false, reasonCode: 'share.projectLevel' })
+    expect(skillEligibility({ managed: true, projectLevel: false, valid: false }))
+      .toMatchObject({ eligible: false, reasonCode: 'share.invalidFrontmatter' })
+  })
+})
+
+describe('shareRefusal', () => {
+  it('builds a refusal carrying the given code and kind', () => {
+    expect(shareRefusal('share.managedConflict', 'file')).toMatchObject({
+      eligible: false,
+      kind: 'file',
+      reasonCode: 'share.managedConflict',
+    })
   })
 })
 
 describe('toInstalledPlugin', () => {
-  it('projects the bundle into the plugin-local wire shape without a path', () => {
-    const installed = toInstalledPlugin({
+  it('projects the bundle into the local shape without a path', () => {
+    const bundle = {
       name: '@fixture/plugin',
       official: false,
       availability: 'profile',
@@ -85,7 +117,8 @@ describe('toInstalledPlugin', () => {
       source: '@fixture/plugin@2.0.0',
       meta: { title: { en: 'Fixture Plugin', zh: '夹具插件' } },
       rows: [{}, {}],
-    } as BundleInfoLike)
+    } as unknown as BundleInfoLike
+    const installed = toInstalledPlugin(bundle)
     expect(installed).toMatchObject({
       name: '@fixture/plugin',
       displayName: 'Fixture Plugin',
@@ -96,6 +129,9 @@ describe('toInstalledPlugin', () => {
     })
     expect(installed.eligibility.eligible).toBe(true)
     expect(JSON.stringify(installed)).not.toMatch(/\/(?:Users|tmp)\//)
+
+    const managed = toInstalledPlugin({ ...bundle, source: 'file:/tmp/x' }, true)
+    expect(managed.eligibility).toMatchObject({ eligible: true, kind: 'market' })
   })
 })
 
@@ -106,5 +142,7 @@ describe('installStateOf', () => {
     expect(installStateOf('1.0.0', { latestVersion: '1.0.0', compatible: true })).toBe('installed')
     expect(installStateOf('1.0.0', { latestVersion: '1.1.0', compatible: true })).toBe('update_available')
     expect(installStateOf('1.1.0', { latestVersion: '1.0.0', compatible: true })).toBe('installed')
+    expect(installStateOf('1.0.0', { compatible: true })).toBe('installed')
+    expect(installStateOf(null, { compatible: true })).toBe('not_installed')
   })
 })

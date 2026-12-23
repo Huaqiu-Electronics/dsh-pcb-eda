@@ -3,20 +3,15 @@
  *
  * The marketplace base URL is deployment configuration: it arrives from the
  * bundle row's `config.marketBaseUrl`, from `HUAQIU_PLUGIN_MARKET_URL`, or from
- * the documented product default — never from a renderer constant (spec §6).
- * Any origin is accepted: choosing an unusual or plain-HTTP deployment is the
- * operator's decision, and this plugin does not second-guess it.
- *
- * The product default is the **production environment** (`www.eda.cn`), which
- * is the deployment that serves `/api/plugin` today over HTTPS.
+ * the documented product default — never from a renderer constant.
  *
  * @module @huaqiu/dsh-plugin-market/host/config
  */
 
-/** Path prefix of the plugin-market user API under the origin. */
-export const MARKET_API_PREFIX = '/api/plugin'
+/** Path prefix of the marketplace API under the origin. */
+export const MARKET_API_PREFIX = '/api/v1'
 
-/** The product default; overridable and documented, never compiled into the UI. */
+/** The product default; overridable and documented. */
 export const DEFAULT_MARKET_BASE_URL = 'https://www.eda.cn'
 
 export interface RawPluginConfig {
@@ -40,9 +35,8 @@ export interface ResolvedConfig {
 /**
  * The API base for a configured origin.
  *
- * Accepts either the origin (`https://www.eda.cn`) or a URL that
- * already names the API root (`…/api/plugin`), so an operator cannot end up
- * with `/api/plugin/api/plugin`.
+ * Accepts either the origin (`https://www.eda.cn`) or a URL that already names
+ * `/api/v1`, so an operator cannot end up with `/api/v1/api/v1`.
  */
 export function apiBaseUrlOf(baseUrl: string): string {
   const trimmed = baseUrl.replace(/\/+$/, '')
@@ -53,12 +47,6 @@ function positive(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback
 }
 
-/**
- * Resolve the effective configuration.
- *
- * @param raw - the cordis `config` object of this row, if any.
- * @param env - process environment (injectable for tests).
- */
 export function resolveConfig(raw: unknown, env: NodeJS.ProcessEnv = process.env): ResolvedConfig {
   const config = (typeof raw === 'object' && raw !== null ? raw : {}) as RawPluginConfig
   const fromEnv = env.HUAQIU_PLUGIN_MARKET_URL?.trim()

@@ -1,61 +1,32 @@
 /**
- * Share eligibility.
+ * Share eligibility (v2).
  *
- * The classification is taken from DSH's **own** bundle source metadata
- * (`BundleInfo.source`, `official`, `availability`), never from a guess about
- * what a resolved runtime directory looks like (spec §8 "Do not assume the
- * resolved runtime directory is the original distributable package").
- *
- * Initial policy, verbatim from the spec:
- *
- * | source                                     | verdict                        |
- * | ------------------------------------------ | ------------------------------ |
- * | registry package, distributable identity   | potentially eligible           |
- * | Git install                                | only with revision + permission |
- * | `link:` development checkout               | not eligible                   |
- * | `file:` installation                       | not eligible by default        |
- * | installation-owned / bundled / system      | not eligible                   |
- * | unknown                                    | unsupported — never guessed    |
- *
- * "Potentially" is the important word for the registry case: eligibility only
- * says the *source* is shareable. The artifact itself must still be resolved
- * and pass `package-service`'s distributable-identity check before a ZIP is
- * built, which is why {@link ShareEligibility} carries a reason rather than a
- * promise.
+ * Candidates are marketplace-managed plugins and skills, plus validated
+ * user-installed artifacts (registry plugins, user-level skills). Refused:
+ * development links, Git installs, bundled/official packages, unknown sources,
+ * project-level skills, and artefacts whose manifests are missing or invalid.
  *
  * @module @huaqiu/dsh-plugin-market/host/eligibility
  */
-import type { BundleSourceKind, DisplayNotice, ShareEligibility } from '../shared/contracts'
+import type { DisplayNotice, ShareEligibility } from '../shared/contracts'
 
-/** What DSH reported about one installed bundle, reduced to what matters here. */
+/** What the Host knows about one installed bundle, reduced to what matters. */
 export interface EligibilityFacts {
   readonly name: string
-  /** Project-maintained shipped optional bundle or on-demand catalog entry. */
   readonly official: boolean
-  /** Where the package files come from. */
   readonly availability: 'installation' | 'profile' | 'missing'
-  /** Whether the profile declares this dependency. */
   readonly installed: boolean
-  /** The installable spec of a profile dependency; absent for shipped bundles. */
   readonly source?: string
-  /** Set when DSH refuses persistent management of the bundle. */
   readonly readOnlyReason?: string
+  /** Recorded in the marketplace `installed.json` for this same identity. */
+  readonly managed?: boolean
 }
 
 const GIT_FORMS = /^(?:git\+|git:|github:|gitlab:|bitbucket:|gist:|git@)|^https?:\/\/\S+\/\S+?\/\S+(?:\.git)?(?:#.*)?$/i
 const PATH_LIKE = /^(?:[A-Za-z]:[\\/]|\/|\\\\)/
 const REGISTRY_SPEC = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*(?:@[A-Za-z0-9.<>=^~*|\s+-]*)?$/
 
-/**
- * Read the *kind* off a `BundleInfo.source` value.
- *
- * The value is a pnpm-acceptable spec produced by DSH's `dependencySpec`:
- * `link:/abs/path`, `file:/abs/path`, an absolute path, a git address, a
- * tarball URL, or `name@range`. Tarball URLs are reported as `git` because the
- * distinction does not change the verdict — both are fetched from somewhere
- * outside a registry and neither carries a verified redistribution grant.
- */
-export function classifySource(source: string | undefined): BundleSourceKind {
+export function classifySource(source: string | undefined): ShareEligibility['kind'] {
   const spec = (source ?? '').trim()
   if (spec === '') return 'unknown'
   if (/^link:/i.test(spec)) return 'link'
@@ -67,37 +38,69 @@ export function classifySource(source: string | undefined): BundleSourceKind {
   return 'unknown'
 }
 
-const REASONS: Readonly<Record<BundleSourceKind, DisplayNotice>> = Object.freeze({
-  registry: { code: 'eligibility.registry', text: 'installed from a registry package, which can be packaged for sharing' },
-  market: { code: 'eligibility.market', text: 'installed from the Huaqiu marketplace' },
-  link: { code: 'eligibility.link', text: 'this is a development checkout linked into the profile, not a distributable package' },
-  file: { code: 'eligibility.file', text: 'this was installed from a local directory and has no distributable identity' },
-  git: { code: 'eligibility.git', text: 'this was installed from Git; its exact revision and redistribution permission cannot be verified here' },
-  bundled: { code: 'eligibility.bundled', text: 'this plugin is supplied by the DSH installation and is not shared by users' },
-  unknown: { code: 'eligibility.unknown', text: 'the profile does not declare where this plugin came from' },
+const REASONS: Readonly<Record<string, DisplayNotice>> = Object.freeze({
+  'share.managed': { code: 'share.managed', text: 'installed from the Huaqiu marketplace' },
+  'share.registry': { code: 'share.registry', text: 'installed from a registry package, which can be packaged for sharing' },
+  'share.notInstalled': { code: 'share.notInstalled', text: 'this artifact is not installed in the current profile' },
+  'share.bundled': { code: 'share.bundled', text: 'this artifact is supplied by the DSH installation and cannot be shared by users' },
+  'share.link': { code: 'share.link', text: 'this is a development checkout linked into the profile, not a distributable package' },
+  'share.file': { code: 'share.file', text: 'this was installed from a local directory and has no distributable identity' },
+  'share.git': { code: 'share.git', text: 'this was installed from Git; its exact revision and redistribution permission cannot be verified here' },
+  'share.unknown': { code: 'share.unknown', text: 'the profile does not declare where this artifact came from' },
+  'share.projectLevel': { code: 'share.projectLevel', text: 'project-level skills cannot be shared from this workspace' },
+  'share.invalidManifest': { code: 'share.invalidManifest', text: 'the artifact manifest is missing or invalid' },
+  'share.invalidFrontmatter': { code: 'share.invalidFrontmatter', text: 'SKILL.md frontmatter is missing or invalid' },
+  'share.managedConflict': { code: 'share.managedConflict', text: 'the local directory is not owned by the marketplace and cannot be replaced' },
 })
 
-/**
- * Decide whether an installed plugin may be shared.
- *
- * A reason is always present — an ineligible plugin that says only "not
- * eligible" leaves the user guessing. The Host keeps the English sentence as a
- * fallback; the Share panel resolves `reasonCode` in the host language.
- */
+function refusal(kind: ShareEligibility['kind'], code: string): ShareEligibility {
+  const notice = REASONS[code] as DisplayNotice
+  return { eligible: false, kind, reason: notice.text, reasonCode: code }
+}
+
+function acceptance(kind: ShareEligibility['kind'], code: string): ShareEligibility {
+  const notice = REASONS[code] as DisplayNotice
+  return { eligible: true, kind, reason: notice.text, reasonCode: code }
+}
+
 export function evaluateShareEligibility(facts: EligibilityFacts): ShareEligibility {
-  if (!facts.installed) {
-    return {
-      eligible: false,
-      kind: 'unknown',
-      reason: 'this plugin is not installed in the current profile',
-      reasonCode: 'eligibility.notInstalled',
-    }
+  if (!facts.installed && facts.managed !== true) {
+    return refusal('unknown', 'share.notInstalled')
   }
-  // Bundled and installation-owned copies are the build's, not the user's: a
-  // user cannot redistribute the desktop's own runtime.
   if (facts.official || facts.availability === 'installation') {
-    return { eligible: false, kind: 'bundled', reason: REASONS.bundled.text, reasonCode: REASONS.bundled.code }
+    return refusal('bundled', 'share.bundled')
+  }
+  if (facts.managed === true) {
+    return acceptance('market', 'share.managed')
   }
   const kind = classifySource(facts.source)
-  return { eligible: kind === 'registry', kind, reason: REASONS[kind].text, reasonCode: REASONS[kind].code }
+  switch (kind) {
+    case 'registry':
+      return acceptance('registry', 'share.registry')
+    case 'link':
+      return refusal(kind, 'share.link')
+    case 'file':
+      return refusal(kind, 'share.file')
+    case 'git':
+      return refusal(kind, 'share.git')
+    case 'bundled':
+      return refusal(kind, 'share.bundled')
+    default:
+      return refusal('unknown', 'share.unknown')
+  }
+}
+
+/** Eligibility for a skill candidate. */
+export function skillEligibility(input: {
+  readonly managed: boolean
+  readonly projectLevel: boolean
+  readonly valid: boolean
+}): ShareEligibility {
+  if (input.projectLevel) return refusal('unknown', 'share.projectLevel')
+  if (!input.valid) return refusal('unknown', 'share.invalidFrontmatter')
+  return input.managed ? acceptance('market', 'share.managed') : acceptance('unknown', 'share.registry')
+}
+
+export function shareRefusal(code: string, kind: ShareEligibility['kind'] = 'unknown'): ShareEligibility {
+  return refusal(kind, code)
 }
