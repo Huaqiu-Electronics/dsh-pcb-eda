@@ -174,11 +174,6 @@ export interface HardwareInstallationConfig {
    * reason about than it was worth.
    */
   readonly toolchainSetup?: 'deferred' | 'complete'
-  /**
-   * HQDFM executable embedded by the DFM workbench destination. Persisted only:
-   * no validation, no version probe, not part of the toolchain state machine.
-   */
-  readonly hqdfmExecutable?: string
 }
 
 /** Parameters carried by one `sidebar.right.openTab` navigation. */

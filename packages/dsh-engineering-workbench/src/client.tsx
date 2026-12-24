@@ -76,22 +76,6 @@ interface Client {
   conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
 
-/** `hardware-artifacts` config form entry: the HQDFM executable lives with the toolchain paths. */
-const HARDWARE_CONFIG_ENTRY = 'hardware-artifacts'
-interface HqdfmConfigForm {
-  getSnapshot(): { readonly value?: { readonly hqdfmExecutable?: string } }
-}
-/**
- * The HQDFM executable the user picked in Settings. Read through the config
- * form service so the workbench sees the same persisted value the settings row
- * writes; a missing form (Host without `hardware-artifacts`) means "not set".
- */
-function readHqdfmExecutable(ctx: Client): string {
-  const forms = ctx.get('configForms') as { get?: (entryId: string) => unknown } | undefined
-  const form = typeof forms?.get === 'function' ? forms.get(HARDWARE_CONFIG_ENTRY) as HqdfmConfigForm | undefined : undefined
-  const value = form?.getSnapshot?.().value?.hqdfmExecutable
-  return typeof value === 'string' ? value : ''
-}
 export function apply(ctx:Client) {
   // The client composition's host facts. `optionalClientHostOf(ctx)` publishes
   // them so later rows (the hardware settings section) read the same facts.
@@ -179,7 +163,7 @@ export function apply(ctx:Client) {
     const body = view==='dfm'?Dfm:view==='mechanical'?Mechanical:view==='orders'?Orders:view==='mechOrder'?MechOrder:Workbench
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
-      inject:() => view==='dfm'?{selectionFor,hqdfmExecutable:()=>readHqdfmExecutable(ctx)}
+      inject:() => view==='dfm'?{selectionFor}
         :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open(session,pages.mechOrder.kind,{mode,session,path:model.path,name:model.name})}
         :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
         :view==='orders'?{}:{open,draft,view,selectionFor,files:ctx.remote?.workspaceFiles},

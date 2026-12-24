@@ -296,8 +296,8 @@ export function apply(ctx: ClientContext): void {
   // starting another.
   const toolchain = new ToolchainController()
   // The client composition's host facts (shell + native embedding), published
-  // before this plugin mounts. `nativeEmbedding` gates the HQDFM setting row —
-  // the same fact the workbench reads to expose its DFM destination.
+  // before this plugin mounts. The workbench reads `nativeEmbedding` to decide
+  // whether to expose its embedded DFM destination.
   const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
   const face = { ...controller, toolchain, nativeEmbedding: host?.capabilities.nativeEmbedding === true }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')

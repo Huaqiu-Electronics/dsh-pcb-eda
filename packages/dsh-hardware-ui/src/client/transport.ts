@@ -260,15 +260,20 @@ export interface GerberDatasetInfo {
   readonly totalBytes: number
 }
 
+/** Source PCB / Gerber input kinds the DFM export endpoint dispatches to. */
+export type DfmExportSource = 'kicad' | 'altium' | 'allegro' | 'gerber'
+
 /**
- * Plot the board into a brand-new directory for HQDFM.
+ * Prepare a Gerber dataset for HQDFM.
  *
- * The workbench never reuses an earlier directory: every activation calls this
- * and hands the new `directory` to the desktop host, so a failed reload leaves
- * the previously loaded dataset untouched until it is released.
+ * Existing KiCad callers send `{ path }`; multi-source callers send `source`
+ * plus `inputPath` (or `path`). Exported datasets are fresh directories, so a
+ * failed reload leaves the previously loaded dataset untouched until release.
  */
 export async function exportDfmGerber(requestBody: {
-  readonly path: string
+  readonly path?: string
+  readonly inputPath?: string
+  readonly source?: DfmExportSource
   readonly session?: string
 }): Promise<GerberDatasetInfo> {
   const body = await request<{ readonly dataset: GerberDatasetInfo }>('/dfm/export', {

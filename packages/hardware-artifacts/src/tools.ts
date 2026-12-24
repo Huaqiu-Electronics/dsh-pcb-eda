@@ -55,6 +55,7 @@
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { isAbsolute, resolve } from 'node:path'
 import type { HardwareArtifactService, HardwareProject, QuotePcbResult, QuoteSmtResult } from './service.js'
+import { DFM_SOURCES, dfmError, isDfmSource } from './dfm-export.js'
 
 /** Structural alias of the DSH `JsonValue`. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -614,4 +615,92 @@ export function hardwareToolNames(): string[] {
 
 function renderJson(_args: unknown, value: unknown) {
   return [{ type: 'text' as const, text: JSON.stringify(value) }]
+}
+
+/**
+ * Headless HQDFM DFM analysis tool, registered separately from
+ * `createHardwareTools` only after async capability discovery confirms Windows
+ * x64 Desktop + bundled HQDFM. Never added to `hardwareToolNames()`, which the
+ * bundle tests pin to the static fabrication tool set.
+ */
+export function createHardwareDfmCheckTool(env: HardwareToolEnv): unknown {
+  return defineTool({
+    name: 'hardware_dfm_check',
+    description:
+      'Run a headless HQDFM DFM manufacturing analysis without opening the embedded GUI and return ' +
+      'normalized findings (severity, title, layer, board coordinates in mm, rule values) and a ' +
+      'passed/warning/error summary. Supports KiCad `.kicad_pcb` (`source: "kicad"`, exported with ' +
+      '`kicad-cli`), Altium Designer `.PcbDoc` (`source: "altium"`) and Allegro `.brd` (`source: "allegro"`) ' +
+      'converted through HQ PCB Lite, and an existing Gerber directory or `.zip` (`source: "gerber"`). ' +
+      'Uses the signed-in Huaqiu session automatically: never ask the user or pass a token. Available ' +
+      'only on Windows x64 Desktop when the bundled HQDFM component is installed. Returns structured ' +
+      'error codes for missing sign-in, unsupported input, export failure, timeout, cancellation or ' +
+      'report failure; a nonzero exit is never a board design finding.',
+    parameters: {
+      source: {
+        type: 'string' as const,
+        required: true as const,
+        enum: [...DFM_SOURCES],
+        description: 'Input format: kicad (.kicad_pcb), altium (.PcbDoc), allegro (.brd), or gerber (folder or .zip).',
+      },
+      inputPath: {
+        type: 'string' as const,
+        required: true as const,
+        description: 'Board file, Gerber directory or Gerber .zip path; absolute or workspace-relative.',
+      },
+      coordinatePath: {
+        type: 'string' as const,
+        description: 'Optional SMT placement/coordinate file (CSV/TXT) path, absolute or workspace-relative.',
+      },
+      bomPath: {
+        type: 'string' as const,
+        description: 'Optional BOM file (CSV/XLSX) path, absolute or workspace-relative.',
+      },
+      boardThickness: {
+        type: 'number' as const,
+        description: 'Board thickness in millimetres (0.1 to 20 mm). Omit to let HQDFM use its default.',
+      },
+      generateReport: {
+        type: 'boolean' as const,
+        description: 'Pass HQDFM report generation (-r) and keep a report JSON path in the result.',
+      },
+    },
+    output: { schema: { type: 'json' }, render: renderJson },
+    async execute(args: unknown, exec: ToolExecLike): Promise<Json> {
+      const a = (args ?? {}) as Record<string, unknown>
+      try {
+        if (!isDfmSource(a.source)) {
+          throw dfmError(`source must be one of ${DFM_SOURCES.join(', ')}`, 'unsupported-input', 400)
+        }
+        const cwd = await workspaceOf(env, exec)
+        const inputPath = resolveUnder(cwd, a.inputPath)
+        const optionalFile = (value: unknown, label: string): string | undefined => {
+          if (value === undefined) return undefined
+          if (typeof value !== 'string' || value.trim() === '') {
+            throw dfmError(`${label} must be a non-empty path string when supplied`, 'invalid-input', 400)
+          }
+          return resolveUnder(cwd, value)
+        }
+        const coordinatePath = optionalFile(a.coordinatePath, 'coordinatePath')
+        const bomPath = optionalFile(a.bomPath, 'bomPath')
+        if (a.boardThickness !== undefined && (typeof a.boardThickness !== 'number' || !Number.isFinite(a.boardThickness))) {
+          throw dfmError('boardThickness must be a number in millimetres', 'invalid-input', 400)
+        }
+        if (a.generateReport !== undefined && typeof a.generateReport !== 'boolean') {
+          throw dfmError('generateReport must be a boolean when supplied', 'invalid-input', 400)
+        }
+        const result = await env.service.runDfmAnalysis({
+          source: a.source,
+          inputPath,
+          ...(coordinatePath === undefined ? {} : { coordinatePath }),
+          ...(bomPath === undefined ? {} : { bomPath }),
+          ...(a.boardThickness === undefined ? {} : { boardThickness: a.boardThickness }),
+          ...(a.generateReport === undefined ? {} : { generateReport: a.generateReport }),
+        }, exec.signal)
+        return asJson({ ok: result.status === 'completed', ...result })
+      } catch (error) {
+        return failure(error)
+      }
+    },
+  })
 }

@@ -12,7 +12,7 @@ import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
 import Schema from '@deepseek-ai/schemastery'
 import { createHardwareHandler, HARDWARE_ROUTE_PREFIX } from './routes.js'
 import { HardwareArtifactService } from './service.js'
-import { createHardwareTools } from './tools.js'
+import { createHardwareDfmCheckTool, createHardwareTools } from './tools.js'
 import { ToolchainManager, type ToolchainConfigPatch } from './toolchain/index.js'
 
 export type {
@@ -58,8 +58,17 @@ export type {
   PcbQuote, PcbQuoteOverrides, QuoteColor, QuoteDelivery, QuoteFee, QuoteSurfaceFinish,
   SmtQuote, SmtQuoteOverrides,
 } from './quote.js'
-export { createHardwareTools, hardwareToolNames } from './tools.js'
+export { createHardwareDfmCheckTool, createHardwareTools, hardwareToolNames } from './tools.js'
 export type { HardwareToolEnv } from './tools.js'
+export {
+  DFM_SOURCES, GerberDfmExporter, HqpcbLiteDfmExporter, KicadDfmExporter, isDfmSource,
+} from './dfm-export.js'
+export type {
+  DfmExportRequest, DfmExportResult, DfmExporter, DfmSource,
+} from './dfm-export.js'
+export { parseHqdfmReport } from './dfm-report.js'
+export type { DfmAnalysisResult, DfmFinding, ParsedDfmReport } from './dfm-report.js'
+export type { DfmAnalysisRequest, DfmCapability } from './dfm-runner.js'
 export { isSolidcraftInput, SOLIDCRAFT_INPUT_EXTENSIONS, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
 export { isKicadInput, KICAD_INPUT_EXTENSIONS, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 export { createHardwareHandler, HARDWARE_ROUTE_PREFIX, TOOLCHAIN_ROUTE_PREFIX } from './routes.js'
@@ -113,12 +122,6 @@ export const Config = Schema.object({
    * profile patch and never reaches the client bundle.
    */
   accessToken: Schema.string().default('').volatile(),
-  /**
-   * Path of the HQDFM executable the embedded DFM destination launches. Only
-   * persisted: nothing validates it, runs it with `--version`, or enters the
-   * KiCad/SolidCraft toolchain state machine.
-   */
-  hqdfmExecutable: Schema.string().default('').volatile(),
 })
 
 /**
@@ -139,7 +142,6 @@ export interface HardwareArtifactsPluginConfig {
   readonly toolchainSetup?: ConfigValue<string>
   readonly orderBaseUrl?: ConfigValue<string>
   readonly accessToken?: ConfigValue<string>
-  readonly hqdfmExecutable?: ConfigValue<string>
 }
 
 /** Read one config field, resolving a volatile reference at call time. */
@@ -251,6 +253,16 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     // Desktop Host publishes it before this row, but a test host never does, and
     // absence must stay a normal state instead of a startup failure.
     nativeTools: () => optionalNativeTools(ctx),
+    // AD / Allegro DFM export reuses the HQ PCB Lite loopback proxy mounted on
+    // this same web server; absence of `webServer` simply leaves those sources
+    // unavailable instead of breaking plugin mount.
+    hqpcbLiteOrigin: () => {
+      try {
+        return ctx.webServer?.getOrigin?.()
+      } catch {
+        return undefined
+      }
+    },
     // The 32 MB default is meant to keep a pathological file off the host, but
     // real boards reach it: a dense 40-layer VME backplane with poured copper
     // lands at ~70 MB, and the viewer then gets a 413 instead of a schematic.
@@ -358,6 +370,24 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
         return typeof dispose === 'function' ? dispose : (): void => {}
       }, `hardware-artifacts: ${label}`)
     }
+
+    // HQDFM is a built-in Windows x64 native component resolved asynchronously
+    // from the Desktop Host's native-tool registry. Register `hardware_dfm_check`
+    // only after resolution confirms it can actually run (never advertise it on
+    // macOS/Linux, servers without HQDFM, or unpackaged builds missing it).
+    let dfmDisposed = false
+    ctx.effect(() => () => { dfmDisposed = true }, 'hardware-artifacts: DFM tool lifecycle')
+    void service.refreshDfmCapability().then(capability => {
+      if (dfmDisposed || !capability.available) return
+      const tool = createHardwareDfmCheckTool({
+        service,
+        workspaceOf: sessionId => (sessionId === undefined ? undefined : sessionWorkspace(sessionId)),
+      })
+      ctx.effect(() => {
+        const dispose = tools.register(tool)
+        return typeof dispose === 'function' ? dispose : (): void => {}
+      }, 'hardware-artifacts: hardware_dfm_check')
+    }).catch(() => undefined)
   }
 
   const prompt = (ctx as Context & { systemPrompt?: SystemPromptFace }).systemPrompt

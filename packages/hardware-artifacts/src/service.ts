@@ -29,6 +29,12 @@ import {
 } from './quote.js'
 import { isSolidcraftInput, SOLIDCRAFT_INPUT_FORMATS } from './solidcraft-inputs.js'
 import { resolveToolchain } from './toolchain/resolve.js'
+import {
+  GerberDfmExporter, HqpcbLiteDfmExporter, KicadDfmExporter, canonicalDfmInput, isDfmSource,
+  type DfmExporter, type DfmSource,
+} from './dfm-export.js'
+import { DfmAnalysisRunner, type DfmAnalysisRequest, type DfmCapability } from './dfm-runner.js'
+import type { DfmAnalysisResult } from './dfm-report.js'
 
 /**
  * What an artifact is, for the client that asked for it.
@@ -477,6 +483,18 @@ export interface HardwareArtifactsOptions {
   readonly cacheRoot?: string
   readonly glbTimeoutMs?: number
   /**
+   * Loopback origin of the DSH web server that hosts HQ PCB Lite's
+   * `/hqpcb-lite/api/*` proxy (`ctx.webServer.getOrigin()`). Required for AD /
+   * Allegro DFM input conversion; absent on hosts without `webServer`.
+   */
+  readonly hqpcbLiteOrigin?: () => string | undefined
+  /** Headless HQDFM timeout in ms (default 180000). */
+  readonly dfmTimeoutMs?: number
+  /** Operational DFM log sink (never receives tokens or full command lines). */
+  readonly log?: (message: string) => void
+  /** Injectable fetch for HQ PCB Lite loopback calls (defaults to global fetch). */
+  readonly fetchImpl?: typeof fetch
+  /**
    * Desktop native tools staged beside `app.asar`, read lazily.
    *
    * Absent in a test host, on DSH Server / DSH Web and in a Desktop build that
@@ -801,6 +819,8 @@ export class HardwareArtifactService {
    * must remove when the renderer never got to send its own release.
    */
   private readonly dfmDatasets = new Set<string>()
+  private readonly dfmExporters: readonly DfmExporter[]
+  private readonly dfmRunner: DfmAnalysisRunner
   /**
    * Last discovery per scope — one entry per DSH session, plus the unscoped
    * default used by tests and non-DSH embeds.
@@ -835,6 +855,41 @@ export class HardwareArtifactService {
     this.maxSourceBytes = config.maxSourceBytes ?? 32 * 1024 * 1024
     this.platform = config.platform ?? process.platform
     this.architecture = config.architecture ?? process.arch
+    const kicadExporter = new KicadDfmExporter({
+      cli: () => {
+        const kicad = this.installations().kicad
+        return kicad.configured ? kicad.cli : undefined
+      },
+      unavailableMessage: () => this.installations().kicad.error,
+      runCommand: this.options.runCommand,
+    })
+    const hqpcbLiteBase = {
+      origin: () => this.config.hqpcbLiteOrigin?.(),
+      ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
+    }
+    this.dfmExporters = [
+      kicadExporter,
+      new HqpcbLiteDfmExporter({ kind: 'altium', ...hqpcbLiteBase }),
+      new HqpcbLiteDfmExporter({ kind: 'allegro', ...hqpcbLiteBase }),
+      new GerberDfmExporter(),
+    ]
+    this.dfmRunner = new DfmAnalysisRunner({
+      platform: this.platform,
+      architecture: this.architecture,
+      cacheRoot: this.cacheRoot,
+      exporters: this.dfmExporters,
+      runCommand: this.options.runCommand,
+      resolveTool: async () => this.nativeTool('hqdfm', 'headless DFM analysis is unavailable'),
+      authToken: async () => (this.config.authToken === undefined ? null : this.config.authToken()),
+      hasKicadCli: () => {
+        const kicad = this.installations().kicad
+        return kicad.configured && kicad.cli !== undefined
+      },
+      ...(config.hqpcbLiteOrigin === undefined ? {} : { hqpcbLiteOrigin: config.hqpcbLiteOrigin }),
+      ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
+      ...(config.dfmTimeoutMs === undefined ? {} : { timeoutMs: config.dfmTimeoutMs }),
+      log: message => (this.config.log ?? ((text: string) => { console.info(text) }))(message),
+    })
   }
 
   /** Configured roots, read live so a settings write is visible immediately. */
@@ -965,6 +1020,11 @@ export class HardwareArtifactService {
     lines.push(`  input_formats: ${SOLIDCRAFT_INPUT_FORMATS.join(', ')}`)
     if (installed.solidcraft.error !== undefined) lines.push(`  error: ${redactPaths(installed.solidcraft.error, installed)}`)
     lines.push('  note: input_formats is what SolidCraft opens natively; do not claim it can open other formats, and do not infer them from the document preview.')
+    const dfm = this.dfmCapability()
+    lines.push('dfm:')
+    lines.push(`  available: ${String(dfm.available)}`)
+    lines.push(`  supported_formats: ${dfm.supportedFormats.join(', ')}`)
+    if (dfm.available) lines.push('  tool: hardware_dfm_check')
     // §12.2: an agent must be able to tell the user *what to do* about a missing
     // toolchain without guessing at product navigation.
     const missing = [!installed.kicad.configured ? 'KiCad' : undefined, !installed.solidcraft.configured ? 'SolidCraft' : undefined]
@@ -1568,7 +1628,7 @@ export class HardwareArtifactService {
   private nativeTool(
     name: NativeToolName,
     consequence = 'the preview keeps the KiCad GLB',
-  ): Promise<{ executablePath: string } | undefined> {
+  ): Promise<{ executablePath: string; workingDirectory?: string; version?: string } | undefined> {
     let registry: NativeToolRegistry | undefined
     try {
       registry = this.config.nativeTools?.()
@@ -1579,7 +1639,15 @@ export class HardwareArtifactService {
     if (registry === undefined) return Promise.resolve(undefined)
     return registry.resolve(name).then(
       descriptor => (typeof descriptor?.executablePath === 'string' && descriptor.executablePath !== ''
-        ? { executablePath: descriptor.executablePath }
+        ? {
+            executablePath: descriptor.executablePath,
+            ...(typeof descriptor.workingDirectory === 'string' && descriptor.workingDirectory !== ''
+              ? { workingDirectory: descriptor.workingDirectory }
+              : {}),
+            ...(typeof descriptor.version === 'string' && descriptor.version !== ''
+              ? { version: descriptor.version }
+              : {}),
+          }
         : undefined),
       (error: unknown) => {
         this.warn(`hardware-artifacts: could not resolve ${name} (${messageOf(error)}); ${consequence}`)
@@ -1895,79 +1963,118 @@ export class HardwareArtifactService {
   }
 
   /**
-   * Export one fresh Gerber dataset into its own directory for the DFM tab.
+   * Fresh, uncached Gerber dataset for the DFM workbench's KiCad board.
    *
-   * Same plotter as {@link fabricate} (`kicad-cli pcb export gerbers` + `drill`),
-   * but the output directory is new on every call and handed to the caller, which
-   * releases it with {@link releaseGerberDataset} once the DFM application has
-   * moved on. Nothing is cached: an activation always reflects the board as it is.
+   * Preserves the historical KiCad caller contract (`boardPath`); dispatches
+   * through the shared {@link KicadDfmExporter} abstraction.
    */
   async exportGerberDataset(request: {
     readonly boardPath: string
     readonly sessionId?: string
     readonly signal?: AbortSignal
   }): Promise<GerberDataset> {
-    const { path } = this.authorize(request.boardPath)
-    if (extname(path).toLowerCase() !== '.kicad_pcb') {
-      throw errorWithCode('DFM export requires a .kicad_pcb artifact', 'unsupported-artifact', 415)
+    return this.exportDfmDataset({
+      source: 'kicad',
+      inputPath: request.boardPath,
+      ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    })
+  }
+
+  /**
+   * Prepare a Gerber dataset for KiCad, Altium, Allegro or existing Gerber input.
+   *
+   * - Exported datasets live in a brand-new `<cacheRoot>/dfm/dfm-*` directory and
+   *   are owned by this lifecycle (`releaseGerberDataset` / shutdown cleanup).
+   * - A user-supplied Gerber directory is reused in place (`directory` points at
+   *   the user's folder); release/shutdown only forget the handle and never
+   *   delete anything inside a user-owned directory.
+   */
+  async exportDfmDataset(request: {
+    readonly source: DfmSource
+    readonly inputPath: string
+    readonly sessionId?: string
+    readonly signal?: AbortSignal
+  }): Promise<GerberDataset> {
+    if (!isDfmSource(request.source)) {
+      throw errorWithCode(`unsupported DFM source: ${String(request.source)}`, 'unsupported-source', 400)
     }
-    const installed = this.installations()
-    if (!installed.kicad.configured || installed.kicad.cli === undefined) {
-      throw errorWithCode(installed.kicad.error ?? 'the configured KiCad installation has no kicad-cli', 'not-configured', 412)
+    const source = request.source
+    const input = canonicalDfmInput(source, request.inputPath)
+    const exporter = this.dfmExporters.find(item => item.supports({
+      source,
+      inputPath: input,
+      outputDirectory: '',
+    }))
+    if (exporter === undefined) {
+      throw errorWithCode(`no DFM exporter registered for source ${source}`, 'unsupported-source', 415)
     }
-    const cli = installed.kicad.cli
     const base = join(this.cacheRoot, 'dfm')
     const datasetId = `dfm-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
-    const directory = join(base, datasetId)
-    mkdirSync(directory, { recursive: true })
-    const signal = request.signal
-    const run = async (args: readonly string[], what: string, timeoutMs = 120_000): Promise<void> => {
-      const result = await this.options.runCommand(cli, args, {
-        cwd: dirname(path),
-        timeoutMs,
-        ...(signal === undefined ? {} : { signal }),
-      })
-      if (result.timedOut) throw errorWithCode(`kicad-cli ${what} timed out`, 'export-timeout', 504)
-      if (result.exitCode !== 0) {
-        const detail = (result.stderr.trim() || result.stdout.trim() || `exit ${String(result.exitCode)}`).slice(0, 800)
-        throw errorWithCode(`kicad-cli ${what} failed: ${detail}`, 'export-failed', 502)
-      }
-    }
+    const ownedDirectory = join(base, datasetId)
     try {
-      await run(['pcb', 'export', 'gerbers', '--output', directory, path], 'pcb export gerbers')
-      await run(['pcb', 'export', 'drill', '--output', directory, '--format', 'excellon',
-        '--excellon-units', 'mm', '--drill-origin', 'absolute', path], 'pcb export drill')
-      const names = readdirSync(directory).filter(name => statSync(join(directory, name)).isFile()).sort()
-      if (names.length === 0) throw errorWithCode('kicad-cli wrote no Gerber files', 'export-failed', 502)
+      const exported = await exporter.export({
+        source,
+        inputPath: input,
+        outputDirectory: ownedDirectory,
+      }, request.signal)
+      const directory = exported.gerberDirectory
+      const names = readdirSync(directory)
+        .filter(name => statSync(join(directory, name)).isFile())
+        .sort()
+      if (names.length === 0) throw errorWithCode('DFM exporter produced no files', 'export-failed', 502)
       const files = names.map(name => ({ name, bytes: statSync(join(directory, name)).size }))
       this.dfmDatasets.add(datasetId)
+      const revision = statSync(input).isFile()
+        ? this.sourceRevision(input)
+        : createHash('sha256').update(JSON.stringify(files)).digest('hex')
       return {
         datasetId,
         directory,
-        boardPath: path,
-        revision: this.sourceRevision(path),
+        boardPath: input,
+        revision,
         generatedAt: new Date().toISOString(),
         files,
         totalBytes: files.reduce((sum, file) => sum + file.bytes, 0),
       }
     } catch (error) {
-      // A failed export leaves no half-written dataset behind.
-      rmSync(directory, { recursive: true, force: true })
+      // Remove only our own cache directory: a direct Gerber directory input
+      // never writes into `ownedDirectory`, and user files are never removed.
+      if (existsSync(ownedDirectory) && ownedDirectory.startsWith(base + sep)) {
+        rmSync(ownedDirectory, { recursive: true, force: true })
+      }
       throw error
     }
   }
 
+  /** Current cached DFM capability for the agent environment prompt block. */
+  dfmCapability(): DfmCapability {
+    return this.dfmRunner.capabilitySnapshot()
+  }
+
+  /** Refresh DFM capability (HQDFM native tool + converters) asynchronously. */
+  refreshDfmCapability(): Promise<DfmCapability> {
+    return this.dfmRunner.refreshCapability()
+  }
+
+  /** Execute one headless HQDFM DFM check for the agent (no GUI window). */
+  runDfmAnalysis(request: DfmAnalysisRequest, signal?: AbortSignal): Promise<DfmAnalysisResult> {
+    return this.dfmRunner.run(request, signal)
+  }
+
   /**
-   * Delete one temporary DFM dataset directory. Unknown or malformed ids are a
-   * no-op: releasing twice, or a directory already cleaned up, is not an error.
+   * Delete one temporary DFM dataset directory (or release a non-owning handle
+   * to a user-supplied Gerber directory). Releasing twice is a no-op.
    */
   releaseGerberDataset(datasetId: string): boolean {
     if (!/^dfm-[a-z0-9]+-[a-f0-9]+$/.test(datasetId)) return false
     const base = join(this.cacheRoot, 'dfm')
     const directory = join(base, datasetId)
-    if (dirname(directory) !== base || !existsSync(directory)) return false
+    if (dirname(directory) !== base) return false
+    const existed = existsSync(directory)
+    if (!existed && !this.dfmDatasets.has(datasetId)) return false
     try {
-      rmSync(directory, { recursive: true, force: true })
+      if (existed) rmSync(directory, { recursive: true, force: true })
       this.dfmDatasets.delete(datasetId)
       return true
     } catch {
@@ -1976,8 +2083,9 @@ export class HardwareArtifactService {
   }
 
   /**
-   * Remove every DFM dataset this Host still holds. Called when the Host shuts
-   * down: the renderer's own release never arrives once the window is gone.
+   * Remove every owned DFM dataset and persisted report this Host still holds.
+   * Called when the Host shuts down: the renderer's own release never arrives
+   * once the window is gone. User-owned Gerber directories are never deleted.
    * Safe to call repeatedly and after individual releases.
    */
   discardDfmDatasets(): void {
@@ -1985,6 +2093,7 @@ export class HardwareArtifactService {
       this.releaseGerberDataset(datasetId)
       this.dfmDatasets.delete(datasetId)
     }
+    this.dfmRunner.discardReports()
   }
 
   /**
@@ -2366,6 +2475,8 @@ export class HardwareArtifactService {
     this.packageCache.clear()
     if (boardPath === undefined) {
       this.glbCache.clear()
+      this.dfmDatasets.clear()
+      this.dfmRunner.discardReports()
       rmSync(this.cacheRoot, { recursive: true, force: true })
       return
     }

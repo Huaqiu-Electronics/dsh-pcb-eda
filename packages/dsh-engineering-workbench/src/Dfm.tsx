@@ -15,6 +15,7 @@ import {
   exportDfmGerber, messageOf, releaseDfmGerber, type GerberDatasetInfo,
 } from '../../dsh-hardware-ui/src/client/transport'
 import { loadProjectContext } from './context/transport'
+import { classifyDfmInput, isDirectDfmHintPath } from './dfm-input'
 import { filesOf, matches } from './files'
 import { t } from './i18n'
 import { useLocale } from './use-locale'
@@ -36,7 +37,7 @@ interface DfmResult {
 /** The slice of the desktop preload bridge (`window.dshDesktop.dfm`) this view uses. */
 interface DfmBridge {
   readonly supported: boolean
-  start(options: { executable: string; gerberPath: string; bounds: DfmBounds }): Promise<DfmResult>
+  start(options: { gerberPath: string; bounds: DfmBounds }): Promise<DfmResult>
   openGerber(path: string): Promise<DfmResult>
   setBounds(bounds: DfmBounds): void
   setVisible(visible: boolean): void
@@ -62,8 +63,6 @@ type Phase = 'idle' | 'exporting' | 'starting' | 'ready' | 'error' | 'unavailabl
 export interface DfmProps {
   sessionId: string
   selectionFor: (session: string) => Selection
-  /** Reads the configured HQDFM executable from the `hardware-artifacts` config form. */
-  hqdfmExecutable: () => string
   useSessions: (read: (s: { byId: Record<string, { cwd?: string }> }) => string | undefined) => string | undefined
   useTabInfo: () => { tab: { visible?: boolean; navigation: { params?: unknown } } }
 }
@@ -100,12 +99,13 @@ async function releaseQuietly(datasetId: string): Promise<void> {
 
 export function Dfm(props: DfmProps) {
   useLocale()
-  const { sessionId, selectionFor, hqdfmExecutable, useSessions, useTabInfo } = props
+  const { sessionId, selectionFor, useSessions, useTabInfo } = props
   const cwd = useSessions(s => s.byId[sessionId]?.cwd) ?? ''
   const info = useTabInfo()
   const visible = info.tab.visible !== false
-  const params = info.tab.navigation.params as { readonly path?: string } | undefined
+  const params = info.tab.navigation.params as { readonly path?: string; readonly source?: string } | undefined
   const hintPath = typeof params?.path === 'string' ? params.path : undefined
+  const hintSource = typeof params?.source === 'string' ? params.source : undefined
 
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
@@ -147,19 +147,35 @@ export function Dfm(props: DfmProps) {
     /** An export that has not been adopted by HQDFM yet; released on every failure path. */
     let owned: GerberDatasetInfo | undefined
     try {
-      const executable = hqdfmExecutable().trim()
-      if (executable === '') throw new DfmProblem(t('dfm.notConfigured'))
-      const context = await loadProjectContext(sessionId, cwd)
-      if (stale()) return
-      const project = context.status === 'ready' ? context.project : undefined
-      const { boards } = filesOf(project)
       const selected = selectionFor(sessionId).board
-      const boardPath = boards.find(file => file.path === selected)?.path
-        ?? (hintPath === undefined ? undefined : boards.find(file => matches(file.path, hintPath))?.path)
-        ?? project?.defaultBoard
-        ?? (boards.length === 1 ? boards[0]!.path : '')
-      if (boardPath === '') throw new DfmProblem(t('dfm.noBoard'))
-      const dataset = await exportDfmGerber({ path: boardPath, session: sessionId })
+      // Non-KiCad inputs (AD .PcbDoc, Allegro .brd, Gerber folder/zip) come from
+      // the navigation hint or the current non-KiCad selection; they never
+      // appear in the KiCad-only project board list.
+      const directSelected = selected !== undefined && !/\.kicad_pcb$/i.test(selected)
+        ? selected
+        : undefined
+      let inputPath: string
+      let source: ReturnType<typeof classifyDfmInput>
+      if (hintPath !== undefined && (hintSource !== undefined || isDirectDfmHintPath(hintPath))) {
+        inputPath = hintPath
+        source = classifyDfmInput(hintPath, hintSource)
+      } else if (directSelected !== undefined) {
+        inputPath = directSelected
+        source = classifyDfmInput(directSelected, hintSource)
+      } else {
+        const context = await loadProjectContext(sessionId, cwd)
+        if (stale()) return
+        const project = context.status === 'ready' ? context.project : undefined
+        const { boards } = filesOf(project)
+        const boardPath = boards.find(file => file.path === selected)?.path
+          ?? (hintPath === undefined ? undefined : boards.find(file => matches(file.path, hintPath))?.path)
+          ?? project?.defaultBoard
+          ?? (boards.length === 1 ? boards[0]!.path : '')
+        if (boardPath === '') throw new DfmProblem(t('dfm.noBoard'))
+        inputPath = boardPath
+        source = classifyDfmInput(boardPath, hintSource)
+      }
+      const dataset = await exportDfmGerber({ source, path: inputPath, inputPath, session: sessionId })
       owned = dataset
       if (stale()) return
       enter('starting')
@@ -169,7 +185,7 @@ export function Dfm(props: DfmProps) {
       if (stale()) return
       const result = status.running
         ? await bridge.openGerber(dataset.directory)
-        : await bridge.start({ executable, gerberPath: dataset.directory, bounds })
+        : await bridge.start({ gerberPath: dataset.directory, bounds })
       if (!result.ok) {
         // HQDFM kept the dataset it already had (if any); drop the new export.
         owned = undefined
@@ -207,7 +223,7 @@ export function Dfm(props: DfmProps) {
         setError(cause instanceof DfmProblem ? cause.message : t('dfm.failed', { detail: messageOf(cause) }))
       }
     }
-  }, [cwd, enter, hintPath, hqdfmExecutable, selectionFor, sessionId])
+  }, [cwd, enter, hintPath, hintSource, selectionFor, sessionId])
 
   const activate = useCallback(() => {
     seqRef.current += 1

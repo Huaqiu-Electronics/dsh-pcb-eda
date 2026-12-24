@@ -22,7 +22,6 @@ import {
 } from './model.js'
 import { HardwarePreview } from './preview.js'
 import { ToolchainCard, useToolchain } from './toolchain-view.js'
-import { HqdfmCard, useHqdfmForm } from './hqdfm-card.js'
 import type { ToolchainController } from './toolchain.js'
 import { COPY, issueText } from './copy.js'
 import { messageOf } from './transport.js'
@@ -71,8 +70,8 @@ export type HardwareProps = SlotProps & HardwareController & {
   readonly toolchain: ToolchainController
   /**
    * Whether this host can embed a native window inside the workspace
-   * (`host.capabilities.nativeEmbedding`): the one fact that decides whether the
-   * HQDFM row is shown in Settings.
+   * (`host.capabilities.nativeEmbedding`). Retained on the shared face; Settings
+   * itself only renders configurable toolchains.
    */
   readonly nativeEmbedding?: boolean
 }
@@ -479,12 +478,11 @@ export function HardwareViewerTitle(props: HardwareViewerTitleProps): ReactNode 
   return createElement('span', { 'data-hardware-title': destination }, DESTINATION_LABELS[destination])
 }
 
-/** Settings section: the two toolchain cards and, on a host that embeds native windows, the HQDFM row. */
+/** Settings section: the KiCad and SolidCraft toolchain cards only. */
 export function HardwareSettingsSection(props: HardwareProps): ReactNode {
   const { toolchain } = props
   const snapshot = useToolchain(toolchain)
   useEffect(() => { toolchain.start() }, [toolchain])
-  const hqdfmForm = useHqdfmForm(props.configForm)
   return createElement(
     'div',
     { style: { display: 'flex', flexDirection: 'column', gap: 14 }, 'data-hardware-settings': true },
@@ -496,12 +494,6 @@ export function HardwareSettingsSection(props: HardwareProps): ReactNode {
     ),
     createElement(ToolchainCard, { tool: 'kicad', controller: toolchain, snapshot, variant: 'settings' }),
     createElement(ToolchainCard, { tool: 'solidcraft', controller: toolchain, snapshot, variant: 'settings' }),
-    // HQDFM is a plain path setting, not a toolchain component: it never enters
-    // the validate/save state machine above, and only exists where the host can
-    // embed its window.
-    ...(props.nativeEmbedding === true
-      ? [createElement(HqdfmCard, { key: 'hqdfm', form: hqdfmForm })]
-      : []),
     ...(snapshot.error === undefined ? [] : [
       createElement('p', { key: 'error', role: 'status', style: { ...MUTED, color: C.accent } }, snapshot.error),
     ]),

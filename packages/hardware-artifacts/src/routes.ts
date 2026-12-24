@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import type { ArtifactKind, HardwareArtifactService, NativeApplication } from './service.js'
+import { isDfmSource } from './dfm-export.js'
 import type { ToolchainId, ToolchainManager } from './toolchain/index.js'
 
 export const HARDWARE_ROUTE_PREFIX = '/api/v1/hardware'
@@ -336,20 +337,26 @@ export function createHardwareHandler(
           return
         }
         if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/dfm/export`) {
-          // One fresh Gerber dataset for the embedded DFM application: the board
-          // is plotted into a directory nothing else reuses, and the caller passes
-          // that directory to HQDFM before releasing it again.
+          // One fresh Gerber dataset for HQDFM. Legacy KiCad callers send `{ path }`
+          // (default source `kicad`); multi-source callers send `{ source, inputPath }`
+          // (or `path`). Response keeps the `GerberDataset` shape.
           const body = await readJson(req) as Record<string, unknown>
-          const artifactPath = asString(body.path)
+          const artifactPath = asString(body.inputPath) ?? asString(body.path)
           if (artifactPath === undefined) {
-            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'path is required' } })
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: 'inputPath or path is required' } })
             return
           }
+          if (body.source !== undefined && !isDfmSource(body.source)) {
+            sendJson(res, 400, { ok: false, error: { code: 'invalid-request', message: `unsupported DFM source: ${String(body.source)}` } })
+            return
+          }
+          const source = body.source ?? 'kicad'
           const sessionId = sessionOf(url, body)
           try {
-            const boardPath = await hostPathOf(artifactPath, sessionId, options.resolveWorkspace)
-            const dataset = await service.exportGerberDataset({
-              boardPath,
+            const inputPath = await hostPathOf(artifactPath, sessionId, options.resolveWorkspace)
+            const dataset = await service.exportDfmDataset({
+              source,
+              inputPath,
               ...(sessionId === undefined ? {} : { sessionId }),
             })
             sendJson(res, 200, { ok: true, dataset })

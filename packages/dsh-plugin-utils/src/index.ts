@@ -121,13 +121,15 @@ export const NATIVE_EMBEDDING_FACT = 'nativeEmbedding'
 export const NATIVE_TOOLS_SERVICE = 'desktopNativeTools'
 
 /** Programs the Desktop package may install. */
-export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc'
+export type NativeToolName = 'xiaoqiu' | 'gltfpack' | '7za' | 'aria2' | 'kicadOpenPoc' | 'hqdfm'
 
 /** One installed program, as the Desktop Host describes it. */
 export interface NativeToolDescriptor {
   readonly name: NativeToolName
   /** Absolute path of an executable that exists on this machine. */
   readonly executablePath: string
+  /** Process working directory (the Qt application directory for HQDFM). */
+  readonly workingDirectory?: string
   readonly version: string
   readonly platform: string
   readonly architecture: string
