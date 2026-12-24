@@ -144,7 +144,13 @@ export interface ComponentGenAuthPort {
  */
 export interface ComponentGenPlacePort {
   canPlace(type: 'symbol' | 'footprint'): boolean
-  placeArtifact(request: { type: 'symbol' | 'footprint'; artifactUri: string; filename?: string }): Promise<unknown>
+  placeArtifact(request: {
+    type: 'symbol' | 'footprint'
+    artifactUri: string
+    filename?: string
+    /** Symbol only: false asks the editor to show its symbol-library chooser. */
+    useDefaultLibName?: boolean
+  }): Promise<unknown>
 }
 
 /** The whole contract the app needs from its host. */

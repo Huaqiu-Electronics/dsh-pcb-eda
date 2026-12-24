@@ -38,6 +38,9 @@ export function SymbolGenPage({ ports, t, reopen = null }: SymbolGenPageProps): 
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [instruction, setInstruction] = useState('')
+  // Placement option: checked keeps the legacy per-symbol library; unchecked
+  // asks the editor to show its symbol-library chooser.
+  const [useDefaultLibName, setUseDefaultLibName] = useState(true)
   // True once a result has been shown in this page session: while a
   // regeneration runs the compact summary stays in place instead of flashing
   // back to the empty dropzone.
@@ -185,7 +188,17 @@ export function SymbolGenPage({ ports, t, reopen = null }: SymbolGenPageProps): 
               </div>
             </div>
             {runner.phase === 'completed'
-              ? <ResultStage ports={ports} kind="symbol" result={runner.result} t={t} srcKey={resultKey} />
+              ? (
+                <ResultStage
+                  ports={ports}
+                  kind="symbol"
+                  result={runner.result}
+                  t={t}
+                  srcKey={resultKey}
+                  useDefaultLibName={useDefaultLibName}
+                  onUseDefaultLibNameChange={setUseDefaultLibName}
+                />
+              )
               : null}
           </>
         )

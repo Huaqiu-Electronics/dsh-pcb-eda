@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { SymbolGenPage } from '../src/pages/SymbolGenPage.js'
+import { FootprintGenPage } from '../src/pages/FootprintGenPage.js'
 import { EditFootprint } from '../src/components/editFootprint/EditFootprint.js'
 import { translateFor } from '../src/copy/index.js'
 import type { ComponentGenPorts, HistoryEntry } from '../src/ports.js'
@@ -100,6 +101,94 @@ describe('Symbol Gen layouts', () => {
     expect(container.querySelector('.cga-symbol-input__row')).toBeNull()
     // Output card toolbar: Download on the left.
     expect(buttonByText('Download .kicad_sym')).toBeTruthy()
+  })
+
+  it('renders the use-default-lib-name checkbox checked and forwards false when unchecked', async () => {
+    const placeArtifact = vi.fn(async () => ({ ok: true }))
+    const ports: ComponentGenPorts = {
+      ...fakePorts(),
+      place: { canPlace: () => true, placeArtifact },
+    }
+    const entry: HistoryEntry = {
+      id: 'sym-1',
+      kind: 'symbol',
+      createdAt: '2026-12-16T10:00:00.000Z',
+      status: 'generated',
+      input: { imageId: 'img-1' },
+      result: { artifactId: 'art-1', filename: 'LDO.kicad_sym', uri: 'file:///LDO.kicad_sym' },
+    }
+    root = createRoot(container)
+    await act(async () => {
+      root!.render(<SymbolGenPage ports={ports} t={t} reopen={{ n: 1, entry }} />)
+    })
+    await act(async () => { await Promise.resolve() })
+
+    const checkbox = container.querySelector<HTMLInputElement>('.cga-checkline input[type="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    expect(checkbox!.checked).toBe(true)
+
+    await act(async () => { buttonByText('Place in editor')!.click() })
+    expect(placeArtifact).toHaveBeenLastCalledWith({
+      type: 'symbol',
+      artifactUri: 'file:///LDO.kicad_sym',
+      filename: 'LDO.kicad_sym',
+      useDefaultLibName: true,
+    })
+
+    await act(async () => { checkbox!.click() })
+    expect(checkbox!.checked).toBe(false)
+    await act(async () => { buttonByText('Place in editor')!.click() })
+    expect(placeArtifact).toHaveBeenLastCalledWith({
+      type: 'symbol',
+      artifactUri: 'file:///LDO.kicad_sym',
+      filename: 'LDO.kicad_sym',
+      useDefaultLibName: false,
+    })
+  })
+})
+
+describe('Footprint Gen layouts', () => {
+  it('renders the use-default-lib-name checkbox checked and forwards false when unchecked', async () => {
+    const placeArtifact = vi.fn(async () => ({ ok: true }))
+    const ports: ComponentGenPorts = {
+      ...fakePorts(),
+      place: { canPlace: () => true, placeArtifact },
+    }
+    const entry: HistoryEntry = {
+      id: 'fp-1',
+      kind: 'footprint',
+      createdAt: '2026-12-16T10:00:00.000Z',
+      status: 'generated',
+      input: { imageId: 'img-1' },
+      result: { artifactId: 'art-2', filename: 'SOT23.kicad_mod', uri: 'file:///SOT23.kicad_mod' },
+    }
+    root = createRoot(container)
+    await act(async () => {
+      root!.render(<FootprintGenPage ports={ports} t={t} reopen={{ n: 1, entry }} />)
+    })
+    await act(async () => { await Promise.resolve() })
+
+    const checkbox = container.querySelector<HTMLInputElement>('.cga-checkline input[type="checkbox"]')
+    expect(checkbox).not.toBeNull()
+    expect(checkbox!.checked).toBe(true)
+
+    await act(async () => { buttonByText('Place in editor')!.click() })
+    expect(placeArtifact).toHaveBeenLastCalledWith({
+      type: 'footprint',
+      artifactUri: 'file:///SOT23.kicad_mod',
+      filename: 'SOT23.kicad_mod',
+      useDefaultLibName: true,
+    })
+
+    await act(async () => { checkbox!.click() })
+    expect(checkbox!.checked).toBe(false)
+    await act(async () => { buttonByText('Place in editor')!.click() })
+    expect(placeArtifact).toHaveBeenLastCalledWith({
+      type: 'footprint',
+      artifactUri: 'file:///SOT23.kicad_mod',
+      filename: 'SOT23.kicad_mod',
+      useDefaultLibName: false,
+    })
   })
 })
 

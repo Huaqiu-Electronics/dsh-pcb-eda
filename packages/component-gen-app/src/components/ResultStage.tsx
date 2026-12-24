@@ -22,6 +22,10 @@ export interface ResultStageProps {
   leading?: ReactNode
   /** 用户上传的原始图片（含历史记录重新打开时恢复的图片）。 */
   sourceImage?: string | null
+  /** Symbol/footprint: checked = keep legacy default library naming. */
+  useDefaultLibName?: boolean
+  /** Called when the use default lib name checkbox changes. */
+  onUseDefaultLibNameChange?: (checked: boolean) => void
 }
 
 function artifactIdOf(result: Record<string, unknown>): string | null {
@@ -53,7 +57,7 @@ function filenameOf(result: Record<string, unknown>, kind: string): string {
   return `generated.${kind === 'symbol' ? 'kicad_sym' : 'kicad_mod'}`
 }
 
-export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceImage }: ResultStageProps): ReactElement {
+export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceImage, useDefaultLibName = true, onUseDefaultLibNameChange }: ResultStageProps): ReactElement {
   const artifactId = artifactIdOf(result)
   const artifactUri = artifactUriOf(result)
   const [content, setContent] = useState<string | null>(null)
@@ -103,6 +107,7 @@ export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceIma
         type: kind,
         artifactUri,
         ...(result.filename && typeof result.filename === 'string' ? { filename: result.filename } : {}),
+        useDefaultLibName,
       })
       setPlaceStatus(t('result.placeDone'))
     } catch (e) {
@@ -110,7 +115,7 @@ export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceIma
     } finally {
       setPlacing(false)
     }
-  }, [placing, ports, artifactUri, kind, result, t])
+  }, [placing, ports, artifactUri, kind, result, t, useDefaultLibName])
 
   const canPlace = !!ports.place?.canPlace(kind) && !!artifactUri
   const placeButton = canPlace
@@ -118,6 +123,21 @@ export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceIma
       <button type="button" className="cga-btn cga-btn--outline" onClick={() => void place()} disabled={placing}>
         {placing ? t('result.placing') : t('result.place')}
       </button>
+    )
+    : null
+  const placeControl = placeButton
+    ? (
+      <div className="cga-place-control">
+        <label className="cga-checkline">
+          <input
+            type="checkbox"
+            checked={useDefaultLibName}
+            onChange={(ev) => onUseDefaultLibNameChange?.(ev.target.checked)}
+          />
+          <span>{t('symbol.useDefaultLibName')}</span>
+        </label>
+        {placeButton}
+      </div>
     )
     : null
 
@@ -133,7 +153,7 @@ export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceIma
             </button>
           </div>
           <div className="cga-result__bar-right">
-            {kind === 'symbol' ? placeButton : null}
+            {kind === 'symbol' ? placeControl : null}
             {sourceImage
               ? (
                 <div className="cga-source cga-source--inline">
@@ -151,8 +171,8 @@ export function ResultStage({ ports, kind, result, t, srcKey, leading, sourceIma
             ? <div className="cga-banner cga-banner--error">{t('app.error')}{previewErr}</div>
             : null}
         {note ? <div className="cga-banner cga-banner--info">{note}</div> : null}
-        {kind === 'footprint' && placeButton
-          ? <div className="cga-result__placebar">{placeButton}</div>
+        {kind === 'footprint' && placeControl
+          ? <div className="cga-result__placebar">{placeControl}</div>
           : null}
         {placeStatus ? <div className="cga-banner cga-banner--info">{placeStatus}</div> : null}
       </div>

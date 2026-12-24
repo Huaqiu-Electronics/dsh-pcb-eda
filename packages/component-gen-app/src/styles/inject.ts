@@ -129,6 +129,10 @@ const CSS = `
 .cga-result__bar-left { display: flex; flex-wrap: wrap; gap: 8px; }
 .cga-result__bar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .cga-result__placebar { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding-top: 2px; }
+.cga-place-control { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cga-place-control .cga-checkline { align-self: center; padding: 0; }
+.cga-checkline { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; padding: 2px 2px 4px; font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-primary, currentColor); cursor: pointer; user-select: none; }
+.cga-checkline input[type="checkbox"] { width: 14px; height: 14px; margin: 0; accent-color: var(--dsw-alias-brand-primary, var(--dsw-alias-accent-primary, currentColor)); cursor: pointer; }
 .cga-source--inline { flex-direction: row; align-items: self-start; gap: 8px; }
 .cga-source--inline .cga-source__img { width: 96px; height: 72px; }
 .cga-source--inline .cga-source__thumb { align-self: center; }

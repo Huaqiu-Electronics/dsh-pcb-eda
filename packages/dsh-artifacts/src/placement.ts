@@ -89,6 +89,8 @@ export interface PlaceArtifactRequest {
   filename?: string
   /** Root schematic filename — overrides the zip-derived root (system designs). */
   root?: string
+  /** Symbol only: false asks the editor to show its symbol-library chooser. */
+  useDefaultLibName?: boolean
 }
 
 // ── hqEdge place seam ───────────────────────────────────────────────────────
