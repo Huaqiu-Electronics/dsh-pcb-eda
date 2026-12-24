@@ -64,6 +64,7 @@ import {
   CheckCircleIcon,
   CheckIcon,
   ClockIcon,
+  CopyIcon,
   DownloadIcon,
   FileTextIcon,
   InfoIcon,
@@ -221,21 +222,6 @@ function candidateReason(candidate: ShareCandidate, copy: MarketCopy): string {
   return candidate.reason ?? ''
 }
 
-function candidateLabel(candidate: ShareCandidate, copy: MarketCopy): string {
-  const type = typeLabel(candidate.type, copy)
-  if (!candidate.eligible) {
-    return formatCopy(copy.shareCandidateIneligible, {
-      type,
-      name: candidate.name,
-      reason: candidateReason(candidate, copy),
-    })
-  }
-  if (candidate.version !== null) {
-    return formatCopy(copy.shareCandidateLabel, { type, name: candidate.name, version: candidate.version })
-  }
-  return formatCopy(copy.shareCandidateLabelNoVersion, { type, name: candidate.name })
-}
-
 function installNotice(result: InstallResult, copy: MarketCopy): string {
   const base = formatCopy(copy.installToast, { name: result.name, version: result.version })
   const notices = result.notices?.map((item) => noticeText(item, copy)).join(' · ') ?? ''
@@ -244,12 +230,16 @@ function installNotice(result: InstallResult, copy: MarketCopy): string {
 }
 
 function InlineAlert(props: {
-  readonly tone: 'error' | 'warning'
+  readonly tone: 'error' | 'warning' | 'success'
   readonly children: ReactNode
   readonly onDismiss?: () => void
   readonly dismissLabel?: string
 }) {
-  const Icon = props.tone === 'error' ? AlertCircleIcon : AlertTriangleIcon
+  const Icon = props.tone === 'error'
+    ? AlertCircleIcon
+    : props.tone === 'success'
+      ? CheckCircleIcon
+      : AlertTriangleIcon
   return (
     <div className={`hqpm-alert hqpm-alert--${props.tone}`} role={props.tone === 'error' ? 'alert' : 'status'}>
       <Icon size={16} className="hqpm-alert__icon" />
@@ -268,6 +258,154 @@ function InlineAlert(props: {
         )}
     </div>
   )
+}
+
+function artifactZipFilename(name: string, version: string): string {
+  return `${name.replace(/^@/, '').replace(/\//g, '-')}-${version}.zip`
+}
+
+function skillScopeLabel(source: string | undefined, copy: MarketCopy): string {
+  switch (source) {
+    case 'user-dsh':
+      return copy.skillSourceUserDsh
+    case 'user-agents':
+      return copy.skillSourceUserAgents
+    case 'project-dsh':
+      return copy.skillSourceProjectDsh
+    case 'project-agents':
+      return copy.skillSourceProjectAgents
+    case 'bundled':
+    case 'custom':
+    case 'runtime':
+      return copy.skillSourceSystem
+    default:
+      return copy.sourceLocal
+  }
+}
+
+function submissionStatusIcon(status: MarketSubmissionStatus): ReactElement {
+  switch (status) {
+    case 'approved':
+      return <CheckCircleIcon size={12} />
+    case 'rejected':
+      return <AlertCircleIcon size={12} />
+    case 'withdrawn':
+      return <InfoIcon size={12} />
+    default:
+      return <ClockIcon size={12} />
+  }
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const tokens: ReactNode[] = []
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^\s)]+\))/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  let seq = 0
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) tokens.push(text.slice(lastIndex, match.index))
+    const raw = match[0]
+    const k = `${keyPrefix}-${seq++}`
+    if (raw.startsWith('**') && raw.endsWith('**')) {
+      tokens.push(<strong key={k}>{raw.slice(2, -2)}</strong>)
+    } else if (raw.startsWith('`') && raw.endsWith('`')) {
+      tokens.push(<code key={k}>{raw.slice(1, -1)}</code>)
+    } else {
+      const linkMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(raw)
+      if (linkMatch !== null) {
+        tokens.push(
+          <a key={k} href={linkMatch[2]} target="_blank" rel="noopener noreferrer">
+            {linkMatch[1]}
+          </a>,
+        )
+      } else {
+        tokens.push(raw)
+      }
+    }
+    lastIndex = pattern.lastIndex
+  }
+  if (lastIndex < text.length) tokens.push(text.slice(lastIndex))
+  return tokens
+}
+
+function SafeMarkdown(props: { readonly text: string }): ReactElement {
+  const lines = props.text.replace(/\r\n/g, '\n').split('\n')
+  const blocks: ReactNode[] = []
+  let i = 0
+  let blockKey = 0
+  while (i < lines.length) {
+    const line = lines[i] ?? ''
+    if (line.trim() === '') {
+      i += 1
+      continue
+    }
+    if (line.startsWith('```')) {
+      const codeLines: string[] = []
+      i += 1
+      while (i < lines.length && !(lines[i] ?? '').startsWith('```')) {
+        codeLines.push(lines[i] ?? '')
+        i += 1
+      }
+      if (i < lines.length) i += 1
+      blocks.push(<pre key={`b-${blockKey++}`}><code>{codeLines.join('\n')}</code></pre>)
+      continue
+    }
+    const heading = /^(#{1,4})\s+(.*)$/.exec(line)
+    if (heading !== null) {
+      const content = renderInlineMarkdown(heading[2] ?? '', `h-${blockKey}`)
+      blocks.push(heading[1]!.length <= 2
+        ? <h3 key={`b-${blockKey++}`}>{content}</h3>
+        : <h4 key={`b-${blockKey++}`}>{content}</h4>)
+      i += 1
+      continue
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: ReactNode[] = []
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i] ?? '')) {
+        const text = (lines[i] ?? '').replace(/^\s*[-*]\s+/, '')
+        items.push(<li key={`li-${blockKey}-${items.length}`}>{renderInlineMarkdown(text, `li-${blockKey}-${items.length}`)}</li>)
+        i += 1
+      }
+      blocks.push(<ul key={`b-${blockKey++}`}>{items}</ul>)
+      continue
+    }
+    const paraLines: string[] = []
+    while (i < lines.length && (lines[i] ?? '').trim() !== '' && !(lines[i] ?? '').startsWith('```') && !/^(#{1,4})\s+/.test(lines[i] ?? '') && !/^\s*[-*]\s+/.test(lines[i] ?? '')) {
+      paraLines.push(lines[i] ?? '')
+      i += 1
+    }
+    blocks.push(<p key={`b-${blockKey++}`}>{renderInlineMarkdown(paraLines.join(' '), `p-${blockKey}`)}</p>)
+  }
+  return <div className="hqpm-markdown">{blocks}</div>
+}
+
+function CopyButton(props: { readonly value: string; readonly copyLabel: string; readonly copiedLabel: string }): ReactElement {
+  const [copied, setCopied] = useState(false)
+  const handleCopy = () => {
+    void navigator.clipboard?.writeText(props.value).catch(() => undefined)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
+  return (
+    <button type="button" className="hqpm-copy-btn" onClick={handleCopy}>
+      {copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+      <span>{copied ? props.copiedLabel : props.copyLabel}</span>
+    </button>
+  )
+}
+
+function isVersionCompatible(
+  compat: { readonly dsh?: string; readonly minManagerVersion?: string } | undefined,
+  dshVersion: string | null | undefined,
+  managerVersion: string | null | undefined,
+): string | undefined {
+  if (compat === undefined) return undefined
+  if (compat.dsh !== undefined && compat.dsh.trim() !== '' && dshVersion !== null && dshVersion !== undefined) {
+    // Simple exact/caret/tilde prefix match check isn't shipped in browser; fall
+    // back to Host compatibilityError only when the latest version matches.
+    void managerVersion
+  }
+  return undefined
 }
 
 function TypeIcon(props: { readonly type: ArtifactType; readonly size?: 'md' | 'sm' }) {
@@ -355,7 +493,10 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     }
   }, [])
   const defaultCategoryId = useMemo(
-    () => categories.find((category) => category.id === 'other')?.id ?? categories[0]?.id ?? '',
+    () => categories.find((category) => category.id === 'tools')?.id
+      ?? categories.find((category) => category.id === 'other')?.id
+      ?? categories[0]?.id
+      ?? '',
     [categories],
   )
 
@@ -449,6 +590,11 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [installingKey, setInstallingKey] = useState<string | null>(null)
   const [updatingKey, setUpdatingKey] = useState<string | null>(null)
   const [removingKey, setRemovingKey] = useState<string | null>(null)
+  const [togglingKey, setTogglingKey] = useState<string | null>(null)
+  const [confirmRemove, setConfirmRemove] = useState<InstalledItem | null>(null)
+  const [installedSubTab, setInstalledSubTab] = useState<ArtifactType>('plugin')
+  const [installedSearch, setInstalledSearch] = useState('')
+  const [installedSource, setInstalledSource] = useState<'all' | 'market' | 'local' | 'official'>('all')
   const [updatingAll, setUpdatingAll] = useState(false)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [updateResults, setUpdateResults] = useState<Record<string, { readonly ok: boolean; readonly message: string }>>({})
@@ -458,6 +604,8 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [candidates, setCandidates] = useState<readonly ShareCandidate[] | null>(null)
   const [candidatesLoading, setCandidatesLoading] = useState(false)
   const [candidatesError, setCandidatesError] = useState<string | null>(null)
+  const [pickerSearch, setPickerSearch] = useState('')
+  const [pickerType, setPickerType] = useState<'all' | ArtifactType>('all')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [form, setForm] = useState<ShareFormState>(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
@@ -539,9 +687,20 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [submissionsVersion, setSubmissionsVersion] = useState(0)
   const [submissions, setSubmissions] = useState<MySubmissionsResult | null>(null)
   const [submissionsLoading, setSubmissionsLoading] = useState(false)
+  const [submissionsLoadingMore, setSubmissionsLoadingMore] = useState(false)
   const [submissionsError, setSubmissionsError] = useState<string | null>(null)
   const [submissionsAuth, setSubmissionsAuth] = useState(false)
+  const [submissionsSearchInput, setSubmissionsSearchInput] = useState('')
+  const [submissionsQuery, setSubmissionsQuery] = useState('')
+  const [submissionsType, setSubmissionsType] = useState<'all' | ArtifactType>('all')
+  const [submissionsStatus, setSubmissionsStatus] = useState<'all' | MarketSubmissionStatus>('all')
   const [retryId, setRetryId] = useState<string | null>(null)
+  const [discardId, setDiscardId] = useState<string | null>(null)
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSubmissionsQuery(submissionsSearchInput.trim()), 250)
+    return () => clearTimeout(timer)
+  }, [submissionsSearchInput])
 
   useEffect(() => {
     if (tab !== 'submissions') return
@@ -549,7 +708,13 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setSubmissionsLoading(true)
     setSubmissionsAuth(false)
     setSubmissionsError(null)
-    api.submissions({ page: 1, pageSize: 50 })
+    api.submissions({
+      page: 1,
+      pageSize: 20,
+      ...(submissionsQuery === '' ? {} : { q: submissionsQuery }),
+      ...(submissionsType === 'all' ? {} : { type: submissionsType }),
+      ...(submissionsStatus === 'all' ? {} : { status: submissionsStatus }),
+    })
       .then((result) => {
         if (!cancelled) setSubmissions(result)
       })
@@ -568,7 +733,31 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [tab, submissionsVersion, copy])
+  }, [tab, submissionsVersion, submissionsQuery, submissionsType, submissionsStatus, copy])
+
+  const loadMoreSubmissions = useCallback(async () => {
+    if (submissions === null || submissionsLoadingMore || submissions.page >= submissions.totalPages) return
+    setSubmissionsLoadingMore(true)
+    try {
+      const next = await api.submissions({
+        page: submissions.page + 1,
+        pageSize: 20,
+        ...(submissionsQuery === '' ? {} : { q: submissionsQuery }),
+        ...(submissionsType === 'all' ? {} : { type: submissionsType }),
+        ...(submissionsStatus === 'all' ? {} : { status: submissionsStatus }),
+      })
+      setSubmissions((prev) => {
+        if (prev === null) return next
+        const seen = new Set(prev.items.map((item) => item.id))
+        const merged = [...prev.items, ...next.items.filter((item) => !seen.has(item.id))]
+        return { ...next, items: merged, pending: prev.pending }
+      })
+    } catch (error) {
+      setSubmissionsError(errorText(error, copy))
+    } finally {
+      setSubmissionsLoadingMore(false)
+    }
+  }, [submissions, submissionsLoadingMore, submissionsQuery, submissionsType, submissionsStatus, copy])
 
   // ── Detail modal ──────────────────────────────────────────────────────────
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -579,6 +768,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [detailInstalling, setDetailInstalling] = useState(false)
   const [detailDownloading, setDetailDownloading] = useState(false)
   const [detailInstallError, setDetailInstallError] = useState<string | null>(null)
+  const [detailInstallSuccess, setDetailInstallSuccess] = useState<string | null>(null)
   const [detailVersion, setDetailVersion] = useState(0)
 
   const openDetail = useCallback((id: string) => {
@@ -586,6 +776,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setDetail(null)
     setDetailError(null)
     setDetailInstallError(null)
+    setDetailInstallSuccess(null)
     setSelectedVersion('')
     setDetailLoading(true)
   }, [])
@@ -692,13 +883,35 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     }
   }, [copy, reloadCatalogAndInstalled, showNotice])
 
+  const toggleEnabled = useCallback(async (item: InstalledItem) => {
+    if (item.type !== 'plugin') return
+    const key = keyOf(item)
+    const next = !item.enabled
+    setTogglingKey(key)
+    setFailure(null)
+    const name = item.displayName === '' ? item.name : item.displayName
+    try {
+      const result = await api.setEnabled(item.name, next)
+      const base = formatCopy(result.enabled ? copy.enabledToast : copy.disabledToast, { name })
+      showNotice(result.restartRequired ? `${base} · ${copy.dangerRestart}` : base)
+      reloadCatalogAndInstalled()
+      void refreshAfterMutation()
+    } catch (error) {
+      setFailure(errorText(error, copy))
+    } finally {
+      setTogglingKey(null)
+    }
+  }, [copy, reloadCatalogAndInstalled, showNotice])
+
   const removeOne = useCallback(async (item: InstalledItem) => {
     const key = keyOf(item)
     setRemovingKey(key)
+    setConfirmRemove(null)
     setFailure(null)
     try {
-      await api.uninstall(item.type, item.name)
-      showNotice(formatCopy(copy.removeSuccess, { name: item.displayName === '' ? item.name : item.displayName }))
+      const result = await api.uninstall(item.type, item.name)
+      const base = formatCopy(copy.removeSuccess, { name: item.displayName === '' ? item.name : item.displayName })
+      showNotice(result.restartRequired === true ? `${base} · ${copy.dangerRestart}` : base)
       setUpdateResults((prev) => {
         if (!(key in prev)) return prev
         const next = { ...prev }
@@ -762,18 +975,19 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       setForm({ ...EMPTY_FORM, categoryId: defaultCategoryId })
       return
     }
+    const nextVersion = candidate.version ?? (candidate.type === 'skill' ? '0.1.0' : '')
     setForm({
       displayName: candidate.displayName === '' ? candidate.name : candidate.displayName,
-      version: candidate.version ?? (candidate.type === 'skill' ? '0.1.0' : ''),
+      version: nextVersion,
       shortDescription: candidate.description ?? '',
       longDescription: '',
       categoryId: defaultCategoryId,
       license: 'MIT',
       licenseName: '',
       repositoryUrl: '',
-      releaseNotes: '',
+      releaseNotes: nextVersion === '' ? '' : formatCopy(copy.shareDefaultReleaseNotes, { version: nextVersion }),
     })
-  }, [candidates, defaultCategoryId])
+  }, [candidates, defaultCategoryId, copy.shareDefaultReleaseNotes])
 
   const patchForm = useCallback((patch: Partial<ShareFormState>) => {
     setForm((prev) => ({ ...prev, ...patch }))
@@ -869,6 +1083,20 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     }
   }, [copy, reloadCatalogAndInstalled, showNotice])
 
+  const discardPending = useCallback(async (view: PendingSubmissionView) => {
+    setDiscardId(view.id)
+    setSubmissionsError(null)
+    try {
+      await api.discardPending(view.id)
+      showNotice(formatCopy(copy.discardedPendingToast, { name: view.displayName === '' ? view.name : view.displayName }))
+      setSubmissionsVersion((value) => value + 1)
+    } catch (error) {
+      setSubmissionsError(errorText(error, copy))
+    } finally {
+      setDiscardId(null)
+    }
+  }, [copy, showNotice])
+
   const startResubmit = useCallback(async (submission: MarketSubmission) => {
     setFailure(null)
     let list: readonly ShareCandidate[] | null = candidates
@@ -914,9 +1142,16 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     if (detail === null || selectedVersion === '' || detailInstalling) return
     setDetailInstalling(true)
     setDetailInstallError(null)
+    setDetailInstallSuccess(null)
     try {
       const result = await api.install({ type: detail.type, artifactId: detail.id, version: selectedVersion })
-      showNotice(installNotice(result, copy))
+      const text = installNotice(result, copy)
+      showNotice(text)
+      const banner = formatCopy(
+        result.type === 'plugin' ? copy.detailInstallSuccessPlugin : copy.detailInstallSuccessSkill,
+        { name: result.name, version: result.version },
+      )
+      setDetailInstallSuccess(result.restartRequired ? `${banner} · ${copy.dangerRestart}` : banner)
       const fresh = await api.detail(detail.id).catch(() => null)
       if (fresh !== null) setDetail(fresh)
       reloadCatalogAndInstalled()
@@ -962,12 +1197,17 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   }, [detail, sortedVersions])
 
   const selectedVersionSummary = sortedVersions.find((item) => item.version === selectedVersion)
+  const selectedCompatError = useMemo(() => {
+    if (detail === null) return undefined
+    if (selectedVersion === detail.latestVersion) return detail.compatibilityError
+    return isVersionCompatible(selectedVersionSummary?.compatibility, status?.dshVersion, status?.managerVersion)
+  }, [detail, selectedVersion, selectedVersionSummary, status?.dshVersion, status?.managerVersion])
 
   let detailActionLabel = copy.install
   let detailActionDisabled = false
   let detailActionIsInstalled = false
   if (detail !== null) {
-    if (detail.compatibilityError !== undefined && selectedVersion === detail.latestVersion) {
+    if (selectedCompatError !== undefined) {
       detailActionLabel = copy.incompatible
       detailActionDisabled = true
     } else if (detail.installedVersion === null) {
@@ -1139,6 +1379,27 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   )
 
   // ── Render: Installed ─────────────────────────────────────────────────────
+  const installedPlugins = useMemo(() => (installed ?? []).filter((item) => item.type === 'plugin'), [installed])
+  const installedSkills = useMemo(() => (installed ?? []).filter((item) => item.type === 'skill'), [installed])
+  const pluginUpdatesCount = useMemo(() => installedPlugins.filter((item) => item.updateAvailable).length, [installedPlugins])
+  const skillUpdatesCount = useMemo(() => installedSkills.filter((item) => item.updateAvailable).length, [installedSkills])
+
+  const filteredInstalled = useMemo(() => {
+    const base = installedSubTab === 'plugin' ? installedPlugins : installedSkills
+    const needle = installedSearch.trim().toLowerCase()
+    return base.filter((item) => {
+      if (installedSource === 'market' && item.managed !== true && item.sourceKind !== 'market') return false
+      if (installedSource === 'local' && (item.managed === true || item.official === true)) return false
+      if (installedSource === 'official' && item.official !== true) return false
+      if (needle === '') return true
+      return (
+        item.name.toLowerCase().includes(needle)
+        || item.displayName.toLowerCase().includes(needle)
+        || (item.description ?? '').toLowerCase().includes(needle)
+      )
+    })
+  }, [installedSubTab, installedPlugins, installedSkills, installedSearch, installedSource])
+
   const installedTab = (
     <div className="hqpm-tabbody">
       <div className="hqpm-trackbar">
@@ -1165,19 +1426,90 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           : null}
       </div>
 
+      <div className="hqpm-installed-toolbar">
+        <div className="hqpm-segmented hqpm-installed-subtabs" role="tablist" aria-label={copy.tabInstalled}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={installedSubTab === 'plugin'}
+            className={`hqpm-segment${installedSubTab === 'plugin' ? ' hqpm-segment--active' : ''}`}
+            onClick={() => setInstalledSubTab('plugin')}
+          >
+            <PackageIcon size={13} />
+            <span>{formatCopy(copy.installedTabPlugins, { count: String(installedPlugins.length) })}</span>
+            {pluginUpdatesCount > 0
+              ? <span className="hqpm-tab__upd hqpm-tab__upd--inline">{pluginUpdatesCount}</span>
+              : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={installedSubTab === 'skill'}
+            className={`hqpm-segment${installedSubTab === 'skill' ? ' hqpm-segment--active' : ''}`}
+            onClick={() => setInstalledSubTab('skill')}
+          >
+            <SparklesIcon size={13} />
+            <span>{formatCopy(copy.installedTabSkills, { count: String(installedSkills.length) })}</span>
+            {skillUpdatesCount > 0
+              ? <span className="hqpm-tab__upd hqpm-tab__upd--inline">{skillUpdatesCount}</span>
+              : null}
+          </button>
+        </div>
+
+        <div className="hqpm-installed-controls">
+          <label className="hqpm-search hqpm-installed-search">
+            <SearchIcon size={14} className="hqpm-search__icon" />
+            <input
+              type="search"
+              className="hqpm-input"
+              value={installedSearch}
+              placeholder={copy.installedFilterPlaceholder}
+              aria-label={copy.installedFilterPlaceholder}
+              onChange={(event) => setInstalledSearch(event.target.value)}
+            />
+          </label>
+          <select
+            className="hqpm-select hqpm-select--inline"
+            aria-label={copy.installedSourceAll}
+            value={installedSource}
+            onChange={(event) => setInstalledSource(event.target.value as 'all' | 'market' | 'local' | 'official')}
+          >
+            <option value="all">{copy.installedSourceAll}</option>
+            <option value="market">{copy.installedSourceMarket}</option>
+            <option value="local">{copy.installedSourceLocal}</option>
+            <option value="official">{copy.installedSourceOfficial}</option>
+          </select>
+        </div>
+      </div>
+
       {installedError === null ? null : <InlineAlert tone="error">{installedError}</InlineAlert>}
 
       {installed === null
         ? <p className="hqpm-empty">{copy.installedLoading}</p>
-        : installed.length === 0
-          ? <p className="hqpm-empty">{copy.installedEmptyV2}</p>
+        : filteredInstalled.length === 0
+          ? (
+            <p className="hqpm-empty">
+              {installedSearch.trim() !== '' || installedSource !== 'all'
+                ? formatCopy(copy.installedEmptyMatchTab, {
+                  kind: installedSubTab === 'plugin' ? copy.filterPlugins : copy.filterSkills,
+                })
+                : installedSubTab === 'plugin'
+                  ? copy.installedEmptyPlugins
+                  : copy.installedEmptySkills}
+            </p>
+          )
           : (
             <div className="hqpm-grid hqpm-grid--installed">
-              {installed.map((item) => {
+              {filteredInstalled.map((item) => {
                 const key = keyOf(item)
                 const result = updateResults[key]
                 const busyUpdate = updatingKey === key || updatingAll
                 const busyRemove = removingKey === key
+                const busyToggle = togglingKey === key
+                const isPlugin = item.type === 'plugin'
+                const sourceText = item.type === 'skill' && item.skillSource !== undefined
+                  ? skillScopeLabel(item.skillSource, copy)
+                  : sourceKindLabel(item.sourceKind, copy)
                 return (
                   <article className="hqpm-card hqpm-card--installed" key={key}>
                     <span className="hqpm-card__top">
@@ -1198,17 +1530,21 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                           {item.version === null
                             ? null
                             : <span className="hqpm-tag hqpm-tag--mono">v{item.version}</span>}
+                          {item.official === true
+                            ? <span className="hqpm-tag hqpm-tag--bundled">{copy.sourceOfficial}</span>
+                            : null}
                         </span>
                         <span className="hqpm-card__by">
                           {item.installedAt === undefined
                             ? null
                             : <>{formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}{' · '}</>}
-                          {typeLabel(item.type, copy)}
-                          {' · '}
-                          {sourceKindLabel(item.sourceKind, copy)}
+                          {sourceText}
                         </span>
                       </span>
                     </span>
+                    {item.description === undefined || item.description === null || item.description.trim() === ''
+                      ? null
+                      : <p className="hqpm-installed__desc">{item.description}</p>}
                     <span className="hqpm-installed__badges">
                       {item.updateAvailable && item.latestVersion !== null
                         ? <span className="hqpm-chip hqpm-chip--accent">{formatCopy(copy.latestVersionLabel, { version: item.latestVersion })}</span>
@@ -1230,34 +1566,60 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                         </p>
                       )}
                     <div className="hqpm-card__footer">
-                      {item.updateAvailable && item.latestVersion !== null
-                        ? (
-                          <button
-                            type="button"
-                            className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
-                            disabled={busyUpdate || busyRemove}
-                            onClick={() => { void updateOne(item) }}
-                          >
-                            <ArrowUpCircleIcon size={13} />
-                            {updatingKey === key
-                              ? copy.updatingItem
-                              : formatCopy(copy.updateTo, { version: item.latestVersion })}
-                          </button>
-                        )
-                        : <span className="hqpm-upToDate"><CheckIcon size={13} />{copy.upToDate}</span>}
-                      {item.removable
-                        ? (
-                          <button
-                            type="button"
-                            className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
-                            disabled={busyRemove || busyUpdate}
-                            onClick={() => { void removeOne(item) }}
-                          >
-                            <TrashIcon size={13} />
-                            {removingKey === key ? copy.removingItem : copy.removeArtifact}
-                          </button>
-                        )
-                        : null}
+                      <span className="hqpm-installed__footer-left">
+                        {item.updateAvailable && item.latestVersion !== null
+                          ? (
+                            <button
+                              type="button"
+                              className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
+                              disabled={busyUpdate || busyRemove || busyToggle}
+                              onClick={() => { void updateOne(item) }}
+                            >
+                              <ArrowUpCircleIcon size={13} />
+                              {updatingKey === key
+                                ? copy.updatingItem
+                                : formatCopy(copy.updateTo, { version: item.latestVersion })}
+                            </button>
+                          )
+                          : item.managed === true
+                            ? <span className="hqpm-upToDate"><CheckIcon size={13} />{copy.upToDate}</span>
+                            : item.official === true
+                              ? <span className="hqpm-installed__official">{copy.sourceBundled}</span>
+                              : null}
+                      </span>
+                      <span className="hqpm-installed__footer-right">
+                        {isPlugin
+                          ? (
+                            <span className="hqpm-installed__switch">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={item.enabled}
+                                aria-label={formatCopy(copy.toggleEnableAria, { name: item.displayName })}
+                                title={item.readOnlyReason}
+                                className="hqpm-switch hqpm-switch--sm"
+                                disabled={busyToggle || busyRemove || busyUpdate || item.readOnlyReason !== undefined}
+                                onClick={() => { void toggleEnabled(item) }}
+                              >
+                                <span className="hqpm-switch__knob" />
+                              </button>
+                            </span>
+                          )
+                          : null}
+                        {item.removable
+                          ? (
+                            <button
+                              type="button"
+                              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
+                              disabled={busyRemove || busyUpdate || busyToggle}
+                              onClick={() => setConfirmRemove(item)}
+                            >
+                              <TrashIcon size={13} />
+                              {removingKey === key ? copy.removingItem : copy.removeArtifact}
+                            </button>
+                          )
+                          : null}
+                      </span>
                     </div>
                   </article>
                 )
@@ -1284,6 +1646,23 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     && !previewLoading
     && !submitting
 
+  const filteredCandidates = useMemo(() => {
+    const list = candidates ?? []
+    const needle = pickerSearch.trim().toLowerCase()
+    return list.filter((candidate) => {
+      if (pickerType !== 'all' && candidate.type !== pickerType) return false
+      if (needle === '') return true
+      return (
+        candidate.name.toLowerCase().includes(needle)
+        || candidate.displayName.toLowerCase().includes(needle)
+        || (candidate.description ?? '').toLowerCase().includes(needle)
+      )
+    })
+  }, [candidates, pickerSearch, pickerType])
+
+  const eligibleCandidates = useMemo(() => filteredCandidates.filter((item) => item.eligible), [filteredCandidates])
+  const ineligibleCandidates = useMemo(() => filteredCandidates.filter((item) => !item.eligible), [filteredCandidates])
+
   const shareTab = (
     <div className="hqpm-tabbody">
       {candidatesError === null ? null : <InlineAlert tone="error">{candidatesError}</InlineAlert>}
@@ -1293,26 +1672,112 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       <div className="hqpm-share-grid">
         <section className="hqpm-share-form hqpm-panel">
           <div className="hqpm-field">
-            <label className="hqpm-field__label" htmlFor="hqpm-share-candidate">{copy.shareSelectLabel}</label>
-            <select
-              id="hqpm-share-candidate"
-              className="hqpm-select"
-              value={selectedKey ?? ''}
-              disabled={candidatesLoading || submitting}
-              onChange={(event) => selectCandidate(event.target.value)}
-            >
-              <option value="">
-                {candidatesLoading ? copy.loading : copy.shareSelectLabel}
-              </option>
-              {(candidates ?? []).map((candidate) => (
-                <option key={keyOf(candidate)} value={keyOf(candidate)} disabled={!candidate.eligible}>
-                  {candidateLabel(candidate, copy)}
-                </option>
-              ))}
-            </select>
-            {candidates !== null && candidates.length === 0 && !candidatesLoading
-              ? <span className="hqpm-field__hint">{copy.shareSelectEmpty}</span>
-              : null}
+            <span className="hqpm-field__label">{copy.shareSelectLabel}</span>
+            <div className="hqpm-picker">
+              <div className="hqpm-picker__toolbar">
+                <label className="hqpm-search hqpm-picker__search">
+                  <SearchIcon size={14} className="hqpm-search__icon" />
+                  <input
+                    type="search"
+                    className="hqpm-input"
+                    value={pickerSearch}
+                    placeholder={copy.sharePickerSearchPlaceholder}
+                    aria-label={copy.sharePickerSearchPlaceholder}
+                    disabled={submitting}
+                    onChange={(event) => setPickerSearch(event.target.value)}
+                  />
+                </label>
+                <div className="hqpm-segmented" role="group" aria-label={copy.shareSelectLabel}>
+                  {(['all', 'plugin', 'skill'] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      className={`hqpm-segment${pickerType === option ? ' hqpm-segment--active' : ''}`}
+                      aria-pressed={pickerType === option}
+                      onClick={() => setPickerType(option)}
+                    >
+                      {option === 'all' ? copy.filterAll : option === 'plugin' ? copy.filterPlugins : copy.filterSkills}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {candidatesLoading
+                ? <p className="hqpm-muted">{copy.loading}</p>
+                : candidates !== null && candidates.length === 0
+                  ? <p className="hqpm-field__hint">{copy.shareSelectEmpty}</p>
+                  : (
+                    <>
+                      <span className="hqpm-field__hint">
+                        {formatCopy(copy.sharePickerEligibleHeading, { count: String(eligibleCandidates.length) })}
+                      </span>
+                      {eligibleCandidates.length === 0
+                        ? (
+                          <p className="hqpm-field__hint">
+                            {pickerSearch.trim() !== ''
+                              ? formatCopy(copy.sharePickerEmptyMatch, { query: pickerSearch.trim() })
+                              : copy.sharePickerNoneEligible}
+                          </p>
+                        )
+                        : (
+                          <div className="hqpm-picker__list" role="listbox" aria-label={copy.shareSelectLabel}>
+                            {eligibleCandidates.map((candidate) => {
+                              const k = keyOf(candidate)
+                              const isSelected = selectedKey === k
+                              return (
+                                <button
+                                  key={k}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={isSelected}
+                                  disabled={submitting}
+                                  className={`hqpm-picker__item${isSelected ? ' hqpm-picker__item--selected' : ''}`}
+                                  onClick={() => selectCandidate(k)}
+                                >
+                                  <TypeIcon type={candidate.type} size="sm" />
+                                  <span className="hqpm-picker__body">
+                                    <span className="hqpm-picker__row">
+                                      <span className="hqpm-picker__name">{candidate.name}</span>
+                                      {candidate.version !== null
+                                        ? <span className="hqpm-tag hqpm-tag--mono">v{candidate.version}</span>
+                                        : null}
+                                      <span className="hqpm-tag hqpm-tag--category">{sourceKindLabel(candidate.sourceKind, copy)}</span>
+                                    </span>
+                                    {candidate.description === undefined || candidate.description === null || candidate.description.trim() === ''
+                                      ? null
+                                      : <span className="hqpm-picker__desc">{candidate.description}</span>}
+                                  </span>
+                                  {isSelected ? <CheckIcon size={15} className="hqpm-picker__check" /> : null}
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+
+                      {ineligibleCandidates.length > 0
+                        ? (
+                          <details className="hqpm-picker__unavailable">
+                            <summary>
+                              {formatCopy(copy.sharePickerUnavailableHeading, { count: String(ineligibleCandidates.length) })}
+                            </summary>
+                            <div className="hqpm-picker__unavail-list">
+                              {ineligibleCandidates.map((candidate) => (
+                                <div className="hqpm-picker__unavail-item" key={keyOf(candidate)}>
+                                  <span className="hqpm-picker__row">
+                                    <span className="hqpm-picker__name">{candidate.name}</span>
+                                    <span className="hqpm-tag hqpm-tag--category">{typeLabel(candidate.type, copy)}</span>
+                                    <span className="hqpm-tag hqpm-tag--withdrawn">{sourceKindLabel(candidate.sourceKind, copy)}</span>
+                                  </span>
+                                  <span className="hqpm-picker__reason">{candidateReason(candidate, copy)}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )
+                        : null}
+                    </>
+                  )}
+            </div>
           </div>
 
           <div className="hqpm-field-row">
@@ -1375,18 +1840,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             />
           </div>
 
-          <div className="hqpm-field">
-            <label className="hqpm-field__label" htmlFor="hqpm-share-long">{copy.shareLongDescription}</label>
-            <textarea
-              id="hqpm-share-long"
-              className="hqpm-textarea"
-              value={form.longDescription}
-              placeholder={copy.shareLongDescriptionPlaceholder}
-              disabled={selected === null || submitting}
-              onChange={(event) => patchForm({ longDescription: event.target.value })}
-            />
-          </div>
-
           <div className="hqpm-field-row">
             <div className="hqpm-field">
               <label className="hqpm-field__label" htmlFor="hqpm-share-license">{copy.shareLicenseLabel}</label>
@@ -1403,15 +1856,15 @@ export function MarketPage(props: MarketPageProps): ReactElement {
               </select>
             </div>
             <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-repo">{copy.shareRepositoryLabel}</label>
+              <label className="hqpm-field__label" htmlFor="hqpm-share-notes">{copy.shareReleaseNotesLabel}</label>
               <input
-                id="hqpm-share-repo"
-                type="url"
+                id="hqpm-share-notes"
+                type="text"
                 className="hqpm-input"
-                value={form.repositoryUrl}
-                placeholder="https://…"
+                value={form.releaseNotes}
+                placeholder={copy.releaseNotesPlaceholder}
                 disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ repositoryUrl: event.target.value })}
+                onChange={(event) => patchForm({ releaseNotes: event.target.value })}
               />
             </div>
           </div>
@@ -1432,17 +1885,32 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             )
             : null}
 
-          <div className="hqpm-field">
-            <label className="hqpm-field__label" htmlFor="hqpm-share-notes">{copy.shareReleaseNotesLabel}</label>
-            <textarea
-              id="hqpm-share-notes"
-              className="hqpm-textarea"
-              value={form.releaseNotes}
-              placeholder={copy.releaseNotesPlaceholder}
-              disabled={selected === null || submitting}
-              onChange={(event) => patchForm({ releaseNotes: event.target.value })}
-            />
-          </div>
+          <details className="hqpm-more-details">
+            <summary>{copy.shareMoreDetails}</summary>
+            <div className="hqpm-field">
+              <label className="hqpm-field__label" htmlFor="hqpm-share-long">{copy.shareLongDescription}</label>
+              <textarea
+                id="hqpm-share-long"
+                className="hqpm-textarea"
+                value={form.longDescription}
+                placeholder={copy.shareLongDescriptionPlaceholder}
+                disabled={selected === null || submitting}
+                onChange={(event) => patchForm({ longDescription: event.target.value })}
+              />
+            </div>
+            <div className="hqpm-field">
+              <label className="hqpm-field__label" htmlFor="hqpm-share-repo">{copy.shareRepositoryLabel}</label>
+              <input
+                id="hqpm-share-repo"
+                type="url"
+                className="hqpm-input"
+                value={form.repositoryUrl}
+                placeholder="https://…"
+                disabled={selected === null || submitting}
+                onChange={(event) => patchForm({ repositoryUrl: event.target.value })}
+              />
+            </div>
+          </details>
 
           {formError === null ? null : <InlineAlert tone="error">{formError}</InlineAlert>}
 
@@ -1486,14 +1954,21 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                         </div>
                         <div className="hqpm-preview-meta__digest">
                           <dt>{copy.sharePreviewDigestLabel}</dt>
-                          <dd className="hqpm-mono">{preview.sha512}</dd>
+                          <dd>
+                            <span className="hqpm-copy-row">
+                              <span className="hqpm-mono" title={preview.sha512}>
+                                {preview.sha512.slice(0, 20)}…{preview.sha512.slice(-12)}
+                              </span>
+                              <CopyButton value={preview.sha512} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+                            </span>
+                          </dd>
                         </div>
                       </dl>
 
                       <div className="hqpm-tree">
                         <div className="hqpm-tree__root">
                           <FileTextIcon size={14} />
-                          <span className="hqpm-mono">{preview.name}-{preview.version}.zip</span>
+                          <span className="hqpm-mono">{artifactZipFilename(preview.name, preview.version)}</span>
                         </div>
                         <ul className="hqpm-tree__list">
                           <li className="hqpm-tree__item hqpm-tree__item--injected">
@@ -1561,10 +2036,11 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     if (rejected) {
       if (submission.rejectionReason !== null && submission.rejectionReason !== '') {
         feedback.push(submission.rejectionReason)
-      }
-      for (const review of submission.reviews) {
-        if (review.comment === null || review.comment === '') continue
-        feedback.push(review.reviewer === null || review.reviewer === '' ? review.comment : `${review.reviewer}: ${review.comment}`)
+      } else {
+        for (const review of submission.reviews) {
+          if (review.comment === null || review.comment === '') continue
+          feedback.push(review.reviewer === null || review.reviewer === '' ? review.comment : `${review.reviewer}: ${review.comment}`)
+        }
       }
     }
     return (
@@ -1576,6 +2052,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             <span className="hqpm-sub__pkg hqpm-mono">{submission.name} · v{submission.version}</span>
           </div>
           <span className={`hqpm-status hqpm-status--${submission.status}`}>
+            {submissionStatusIcon(submission.status)}
             {submissionStatusLabel(submission.status, copy)}
           </span>
         </div>
@@ -1586,10 +2063,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           {categoryName(submission.categoryId, categories, copy)}
           {' · '}
           {licenseText(submission.license, submission.licenseName)}
-        </div>
-        <div className="hqpm-sub__ids hqpm-mono">
-          <span>{copy.submissionDetailId}: {submission.id}</span>
-          <span>{copy.submissionUploadId}: {submission.uploadId}</span>
         </div>
         {feedback.length === 0
           ? null
@@ -1604,6 +2077,42 @@ export function MarketPage(props: MarketPageProps): ReactElement {
               ))}
             </div>
           )}
+        <details className="hqpm-sub__details">
+          <summary>{copy.submissionsDetailsToggle}</summary>
+          <div className="hqpm-sub__details-body">
+            <div className="hqpm-sub__ids hqpm-mono">
+              <span className="hqpm-copy-row">
+                <span>{copy.submissionDetailId}: {submission.id}</span>
+                <CopyButton value={submission.id} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+              </span>
+              <span className="hqpm-copy-row">
+                <span>{copy.submissionUploadId}: {submission.uploadId}</span>
+                <CopyButton value={submission.uploadId} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+              </span>
+            </div>
+            <div>
+              <span className="hqpm-field__label">{copy.submissionsReviewHistory}</span>
+              {submission.reviews.length === 0
+                ? <p className="hqpm-field__hint">{copy.submissionsNoHistory}</p>
+                : (
+                  <ul className="hqpm-review-list">
+                    {submission.reviews.map((review, index) => (
+                      <li className="hqpm-review-item" key={`${submission.id}-rv-${index}`}>
+                        <div className="hqpm-review-item__head">
+                          <strong>{review.decision}</strong>
+                          {review.reviewer === null || review.reviewer === '' ? null : <span>{review.reviewer}</span>}
+                          <span className="hqpm-review-item__date">{formatDateTime(review.createdAt, language)}</span>
+                        </div>
+                        {review.comment === null || review.comment === ''
+                          ? null
+                          : <p className="hqpm-review-item__comment">{review.comment}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+            </div>
+          </div>
+        </details>
         {rejected
           ? (
             <div className="hqpm-sub__actions">
@@ -1622,6 +2131,8 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     )
   }
 
+  const submissionsFiltered = submissionsQuery !== '' || submissionsType !== 'all' || submissionsStatus !== 'all'
+
   let submissionsBody: ReactNode
   if (submissionsAuth) {
     submissionsBody = (
@@ -1637,6 +2148,46 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   } else {
     submissionsBody = (
       <>
+        <div className="hqpm-sub-toolbar">
+          <label className="hqpm-search">
+            <SearchIcon size={14} className="hqpm-search__icon" />
+            <input
+              type="search"
+              className="hqpm-input"
+              value={submissionsSearchInput}
+              placeholder={copy.submissionsSearchPlaceholder}
+              aria-label={copy.submissionsSearchPlaceholder}
+              onChange={(event) => setSubmissionsSearchInput(event.target.value)}
+            />
+          </label>
+          <div className="hqpm-segmented" role="group" aria-label={copy.tabSubmissions}>
+            {(['all', 'plugin', 'skill'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={`hqpm-segment${submissionsType === option ? ' hqpm-segment--active' : ''}`}
+                aria-pressed={submissionsType === option}
+                onClick={() => setSubmissionsType(option)}
+              >
+                {option === 'all' ? copy.filterAll : option === 'plugin' ? copy.filterPlugins : copy.filterSkills}
+              </button>
+            ))}
+          </div>
+          <select
+            className="hqpm-select hqpm-select--inline"
+            aria-label={copy.submissionStatus}
+            value={submissionsStatus}
+            onChange={(event) => setSubmissionsStatus(event.target.value as 'all' | MarketSubmissionStatus)}
+          >
+            <option value="all">{copy.submissionsFilterAllStatus}</option>
+            <option value="submitted">{copy.statusSubmitted}</option>
+            <option value="under_review">{copy.statusUnderReview}</option>
+            <option value="approved">{copy.statusApproved}</option>
+            <option value="rejected">{copy.statusRejected}</option>
+            <option value="withdrawn">{copy.statusWithdrawn}</option>
+          </select>
+        </div>
+
         {submissions.pending.length > 0
           ? (
             <section className="hqpm-pending-section">
@@ -1650,14 +2201,16 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                         <span className="hqpm-sub__name">{pending.displayName}</span>
                         <span className="hqpm-sub__pkg hqpm-mono">{pending.name} · v{pending.version}</span>
                       </div>
-                      <span className="hqpm-status hqpm-status--pending">{copy.pendingUploadBadge}</span>
+                      <span className="hqpm-status hqpm-status--pending">
+                        <ClockIcon size={12} />
+                        {copy.pendingUploadBadge}
+                      </span>
                     </div>
                     <p className="hqpm-sub__desc">{pending.shortDescription}</p>
                     <div className="hqpm-sub__meta">
                       {formatCopy(copy.submittedOn, { date: formatDateTime(pending.createdAt, language) })}
-                    </div>
-                    <div className="hqpm-sub__ids hqpm-mono">
-                      <span>{copy.submissionUploadId}: {pending.uploadId}</span>
+                      {' · '}
+                      <span className="hqpm-mono">{copy.submissionUploadId}: {pending.uploadId}</span>
                     </div>
                     {pending.lastError === undefined
                       ? null
@@ -1669,8 +2222,17 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                     <div className="hqpm-sub__actions">
                       <button
                         type="button"
+                        className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
+                        disabled={retryId !== null || discardId !== null}
+                        onClick={() => { void discardPending(pending) }}
+                      >
+                        <TrashIcon size={13} />
+                        {discardId === pending.id ? copy.discardingPending : copy.discardPending}
+                      </button>
+                      <button
+                        type="button"
                         className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
-                        disabled={retryId !== null}
+                        disabled={retryId !== null || discardId !== null}
                         onClick={() => { void retryPending(pending) }}
                       >
                         <RefreshIcon size={13} />
@@ -1686,11 +2248,27 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         {submissionsError === null ? null : <InlineAlert tone="error">{submissionsError}</InlineAlert>}
         {submissionsLoading ? <p className="hqpm-muted">{copy.submissionsLoading}</p> : null}
         {submissions.items.length === 0 && submissions.pending.length === 0 && !submissionsLoading
-          ? <p className="hqpm-empty">{copy.submissionsEmpty}</p>
+          ? <p className="hqpm-empty">{submissionsFiltered ? copy.submissionsEmptyMatch : copy.submissionsEmpty}</p>
           : (
-            <div className="hqpm-stack">
-              {submissions.items.map(renderSubmission)}
-            </div>
+            <>
+              <div className="hqpm-stack">
+                {submissions.items.map(renderSubmission)}
+              </div>
+              {submissions.page < submissions.totalPages
+                ? (
+                  <div className="hqpm-more">
+                    <button
+                      type="button"
+                      className="hqpm-btn hqpm-btn--outline hqpm-btn--sm"
+                      disabled={submissionsLoadingMore}
+                      onClick={() => { void loadMoreSubmissions() }}
+                    >
+                      {submissionsLoadingMore ? copy.loadingMore : copy.submissionsLoadMore}
+                    </button>
+                  </div>
+                )
+                : null}
+            </>
           )}
       </>
     )
@@ -1758,7 +2336,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                       <p className="hqpm-modal__short">{detail.shortDescription === '' ? copy.noDescription : detail.shortDescription}</p>
                       {detail.longDescription === null || detail.longDescription === ''
                         ? null
-                        : <p className="hqpm-modal__long">{detail.longDescription}</p>}
+                        : <SafeMarkdown text={detail.longDescription} />}
 
                       <section className="hqpm-versionbox">
                         <div className="hqpm-versionbox__row">
@@ -1822,9 +2400,18 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                             {detailDownloading ? copy.detailDownloading : copy.detailDownload}
                           </button>
                         </div>
+                        {detailInstallSuccess === null
+                          ? null
+                          : <InlineAlert tone="success">{detailInstallSuccess}</InlineAlert>}
                         {detailInstallError === null
                           ? null
-                          : <InlineAlert tone="error">{detailInstallError}</InlineAlert>}
+                          : (
+                            <InlineAlert tone="error">
+                              {detailInstallError}
+                              {' — '}
+                              {copy.detailManualInstallHint}
+                            </InlineAlert>
+                          )}
                       </section>
 
                       <section className="hqpm-history">
@@ -1867,6 +2454,66 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                       </section>
                     </>
                   )}
+          </div>
+        </div>
+      </div>
+    )
+
+  // ── Render: Confirm remove dialog ─────────────────────────────────────────
+  const confirmRemoveDialog = confirmRemove === null
+    ? null
+    : (
+      <div
+        className="hqpm-scrim"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setConfirmRemove(null)
+        }}
+      >
+        <div className="hqpm-dialog hqpm-confirm" role="dialog" aria-modal="true" aria-label={formatCopy(copy.confirmRemoveTitle, { name: confirmRemove.displayName })}>
+          <div className="hqpm-dialog__header">
+            <h2 className="hqpm-dialog__title">{formatCopy(copy.confirmRemoveTitle, { name: confirmRemove.displayName })}</h2>
+            <button
+              type="button"
+              className="hqpm-icon-btn"
+              aria-label={copy.close}
+              onClick={() => setConfirmRemove(null)}
+            >
+              <XIcon size={16} />
+            </button>
+          </div>
+          <div className="hqpm-dialog__body">
+            <p className="hqpm-confirm__body">
+              {confirmRemove.type === 'plugin'
+                ? formatCopy(copy.confirmRemovePluginBody, { name: confirmRemove.displayName })
+                : confirmRemove.managed === true
+                  ? formatCopy(copy.confirmRemoveManagedSkillBody, { name: confirmRemove.displayName })
+                  : confirmRemove.skillSource === 'project-dsh' || confirmRemove.skillSource === 'project-agents'
+                    ? formatCopy(copy.confirmRemoveProjectSkillBody, {
+                      name: confirmRemove.displayName,
+                      scope: skillScopeLabel(confirmRemove.skillSource, copy),
+                    })
+                    : formatCopy(copy.confirmRemoveLocalSkillBody, {
+                      name: confirmRemove.displayName,
+                      scope: skillScopeLabel(confirmRemove.skillSource, copy),
+                    })}
+            </p>
+          </div>
+          <div className="hqpm-dialog__footer">
+            <button
+              type="button"
+              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
+              onClick={() => setConfirmRemove(null)}
+            >
+              {copy.confirmRemoveCancel}
+            </button>
+            <button
+              type="button"
+              className="hqpm-btn hqpm-btn--danger-solid hqpm-btn--sm"
+              onClick={() => { void removeOne(confirmRemove) }}
+            >
+              <TrashIcon size={14} />
+              {copy.confirmRemoveConfirm}
+            </button>
           </div>
         </div>
       </div>
@@ -2025,6 +2672,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       </div>
 
       {detailModal}
+      {confirmRemoveDialog}
       {confirmDialog}
 
       {addOpen

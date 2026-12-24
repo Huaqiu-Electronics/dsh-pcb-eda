@@ -141,6 +141,7 @@ function stubService(overrides: Partial<PluginMarketService> = {}): PluginMarket
     retrySubmission: async () => {
       throw new ServiceError('invalid_input', 'unknown pending submission')
     },
+    discardPending: async () => undefined,
     addInspect: async () => ({ status: 'refused', problem: 'unknown', reason: 'stub' }),
     addInstall: async () => ({ changed: false, application: 'failed' }),
     addRegistries: async () => ({ defaultUrl: null, urls: [] }),

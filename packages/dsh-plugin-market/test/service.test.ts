@@ -717,7 +717,7 @@ describe('installed', () => {
 
     expect(items[0]).toMatchObject({
       sourceKind: 'link',
-      removable: false,
+      removable: true,
       version: '1.0.0',
       eligibility: { eligible: false, reasonCode: 'share.link' },
     })
@@ -728,7 +728,7 @@ describe('installed', () => {
       name: 'dsh-plugin-whale-pet',
       version: '0.2.9',
       enabled: true,
-      removable: false,
+      removable: true,
       sourceKind: 'registry',
       latestVersion: '0.2.9',
       updateAvailable: false,
@@ -739,7 +739,7 @@ describe('installed', () => {
       name: 'find-skills',
       version: null,
       sourceKind: 'local',
-      removable: false,
+      removable: true,
       latestVersion: null,
       updateAvailable: false,
       eligibility: { eligible: true, kind: 'local' },
@@ -748,15 +748,19 @@ describe('installed', () => {
 
     expect(items[2]).toMatchObject({
       sourceKind: 'bundled',
+      removable: false,
+      official: true,
       eligibility: { eligible: false, reasonCode: 'share.bundled' },
     })
     expect(items[4]).toMatchObject({
       sourceKind: 'local',
+      removable: false,
       eligibility: { eligible: false, reasonCode: 'share.unknown' },
     })
     expect(items[5]).toMatchObject({
       sourceKind: 'project',
-      eligibility: { eligible: false, reasonCode: 'share.projectLevel' },
+      removable: true,
+      eligibility: { eligible: true, kind: 'project', reasonCode: 'share.registry' },
     })
   })
 

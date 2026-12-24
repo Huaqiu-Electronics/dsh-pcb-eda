@@ -12,6 +12,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
+import { parse as parseYaml } from 'yaml'
 import type {
   ArtifactType,
   MarketplaceSkillMarker,
@@ -28,76 +29,69 @@ export function isSkillName(value: string): boolean {
   return SKILL_NAME_PATTERN.test(value) && value.length <= 64
 }
 
-/** Parse the small YAML frontmatter subset DSH skill files use. */
+/** Parse YAML frontmatter using DSH's `yaml` parser rules. */
 export function parseSkillFrontmatter(text: string): Record<string, unknown> | null {
   const normalized = text.replace(/^\uFEFF/, '')
-  const lines = normalized.split(/\r?\n/)
-  if (lines[0]?.trim() !== '---') return null
+  const firstLineEnd = normalized.indexOf('\n')
+  if (firstLineEnd < 0) return null
+  const firstLine = normalized.slice(0, firstLineEnd).replace(/\r$/, '')
+  if (firstLine !== '---') return null
+  const start = firstLineEnd + 1
+  let lineStart = start
   let end = -1
-  for (let index = 1; index < lines.length; index += 1) {
-    if (lines[index]?.trim() === '---') {
-      end = index
+  while (lineStart <= normalized.length) {
+    const nextNewline = normalized.indexOf('\n', lineStart)
+    const lineEnd = nextNewline < 0 ? normalized.length : nextNewline
+    const line = normalized.slice(lineStart, lineEnd).replace(/\r$/, '')
+    if (line === '---') {
+      end = lineStart
       break
     }
+    if (nextNewline < 0) return null
+    lineStart = nextNewline + 1
   }
   if (end === -1) return null
 
-  const scalar = (value: string): unknown => {
-    if (value === 'true') return true
-    if (value === 'false') return false
-    if (value === 'null' || value === '~') return null
-    if (/^-?\d+(?:\.\d+)?$/.test(value)) return Number(value)
-    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-      const inner = value.slice(1, -1)
-      return value.startsWith('"') ? inner.replace(/\\(["\\])/g, '$1') : inner.replace(/''/g, "'")
-    }
-    return value
+  try {
+    const parsed: unknown = parseYaml(normalized.slice(start, end))
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    return parsed as Record<string, unknown>
+  } catch {
+    return null
   }
+}
 
-  const result: Record<string, unknown> = {}
-  const body = lines.slice(1, end)
-  let index = 0
-  while (index < body.length) {
-    const line = body[index] as string
-    if (line.trim() === '' || line.trimStart().startsWith('#')) {
-      index += 1
-      continue
+function normalizeFrontmatterBoolean(value: unknown): boolean | undefined {
+  if (typeof value === 'boolean') return value
+  if (value === 1 || value === '1') return true
+  if (value === 0 || value === '0') return false
+  if (typeof value === 'string') {
+    switch (value.toLowerCase()) {
+      case 'true':
+      case 'yes':
+      case 'on':
+        return true
+      case 'false':
+      case 'no':
+      case 'off':
+        return false
     }
-    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line)
-    if (match === null) return null
-    const key = match[1] as string
-    const rest = (match[2] as string).trim()
-    index += 1
-    if (rest === '|' || rest === '>' || rest === '|-' || rest === '>-') {
-      const fold = rest.startsWith('>')
-      const collected: string[] = []
-      while (index < body.length && (/^\s+/.test(body[index] as string) || (body[index] as string).trim() === '')) {
-        collected.push((body[index] as string).replace(/^\s+/, ''))
-        index += 1
-      }
-      result[key] = fold ? collected.join(' ').trim() : collected.join('\n').trim()
-      continue
-    }
-    if (rest === '') {
-      const nested: Record<string, unknown> = {}
-      let any = false
-      while (
-        index < body.length
-        && /^\s+/.test(body[index] as string)
-        && (body[index] as string).trim() !== ''
-      ) {
-        const inner = /^\s+([A-Za-z0-9_-]+):\s*(.*)$/.exec(body[index] as string)
-        if (inner === null) return null
-        nested[inner[1] as string] = scalar((inner[2] as string).trim())
-        any = true
-        index += 1
-      }
-      result[key] = any ? nested : null
-      continue
-    }
-    result[key] = scalar(rest)
   }
-  return result
+  return undefined
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function normalizeSkillFrontmatter(frontmatter: Record<string, unknown>): Record<string, unknown> {
+  const normalized: Record<string, unknown> = { ...frontmatter }
+  // Match DSH's skill-filesystem: omit non-object/invalid metadata rather than
+  // rejecting an otherwise valid skill (e.g. inline JSON/flow YAML objects stay).
+  if (normalized.metadata !== undefined && !isPlainObject(normalized.metadata)) {
+    delete normalized.metadata
+  }
+  return normalized
 }
 
 export interface SkillFacts {
@@ -178,14 +172,14 @@ export function verifySkillArchive(archive: ZipArchive, bytes: Buffer): SkillFac
   if (typeof description !== 'string' || description.trim() === '') {
     throw new UnsafeArchiveError('SKILL.md frontmatter has no description')
   }
+  const normalizedFrontmatter = normalizeSkillFrontmatter(frontmatter)
   for (const flag of ['disable-model-invocation', 'user-invocable'] as const) {
-    if (frontmatter[flag] !== undefined && typeof frontmatter[flag] !== 'boolean') {
-      throw new UnsafeArchiveError(`SKILL.md frontmatter field ${flag} must be a boolean`)
-    }
-  }
-  if (frontmatter.metadata !== undefined && frontmatter.metadata !== null) {
-    if (typeof frontmatter.metadata !== 'object' || Array.isArray(frontmatter.metadata)) {
-      throw new UnsafeArchiveError('SKILL.md frontmatter field metadata must be a mapping')
+    if (Object.hasOwn(normalizedFrontmatter, flag) && normalizedFrontmatter[flag] !== undefined) {
+      const parsedFlag = normalizeFrontmatterBoolean(normalizedFrontmatter[flag])
+      if (parsedFlag === undefined) {
+        throw new UnsafeArchiveError(`SKILL.md frontmatter field ${flag} must be a boolean`)
+      }
+      normalizedFrontmatter[flag] = parsedFlag
     }
   }
   return {
@@ -193,7 +187,7 @@ export function verifySkillArchive(archive: ZipArchive, bytes: Buffer): SkillFac
     version,
     directory,
     description: description.trim(),
-    frontmatter,
+    frontmatter: normalizedFrontmatter,
     market: marketRecord,
   }
 }
@@ -218,19 +212,20 @@ export async function readSkillDirectory(directory: string, expectedName: string
   if (typeof description !== 'string' || description.trim() === '') {
     throw new UnsafeArchiveError('SKILL.md frontmatter has no description')
   }
+  const normalizedFrontmatter = normalizeSkillFrontmatter(frontmatter)
   let version: Version | null = null
-  const direct = frontmatter.version
+  const direct = normalizedFrontmatter.version
   if (typeof direct === 'string' && SEMVER_PATTERN.test(direct)) version = direct
-  const metadata = frontmatter.metadata
-  if (version === null && typeof metadata === 'object' && metadata !== null && !Array.isArray(metadata)) {
-    const metaVersion = (metadata as Record<string, unknown>).version
+  const metadata = normalizedFrontmatter.metadata
+  if (version === null && isPlainObject(metadata)) {
+    const metaVersion = metadata.version
     if (typeof metaVersion === 'string' && SEMVER_PATTERN.test(metaVersion)) version = metaVersion
   }
   return {
     name: expectedName,
     description: description.trim(),
     version,
-    frontmatter,
+    frontmatter: normalizedFrontmatter,
   }
 }
 

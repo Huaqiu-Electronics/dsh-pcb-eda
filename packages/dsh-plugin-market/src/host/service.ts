@@ -50,12 +50,12 @@ import { ServiceError } from './errors'
 import type { InstalledStore } from './installed-store'
 import type { InstallService } from './install-service'
 import type { Lifecycle } from './lifecycle'
-import { installStateOf } from './lifecycle'
+import { HIDDEN_BUNDLES, installStateOf, isHuaqiuBuiltin } from './lifecycle'
 import { MarketError, type ArtifactListQuery, type MarketplaceClient } from './marketplace-client'
 import { newPendingId, toPendingView, type PendingRecord, type PendingStore } from './pending'
 import type { Reconciler } from './reconcile'
 import type { ShareService, ShareSubmitInput } from './share-service'
-import { skillEligibilityOf, skillSourceKind, type SkillCatalog } from './skill-catalog'
+import { isSystemSkillSource, skillEligibilityOf, skillSourceKind, type SkillCatalog } from './skill-catalog'
 import type { UpdateService } from './update-service'
 
 export { ServiceError }
@@ -135,6 +135,7 @@ export interface PluginMarketService {
   submission(id: string): Promise<MarketSubmission>
   resubmitSubmission(id: string, input: ResubmitInput): Promise<SubmissionResult>
   retrySubmission(id: string): Promise<SubmissionResult>
+  discardPending(id: string): Promise<void>
   /** Check what an arbitrary install spec names through DSH's plugin manager. */
   addInspect(input: AddInspectInput): Promise<AddInspection>
   /** Install an arbitrary spec (npm package, git URL, tarball, local path) through DSH's plugin manager. */
@@ -297,15 +298,20 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       const update = managed === undefined ? undefined : updatesByKey.get(key)
       const record = await pending.latest('plugin', plugin.name).catch(() => null)
       const version = plugin.version ?? managed?.version ?? null
+      const official = plugin.official || HIDDEN_BUNDLES.has(plugin.name) || (isHuaqiuBuiltin(plugin.name) && managed === undefined)
       items.push({
         type: 'plugin',
         name: plugin.name,
         displayName: plugin.displayName,
         version,
+        ...(plugin.description === undefined ? {} : { description: plugin.description }),
         ...(managed === undefined ? {} : { installedAt: managed.installedAt }),
         ...(managed?.artifactId === undefined ? {} : { artifactId: managed.artifactId }),
+        managed: managed !== undefined,
+        official,
+        ...(plugin.readOnlyReason === undefined ? {} : { readOnlyReason: plugin.readOnlyReason }),
         enabled: plugin.enabled,
-        removable: managed !== undefined && plugin.removable,
+        removable: !official && plugin.removable && plugin.readOnlyReason === undefined,
         sourceKind: plugin.sourceKind,
         eligibility: plugin.eligibility,
         latestVersion: managed === undefined ? version : update?.latestVersion ?? managed.version,
@@ -329,15 +335,20 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       const record = await pending.latest('skill', skill.name).catch(() => null)
       const eligibility = skillEligibilityOf(skill, managed !== undefined)
       const version = managed?.version ?? skill.version
+      const official = isSystemSkillSource(skill.source)
       items.push({
         type: 'skill',
         name: skill.name,
         displayName: skill.name,
         version,
+        ...(skill.description === null ? {} : { description: skill.description }),
         ...(managed === undefined ? {} : { installedAt: managed.installedAt }),
         ...(managed?.artifactId === undefined ? {} : { artifactId: managed.artifactId }),
+        managed: managed !== undefined,
+        official,
+        skillSource: skill.source,
         enabled: true,
-        removable: managed !== undefined,
+        removable: managed !== undefined || (skill.directory !== null && !official),
         sourceKind: managed === undefined ? skillSourceKind(skill.source) : eligibility.kind,
         eligibility,
         latestVersion: managed === undefined ? version : update?.latestVersion ?? managed.version,
@@ -379,12 +390,17 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     status?: MarketSubmissionStatus,
   ): Promise<MarketSubmission | null> {
     try {
-      const page = await client.listMySubmissions({
-        page: 1,
-        pageSize: 50,
-        ...(status === undefined ? {} : { status }),
-      })
-      return page.items.find(predicate) ?? null
+      for (let pageNo = 1; pageNo <= 5; pageNo += 1) {
+        const page = await client.listMySubmissions({
+          page: pageNo,
+          pageSize: 50,
+          ...(status === undefined ? {} : { status }),
+        })
+        const found = page.items.find(predicate)
+        if (found !== undefined) return found
+        if (pageNo >= page.totalPages || page.items.length === 0) break
+      }
+      return null
     } catch {
       return null
     }
@@ -715,6 +731,12 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         if (error instanceof MarketError || error instanceof ServiceError) throw error
         throw new ServiceError('submission_failed', message)
       }
+    },
+
+    async discardPending(id) {
+      const record = await pending.find(id)
+      if (record === null) throw new ServiceError('not_installed', `unknown pending submission ${id}`, { id })
+      await pending.remove(record.id)
     },
 
     async addInspect(input) {

@@ -276,6 +276,22 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
   const dshVersion = resolveDshVersion()
   const managerVersion = resolveManagerVersion() ?? ''
 
+  const skills = createSkillCatalog({
+    homeRoot,
+    ...(profile?.cwd === undefined ? {} : { cwd: profile.cwd }),
+    ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
+    resolveRegistry: () => serviceOf('skills') as SkillRegistryLike | undefined,
+    acquireScope: async () => {
+      const presets = serviceOf('agentPresets') as AgentPresetsLike | undefined
+      if (presets === undefined || typeof presets.acquireScope !== 'function') return undefined
+      try {
+        return await presets.acquireScope()
+      } catch {
+        return undefined
+      }
+    },
+  })
+
   const installer = createInstallService(
     {
       home,
@@ -298,6 +314,7 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
       managerVersion,
       platform: process.platform,
       ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
+      skills,
     },
     (artifactId, version) => client.getInstallationMetadata(artifactId, version),
   )
@@ -310,32 +327,6 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     }
     return locatePackage(name)
   }
-
-  /**
-   * The skill inventory DSH itself sees. `ctx.skills` is read lazily; when
-   * that service is absent the catalog scans the same filesystem roots DSH
-   * scans (user DSH root, shared agents root, project roots).
-   *
-   * The filesystem provider is mounted inside the default agent preset, so the
-   * read retains that preset's scope via `agentPresets.acquireScope()` — the
-   * same read the web UI's skill catalog performs — to include user-level
-   * skills as well as plugin-registered ones.
-   */
-  const skills = createSkillCatalog({
-    homeRoot,
-    ...(profile?.cwd === undefined ? {} : { cwd: profile.cwd }),
-    ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
-    resolveRegistry: () => serviceOf('skills') as SkillRegistryLike | undefined,
-    acquireScope: async () => {
-      const presets = serviceOf('agentPresets') as AgentPresetsLike | undefined
-      if (presets === undefined || typeof presets.acquireScope !== 'function') return undefined
-      try {
-        return await presets.acquireScope()
-      } catch {
-        return undefined
-      }
-    },
-  })
 
   const packages = createPackageService({
     locatePlugin,

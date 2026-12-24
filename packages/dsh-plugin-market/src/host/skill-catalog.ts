@@ -90,9 +90,9 @@ export function isProjectSkillSource(source: string): boolean {
   return source === 'project-dsh' || source === 'project-agents'
 }
 
-/** Sources under a user-level DSH root: the skills a user may share. */
+/** Sources of non-official skills that users may share or uninstall. */
 export function isShareableSkillSource(source: string): boolean {
-  return source === 'user-dsh' || source === 'user-agents'
+  return !isSystemSkillSource(source) && source !== 'unknown'
 }
 
 /**
@@ -106,7 +106,7 @@ export function isSystemSkillSource(source: string): boolean {
 
 /** The source label the Installed tab shows for a skill the marketplace does not manage. */
 export function skillSourceKind(source: string): BundleSourceKind {
-  if (isShareableSkillSource(source)) return 'local'
+  if (source === 'user-dsh' || source === 'user-agents') return 'local'
   if (isProjectSkillSource(source)) return 'project'
   if (isSystemSkillSource(source)) return 'bundled'
   return 'unknown'

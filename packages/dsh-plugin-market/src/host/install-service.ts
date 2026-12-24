@@ -44,7 +44,8 @@ import {
   writeSkillMarker,
 } from './skill'
 import type { InstalledStore } from './installed-store'
-import { HIDDEN_BUNDLES } from './lifecycle'
+import { HIDDEN_BUNDLES, isHuaqiuBuiltin } from './lifecycle'
+import { isSystemSkillSource, type SkillCatalog } from './skill-catalog'
 
 export type InstallStage =
   | 'metadata'
@@ -129,6 +130,8 @@ export interface InstallServiceOptions {
   readonly managerVersion: string
   readonly platform: string
   readonly profileDir?: string
+  /** Optional DSH skill catalog used for conflict checks and removing non-official skills. */
+  readonly skills?: Pick<SkillCatalog, 'list' | 'directoryOf'>
   readonly fetchImpl?: typeof fetch
 }
 
@@ -374,6 +377,7 @@ interface SkillInstallerDeps {
   readonly homeRoot: string
   readonly installed: InstalledStore
   readonly profileDir?: string
+  readonly skills?: Pick<SkillCatalog, 'list' | 'directoryOf'>
 }
 
 async function installSkill(
@@ -397,6 +401,16 @@ async function installSkill(
       throw new InstallError(
         'register',
         `a ${scan.label}-level skill named ${facts.name} already exists and is not managed by the marketplace`,
+      )
+    }
+  }
+  if (deps.skills !== undefined) {
+    const visible = await deps.skills.list().catch(() => [])
+    const conflict = visible.find((item) => item.name === facts.name && isSystemSkillSource(item.source))
+    if (conflict !== undefined) {
+      throw new InstallError(
+        'register',
+        `a ${conflict.source} skill named ${facts.name} already exists and is not managed by the marketplace`,
       )
     }
   }
@@ -479,16 +493,28 @@ async function installSkill(
   }
 }
 
-function notManaged(name: string, type: ArtifactType): InstallError {
-  return new InstallError('remove', `${name} is not a marketplace-managed ${type}`)
+function isOfficialPluginBundle(bundle: BundleInfoLike, managed: boolean): boolean {
+  if (HIDDEN_BUNDLES.has(bundle.name)) return true
+  if (bundle.official || bundle.availability === 'installation') return true
+  return isHuaqiuBuiltin(bundle.name) && !managed
 }
 
 async function removePlugin(
   deps: { home: PluginHome; pluginManager: PluginManagerPort },
   name: string,
+  managed: boolean,
 ): Promise<RemoveResult> {
   const before = (await deps.pluginManager.listBundles()).find((item) => item.name === name)
-  if (before === undefined || HIDDEN_BUNDLES.has(before.name)) throw notManaged(name, 'plugin')
+  if (before === undefined || isOfficialPluginBundle(before, managed)) {
+    throw new InstallError('remove', `${name} is an official or unavailable plugin and cannot be removed`)
+  }
+  if (!before.removable || before.readOnlyReason !== undefined) {
+    throw new InstallError(
+      'remove',
+      `DSH refused to remove ${name}`,
+      before.readOnlyReason ?? 'read_only',
+    )
+  }
   let change: ChangeResultLike
   try {
     change = await deps.pluginManager.removeBundle(name)
@@ -507,7 +533,7 @@ async function removePlugin(
   if (after !== undefined && (after.installed || after.enabled || after.availability === 'profile')) {
     throw new InstallError('remove', `DSH reported ${name} still installed after removal`)
   }
-  await removeAllVersions(deps.home, name).catch(() => undefined)
+  if (managed) await removeAllVersions(deps.home, name).catch(() => undefined)
   return {
     type: 'plugin',
     name,
@@ -518,13 +544,33 @@ async function removePlugin(
 }
 
 async function removeSkill(
-  deps: { homeRoot: string; installed: InstalledStore },
+  deps: { homeRoot: string; installed: InstalledStore; skills?: Pick<SkillCatalog, 'list' | 'directoryOf'> },
   name: string,
+  managed: boolean,
 ): Promise<RemoveResult> {
-  const target = join(skillsRoot(deps.homeRoot), name)
-  const marker = await readSkillMarker(target)
-  if (marker === null || marker.name !== name || marker.managedBy !== 'huaqiu-plugin-market') {
-    throw new InstallError('remove', `${name} is not owned by the plugin market; refusing to delete it`)
+  if (managed) {
+    const target = join(skillsRoot(deps.homeRoot), name)
+    const marker = await readSkillMarker(target)
+    if (marker === null || marker.name !== name || marker.managedBy !== 'huaqiu-plugin-market') {
+      throw new InstallError('remove', `${name} is not owned by the plugin market; refusing to delete it`)
+    }
+    await rm(target, { recursive: true, force: true })
+    if (await exists(target)) throw new InstallError('remove', `${name} could not be removed`)
+    return { type: 'skill', name, removed: true }
+  }
+
+  if (deps.skills === undefined) {
+    throw new InstallError('remove', `${name} is not a marketplace-managed skill`)
+  }
+  const visible = await deps.skills.list()
+  const entry = visible.find((item) => item.name === name)
+  if (entry === undefined) throw new InstallError('remove', `${name} is not installed`)
+  if (isSystemSkillSource(entry.source)) {
+    throw new InstallError('remove', `${name} is an official skill and cannot be removed`)
+  }
+  const target = entry.directory
+  if (target === null || target === '' || !(await exists(join(target, 'SKILL.md')))) {
+    throw new InstallError('remove', `${name} has no removable skill directory`)
   }
   await rm(target, { recursive: true, force: true })
   if (await exists(target)) throw new InstallError('remove', `${name} could not be removed`)
@@ -589,7 +635,12 @@ export function createInstallService(
     const outcome = metadata.type === 'plugin'
       ? await installPlugin({ home, pluginManager }, metadata, archive)
       : await installSkill(
-          { homeRoot, installed, ...(options.profileDir === undefined ? {} : { profileDir: options.profileDir }) },
+          {
+            homeRoot,
+            installed,
+            ...(options.profileDir === undefined ? {} : { profileDir: options.profileDir }),
+            ...(options.skills === undefined ? {} : { skills: options.skills }),
+          },
           metadata,
           archive,
           download.bytes,
@@ -620,11 +671,15 @@ export function createInstallService(
 
   async function remove(type: ArtifactType, name: string): Promise<RemoveResult> {
     const entry = await installed.find(type, name)
-    if (entry === null) throw notManaged(name, type)
+    const managed = entry !== null
     const result = type === 'plugin'
-      ? await removePlugin({ home, pluginManager }, name)
-      : await removeSkill({ homeRoot, installed }, name)
-    if (result.removed) await installed.remove(type, name)
+      ? await removePlugin({ home, pluginManager }, name, managed)
+      : await removeSkill(
+          { homeRoot, installed, ...(options.skills === undefined ? {} : { skills: options.skills }) },
+          name,
+          managed,
+        )
+    if (result.removed && managed) await installed.remove(type, name)
     return result
   }
 

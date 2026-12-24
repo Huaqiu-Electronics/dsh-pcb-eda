@@ -285,12 +285,17 @@ export function createShareService(options: ShareServiceOptions): ShareService {
     filter: { status?: 'rejected' | 'submitted' | 'under_review' | 'approved' } = {},
   ): Promise<MarketSubmission | null> {
     try {
-      const page = await client.listMySubmissions({
-        page: 1,
-        pageSize: 50,
-        ...(filter.status === undefined ? {} : { status: filter.status }),
-      })
-      return page.items.find(predicate) ?? null
+      for (let pageNo = 1; pageNo <= 5; pageNo += 1) {
+        const page = await client.listMySubmissions({
+          page: pageNo,
+          pageSize: 50,
+          ...(filter.status === undefined ? {} : { status: filter.status }),
+        })
+        const found = page.items.find(predicate)
+        if (found !== undefined) return found
+        if (pageNo >= page.totalPages || page.items.length === 0) break
+      }
+      return null
     } catch {
       return null
     }

@@ -47,7 +47,8 @@
   "dependencies": {
     "@huaqiu/dsh-plugin-log": "workspace:*",
     "@huaqiu/dsh-plugin-utils": "workspace:*",
-    "@huaqiu/dsh-sidebar-entry": "workspace:*"
+    "@huaqiu/dsh-sidebar-entry": "workspace:*",
+    "yaml": "^2.9.1"
   },
   "files": [
     "lib",

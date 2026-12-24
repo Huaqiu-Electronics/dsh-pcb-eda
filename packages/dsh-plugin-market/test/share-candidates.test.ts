@@ -234,11 +234,11 @@ describe('share candidates', () => {
       'skill:managed-skill',
       'plugin:dsh-plugin-whale-pet',
       'skill:find-skills',
+      'skill:project-skill',
       'plugin:@fixture/linked',
       'skill:broken-skill',
       'skill:bundled-skill',
       'skill:flat-skill',
-      'skill:project-skill',
     ])
 
     const byKey = new Map(result.items.map((item) => [`${item.type}:${item.name}`, item]))
@@ -291,8 +291,9 @@ describe('share candidates', () => {
       reasonCode: 'share.unknown',
     })
     expect(byKey.get('skill:project-skill')).toMatchObject({
-      eligible: false,
-      reasonCode: 'share.projectLevel',
+      eligible: true,
+      sourceKind: 'project',
+      reasonCode: 'share.registry',
     })
   })
 })
@@ -344,14 +345,14 @@ describe('share preview and submit', () => {
   it('refuses ineligible and unknown candidates before packaging', async () => {
     const h = await makeService({
       skills: [skillEntry({
-        name: 'project-skill',
-        source: 'project-dsh',
-        directory: '/work/proj/.dsh/skills/project-skill',
+        name: 'bundled-skill',
+        source: 'bundled',
+        directory: '/opt/dsh/bundled/bundled-skill',
       })],
     })
-    await expect(h.service.preview('skill', 'project-skill')).rejects.toMatchObject({
+    await expect(h.service.preview('skill', 'bundled-skill')).rejects.toMatchObject({
       code: 'not_eligible',
-      params: { name: 'project-skill', type: 'skill', reasonCode: 'share.projectLevel' },
+      params: { name: 'bundled-skill', type: 'skill', reasonCode: 'share.bundled' },
     })
     await expect(h.service.preview('plugin', '@missing/plugin')).rejects.toMatchObject({
       code: 'not_installed',

@@ -198,6 +198,9 @@ export const api = {
   retrySubmission: (id: string) =>
     post<SubmissionResult>(`/submissions/${encodeURIComponent(id)}/retry`, {}),
 
+  discardPending: (id: string) =>
+    post<{ readonly discarded: boolean }>(`/submissions/${encodeURIComponent(id)}/discard`, {}),
+
   addRegistries: () => request<AddRegistries>('/add/registries'),
 
   addInspect: (input: { spec: string; registry?: string }) =>

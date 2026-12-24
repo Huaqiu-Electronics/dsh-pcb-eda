@@ -456,6 +456,11 @@ export function createMarketHandler(
           if (method !== 'POST') return methodNotAllowed(res, req.method, path.raw)
           return sendJson(res, 200, await service.retrySubmission(id))
         }
+        if (segments.length === 3 && segments[2] === 'discard') {
+          if (method !== 'POST') return methodNotAllowed(res, req.method, path.raw)
+          await service.discardPending(id)
+          return sendJson(res, 200, { discarded: true })
+        }
       }
 
       if (head === 'submissions' && segments.length === 1) {

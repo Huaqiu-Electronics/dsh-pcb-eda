@@ -100,13 +100,11 @@ export function skillEligibility(input: {
   /** False for skills DSH lists without a shareable directory bundle. */
   readonly shareable?: boolean
 }): ShareEligibility {
-  if (input.projectLevel) return refusal('unknown', 'share.projectLevel')
   if (input.bundled === true) return refusal('bundled', 'share.bundled')
   if (input.shareable === false) return refusal('unknown', 'share.unknown')
   if (!input.valid) return refusal('unknown', 'share.invalidFrontmatter')
-  return input.managed
-    ? acceptance('market', 'share.managed')
-    : acceptance('local', 'share.registry')
+  if (input.managed) return acceptance('market', 'share.managed')
+  return acceptance(input.projectLevel ? 'project' : 'local', 'share.registry')
 }
 
 export function shareRefusal(code: string, kind: ShareEligibility['kind'] = 'unknown'): ShareEligibility {

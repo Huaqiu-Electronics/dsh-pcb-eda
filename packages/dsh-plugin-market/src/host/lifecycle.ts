@@ -22,6 +22,7 @@ export interface InstalledPlugin {
   readonly removable: boolean
   readonly rowCount: number
   readonly description?: string
+  readonly readOnlyReason?: string
   readonly sourceKind: BundleSourceKind
   readonly eligibility: ShareEligibility
 }
@@ -73,6 +74,7 @@ export function toInstalledPlugin(bundle: BundleInfoLike, managed = false): Inst
     removable: bundle.removable,
     rowCount: Array.isArray(bundle.rows) ? bundle.rows.length : 0,
     ...(description === undefined ? {} : { description }),
+    ...(bundle.readOnlyReason === undefined ? {} : { readOnlyReason: bundle.readOnlyReason }),
     sourceKind: eligibility.kind,
     eligibility,
   }

@@ -652,16 +652,26 @@ describe('Installed tab', () => {
     expect(page.container.querySelector('.hqpm-trackbar')?.textContent).toContain('由 installed.json 记录')
     expect(buttonByText(page.container, '全部更新 (1)')).toBeDefined()
 
-    const cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
-    expect(cards).toHaveLength(2)
+    // Defaults to the Plugins sub-tab (1 plugin).
+    let cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('Fixture Plugin')
     expect(cards[0]?.textContent).toContain('v1.0.0')
     expect(cards[0]?.textContent).toContain('最新 v1.1.0')
     expect(cards[0]?.querySelector('.hqpm-status')?.textContent).toBe('审核中')
     expect(cards[0]?.textContent).toContain('更新至 v1.1.0')
     expect(cards[0]?.textContent).toContain('移除')
-    expect(cards[1]?.textContent).toContain('已是最新')
 
+    // Switch to Skills sub-tab (1 skill).
+    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await flush(20)
+    cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('Demo Skill')
+
+    // Switch back to Plugins and run the single-artifact update.
+    await act(async () => { tabByText(page.container, '插件 (1)')?.click() })
+    await flush(20)
     await act(async () => { buttonByText(page.container, '更新至 v1.1.0')?.click() })
     await flush(30)
     expect(page.bodyOf('POST', '/update')).toEqual({ type: 'plugin', name: '@fixture/plugin' })
@@ -719,15 +729,21 @@ describe('Installed tab', () => {
 
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('更新完成：1 成功，1 失败')
     const ok = page.container.querySelector('.hqpm-installed__result--ok')
-    const bad = page.container.querySelector('.hqpm-installed__result--error')
     expect(ok?.textContent).toContain('已更新 @fixture/plugin 至 v1.1.0')
+
+    // Switch to Skills sub-tab to check the failed skill update and remove it with confirmation.
+    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await flush(20)
+    const bad = page.container.querySelector('.hqpm-installed__result--error')
     expect(bad?.textContent).toContain('demo-skill 更新失败')
     expect(bad?.textContent).toContain('插件包校验失败')
 
     const removeButtons = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-card--installed button')]
       .filter((button) => button.textContent?.trim() === '移除')
-    expect(removeButtons).toHaveLength(2)
-    await act(async () => { removeButtons[1]?.click() })
+    expect(removeButtons).toHaveLength(1)
+    await act(async () => { removeButtons[0]?.click() })
+    expect(page.container.querySelector('.hqpm-confirm')?.textContent).toContain('确认卸载 Demo Skill')
+    await act(async () => { buttonByText(page.container, '确认卸载')?.click() })
     await flush(30)
     expect(page.bodyOf('POST', '/uninstall')).toEqual({ type: 'skill', name: 'demo-skill' })
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已移除 Demo Skill')
@@ -768,18 +784,23 @@ describe('Installed tab', () => {
     await act(async () => { tabByText(page.container, '已安装')?.click() })
     await flush(30)
 
-    const cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
-    expect(cards).toHaveLength(2)
+    let cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('dsh-plugin-whale-pet')
     expect(cards[0]?.textContent).toContain('v0.2.9')
     expect(cards[0]?.textContent).toContain('注册表')
     expect(cards[0]?.textContent).not.toContain('安装于')
-    expect(cards[1]?.textContent).toContain('find-skills')
-    expect(cards[1]?.textContent).toContain('本地')
-    expect(cards[1]?.textContent).not.toContain('vnull')
-    expect(cards[1]?.textContent).not.toContain('vundefined')
     expect(page.container.querySelectorAll('.hqpm-card--installed .hqpm-btn--danger')).toHaveLength(0)
-    expect(page.container.textContent).not.toContain('移除')
+
+    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await flush(20)
+    cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('find-skills')
+    expect(cards[0]?.textContent).toContain('本地')
+    expect(cards[0]?.textContent).not.toContain('vnull')
+    expect(cards[0]?.textContent).not.toContain('vundefined')
+    expect(page.container.querySelectorAll('.hqpm-card--installed .hqpm-btn--danger')).toHaveLength(0)
     await page.unmount()
   })
 })
@@ -947,18 +968,18 @@ describe('Share Artifact tab', () => {
     await act(async () => { buttonByText(page.container, '提交制品')?.click() })
     await flush(40)
 
-    const select = page.container.querySelector('#hqpm-share-candidate') as HTMLSelectElement
-    const options = [...select.options]
-    expect(options.map((option) => option.textContent)).toEqual([
-      '选择本机已安装的制品',
-      '[插件] @fixture/plugin（本地 v1.0.0）',
-      '[技能] demo-skill — 该制品未安装在当前 profile 中',
-      '[技能] another-skill（本机）',
+    const options = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-picker__list [role="option"]')]
+    expect(options.map((option) => option.querySelector('.hqpm-picker__name')?.textContent)).toEqual([
+      '@fixture/plugin',
+      'another-skill',
     ])
-    expect(options[2]?.disabled).toBe(true)
+    const unavailable = page.container.querySelector('.hqpm-picker__unavailable')
+    expect(unavailable?.querySelector('summary')?.textContent).toContain('暂不可分享（1）')
+    expect(unavailable?.textContent).toContain('demo-skill')
+    expect(unavailable?.textContent).toContain('该制品未安装在当前 profile 中')
     expect(page.container.textContent).toContain('请选择一个可分享的制品以查看打包预览')
 
-    await act(async () => { setValue(select, 'plugin:@fixture/plugin') })
+    await act(async () => { options[0]?.click() })
     await flush(360)
 
     expect(page.bodyOf('POST', '/share/preview')).toEqual({ type: 'plugin', name: '@fixture/plugin', version: '1.0.0' })
@@ -971,7 +992,7 @@ describe('Share Artifact tab', () => {
     expect((page.container.querySelector('#hqpm-share-category') as HTMLSelectElement).value).toBe('other')
 
     const previewPanel = page.container.querySelector('.hqpm-share-preview')
-    expect(previewPanel?.querySelector('.hqpm-tree__root')?.textContent).toContain('@fixture/plugin-1.0.0.zip')
+    expect(previewPanel?.querySelector('.hqpm-tree__root')?.textContent).toContain('fixture-plugin-1.0.0.zip')
     expect(previewPanel?.querySelector('.hqpm-tree__item--injected')?.textContent).toBe('huaqiu-market.json')
     expect([...previewPanel?.querySelectorAll('.hqpm-tree__item') ?? []].map((item) => item.textContent)).toEqual([
       'huaqiu-market.json',
@@ -980,7 +1001,7 @@ describe('Share Artifact tab', () => {
     ])
     expect(previewPanel?.textContent).toContain('3 个文件')
     expect(previewPanel?.textContent).toContain('2 KB')
-    expect(previewPanel?.textContent).toContain(SHA)
+    expect(previewPanel?.querySelector('.hqpm-copy-row [title]')?.getAttribute('title')).toBe(SHA)
     expect(previewPanel?.querySelector('.hqpm-json')?.textContent).toContain('"schemaVersion": 1')
     expect(previewPanel?.querySelector('.hqpm-details')?.textContent).toContain('node_modules/')
     expect(previewPanel?.querySelector('summary')?.textContent).toContain('不会打包以下内容 (2)')
@@ -1006,6 +1027,7 @@ describe('Share Artifact tab', () => {
       shortDescription: 'fixture plugin',
       categoryId: 'other',
       license: 'MIT',
+      releaseNotes: '发布 1.0.0',
     })
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已提交审核，提交 ID：sub_42')
     expect(page.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('我的提交')
@@ -1021,8 +1043,9 @@ describe('Share Artifact tab', () => {
     await act(async () => { tabByText(page.container, '分享制品')?.click() })
     await flush(40)
 
-    const select = page.container.querySelector('#hqpm-share-candidate') as HTMLSelectElement
-    await act(async () => { setValue(select, 'skill:another-skill') })
+    const options = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-picker__list [role="option"]')]
+    const skillOption = options.find((option) => option.textContent?.includes('another-skill'))
+    await act(async () => { skillOption?.click() })
     const versionInput = page.container.querySelector('#hqpm-share-version') as HTMLInputElement
     expect(versionInput.disabled).toBe(false)
     expect(versionInput.value).toBe('0.1.0')
@@ -1116,8 +1139,8 @@ describe('My Submissions tab', () => {
     expect(page.container.querySelector('.hqpm-status--rejected')?.textContent).toBe('已驳回')
     expect([...page.container.querySelectorAll('.hqpm-reject__line')].map((line) => line.textContent)).toEqual([
       '缺少许可证',
-      '审阅人: 请补充说明',
     ])
+    expect(page.container.textContent).toContain('请补充说明')
     expect(page.bodyOf('GET', '/submissions')).toBeUndefined()
 
     const pendingSection = page.container.querySelector('.hqpm-pending-section')
@@ -1140,7 +1163,7 @@ describe('My Submissions tab', () => {
     expect((page.container.querySelector('#hqpm-share-version') as HTMLInputElement).value).toBe('1.0.0')
     expect((page.container.querySelector('#hqpm-share-short') as HTMLInputElement).value).toBe('rejected desc')
     expect((page.container.querySelector('#hqpm-share-category') as HTMLSelectElement).value).toBe('pcb')
-    expect((page.container.querySelector('#hqpm-share-notes') as HTMLTextAreaElement).value).toBe('resubmit notes')
+    expect((page.container.querySelector('#hqpm-share-notes') as HTMLInputElement).value).toBe('resubmit notes')
 
     await flush(360)
     await act(async () => { buttonByText(page.container, '打包并提交审核')?.click() })

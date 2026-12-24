@@ -88,7 +88,7 @@ describe('skillEligibility', () => {
     expect(skillEligibility({ managed: false, projectLevel: false, valid: true }))
       .toMatchObject({ eligible: true, kind: 'local', reasonCode: 'share.registry' })
     expect(skillEligibility({ managed: false, projectLevel: true, valid: true }))
-      .toMatchObject({ eligible: false, reasonCode: 'share.projectLevel' })
+      .toMatchObject({ eligible: true, kind: 'project', reasonCode: 'share.registry' })
     expect(skillEligibility({ managed: true, projectLevel: false, valid: false }))
       .toMatchObject({ eligible: false, reasonCode: 'share.invalidFrontmatter' })
   })

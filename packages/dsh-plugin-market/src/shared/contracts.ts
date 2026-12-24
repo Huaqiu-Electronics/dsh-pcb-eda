@@ -247,9 +247,17 @@ export interface InstalledItem {
   readonly displayName: string
   /** Null when the local skill declares no version; never invented. */
   readonly version: Version | null
+  /** Short description from the local manifest or SKILL.md, when available. */
+  readonly description?: string | null
   /** Present for marketplace-managed artifacts; local installs have no recorded date. */
   readonly installedAt?: string
   readonly artifactId?: string
+  readonly managed?: boolean
+  readonly official?: boolean
+  /** DSH skill source label (`user-dsh`, `user-agents`, `project-dsh`, `bundled`, …). */
+  readonly skillSource?: string
+  /** Host reason explaining why a plugin cannot be disabled or uninstalled. */
+  readonly readOnlyReason?: string
   readonly enabled: boolean
   readonly removable: boolean
   readonly sourceKind: BundleSourceKind

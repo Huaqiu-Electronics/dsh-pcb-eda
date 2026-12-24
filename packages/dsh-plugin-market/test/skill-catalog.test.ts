@@ -86,8 +86,8 @@ describe('createSkillCatalog filesystem fallback', () => {
 
     expect(await catalog.directoryOf('find-skills')).toBe(agentsSkill)
     expect(await catalog.directoryOf('user-skill')).toBe(userSkill)
-    expect(await catalog.directoryOf('project-skill')).toBeNull()
-    expect(await catalog.directoryOf('agents-project')).toBeNull()
+    expect(await catalog.directoryOf('project-skill')).toBe(projectSkill)
+    expect(await catalog.directoryOf('agents-project')).toBe(projectAgents)
     expect(await catalog.directoryOf('missing-skill')).toBeNull()
     expect(await catalog.directoryOf('Not_A_Skill')).toBeNull()
   })
@@ -283,9 +283,12 @@ describe('skill source classification', () => {
 
     expect(isShareableSkillSource('user-dsh')).toBe(true)
     expect(isShareableSkillSource('user-agents')).toBe(true)
+    expect(isShareableSkillSource('project-dsh')).toBe(true)
+    expect(isShareableSkillSource('project-agents')).toBe(true)
     expect(isShareableSkillSource('custom')).toBe(false)
     expect(isShareableSkillSource('bundled')).toBe(false)
-    expect(isShareableSkillSource('project-dsh')).toBe(false)
+    expect(isShareableSkillSource('runtime')).toBe(false)
+    expect(isShareableSkillSource('unknown')).toBe(false)
 
     expect(isSystemSkillSource('bundled')).toBe(true)
     expect(isSystemSkillSource('custom')).toBe(true)
@@ -316,11 +319,34 @@ describe('skill source classification', () => {
 
     expect(skillEligibilityOf(entry({}), false)).toMatchObject({ eligible: true, kind: 'local', reasonCode: 'share.registry' })
     expect(skillEligibilityOf(entry({}), true)).toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
-    expect(skillEligibilityOf(entry({ source: 'project-dsh' }), false)).toMatchObject({ eligible: false, reasonCode: 'share.projectLevel' })
+    expect(skillEligibilityOf(entry({ source: 'project-dsh' }), false)).toMatchObject({ eligible: true, kind: 'project', reasonCode: 'share.registry' })
     expect(skillEligibilityOf(entry({ source: 'bundled' }), false)).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
     expect(skillEligibilityOf(entry({ source: 'custom' }), false)).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
     expect(skillEligibilityOf(entry({ source: 'runtime' }), false)).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
     expect(skillEligibilityOf(entry({ directory: null, valid: false }), false)).toMatchObject({ eligible: false, reasonCode: 'share.unknown' })
     expect(skillEligibilityOf(entry({ valid: false }), false)).toMatchObject({ eligible: false, reasonCode: 'share.invalidFrontmatter' })
+  })
+
+  it('parses flow JSON metadata and ignores non-object metadata (tencent-docs style)', async () => {
+    const homeRoot = join(root, 'dsh')
+    await writeSkill(
+      join(homeRoot, 'skills'),
+      'tencent-docs',
+      'name: tencent-docs\ndescription: 腾讯文档在线云文档平台\nversion: 1.0.42\nmetadata: {"openclaw":{"primaryEnv":"TOKEN","category":"tencent"}}',
+    )
+    await writeSkill(
+      join(homeRoot, 'skills'),
+      'plain-meta',
+      'name: plain-meta\ndescription: Non-object metadata should be ignored\nmetadata: just-a-string',
+    )
+    const catalog = createSkillCatalog({ homeRoot })
+    const entries = await catalog.list()
+    expect(entries.find((e) => e.name === 'tencent-docs')).toMatchObject({
+      valid: true,
+      version: '1.0.42',
+    })
+    expect(entries.find((e) => e.name === 'plain-meta')).toMatchObject({
+      valid: true,
+    })
   })
 })
