@@ -154,6 +154,19 @@ ${bomStyles}
 .ew-mech-order-modes{display:flex;gap:2px;padding:2px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:5px;background:color-mix(in srgb,currentColor 4%,transparent)}
 .ew-mech-order-modes button{padding:2px 8px;border:0;border-radius:3px;background:none;color:var(--dsw-alias-label-primary,#1d2b21);font:inherit;cursor:pointer}
 .ew-mech-order-modes button[aria-pressed=true]{background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#1d2b21);font-weight:600;box-shadow:0 1px 2px rgb(0 0 0 / .12)}
+.ew-mech-order-file-picker{display:flex;flex-direction:column;gap:4px}
+.ew-mech-order-file-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow:auto;padding:4px;border:1px solid var(--dsw-alias-border-l2,#d5dbd4);border-radius:4px;background:color-mix(in srgb,currentColor 2%,transparent)}
+.ew-mech-order-file-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 6px;border-radius:3px}
+.ew-mech-order-file-item[data-selected=true]{background:color-mix(in srgb,#227a44 8%,transparent)}
+.ew-mech-order-file-item>label:first-child{display:flex;align-items:center;gap:6px;min-width:0;flex:1 1 auto;cursor:pointer;overflow-wrap:anywhere}
+.ew-mech-order-file-item input[type=checkbox]{margin:0}
+.ew-mech-order-file-qty{display:flex;align-items:center;gap:4px;flex-shrink:0;font-size:10.5px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-mech-order-file-qty input{width:62px!important}
+.ew-mech-order-card .ew-mech-order-guard{margin:0}
+.ew-mech-order-empty-inline{margin:0;padding:10px;border:1px dashed var(--dsw-alias-border-l2,#bac8bc);border-radius:4px;color:var(--dsw-alias-label-secondary,#5b6f63)}
+.ew-mech-order-geometry-group{display:flex;flex-direction:column;gap:3px}
+.ew-mech-order-geometry-name{font-size:11px;font-weight:600;overflow-wrap:anywhere}
+.ew-mech-order-summary-files{display:flex;flex-direction:column;gap:2px;align-items:flex-end}
 .ew-mech-order-empty,.ew-mech-order-guard{margin:14px 12px;padding:12px;border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:6px}
 .ew-mech-order-guard{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-color:#c4a273;background:color-mix(in srgb,#f7efdf 65%,transparent)}
 .ew-mech-order-guard p{margin:0}

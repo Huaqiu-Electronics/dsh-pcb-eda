@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MechOrder } from '../src/MechOrder'
 import type { WorkspaceModels } from '../src/Mechanical'
 import type { MechPreparedOrder } from '../src/mech-order/contract'
@@ -8,6 +8,7 @@ import type { MechPreparedOrder } from '../src/mech-order/contract'
 const mocks = vi.hoisted(() => ({
   prepareMechOrderModel: vi.fn(),
   queryMechOrderOptions: vi.fn(),
+  priceMechOrder: vi.fn(),
   submitMechOrder: vi.fn(),
   openOrderPage: vi.fn(),
 }))
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../src/mech-order/client', () => ({
   prepareMechOrderModel: mocks.prepareMechOrderModel,
   queryMechOrderOptions: mocks.queryMechOrderOptions,
+  priceMechOrder: mocks.priceMechOrder,
   submitMechOrder: mocks.submitMechOrder,
   MechOrderTransportError: class extends Error {
     code: string
@@ -27,6 +29,20 @@ vi.mock('../src/mech-order/client', () => ({
   },
 }))
 vi.mock('../../dsh-hardware-ui/src/client/order-page', () => ({ openOrderPage: mocks.openOrderPage }))
+
+const priced = {
+  autoPriced: true,
+  quoteType: 1,
+  payAmount: '39.16',
+  originalPayAmount: '39.16',
+  discountTotal: '0',
+  deliveryTimeNum: 72,
+  deliveryTimeTypeName: '标准交期',
+}
+
+beforeEach(() => {
+  mocks.priceMechOrder.mockResolvedValue(priced)
+})
 
 afterEach(() => {
   cleanup()
@@ -103,7 +119,7 @@ describe('3D printing / CNC order configurator', () => {
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={openPage} />)
 
     expect(await screen.findByRole('heading', { name: '3D 打印下单设置' })).toBeTruthy()
-    expect(mocks.prepareMechOrderModel).toHaveBeenCalledWith('3d-print', 'part.stl', expect.any(Uint8Array), expect.anything())
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledWith('3d-print', 'part.stl', expect.any(Uint8Array), expect.anything()))
     expect((await screen.findByRole('button', { name: '树脂' })).getAttribute('aria-pressed')).toBe('true')
 
     const summary = screen.getByTestId('mech-order-summary')
@@ -115,6 +131,7 @@ describe('3D printing / CNC order configurator', () => {
       expect(summary.textContent).toContain('HQ 9660')
       expect(summary.textContent).toContain('白色')
       expect(summary.textContent).toContain('无')
+      expect(summary.textContent).toContain('¥39.16')
     })
     expect(screen.queryByTestId('mech-order-preview')).toBeNull()
     expect(screen.queryByText(/paramJson/)).toBeNull()
@@ -128,15 +145,16 @@ describe('3D printing / CNC order configurator', () => {
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
     await waitFor(() => expect(summary.textContent).toContain('3 件'))
 
-    const [finish, colorProcess] = await screen.findAllByRole('checkbox')
-    fireEvent.click(finish!)
+    const finish = await screen.findByRole('checkbox', { name: '打磨' })
+    const colorProcess = screen.getByRole('checkbox', { name: '上色' })
+    fireEvent.click(finish)
     await waitFor(() => expect(summary.textContent).toContain('打磨'))
     fireEvent.click(await screen.findByRole('button', { name: '粗磨' }))
     await waitFor(() => {
       expect(summary.textContent).toContain('打磨 · 粗磨')
       expect(screen.getByRole('button', { name: '粗磨' }).getAttribute('aria-pressed')).toBe('true')
     })
-    fireEvent.click(colorProcess!)
+    fireEvent.click(colorProcess)
     await waitFor(() => expect(summary.textContent).toContain('打磨 · 粗磨, 上色'))
 
     const submit = screen.getByRole('button', { name: '继续去华秋报价 ↗' })
@@ -146,20 +164,24 @@ describe('3D printing / CNC order configurator', () => {
     const selection = mocks.submitMechOrder.mock.calls[0]![0] as Record<string, unknown>
     expect(selection).toMatchObject({
       category: '3d-print',
-      fileId: 'F3D',
-      fileName: 'part.stl',
-      quantity: 3,
       materialTypeCode: 'sz',
       materialId: 'M1',
       materialName: 'HQ 9660',
       materialColorId: 'C2',
       materialColor: '黑色',
     })
+    expect(selection.items).toEqual([{
+      fileId: 'F3D', fileName: 'part.stl', quantity: 3, geometry,
+    }])
     expect(selection.processParams).toEqual([
       { processId: 'P1', processPropertyId: 'O1', value: '' },
       { processId: 'P2', processPropertyId: '0', value: '' },
     ])
     expect(selection).not.toHaveProperty('roughnessId')
+    await waitFor(() => expect(mocks.priceMechOrder).toHaveBeenLastCalledWith(expect.objectContaining({
+      category: '3d-print',
+      items: [{ fileId: 'F3D', fileName: 'part.stl', quantity: 3, geometry }],
+    }), expect.anything()))
     await waitFor(() => expect(openPage).toHaveBeenCalledWith('https://www.hq3dp.cn/quote?token=t&initDataId=INIT-1'))
     fireEvent.click(await screen.findByRole('button', { name: '再次打开报价页' }))
     expect(openPage).toHaveBeenCalledTimes(2)
@@ -205,6 +227,9 @@ describe('3D printing / CNC order configurator', () => {
     await waitFor(() => expect(mocks.submitMechOrder).toHaveBeenCalledTimes(1))
     const selection = mocks.submitMechOrder.mock.calls[0]![0] as Record<string, unknown>
     expect(selection).toMatchObject({ category: 'cnc', roughnessId: 'R2', toleranceId: 'T1' })
+    expect(selection.items).toEqual([{
+      fileId: 'FCNC', fileName: 'bracket.step', quantity: 1, geometry,
+    }])
     expect(selection).not.toHaveProperty('materialColorId')
     expect(openPage).toHaveBeenCalledWith('https://www.hqcncx.cn/quote?token=t&initDataId=INIT-2')
   })
@@ -220,6 +245,80 @@ describe('3D printing / CNC order configurator', () => {
     await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1))
     expect(mocks.prepareMechOrderModel.mock.calls[0]!.slice(0, 2)).toEqual(['3d-print', 'part.stl'])
     expect(await screen.findByRole('heading', { name: '3D 打印下单设置' })).toBeTruthy()
+  })
+
+  it('lists every orderable mechanical model and submits several files together', async () => {
+    const preparedBracket: MechPreparedOrder = {
+      ...prepared3d,
+      file: { fileId: 'FBRACKET', fileName: 'bracket.step' },
+      geometry: { ...geometry, volume: '10.00' },
+    }
+    mocks.prepareMechOrderModel.mockImplementation(async (_category: string, fileName: string) =>
+      fileName === 'bracket.step' ? preparedBracket : prepared3d)
+    mocks.queryMechOrderOptions.mockImplementation(async (_category: string, query: { materialTypeCode?: string }) => {
+      if (query.materialTypeCode !== undefined) {
+        return { materials: [{ materialId: 'M1', materialName: 'HQ 9660', colorList: [{ id: 'C1', materialColor: '白色' }] }] }
+      }
+      return { processes: [] }
+    })
+    mocks.submitMechOrder.mockResolvedValue({
+      category: '3d-print',
+      initDataId: 'INIT-MULTI',
+      quoteUrl: 'https://www.hq3dp.cn/quote?token=t&initDataId=INIT-MULTI',
+    })
+    const mechanicalFiles: WorkspaceModels = {
+      list: async (_session, path) => {
+        if (path === '.') return { ok: true, value: { entries: [{ name: 'mechanical', type: 'directory' }], truncated: false } }
+        if (path === 'mechanical') {
+          return { ok: true, value: {
+            entries: [
+              { name: 'part.stl', type: 'file' },
+              { name: 'bracket.step', type: 'file' },
+              { name: 'notes.txt', type: 'file' },
+            ],
+            truncated: false,
+          } }
+        }
+        return { ok: true, value: { entries: [], truncated: false } }
+      },
+      readBytes: async () => ({ ok: true, value: { data: new Uint8Array([1, 2, 3]), eof: true } }),
+    }
+    const openPage = vi.fn()
+    render(<MechOrder files={mechanicalFiles} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={openPage} />)
+
+    const partCheckbox = await screen.findByRole('checkbox', { name: 'part.stl' })
+    const bracketCheckbox = await screen.findByRole('checkbox', { name: 'bracket.step' })
+    expect((partCheckbox as HTMLInputElement).checked).toBe(true)
+    expect((bracketCheckbox as HTMLInputElement).checked).toBe(false)
+    expect(screen.queryByRole('checkbox', { name: 'notes.txt' })).toBeNull()
+
+    fireEvent.click(bracketCheckbox)
+    await waitFor(() => expect((bracketCheckbox as HTMLInputElement).checked).toBe(true))
+    const summary = screen.getByTestId('mech-order-summary')
+    await waitFor(() => {
+      expect(summary.textContent).toContain('part.stl × 1')
+      expect(summary.textContent).toContain('bracket.step × 1')
+      expect(summary.textContent).toContain('2 件')
+      expect(summary.textContent).toContain('2 个模型')
+      expect(summary.textContent).toContain('32.09 cm³')
+    })
+
+    const submit = screen.getByRole('button', { name: '继续去华秋报价 ↗' })
+    await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(mocks.submitMechOrder).toHaveBeenCalledTimes(1))
+    const selection = mocks.submitMechOrder.mock.calls[0]![0] as { items: Array<Record<string, unknown>> }
+    expect(selection.items).toHaveLength(2)
+    expect(selection.items.map(item => [item.fileName, item.quantity]).sort()).toEqual([
+      ['bracket.step', 1],
+      ['part.stl', 1],
+    ])
+    await waitFor(() => expect(mocks.priceMechOrder).toHaveBeenLastCalledWith(expect.objectContaining({
+      items: expect.arrayContaining([
+        expect.objectContaining({ fileName: 'part.stl', quantity: 1 }),
+        expect.objectContaining({ fileName: 'bracket.step', quantity: 1 }),
+      ]),
+    }), expect.anything()))
   })
 
   it('shows a localized English shell and explains read failures', async () => {

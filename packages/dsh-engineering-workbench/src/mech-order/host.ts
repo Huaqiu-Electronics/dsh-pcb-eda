@@ -2,7 +2,7 @@
  * Host half of the 3D printing / CNC order configurator.
  *
  * Three same-origin routes keep vendor calls off the renderer:
- *   - POST `MECH_ORDER_ROUTE`          options / submit (`tempRecord/saveOrUpdate`)
+ *   - POST `MECH_ORDER_ROUTE`          options / price / submit (`tempRecord/saveOrUpdate`)
  *   - POST `MECH_ORDER_MODEL_ROUTE`    raw model bytes -> upload, parse, catalogues
  *   - GET  `MECH_ORDER_QUOTE_ROUTE`    302 handoff to the vendor quote page
  *
@@ -26,6 +26,7 @@ import {
   type MechOrderCategory,
   type MechOptionsResult,
   type MechPreparedOrder,
+  type MechPriceResult,
   type MechQuoteSelection,
   type MechSubmittedOrder,
 } from './contract'
@@ -191,6 +192,22 @@ export async function queryMechOrderOptions(
   return client.options(category, outUserNo, query, signal)
 }
 
+/** Live multi-item price using the signed-in user's session token. */
+export async function priceMechOrder(
+  host: MechOrderHostContext,
+  selection: MechQuoteSelection,
+  signal?: AbortSignal,
+  client: MechOrderClient = mechOrderClient(host),
+): Promise<MechPriceResult> {
+  if (!isMechOrderCategory(selection?.category)) {
+    throw failure(400, `unknown order category ${String(selection?.category)}`)
+  }
+  if (typeof selection !== 'object' || selection === null) throw failure(400, 'order selection is required')
+  const token = await mechAccessToken(host)()
+  if (token === undefined) throw failure(401, 'Sign in to Huaqiu before querying prices', 'unauthorized')
+  return client.price(selection, token, signal === undefined ? {} : { signal })
+}
+
 /** Create the temporary quote record and return the official quote URL to open. */
 export async function submitMechOrder(
   host: MechOrderHostContext,
@@ -311,6 +328,15 @@ export function registerMechOrder(ctx: MechOrderHostContext & {
           sendJson(res, 200, data)
           return
         }
+        if (body.operation === 'price') {
+          const selection = body.selection
+          if (typeof selection !== 'object' || selection === null || Array.isArray(selection)) {
+            throw failure(400, 'order selection is required')
+          }
+          const data = await priceMechOrder(ctx, selection as MechQuoteSelection, signal)
+          sendJson(res, 200, data)
+          return
+        }
         if (body.operation === 'submit') {
           const selection = body.selection
           if (typeof selection !== 'object' || selection === null || Array.isArray(selection)) {
@@ -320,7 +346,7 @@ export function registerMechOrder(ctx: MechOrderHostContext & {
           sendJson(res, 200, data)
           return
         }
-        throw failure(400, 'operation must be options or submit')
+        throw failure(400, 'operation must be options, price or submit')
       } catch (error) {
         sendFailure(res, error)
       }

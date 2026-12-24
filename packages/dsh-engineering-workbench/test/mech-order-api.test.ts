@@ -34,12 +34,10 @@ function clientWith(handler: (url: string, init: RequestInit | undefined) => Res
   return { client, calls }
 }
 
+const geometry = { width: '8.00', length: '10.06', height: '1.74', volume: '22.09', surfaceArea: '311.52' }
 const selection: MechQuoteSelection = {
   category: '3d-print',
-  fileId: 'F123',
-  fileName: 'Body.STL',
-  quantity: 1,
-  geometry: { width: '8.00', length: '10.06', height: '1.74', volume: '22.09', surfaceArea: '311.52' },
+  items: [{ fileId: 'F123', fileName: 'Body.STL', quantity: 1, geometry }],
   materialTypeCode: 'sz',
   materialId: 'M1',
   materialName: 'HQ 9660',
@@ -273,10 +271,114 @@ describe('mechanical order API client', () => {
   it('validates selections locally before calling the gateway', async () => {
     const { client, calls } = clientWith(() => json({ responseCode: '0', responseData: 'INIT' }))
     await expect(client.submit({ ...selection, category: 'cnc' }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
-    await expect(client.submit({ ...selection, quantity: 0 }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
-    await expect(client.submit({ ...selection, fileName: 'Body.obj' }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
+    await expect(client.submit({ ...selection, items: [{ ...selection.items[0]!, quantity: 0 }] }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
+    await expect(client.submit({ ...selection, items: [{ ...selection.items[0]!, fileName: 'Body.obj' }] }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
+    await expect(client.submit({ ...selection, items: [] }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
+    await expect(client.submit({ ...selection, items: [selection.items[0]!, selection.items[0]!] }, 'U1')).rejects.toMatchObject({ code: 'invalid-request' })
     await expect(client.submit(selection, '')).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
     expect(calls).toHaveLength(0)
+  })
+
+  it('queries the live multi-item price and applies the website-selected usable coupon', async () => {
+    const calls: Call[] = []
+    let priceCall = 0
+    const multi: MechQuoteSelection = {
+      ...selection,
+      items: [
+        { fileId: 'F1', fileName: 'a.STL', quantity: 2, geometry },
+        { fileId: 'F2', fileName: 'b.STL', quantity: 1, geometry: { ...geometry, volume: '10.00' } },
+      ],
+    }
+    const { client } = clientWith((url, init) => {
+      calls.push({ url, ...(init === undefined ? {} : { init }) })
+      if (url.endsWith('/calcPrice/getPrice')) {
+        priceCall += 1
+        if (priceCall === 1) {
+          return json({ retCode: 0, result: {
+            quoteType: 1, originalPayAmount: '100.00', payAmount: '100.00', discountTotal: '0',
+            deliveryTimeNum: 72, deliveryTimeTypeName: '标准交期', freightOnlineAmt: '0',
+          } })
+        }
+        return json({ retCode: 0, result: {
+          quoteType: 1, originalPayAmount: '100.00', payAmount: '85.00', discountTotal: '15.00',
+          deliveryTimeNum: 72, deliveryTimeTypeName: '标准交期',
+        } })
+      }
+      if (url.endsWith('/coupon/queryAvailableList')) {
+        return json({ retCode: 0, result: [
+          { externalCouponId: 'CP1', couponCategory: 1, usable: true, selected: true },
+          { externalCouponId: 'CP2', couponCategory: 1, usable: false, selected: true },
+          { externalCouponId: 'CP3', couponCategory: 1, usable: true, selected: false },
+        ] })
+      }
+      return json({}, 404)
+    })
+    const price = await client.price(multi, 'TOKEN-1', { orderItemBaseId: 123 })
+    expect(price).toEqual({
+      autoPriced: true,
+      quoteType: 1,
+      payAmount: '85.00',
+      originalPayAmount: '100.00',
+      discountTotal: '15.00',
+      deliveryTimeNum: 72,
+      deliveryTimeTypeName: '标准交期',
+    })
+    expect(calls.map(call => call.url)).toEqual([
+      'https://www.hq3dp.cn/hq3dp/customer/calcPrice/getPrice',
+      'https://www.hq3dp.cn/hq3dp/customer/coupon/queryAvailableList',
+      'https://www.hq3dp.cn/hq3dp/customer/calcPrice/getPrice',
+    ])
+    for (const call of calls) {
+      expect(new Headers(call.init?.headers).get('authorization')).toBe('TOKEN-1')
+    }
+    const first = bodyOf(calls[0]!)
+    expect(first.calcItemList).toHaveLength(2)
+    expect((first.calcItemList as Array<Record<string, unknown>>).map(item => [item.orderItemId, item.quantity])).toEqual([
+      [123, 2],
+      [124, 1],
+    ])
+    expect(bodyOf(calls[1]!)).toEqual({
+      reqChannelCode: 'web',
+      orderList: [{ originalPayAmount: '100.00', freightOnlineAmt: '0' }],
+      usable: null,
+    })
+    const second = bodyOf(calls[2]!)
+    expect(second.couponList).toEqual([{ externalCouponId: 'CP1', couponCategory: 1 }])
+    expect(second.calcItemList).toHaveLength(2)
+  })
+
+  it('returns manual quote responses and uses the CNC customer origin', async () => {
+    const calls: Call[] = []
+    const cnc: MechQuoteSelection = {
+      ...selection,
+      category: 'cnc',
+      items: [{ fileId: 'CF1', fileName: 'part.step', quantity: 1, geometry }],
+      materialColorId: undefined,
+      materialColor: undefined,
+      roughnessId: 'R1',
+      toleranceId: 'T1',
+    }
+    const { client } = clientWith((url, init) => {
+      calls.push({ url, ...(init === undefined ? {} : { init }) })
+      return json({ retCode: 0, result: { quoteType: 2 } })
+    })
+    await expect(client.price(cnc, 'TOKEN-CNC')).resolves.toEqual({ autoPriced: false, quoteType: 2 })
+    expect(calls).toHaveLength(1)
+    expect(calls[0]!.url).toBe('https://www.hqcncx.cn/hqcnc/customer/calcPrice/getPrice')
+    expect(bodyOf(calls[0]!).bizModuleType).toBe(2)
+  })
+
+  it('surfaces price errors and does not call coupons when pricing failed', async () => {
+    const { client, calls } = clientWith(() => json({ retCode: 101000, retMsg: '工艺属性ID不能为空' }))
+    await expect(client.price(selection, 'TOKEN')).rejects.toSatisfy(
+      (error: unknown) => error instanceof MechOrderError
+        && error.code === 'upstream-error'
+        && error.responseCode === '101000'
+        && error.message.includes('工艺属性ID不能为空'),
+    )
+    expect(calls).toHaveLength(1)
+    await expect(client.price(selection, '')).rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+    expect(calls).toHaveLength(1)
   })
 
   it('rejects upload responses that are not a public eda.cn URL', async () => {

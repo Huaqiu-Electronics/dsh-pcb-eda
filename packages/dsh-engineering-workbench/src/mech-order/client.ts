@@ -13,6 +13,7 @@ import {
   type MechOptionsResult,
   type MechOrderCategory,
   type MechPreparedOrder,
+  type MechPriceResult,
   type MechQuoteSelection,
   type MechSubmittedOrder,
 } from './contract'
@@ -100,6 +101,22 @@ export async function queryMechOrderOptions(
     body: JSON.stringify({ operation: 'options', category, ...query }),
   }, options.signal)
   return record as unknown as MechOptionsResult
+}
+
+/** Query the live multi-item price through the host route. */
+export async function priceMechOrder(
+  selection: MechQuoteSelection,
+  options: { readonly fetchImpl?: typeof fetch; readonly signal?: AbortSignal } = {},
+): Promise<MechPriceResult> {
+  const record = await fetchRoute(options.fetchImpl ?? globalThis.fetch, MECH_ORDER_ROUTE, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ operation: 'price', category: selection.category, selection }),
+  }, options.signal)
+  if (typeof record.autoPriced !== 'boolean') {
+    throw new MechOrderTransportError('price query returned an incomplete payload', { code: 'invalid-response' })
+  }
+  return record as unknown as MechPriceResult
 }
 
 /** Create the temporary quote record; `quoteUrl` is the official quote page URL. */

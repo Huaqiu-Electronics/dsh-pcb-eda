@@ -62,7 +62,7 @@ export interface WorkspaceModels {
   readBytes(session:string,path:string,options:Record<string,never>,signal:AbortSignal):Promise<Result<{data:Uint8Array<ArrayBuffer>;eof:boolean}>>
 }
 export interface Model {name:string;path:string;size?:number;file?:File}
-interface Catalog {models:Model[];notice?:string;folder?:string;folders?:string[]}
+export interface Catalog {models:Model[];notice?:string;folder?:string;folders?:string[]}
 type Source={folder?:string;local?:Catalog}
 /**
  * Suffixes this panel previews: the document registry's mesh adapters plus the

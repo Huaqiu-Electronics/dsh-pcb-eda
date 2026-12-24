@@ -1,10 +1,9 @@
 /**
  * 3D printing / CNC order placement — the one contract both halves share.
  *
- * Only pure data and pure functions live here: the browser uses them to draw the
- * live `paramJson` preview, the host uses the same builder to create the
- * temporary record, so the payload a person reviews is byte-for-byte the payload
- * that is sent.
+ * Only pure data and pure functions live here: the host client and the UI share
+ * the same multi-item selection, quote-init payload and live price request
+ * builders.
  *
  * API reference: `docs/reports/huaqiu-3d-printing-and-cnc-openapi.md`.
  */
@@ -144,13 +143,18 @@ export interface MechProcessParam {
   readonly value: string
 }
 
-/** The selection that becomes one temporary quote record. */
-export interface MechQuoteSelection {
-  readonly category: MechOrderCategory
+/** One model line in a multi-file 3D printing / CNC quote. */
+export interface MechQuoteItem {
   readonly fileId: string
   readonly fileName: string
   readonly quantity: number
   readonly geometry: MechGeometry
+}
+
+/** The selection that becomes one temporary quote record and one live price request. */
+export interface MechQuoteSelection {
+  readonly category: MechOrderCategory
+  readonly items: readonly MechQuoteItem[]
   readonly materialTypeCode: string
   readonly materialId: string
   readonly materialName: string
@@ -159,6 +163,24 @@ export interface MechQuoteSelection {
   readonly roughnessId?: string
   readonly toleranceId?: string
   readonly processParams: readonly MechProcessParam[]
+}
+
+/** One applied coupon in the price request. */
+export interface MechPriceCoupon {
+  readonly externalCouponId: string
+  readonly couponCategory: number
+}
+
+/** The result the configurator renders as the estimated price. */
+export interface MechPriceResult {
+  readonly autoPriced: boolean
+  readonly quoteType?: number
+  readonly payAmount?: string
+  readonly originalPayAmount?: string
+  readonly discountTotal?: string
+  readonly deliveryTimeNum?: number
+  readonly deliveryTimeTypeName?: string
+  readonly estimatedShippingDate?: string
 }
 
 /**
@@ -170,45 +192,109 @@ export interface MechQuoteSelection {
  * CNC-only (roughness/tolerance) fields are added only for their category.
  */
 export function buildQuoteInitData(selection: MechQuoteSelection): {
-  itemList: [Record<string, unknown>]
+  itemList: Array<Record<string, unknown>>
 } {
-  const itemProduct: Record<string, unknown> = {
-    materialTypeCode: selection.materialTypeCode,
+  const itemProduct = (geometry: MechGeometry): Record<string, unknown> => {
+    const product: Record<string, unknown> = {
+      materialTypeCode: selection.materialTypeCode,
+    }
+    if (selection.category === '3d-print') {
+      if (selection.materialColorId !== undefined && selection.materialColorId !== '') {
+        product.materialColorId = selection.materialColorId
+      }
+      if (selection.materialColor !== undefined && selection.materialColor !== '') {
+        product.materialColor = selection.materialColor
+      }
+    } else {
+      if (selection.toleranceId !== undefined && selection.toleranceId !== '') {
+        product.toleranceId = selection.toleranceId
+      }
+      if (selection.roughnessId !== undefined && selection.roughnessId !== '') {
+        product.roughnessId = selection.roughnessId
+      }
+    }
+    product.materialId = selection.materialId
+    product.materialName = selection.materialName
+    product.productWidth = geometry.width
+    product.productLength = geometry.length
+    product.productHeight = geometry.height
+    product.productVolume = geometry.volume
+    product.productSurfaceArea = geometry.surfaceArea
+    product.itemProductParamList = selection.processParams.map(param => ({
+      processId: param.processId,
+      processPropertyId: param.processPropertyId,
+      value: param.value,
+    }))
+    return product
   }
-  if (selection.category === '3d-print') {
-    if (selection.materialColorId !== undefined && selection.materialColorId !== '') {
-      itemProduct.materialColorId = selection.materialColorId
-    }
-    if (selection.materialColor !== undefined && selection.materialColor !== '') {
-      itemProduct.materialColor = selection.materialColor
-    }
-  } else {
-    if (selection.toleranceId !== undefined && selection.toleranceId !== '') {
-      itemProduct.toleranceId = selection.toleranceId
-    }
-    if (selection.roughnessId !== undefined && selection.roughnessId !== '') {
-      itemProduct.roughnessId = selection.roughnessId
-    }
+  return {
+    itemList: selection.items.map(item => ({
+      productName: item.fileName,
+      quantity: item.quantity,
+      productFileId: item.fileId,
+      itemProduct: itemProduct(item.geometry),
+    })),
   }
-  itemProduct.materialId = selection.materialId
-  itemProduct.materialName = selection.materialName
-  itemProduct.productWidth = selection.geometry.width
-  itemProduct.productLength = selection.geometry.length
-  itemProduct.productHeight = selection.geometry.height
-  itemProduct.productVolume = selection.geometry.volume
-  itemProduct.productSurfaceArea = selection.geometry.surfaceArea
-  itemProduct.itemProductParamList = selection.processParams.map(param => ({
+}
+
+/** Customer API root on the vendor site, used for price querying with the session token. */
+export function mechCustomerUrl(category: MechOrderCategory, path: string): string {
+  const prefix = category === 'cnc' ? '/hqcnc/customer' : '/hq3dp/customer'
+  return `${MECH_ORDER_QUOTE_ORIGIN[category]}${prefix}${path}`
+}
+
+/**
+ * The website `calcPrice/getPrice` request for one or more models.
+ *
+ * Mirrors the browser payload: one `calcItemList` entry per model, each with its
+ * own geometry and `orderItemId`; colour is 3D-only and roughness/tolerance are
+ * CNC-only. Items share the material and process selection just like the
+ * temporary quote record.
+ */
+export function buildPriceRequest(
+  selection: MechQuoteSelection,
+  options: { readonly orderItemBaseId?: number; readonly couponList?: readonly MechPriceCoupon[] } = {},
+): Record<string, unknown> {
+  const baseId = options.orderItemBaseId ?? Date.now() * 1000
+  const calcProductParamList = selection.processParams.map(param => ({
     processId: param.processId,
-    processPropertyId: param.processPropertyId,
+    processPropertyId: param.processPropertyId === '0' ? null : param.processPropertyId,
     value: param.value,
   }))
+  const calcItemList = selection.items.map((item, index) => {
+    const calcProduct: Record<string, unknown> = selection.category === '3d-print'
+      ? {
+        materialId: selection.materialId,
+        ...(selection.materialColorId === undefined ? {} : { materialColorId: selection.materialColorId }),
+        ...(selection.materialColor === undefined ? {} : { materialColor: selection.materialColor }),
+        productWidth: item.geometry.width,
+        productLength: item.geometry.length,
+        productHeight: item.geometry.height,
+        productVolume: item.geometry.volume,
+        productSurfaceArea: item.geometry.surfaceArea,
+        calcProductParamList,
+      }
+      : {
+        materialId: selection.materialId,
+        ...(selection.toleranceId === undefined ? {} : { toleranceId: selection.toleranceId }),
+        ...(selection.roughnessId === undefined ? {} : { roughnessId: selection.roughnessId }),
+        calcProductParamList,
+      }
+    return {
+      orderItemId: baseId + index,
+      quantity: item.quantity,
+      productName: item.fileName,
+      productFileId: item.fileId,
+      calcProduct,
+    }
+  })
   return {
-    itemList: [{
-      productName: selection.fileName,
-      quantity: selection.quantity,
-      productFileId: selection.fileId,
-      itemProduct,
-    }],
+    reqChannelCode: 'web',
+    calcPriceSceneCode: 'offerPrice',
+    bizModuleType: selection.category === 'cnc' ? 2 : 1,
+    calcItemList,
+    deliveryTimeType: '1',
+    ...(options.couponList === undefined || options.couponList.length === 0 ? {} : { couponList: options.couponList }),
   }
 }
 

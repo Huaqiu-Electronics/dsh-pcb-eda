@@ -7,6 +7,7 @@ import {
   mechOutUserNo,
   openMechOrderQuote,
   prepareMechOrder,
+  priceMechOrder,
   queryMechOrderOptions,
   registerMechOrder,
   submitMechOrder,
@@ -41,10 +42,7 @@ const prepared: MechPreparedOrder = {
 
 const selection: MechQuoteSelection = {
   category: '3d-print',
-  fileId: 'F1',
-  fileName: 'part.stl',
-  quantity: 1,
-  geometry: prepared.geometry,
+  items: [{ fileId: 'F1', fileName: 'part.stl', quantity: 1, geometry: prepared.geometry }],
   materialTypeCode: 'sz',
   materialId: 'M1',
   materialName: 'HQ 9660',
@@ -111,6 +109,19 @@ describe('mechanical order host', () => {
     await expect(queryMechOrderOptions(host(), 'cnc', { materialTypeCode: 'LHJ' }, undefined, client))
       .resolves.toEqual({ materials: [] })
     expect(options).toHaveBeenCalledWith('cnc', 'U1', { materialTypeCode: 'LHJ' }, undefined)
+  })
+
+  it('queries live prices with the signed-in token and refuses missing auth', async () => {
+    vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+    const price = vi.fn(async () => ({ autoPriced: true, payAmount: '39.16' }))
+    const client = { price } as unknown as MechOrderClient
+    await expect(priceMechOrder(host(), selection, undefined, client))
+      .resolves.toEqual({ autoPriced: true, payAmount: '39.16' })
+    expect(price).toHaveBeenCalledWith(selection, 'secret-token', {})
+
+    vi.stubEnv('HUAQIU_ACCESS_TOKEN', '')
+    await expect(priceMechOrder(host(), selection, undefined, client)).rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(price).toHaveBeenCalledTimes(1)
   })
 
   it('submits and returns the official quote URL for the embedded browser', async () => {

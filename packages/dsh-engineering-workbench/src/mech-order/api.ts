@@ -8,16 +8,20 @@
  *   3. `file/updateParseFile` — geometry, retrying transient `100008` failures
  *   4. option queries — material types, materials, processes, CNC cfgSelect
  *   5. `tempRecord/saveOrUpdate` — create the quote initialization record
+ *   6. vendor `calcPrice/getPrice` — live multi-item price (with coupon lookup)
  *
- * Every openapi response is checked for `responseCode === "0"`; HTTP 200 alone
- * is never treated as success. All IDs remain strings end to end.
+ * Every openapi response is checked for `responseCode === "0"` and every vendor
+ * price response for `retCode === 0`; HTTP 200 alone is never treated as
+ * success. All IDs remain strings end to end.
  */
 
 import {
   MECH_ORDER_CATEGORIES,
   MECH_ORDER_PREFIX,
   MECH_ORDER_UPLOAD_URL,
+  buildPriceRequest,
   buildQuoteInitData,
+  mechCustomerUrl,
   mechFileGate,
   serializeQuoteParamJson,
   type MechCncOptions,
@@ -31,6 +35,8 @@ import {
   type MechPreparedOrder,
   type MechProcess,
   type MechProcessOptionNode,
+  type MechPriceCoupon,
+  type MechPriceResult,
   type MechProcessParam,
   type MechQuoteSelection,
 } from './contract'
@@ -88,6 +94,11 @@ function numberOf(value: unknown): number | undefined {
     if (Number.isFinite(parsed)) return parsed
   }
   return undefined
+}
+
+interface MECH_PRICE_INTERNAL {
+  readonly raw: Record<string, unknown>
+  readonly price: MechPriceResult
 }
 
 function arrayOf(value: unknown): unknown[] {
@@ -181,19 +192,31 @@ function validateSelection(selection: MechQuoteSelection): void {
     throw new MechOrderError(message, { code: 'invalid-request', status: 400 })
   }
   if (!MECH_ORDER_CATEGORIES.includes(selection.category)) invalid(`unknown order category ${String(selection.category)}`)
-  const gate = mechFileGate(selection.category, selection.fileName)
-  if (!gate.ok) invalid(`file ${selection.fileName} is not accepted for ${selection.category}`)
-  if (!Number.isSafeInteger(selection.quantity) || selection.quantity < 1 || selection.quantity > MAX_QUANTITY) {
-    invalid('quantity must be an integer between 1 and 100000')
-  }
-  for (const field of ['fileId', 'fileName', 'materialTypeCode', 'materialId', 'materialName'] as const) {
-    if (typeof selection[field] !== 'string' || selection[field].trim() === '') invalid(`${field} is required`)
-  }
-  const geometry = recordOf(selection.geometry)
-  for (const field of ['width', 'length', 'height', 'volume', 'surfaceArea'] as const) {
-    if (typeof geometry[field] !== 'string' || geometry[field].trim() === '') {
-      invalid(`geometry.${field} is required`)
+  if (!Array.isArray(selection.items) || selection.items.length === 0) invalid('at least one model is required')
+  const seenFiles = new Set<string>()
+  for (const raw of selection.items) {
+    const item = recordOf(raw)
+    const fileName = item.fileName
+    const fileId = item.fileId
+    if (typeof fileName !== 'string' || fileName.trim() === '') invalid('fileName is required')
+    if (typeof fileId !== 'string' || fileId.trim() === '') invalid('fileId is required')
+    if (seenFiles.has(fileId as string)) invalid(`duplicate fileId ${String(fileId)}`)
+    seenFiles.add(fileId as string)
+    const gate = mechFileGate(selection.category, fileName as string)
+    if (!gate.ok) invalid(`file ${fileName as string} is not accepted for ${selection.category}`)
+    const quantity = item.quantity
+    if (!Number.isSafeInteger(quantity) || (quantity as number) < 1 || (quantity as number) > MAX_QUANTITY) {
+      invalid('quantity must be an integer between 1 and 100000')
     }
+    const geometry = recordOf(item.geometry)
+    for (const field of ['width', 'length', 'height', 'volume', 'surfaceArea'] as const) {
+      if (typeof geometry[field] !== 'string' || (geometry[field] as string).trim() === '') {
+        invalid(`geometry.${field} is required`)
+      }
+    }
+  }
+  for (const field of ['materialTypeCode', 'materialId', 'materialName'] as const) {
+    if (typeof selection[field] !== 'string' || selection[field].trim() === '') invalid(`${field} is required`)
   }
   if (selection.category === 'cnc') {
     if (typeof selection.roughnessId !== 'string' || selection.roughnessId.trim() === '') invalid('roughnessId is required for CNC')
@@ -269,6 +292,59 @@ export class MechOrderClient {
       )
     }
     return envelope.responseData
+  }
+
+  /** Customer-site JSON request used by the live price and coupon endpoints. */
+  private async customerRequest(
+    category: MechOrderCategory,
+    path: string,
+    token: string,
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    let response: Response
+    try {
+      response = await this.fetchImpl(mechCustomerUrl(category, path), {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json;charset=UTF-8',
+          accept: 'application/json',
+          authorization: token,
+        },
+        body: JSON.stringify(body),
+        ...(signal === undefined ? {} : { signal }),
+      })
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      const detail = error instanceof Error ? error.message : String(error)
+      throw new MechOrderError(`Huaqiu price service unreachable: ${detail}`, { code: 'upstream-unreachable', status: 502 })
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new MechOrderError('Huaqiu session expired while querying the price', { code: 'unauthorized', status: 401 })
+    }
+    if (!response.ok) {
+      const detail = await response.text().catch(() => '')
+      throw new MechOrderError(
+        `Huaqiu price service rejected the request (HTTP ${String(response.status)})${detail === '' ? '' : `: ${detail.slice(0, 300)}`}`,
+        { code: 'upstream-http', status: 502 },
+      )
+    }
+    let payload: unknown
+    try {
+      payload = await response.json()
+    } catch {
+      throw new MechOrderError('Huaqiu price service returned a non-JSON response', { code: 'invalid-response', status: 502 })
+    }
+    const envelope = recordOf(payload)
+    const retCode = textOf(envelope.retCode)
+    if (retCode !== '0') {
+      const message = textOf(envelope.retMsg) ?? textOf(envelope.errorMessage) ?? textOf(envelope.message) ?? ''
+      throw new MechOrderError(
+        `Huaqiu ${path} failed (${retCode ?? 'missing retCode'})${message === '' ? '' : `: ${message}`}`,
+        { code: 'upstream-error', status: 502, ...(retCode === undefined ? {} : { responseCode: retCode }) },
+      )
+    }
+    return envelope.result
   }
 
   /** Host the original model at a public URL directly returning its bytes. */
@@ -524,6 +600,84 @@ export class MechOrderClient {
       throw new MechOrderError('materialTypeCode or materialId is required', { code: 'invalid-request', status: 400 })
     }
     return result
+  }
+
+  /**
+   * Query the vendor's live multi-item price with the signed-in user's session
+   * token, automatically applying the website-selected usable coupon when one
+   * exists. A manual-quote (`quoteType !== 1`) response is still successful and
+   * is returned with `autoPriced: false`.
+   */
+  async price(
+    selection: MechQuoteSelection,
+    token: string,
+    options: { readonly signal?: AbortSignal; readonly orderItemBaseId?: number } = {},
+  ): Promise<MechPriceResult> {
+    if (typeof token !== 'string' || token.trim() === '') {
+      throw new MechOrderError('a signed-in Huaqiu account is required', { code: 'unauthorized', status: 401 })
+    }
+    validateSelection(selection)
+    const normalize = (raw: unknown): MECH_PRICE_INTERNAL => {
+      const result = recordOf(raw)
+      const quoteType = numberOf(result.quoteType)
+      const payAmount = textOf(result.payAmount) ?? textOf(result.payTotalAmount)
+      return {
+        raw: result,
+        price: {
+          autoPriced: quoteType === 1 && payAmount !== undefined,
+          ...(quoteType === undefined ? {} : { quoteType }),
+          ...(payAmount === undefined ? {} : { payAmount }),
+          ...(textOf(result.originalPayAmount) === undefined ? {} : { originalPayAmount: textOf(result.originalPayAmount)! }),
+          ...(textOf(result.discountTotal) === undefined ? {} : { discountTotal: textOf(result.discountTotal)! }),
+          ...(numberOf(result.deliveryTimeNum) === undefined ? {} : { deliveryTimeNum: numberOf(result.deliveryTimeNum)! }),
+          ...(textOf(result.deliveryTimeTypeName) === undefined ? {} : { deliveryTimeTypeName: textOf(result.deliveryTimeTypeName)! }),
+          ...(textOf(result.estimatedShippingDate) === undefined ? {} : { estimatedShippingDate: textOf(result.estimatedShippingDate)! }),
+        },
+      }
+    }
+    const first = normalize(await this.customerRequest(
+      selection.category,
+      '/calcPrice/getPrice',
+      token,
+      buildPriceRequest(selection, options.orderItemBaseId === undefined ? {} : { orderItemBaseId: options.orderItemBaseId }),
+      options.signal,
+    ))
+    const original = first.price.originalPayAmount
+    if (!first.price.autoPriced || original === undefined) return first.price
+    try {
+      const rawCoupons = await this.customerRequest(selection.category, '/coupon/queryAvailableList', token, {
+        reqChannelCode: 'web',
+        orderList: [{
+          originalPayAmount: original,
+          freightOnlineAmt: textOf(first.raw.freightOnlineAmt) ?? '0',
+        }],
+        usable: null,
+      }, options.signal)
+      const coupons: MechPriceCoupon[] = []
+      for (const rawCoupon of listOf(rawCoupons)) {
+        const coupon = recordOf(rawCoupon)
+        if (coupon.usable !== true || coupon.selected !== true) continue
+        const externalCouponId = textOf(coupon.externalCouponId)
+        const couponCategory = numberOf(coupon.couponCategory)
+        if (externalCouponId === undefined || couponCategory === undefined) continue
+        coupons.push({ externalCouponId, couponCategory })
+      }
+      if (coupons.length === 0) return first.price
+      const discounted = normalize(await this.customerRequest(
+        selection.category,
+        '/calcPrice/getPrice',
+        token,
+        buildPriceRequest(selection, {
+          ...(options.orderItemBaseId === undefined ? {} : { orderItemBaseId: options.orderItemBaseId }),
+          couponList: coupons,
+        }),
+        options.signal,
+      ))
+      return discounted.price
+    } catch (error) {
+      if (options.signal?.aborted === true) throw error
+      return first.price
+    }
   }
 
   /** Create the quote initialisation record and return its `initDataId`. */

@@ -3,13 +3,15 @@
  *
  * Opened from the Mech tab toolbar with the selected workspace model in the tab
  * params. Layout follows `docs/prototype/huaqiu_workbench_3d_cnc_prototype.html`:
- * header + mode switch, Step 1 model file & geometry, Step 2 material
+ * header + mode switch, Step 1 model files & geometry, Step 2 material
  * (+ color for 3D), CNC machining specs, process options, and a production
  * Order Summary & Action panel on the right.
  *
- * Geometry and option catalogues come from the host (`/mech-order/model` and
- * `/mech-order` operations). Submission returns a local handoff URL, which is
- * opened in the built-in browser; the renderer never sees the vendor token.
+ * All orderable models in the mechanical folder can be selected together and
+ * share one material / finish configuration. Geometry, option catalogues and
+ * live prices come from the host (`/mech-order/model` and `/mech-order`
+ * operations). Submission returns the official quote page URL, opened in the
+ * built-in browser; the renderer never sees the vendor token.
  */
 
 import { useEffect, useMemo, useState } from 'react'
@@ -18,10 +20,13 @@ import { t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { styles } from './styles'
 import {
+  MECH_ORDER_EXTENSIONS,
   mechFileGate,
+  mechOrderExtension,
   type MechMaterial,
   type MechOrderCategory,
   type MechPreparedOrder,
+  type MechPriceResult,
   type MechProcess,
   type MechProcessOptionNode,
   type MechProcessParam,
@@ -31,10 +36,11 @@ import {
 import {
   MechOrderTransportError,
   prepareMechOrderModel,
+  priceMechOrder,
   queryMechOrderOptions,
   submitMechOrder,
 } from './mech-order/client'
-import type { WorkspaceModels } from './Mechanical'
+import { scan, type WorkspaceModels } from './Mechanical'
 
 export interface MechOrderProps {
   readonly files?: WorkspaceModels
@@ -61,7 +67,19 @@ interface OptionLeaf {
   readonly label: string
 }
 
+interface ModelEntry {
+  readonly path: string
+  readonly name: string
+}
+
+interface PreparedFile {
+  readonly model: ModelEntry
+  readonly order: MechPreparedOrder
+}
+
 type Phase = 'idle' | 'loading' | 'ready' | 'error' | 'guarded'
+type ScanState = 'loading' | 'ready' | 'error'
+type PriceState = 'idle' | 'loading' | 'ready' | 'error'
 
 function modeOf(value: unknown): MechOrderCategory {
   return value === 'cnc' ? 'cnc' : '3d-print'
@@ -137,6 +155,10 @@ function buildProcessParams(
   return params
 }
 
+function isOrderableModel(name: string): boolean {
+  return MECH_ORDER_EXTENSIONS['3d-print'].includes(mechOrderExtension(name))
+}
+
 export function MechOrder(props: MechOrderProps) {
   useLocale()
   const params = (props.useTabInfo?.().tab.navigation.params ?? {}) as TabParams
@@ -148,14 +170,19 @@ export function MechOrder(props: MechOrderProps) {
   const session = typeof params.session === 'string' && params.session !== ''
     ? params.session
     : props.sessionId ?? ''
-  const hasModel = path !== '' && fileName !== ''
+  const tabModel = path !== '' && fileName !== '' ? { path, name: fileName } : undefined
 
   const [mode, setMode] = useState<MechOrderCategory>(initialMode)
-  const gate = hasModel ? mechFileGate(mode, fileName) : undefined
   const [phase, setPhase] = useState<Phase>('idle')
   const [failure, setFailure] = useState<Failure>()
   const [prepared, setPrepared] = useState<MechPreparedOrder>()
-  const [quantity, setQuantity] = useState('1')
+  const [preparedFiles, setPreparedFiles] = useState<readonly PreparedFile[]>([])
+  const [prepareProgress, setPrepareProgress] = useState({ done: 0, total: 0 })
+
+  const [models, setModels] = useState<readonly ModelEntry[]>(tabModel === undefined ? [] : [tabModel])
+  const [modelsScan, setModelsScan] = useState<ScanState>('loading')
+  const [selectedPaths, setSelectedPaths] = useState<readonly string[]>(tabModel === undefined ? [] : [tabModel.path])
+  const [quantities, setQuantities] = useState<Record<string, string>>({})
 
   const [materialTypeCode, setMaterialTypeCode] = useState('')
   const [materialsLoading, setMaterialsLoading] = useState(false)
@@ -170,6 +197,10 @@ export function MechOrder(props: MechOrderProps) {
   const [selectedProcesses, setSelectedProcesses] = useState<Record<string, string>>({})
   const [optionsFailure, setOptionsFailure] = useState<Failure>()
 
+  const [priceState, setPriceState] = useState<PriceState>('idle')
+  const [price, setPrice] = useState<MechPriceResult>()
+  const [priceFailure, setPriceFailure] = useState<Failure>()
+
   const [submitting, setSubmitting] = useState(false)
   const [submitFailure, setSubmitFailure] = useState<Failure>()
   const [submitted, setSubmitted] = useState<MechSubmittedOrder>()
@@ -182,14 +213,84 @@ export function MechOrder(props: MechOrderProps) {
     setMode(initialMode)
   }, [initialMode, path, fileName, session])
 
+  // Scan the workspace's mechanical folder so every orderable model can be
+  // selected together. The model carried by the tab params stays available even
+  // if the scan cannot see it (or the workspace is unavailable).
+  useEffect(() => {
+    const fallback: ModelEntry[] = path !== '' && fileName !== '' ? [{ path, name: fileName }] : []
+    setModels(fallback)
+    setSelectedPaths(fallback.length > 0 ? [fallback[0]!.path] : [])
+    setQuantities({})
+    setModelsScan('loading')
+    if (props.files === undefined || session === '') {
+      setModelsScan('ready')
+      return
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    void scan(props.files, session, undefined, signal).then(catalog => {
+      if (signal.aborted) return
+      const orderable = catalog.models
+        .filter(model => isOrderableModel(model.name))
+        .map<ModelEntry>(model => ({ path: model.path, name: model.name }))
+      const merged = [...orderable]
+      for (const fallbackModel of fallback) {
+        if (!merged.some(model => model.path === fallbackModel.path)) merged.unshift(fallbackModel)
+      }
+      setModels(merged)
+      setSelectedPaths(previous => {
+        const matched = merged.filter(model => previous.includes(model.path)).map(model => model.path)
+        if (matched.length > 0) return matched
+        if (fallback.length > 0) {
+          return merged.filter(model => model.path === fallback[0]!.path).map(model => model.path)
+        }
+        return []
+      })
+      setModelsScan('ready')
+    }).catch(() => {
+      if (signal.aborted) return
+      setModels(fallback)
+      setSelectedPaths(fallback.length > 0 ? [fallback[0]!.path] : [])
+      setModelsScan('error')
+    })
+    return () => { controller.abort() }
+  }, [props.files, session, path, fileName])
+
+  const selectedModels = useMemo(() => {
+    const wanted = new Set(selectedPaths)
+    return models.filter(model => wanted.has(model.path))
+  }, [models, selectedPaths])
+  const selectedKey = selectedModels.map(model => model.path).join('\u0000')
+
+  const invalidModel = selectedModels.find(model => !mechFileGate(mode, model.name).ok)
+  const invalidGate = invalidModel === undefined ? undefined : mechFileGate(mode, invalidModel.name)
+
+  function quantityFor(modelPath: string): string {
+    return quantities[modelPath] ?? '1'
+  }
+
+  const quantityNumbers = selectedModels.map(model => ({
+    path: model.path,
+    value: Number(quantityFor(model.path)),
+  }))
+  const invalidQuantityModel = quantityNumbers.find(entry =>
+    !Number.isSafeInteger(entry.value) || entry.value < 1 || entry.value > 100_000)
+  const quantitiesValid = selectedModels.length > 0 && invalidQuantityModel === undefined
+  const totalQuantity = quantitiesValid
+    ? quantityNumbers.reduce((sum, entry) => sum + entry.value, 0)
+    : undefined
+
   /**
-   * Ask the host to upload, parse and hydrate the model for the chosen order
-   * type. Aborting cancels the in-flight parse and drops stale answers.
+   * Ask the host to upload, parse and hydrate every selected model for the
+   * chosen order type. Aborting cancels in-flight parses and drops stale answers.
    */
   useEffect(() => {
     setPrepared(undefined)
+    setPreparedFiles([])
+    setPrepareProgress({ done: 0, total: 0 })
     setFailure(undefined)
     setOptionsFailure(undefined)
+    setPriceFailure(undefined)
     setSubmitFailure(undefined)
     setSubmitted(undefined)
     setMaterials([])
@@ -202,12 +303,11 @@ export function MechOrder(props: MechOrderProps) {
     setSelectedProcesses({})
     setSubmitting(false)
 
-    if (!hasModel) {
+    if (selectedModels.length === 0) {
       setPhase('idle')
       return
     }
-    const fileGate = mechFileGate(mode, fileName)
-    if (!fileGate.ok) {
+    if (invalidModel !== undefined) {
       setPhase('guarded')
       return
     }
@@ -220,25 +320,38 @@ export function MechOrder(props: MechOrderProps) {
     const controller = new AbortController()
     const { signal } = controller
     setPhase('loading')
+    setPrepareProgress({ done: 0, total: selectedModels.length })
 
     void (async () => {
-      const result = await props.files!.readBytes(session, path, {}, signal)
-      if (signal.aborted) return
-      if (!result.ok) {
-        throw Object.assign(new Error(result.error.message ?? 'read failed'), { mechCode: 'readFailed' })
+      const results: PreparedFile[] = []
+      for (let index = 0; index < selectedModels.length; index += 1) {
+        const model = selectedModels[index]!
+        const result = await props.files!.readBytes(session, model.path, {}, signal)
+        if (signal.aborted) return
+        if (!result.ok) {
+          throw Object.assign(new Error(result.error.message ?? 'read failed'), { mechCode: 'readFailed' })
+        }
+        if (!result.value.eof) {
+          throw Object.assign(new Error('the model file is incomplete'), { mechCode: 'file-too-large' })
+        }
+        const bytes = new Uint8Array(result.value.data)
+        const order = await prepareMechOrderModel(mode, model.name, bytes, { signal })
+        if (signal.aborted) return
+        results.push({ model, order })
+        setPreparedFiles([...results])
+        setPrepareProgress({ done: index + 1, total: selectedModels.length })
       }
-      if (!result.value.eof) {
-        throw Object.assign(new Error('the model file is incomplete'), { mechCode: 'file-too-large' })
-      }
-      const bytes = new Uint8Array(result.value.data)
-      return prepareMechOrderModel(mode, fileName, bytes, { signal })
-    })().then(order => {
-      if (signal.aborted || order === undefined) return
-      setPrepared(order)
+      return results
+    })().then(results => {
+      if (signal.aborted || results === undefined) return
+      const primary = results[0]?.order
+      if (primary === undefined) return
+      setPrepared(primary)
+      setPreparedFiles(results)
       setPhase('ready')
-      setMaterialTypeCode(order.materialTypes[0]?.materialTypeCode ?? '')
-      const roughness = pickDefaultOption(order.cnc?.roughnessList ?? [])
-      const tolerance = pickDefaultOption(order.cnc?.toleranceList ?? [])
+      setMaterialTypeCode(primary.materialTypes[0]?.materialTypeCode ?? '')
+      const roughness = pickDefaultOption(primary.cnc?.roughnessList ?? [])
+      const tolerance = pickDefaultOption(primary.cnc?.toleranceList ?? [])
       setRoughnessId(roughness?.id ?? '')
       setToleranceId(tolerance?.id ?? '')
     }).catch((error: unknown) => {
@@ -251,7 +364,8 @@ export function MechOrder(props: MechOrderProps) {
     })
 
     return () => { controller.abort() }
-  }, [mode, hasModel, path, fileName, session, props.files])
+    // The selected path key captures membership/order changes.
+  }, [mode, selectedKey, session, props.files])
 
   // Materials follow the selected material type.
   useEffect(() => {
@@ -306,8 +420,10 @@ export function MechOrder(props: MechOrderProps) {
     () => materials?.find(item => item.materialId === materialId),
     [materials, materialId],
   )
-  const quantityNumber = Number(quantity)
-  const quantityValid = Number.isSafeInteger(quantityNumber) && quantityNumber >= 1 && quantityNumber <= 100_000
+  const readyFiles = useMemo(() => {
+    const byPath = new Map(preparedFiles.map(entry => [entry.model.path, entry]))
+    return selectedModels.map(model => byPath.get(model.path)).filter((entry): entry is PreparedFile => entry !== undefined)
+  }, [preparedFiles, selectedModels])
   const cncReady = mode !== 'cnc' || (roughnessId !== '' && toleranceId !== '')
   const colorReady = mode !== '3d-print' || material === undefined || material.colorList.length === 0 || colorId !== ''
   const optionsBusy = materialsLoading || processesLoading
@@ -318,17 +434,21 @@ export function MechOrder(props: MechOrderProps) {
       || prepared === undefined
       || material === undefined
       || materialTypeCode === ''
-      || !quantityValid
+      || !quantitiesValid
       || !cncReady
       || !colorReady
+      || readyFiles.length === 0
+      || readyFiles.length !== selectedModels.length
     ) return undefined
     const color = material.colorList.find(entry => entry.id === colorId)
     return {
       category: mode,
-      fileId: prepared.file.fileId,
-      fileName: prepared.file.fileName,
-      quantity: quantityNumber,
-      geometry: prepared.geometry,
+      items: readyFiles.map(({ model, order }) => ({
+        fileId: order.file.fileId,
+        fileName: order.file.fileName,
+        quantity: Number(quantityFor(model.path)),
+        geometry: order.geometry,
+      })),
       materialTypeCode,
       materialId: material.materialId,
       materialName: material.materialName,
@@ -339,9 +459,41 @@ export function MechOrder(props: MechOrderProps) {
       processParams: buildProcessParams(processes, selectedProcesses),
     }
   }, [
-    phase, prepared, material, materialTypeCode, quantityValid, cncReady, colorReady,
-    mode, quantityNumber, colorId, roughnessId, toleranceId, processes, selectedProcesses,
+    phase, prepared, material, materialTypeCode, quantitiesValid, cncReady, colorReady,
+    readyFiles, selectedModels.length, mode, quantities, colorId, roughnessId, toleranceId,
+    processes, selectedProcesses,
   ])
+
+  // Live price follows the settled selection. Coupons and pausing while option
+  // catalogues load are handled by the host client.
+  useEffect(() => {
+    if (selection === undefined) {
+      setPrice(undefined)
+      setPriceFailure(undefined)
+      setPriceState('idle')
+      return
+    }
+    if (optionsBusy) {
+      setPrice(undefined)
+      setPriceState('loading')
+      return
+    }
+    const controller = new AbortController()
+    const { signal } = controller
+    setPrice(undefined)
+    setPriceFailure(undefined)
+    setPriceState('loading')
+    priceMechOrder(selection, { signal }).then(result => {
+      if (signal.aborted) return
+      setPrice(result)
+      setPriceState('ready')
+    }).catch((error: unknown) => {
+      if (signal.aborted) return
+      setPriceFailure(failureOf(error))
+      setPriceState('error')
+    })
+    return () => { controller.abort() }
+  }, [selection, optionsBusy])
 
   const materialLeaves = useMemo(() => {
     const map = new Map<string, readonly OptionLeaf[]>()
@@ -363,14 +515,36 @@ export function MechOrder(props: MechOrderProps) {
 
   const roughnessLabel = prepared?.cnc?.roughnessList.find(option => option.id === roughnessId)?.value ?? '—'
   const toleranceLabel = prepared?.cnc?.toleranceList.find(option => option.id === toleranceId)?.value ?? '—'
-  const dimensionsLabel = prepared === undefined
+  const dimensionsLabel = readyFiles.length === 0
     ? '—'
-    : `${prepared.geometry.length} × ${prepared.geometry.width} × ${prepared.geometry.height} cm`
-  const volumeLabel = prepared === undefined ? '—' : `${prepared.geometry.volume} cm³`
+    : `${readyFiles[0]!.order.geometry.length} × ${readyFiles[0]!.order.geometry.width} × ${readyFiles[0]!.order.geometry.height} cm`
+  const volumeLabel = readyFiles.length === 0
+    ? '—'
+    : readyFiles.length === 1
+      ? `${readyFiles[0]!.order.geometry.volume} cm³`
+      : (() => {
+        let total = 0
+        for (const entry of readyFiles) {
+          const value = Number(entry.order.geometry.volume)
+          if (!Number.isFinite(value)) return '—'
+          total += value
+        }
+        return `${Number(total.toFixed(2))} cm³`
+      })()
   const materialLabel = material?.materialName ?? '—'
   const colorLabel = material?.colorList.length
     ? material.colorList.find(color => color.id === colorId)?.materialColor ?? '—'
     : t('mechOrder.noColorRequired')
+
+  function toggleModel(modelPath: string, checked: boolean): void {
+    setSelectedPaths(previous => {
+      if (checked) return previous.includes(modelPath) ? previous : [...previous, modelPath]
+      return previous.filter(entry => entry !== modelPath)
+    })
+    if (checked) {
+      setQuantities(previous => previous[modelPath] === undefined ? { ...previous, [modelPath]: '1' } : previous)
+    }
+  }
 
   async function submit(): Promise<void> {
     if (selection === undefined || submitting) return
@@ -389,6 +563,16 @@ export function MechOrder(props: MechOrderProps) {
   }
 
   const title = mode === 'cnc' ? t('mechOrder.titleCnc') : t('mechOrder.title3d')
+  const priceLabel = priceState === 'loading'
+    ? t('mechOrder.calculatingPrice')
+    : price !== undefined && price.autoPriced && price.payAmount !== undefined
+      ? `¥${price.payAmount}`
+      : priceState === 'ready'
+        ? t('mechOrder.manualQuote')
+        : priceState === 'error'
+          ? t('mechOrder.priceUnavailable')
+          : '—'
+  const discountValue = price?.discountTotal === undefined ? 0 : Number(price.discountTotal)
 
   return <section className="ew ew-mech-order" data-view="mech-order" data-mode={mode} aria-label={title}>
     <style>{styles}</style>
@@ -402,16 +586,7 @@ export function MechOrder(props: MechOrderProps) {
       </div>
     </header>
 
-    {!hasModel && <div className="ew-mech-order-empty" role="status">{t('mechOrder.selectModel')}</div>}
-
-    {hasModel && phase === 'guarded' && gate !== undefined && !gate.ok && <div className="ew-mech-order-guard" role="alert">
-      <p>{gate.reason === 'cncRequiresStep'
-        ? t('mechOrder.cncNeedsStepFile')
-        : t('mechOrder.unsupportedFile', { formats: '.stl / .step / .stp' })}</p>
-      {mode === 'cnc' && gate.extension === 'stl' && <button type="button" onClick={() => setMode('3d-print')}>{t('mechOrder.switchTo3d')}</button>}
-    </div>}
-
-    {hasModel && phase !== 'guarded' && <div className="ew-mech-order-body">
+    <div className="ew-mech-order-body">
       <div className="ew-mech-order-main">
         <section className="ew-mech-order-card">
           <div className="ew-mech-order-card-head">
@@ -422,23 +597,72 @@ export function MechOrder(props: MechOrderProps) {
                   : phase === 'error' ? t('mechOrder.parseFailed') : ''}
             </span>
           </div>
-          <div className="ew-mech-order-row">
-            <label className="ew-mech-order-grow">{t('mechOrder.activeModel')}
-              <input type="text" readOnly value={fileName} /></label>
-            <label>{t('mechOrder.quantity')}
-              <input type="number" min={1} max={100000} value={quantity} onChange={event => setQuantity(event.target.value)} />
-            </label>
-          </div>
-          {!quantityValid && <p className="ew-mech-order-error" role="alert">{t('mechOrder.invalidQuantity')}</p>}
-          {prepared && <>
+
+          {modelsScan === 'loading' && models.length === 0 && <p className="ew-mech-order-muted" role="status">
+            {t('mechOrder.scanningModels')}
+          </p>}
+
+          {models.length > 0 && <div className="ew-mech-order-file-picker">
+            <span className="ew-mech-order-label">{t('mechOrder.selectModels')}</span>
+            <div className="ew-mech-order-file-list">
+              {models.map(model => {
+                const checked = selectedPaths.includes(model.path)
+                const fileGate = mechFileGate(mode, model.name)
+                const disabled = !checked && !fileGate.ok
+                const quantity = quantityFor(model.path)
+                return <div className="ew-mech-order-file-item" data-selected={checked} key={model.path}>
+                  <label title={disabled && !fileGate.ok
+                    ? (fileGate.reason === 'cncRequiresStep' ? t('mechOrder.cncNeedsStepFile') : t('mechOrder.unsupportedFile', { formats: '.stl / .step / .stp' }))
+                    : model.path}>
+                    <input type="checkbox" checked={checked} disabled={disabled}
+                      onChange={event => toggleModel(model.path, event.target.checked)} />
+                    <span>{model.name}</span>
+                  </label>
+                  {checked && <label className="ew-mech-order-file-qty">
+                    <span>{t('mechOrder.quantityShort')}</span>
+                    <input type="number" min={1} max={100000}
+                      aria-label={`${model.name} ${t('mechOrder.quantity')}`}
+                      value={quantity}
+                      onChange={event => setQuantities(previous => ({ ...previous, [model.path]: event.target.value }))} />
+                  </label>}
+                </div>
+              })}
+            </div>
+          </div>}
+
+          {modelsScan === 'ready' && models.length === 0 && <p className="ew-mech-order-empty-inline" role="status">
+            {t('mechOrder.noOrderableModels')}
+          </p>}
+          {modelsScan === 'error' && <p className="ew-mech-order-muted" role="status">{t('mechOrder.scanFailed')}</p>}
+
+          {phase === 'guarded' && invalidGate !== undefined && !invalidGate.ok && <div className="ew-mech-order-guard" role="alert">
+            <p>{invalidGate.reason === 'cncRequiresStep'
+              ? t('mechOrder.cncNeedsStepFile')
+              : t('mechOrder.unsupportedFile', { formats: '.stl / .step / .stp' })}</p>
+            {mode === 'cnc' && invalidGate.extension === 'stl' && <button type="button" onClick={() => setMode('3d-print')}>{t('mechOrder.switchTo3d')}</button>}
+          </div>}
+
+          {phase === 'idle' && modelsScan === 'ready' && models.length > 0 && <p className="ew-mech-order-muted" role="status">
+            {t('mechOrder.selectAtLeastOne')}
+          </p>}
+
+          {invalidQuantityModel !== undefined && <p className="ew-mech-order-error" role="alert">{t('mechOrder.invalidQuantity')}</p>}
+
+          {phase === 'loading' && <p className="ew-mech-order-muted" role="status">
+            {t('mechOrder.preparingModels', { done: prepareProgress.done, total: prepareProgress.total })}
+          </p>}
+
+          {readyFiles.map(({ model, order }) => <div className="ew-mech-order-geometry-group" key={model.path}>
+            {readyFiles.length > 1 && <strong className="ew-mech-order-geometry-name">{model.name}</strong>}
             <dl className="ew-mech-order-geometry">
-              <div><dt>{t('mechOrder.length')}</dt><dd>{prepared.geometry.length}</dd></div>
-              <div><dt>{t('mechOrder.width')}</dt><dd>{prepared.geometry.width}</dd></div>
-              <div><dt>{t('mechOrder.height')}</dt><dd>{prepared.geometry.height}</dd></div>
-              <div><dt>{t('mechOrder.volume')}</dt><dd>{prepared.geometry.volume}</dd></div>
-              <div><dt>{t('mechOrder.area')}</dt><dd>{prepared.geometry.surfaceArea}</dd></div>
+              <div><dt>{t('mechOrder.length')}</dt><dd>{order.geometry.length}</dd></div>
+              <div><dt>{t('mechOrder.width')}</dt><dd>{order.geometry.width}</dd></div>
+              <div><dt>{t('mechOrder.height')}</dt><dd>{order.geometry.height}</dd></div>
+              <div><dt>{t('mechOrder.volume')}</dt><dd>{order.geometry.volume}</dd></div>
+              <div><dt>{t('mechOrder.area')}</dt><dd>{order.geometry.surfaceArea}</dd></div>
             </dl>
-          </>}
+          </div>)}
+
           {phase === 'error' && failure && <p className="ew-mech-order-error" role="alert">{describeFailure(failure, mode)}</p>}
         </section>
 
@@ -520,7 +744,7 @@ export function MechOrder(props: MechOrderProps) {
                     <input type="checkbox" checked={selected} onChange={event => {
                       setSelectedProcesses(previous => {
                         const next = { ...previous }
-                        if (event.target.checked) next[process.processId] = '0'
+                        if (event.target.checked) next[process.processId] = leaves[0]?.id ?? '0'
                         else delete next[process.processId]
                         return next
                       })
@@ -553,9 +777,18 @@ export function MechOrder(props: MechOrderProps) {
             </span>
           </div>
           <dl className="ew-mech-order-summary-rows" data-testid="mech-order-summary">
-            <div><dt>{t('mechOrder.summaryFile')}</dt><dd>{fileName || '—'}</dd></div>
-            <div><dt>{t('mechOrder.summaryQuantity')}</dt><dd>{quantityValid ? t('mechOrder.pcsValue', { count: quantityNumber }) : '—'}</dd></div>
-            <div><dt>{t('mechOrder.summaryDimensions')}</dt><dd>{dimensionsLabel}</dd></div>
+            <div><dt>{t('mechOrder.summaryFile')}</dt><dd className="ew-mech-order-summary-files">
+              {readyFiles.length > 0
+                ? readyFiles.map(({ model }) => <span key={model.path}>{model.name} × {quantityFor(model.path) || '—'}</span>)
+                : selectedModels.map(model => <span key={model.path}>{model.name}</span>)}
+              {readyFiles.length === 0 && selectedModels.length === 0 && <span>—</span>}
+            </dd></div>
+            <div><dt>{t('mechOrder.summaryQuantity')}</dt><dd>{totalQuantity === undefined ? '—' : t('mechOrder.pcsValue', { count: totalQuantity })}</dd></div>
+            {readyFiles.length === 1
+              ? <div><dt>{t('mechOrder.summaryDimensions')}</dt><dd>{dimensionsLabel}</dd></div>
+              : readyFiles.length > 1
+                ? <div><dt>{t('mechOrder.summaryModels')}</dt><dd>{t('mechOrder.modelsValue', { count: readyFiles.length })}</dd></div>
+                : null}
             <div><dt>{t('mechOrder.summaryVolume')}</dt><dd>{volumeLabel}</dd></div>
             <div><dt>{t('mechOrder.summaryMaterial')}</dt><dd>{materialLabel}</dd></div>
             {mode === '3d-print'
@@ -565,14 +798,24 @@ export function MechOrder(props: MechOrderProps) {
                 <div><dt>{t('mechOrder.summaryTolerance')}</dt><dd>{toleranceLabel}</dd></div>
               </>}
             <div><dt>{t('mechOrder.summaryPostProcessing')}</dt><dd>{selectedProcessSummary}</dd></div>
+            <div><dt>{t('mechOrder.summaryPrice')}</dt><dd data-testid="mech-order-price">{priceLabel}</dd></div>
+            {price?.autoPriced === true && discountValue > 0 && <div>
+              <dt>{t('mechOrder.summaryDiscount')}</dt><dd>-¥{price.discountTotal}</dd>
+            </div>}
+            {price?.autoPriced === true && price.deliveryTimeNum !== undefined && <div>
+              <dt>{t('mechOrder.summaryLeadTime')}</dt><dd>{t('mechOrder.hoursValue', { count: price.deliveryTimeNum })}</dd>
+            </div>}
           </dl>
           <div className="ew-mech-order-submit">
-            {mode === 'cnc' && !cncReady && <p className="ew-mech-order-error" role="alert">{t('mechOrder.precisionRequired')}</p>}
+            {mode === 'cnc' && phase === 'ready' && !cncReady && <p className="ew-mech-order-error" role="alert">{t('mechOrder.precisionRequired')}</p>}
             <button type="button" className="ew-mech-order-primary" disabled={selection === undefined || submitting || optionsBusy}
               onClick={() => { void submit() }}>
               {submitting ? t('mechOrder.submitting') : t('mechOrder.submit')}
             </button>
             <p className="ew-mech-order-hint">{t('mechOrder.submitHint')}</p>
+            {priceState === 'error' && priceFailure !== undefined && <p className="ew-mech-order-muted" role="status">
+              {t('mechOrder.priceFetchFailed')}
+            </p>}
             {submitted && <p className="ew-mech-order-success" role="status">
               {t('mechOrder.openedQuote')}{' '}
               <button type="button" onClick={() => openPage(submitted.quoteUrl)}>{t('mechOrder.openQuoteAgain')}</button>
@@ -581,6 +824,6 @@ export function MechOrder(props: MechOrderProps) {
           </div>
         </section>
       </aside>
-    </div>}
+    </div>
   </section>
 }
