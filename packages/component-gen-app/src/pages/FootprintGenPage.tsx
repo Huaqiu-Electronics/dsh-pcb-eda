@@ -32,6 +32,7 @@ export function FootprintGenPage({ ports, t, reopen = null }: FootprintGenPagePr
   const [imageDataUrl, setImageDataUrl] = useState<string | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [hint, setHint] = useState('')
+  const [useDefaultLibName, setUseDefaultLibName] = useState(true)
 
   // Stable refs so the reopen effect only re-runs when the request changes.
   const runnerRef = useRef(runner)
@@ -114,6 +115,8 @@ export function FootprintGenPage({ ports, t, reopen = null }: FootprintGenPagePr
             t={t}
             srcKey={resultKey}
             sourceImage={imageDataUrl}
+            useDefaultLibName={useDefaultLibName}
+            onUseDefaultLibNameChange={setUseDefaultLibName}
             leading={(
               <button type="button" className="cga-btn cga-btn--outline" onClick={runner.back}>
                 {t('editor.backToEdit')}

@@ -254,7 +254,12 @@ export function createWorkspacePorts(
     ? {
         canPlace: (type: 'symbol' | 'footprint'): boolean =>
           placeSupportOf(getHqEdge, type)?.() != null,
-        placeArtifact: async (request: { type: 'symbol' | 'footprint'; artifactUri: string; filename?: string }) => {
+        placeArtifact: async (request: {
+          type: 'symbol' | 'footprint'
+          artifactUri: string
+          filename?: string
+          useDefaultLibName?: boolean
+        }) => {
           const support = placeSupportOf(getHqEdge, request.type)?.()
           if (!support) throw new Error('placement unavailable in the current editor')
           return support.place(request)

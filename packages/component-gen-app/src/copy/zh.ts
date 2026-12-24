@@ -42,6 +42,7 @@ export const ZH = {
     download: '下载 .kicad_sym',
     save: '保存到历史',
     saved: '已保存到历史',
+    useDefaultLibName: '使用默认库名',
   },
   footprint: {
     extract: '提取尺寸',

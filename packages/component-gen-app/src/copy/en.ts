@@ -45,6 +45,7 @@ export const EN: DeepStrings<typeof ZH> = {
     download: 'Download .kicad_sym',
     save: 'Save to history',
     saved: 'Saved to history',
+    useDefaultLibName: 'use default lib name',
   },
   footprint: {
     extract: 'Extract dimensions',
