@@ -63,6 +63,7 @@ import {
   ArrowUpCircleIcon,
   CheckCircleIcon,
   CheckIcon,
+  ChevronLeftIcon,
   ClockIcon,
   CopyIcon,
   DownloadIcon,
@@ -607,6 +608,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [pickerSearch, setPickerSearch] = useState('')
   const [pickerType, setPickerType] = useState<'all' | ArtifactType>('all')
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const [publishStep, setPublishStep] = useState<1 | 2>(1)
+  const [shareSubmitted, setShareSubmitted] = useState<MarketSubmission | null>(null)
+  const [excludedOpen, setExcludedOpen] = useState(false)
   const [form, setForm] = useState<ShareFormState>(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
   const [preview, setPreview] = useState<SharePreview | null>(null)
@@ -967,6 +971,8 @@ export function MarketPage(props: MarketPageProps): ReactElement {
 
   const selectCandidate = useCallback((key: string) => {
     setSelectedKey(key === '' ? null : key)
+    setPublishStep(key === '' ? 1 : 2)
+    setShareSubmitted(null)
     setFormError(null)
     const candidate = candidates?.find((item) => keyOf(item) === key)
     if (candidate === undefined) {
@@ -1050,8 +1056,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       })
       showNotice(formatCopy(copy.shareSubmittedToast, { id: result.submission.id }))
       setConfirming(false)
-      resetShare()
-      setTab('submissions')
+      setShareSubmitted(result.submission)
       setSubmissionsVersion((value) => value + 1)
       reloadCatalogAndInstalled()
       void refreshAfterMutation()
@@ -1061,7 +1066,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     } finally {
       setSubmitting(false)
     }
-  }, [selected, preview, submitting, form, copy, resetShare, reloadCatalogAndInstalled, showNotice])
+  }, [selected, preview, submitting, form, copy, reloadCatalogAndInstalled, showNotice])
 
   const retryPending = useCallback(async (view: PendingSubmissionView) => {
     setRetryId(view.id)
@@ -1618,266 +1623,301 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const eligibleCandidates = useMemo(() => filteredCandidates.filter((item) => item.eligible), [filteredCandidates])
   const ineligibleCandidates = useMemo(() => filteredCandidates.filter((item) => !item.eligible), [filteredCandidates])
 
-  const shareTab = (
-    <div className="hqpm-tabbody">
-      {candidatesError === null ? null : <InlineAlert tone="error">{candidatesError}</InlineAlert>}
-      <div className="hqpm-share-grid">
-        <section className="hqpm-share-form hqpm-panel">
-          <div className="hqpm-field">
-            <span className="hqpm-field__label">{copy.shareSelectLabel}</span>
-            <div className="hqpm-picker">
-              <div className="hqpm-picker__toolbar">
-                <label className="hqpm-search hqpm-picker__search">
-                  <SearchIcon size={14} className="hqpm-search__icon" />
-                  <input
-                    type="search"
-                    className="hqpm-input"
-                    value={pickerSearch}
-                    placeholder={copy.sharePickerSearchPlaceholder}
-                    aria-label={copy.sharePickerSearchPlaceholder}
-                    disabled={submitting}
-                    onChange={(event) => setPickerSearch(event.target.value)}
-                  />
-                </label>
-                <div className="hqpm-segmented" role="group" aria-label={copy.shareSelectLabel}>
-                  {(['all', 'plugin', 'skill'] as const).map((option) => (
-                    <button
-                      key={option}
-                      type="button"
-                      className={`hqpm-segment${pickerType === option ? ' hqpm-segment--active' : ''}`}
-                      aria-pressed={pickerType === option}
-                      onClick={() => setPickerType(option)}
-                    >
-                      {option === 'all' ? copy.filterAll : option === 'plugin' ? copy.filterPlugins : copy.filterSkills}
-                    </button>
-                  ))}
-                </div>
-              </div>
+  const excludedCandidates = useMemo(
+    () => (candidates ?? []).filter((candidate) => !candidate.eligible),
+    [candidates],
+  )
+  const selectedZipName = selected === null ? '' : artifactZipFilename(selected.name, form.version.trim())
+  const previewFiles = preview?.files ?? []
+  const hasReadme = previewFiles.some((file) => /(^|\/)readme(?:\.[^/]+)?$/i.test(file))
+  const screenshotCount = previewFiles.filter((file) => /\.(?:png|jpe?g|webp|gif)$/i.test(file)).length
 
-              {candidatesLoading
-                ? <p className="hqpm-muted">{copy.loading}</p>
-                : candidates !== null && candidates.length === 0
-                  ? <p className="hqpm-field__hint">{copy.shareSelectEmpty}</p>
-                  : (
-                    <>
-                      <span className="hqpm-field__hint">
-                        {formatCopy(copy.sharePickerEligibleHeading, { count: String(eligibleCandidates.length) })}
-                      </span>
-                      {eligibleCandidates.length === 0
-                        ? (
-                          <p className="hqpm-field__hint">
-                            {pickerSearch.trim() !== ''
-                              ? formatCopy(copy.sharePickerEmptyMatch, { query: pickerSearch.trim() })
-                              : copy.sharePickerNoneEligible}
-                          </p>
-                        )
-                        : (
-                          <div className="hqpm-picker__list" role="listbox" aria-label={copy.shareSelectLabel}>
-                            {eligibleCandidates.map((candidate) => {
-                              const k = keyOf(candidate)
-                              const isSelected = selectedKey === k
-                              return (
-                                <button
-                                  key={k}
-                                  type="button"
-                                  role="option"
-                                  aria-selected={isSelected}
-                                  disabled={submitting}
-                                  className={`hqpm-picker__item${isSelected ? ' hqpm-picker__item--selected' : ''}`}
-                                  onClick={() => selectCandidate(k)}
-                                >
-                                  <TypeIcon type={candidate.type} size="sm" />
-                                  <span className="hqpm-picker__body">
-                                    <span className="hqpm-picker__row">
-                                      <span className="hqpm-picker__name">{candidate.name}</span>
-                                      {candidate.version !== null
-                                        ? <span className="hqpm-tag hqpm-tag--mono">v{candidate.version}</span>
-                                        : null}
-                                      <span className="hqpm-tag hqpm-tag--category">{sourceKindLabel(candidate.sourceKind, copy)}</span>
-                                    </span>
-                                    {candidate.description === undefined || candidate.description === null || candidate.description.trim() === ''
-                                      ? null
-                                      : <span className="hqpm-picker__desc">{candidate.description}</span>}
-                                  </span>
-                                  {isSelected ? <CheckIcon size={15} className="hqpm-picker__check" /> : null}
-                                </button>
-                              )
-                            })}
-                          </div>
-                        )}
+  const stepper = (
+    <div className="hqpm-stepper" aria-label={copy.tabShare}>
+      <button
+        type="button"
+        className={`hqpm-stepper__step${publishStep === 1 ? ' hqpm-stepper__step--active' : ' hqpm-stepper__step--done'}`}
+        onClick={() => {
+          setShareSubmitted(null)
+          setPublishStep(1)
+        }}
+      >
+        <span className="hqpm-stepper__num">
+          {publishStep > 1 ? <CheckIcon size={11} /> : '1'}
+        </span>
+        {copy.publishStepSelect}
+      </button>
+      <span className="hqpm-stepper__line" aria-hidden="true" />
+      <div className={`hqpm-stepper__step${publishStep === 2 ? ' hqpm-stepper__step--active' : ''}`}>
+        <span className="hqpm-stepper__num">2</span>
+        {copy.publishStepDetails}
+      </div>
+    </div>
+  )
 
-                      {ineligibleCandidates.length > 0
-                        ? (
-                          <details className="hqpm-picker__unavailable">
-                            <summary>
-                              {formatCopy(copy.sharePickerUnavailableHeading, { count: String(ineligibleCandidates.length) })}
-                            </summary>
-                            <div className="hqpm-picker__unavail-list">
-                              {ineligibleCandidates.map((candidate) => (
-                                <div className="hqpm-picker__unavail-item" key={keyOf(candidate)}>
-                                  <span className="hqpm-picker__row">
-                                    <span className="hqpm-picker__name">{candidate.name}</span>
-                                    <span className="hqpm-tag hqpm-tag--category">{typeLabel(candidate.type, copy)}</span>
-                                    <span className="hqpm-tag hqpm-tag--withdrawn">{sourceKindLabel(candidate.sourceKind, copy)}</span>
-                                  </span>
-                                  <span className="hqpm-picker__reason">{candidateReason(candidate, copy)}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </details>
-                        )
-                        : null}
-                    </>
-                  )}
-            </div>
-          </div>
-
-          <div className="hqpm-field-row">
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-version">{copy.shareVersionLabel}</label>
-              <input
-                id="hqpm-share-version"
-                type="text"
-                className="hqpm-input"
-                value={form.version}
-                placeholder="0.1.0"
-                disabled={selected === null || selected.type === 'plugin' || submitting}
-                aria-invalid={form.version !== '' && !versionValid}
-                onChange={(event) => patchForm({ version: event.target.value })}
-              />
-              {selected !== null && selected.type === 'plugin'
-                ? <span className="hqpm-field__hint">{copy.shareVersionLocked}</span>
-                : form.version.trim() !== '' && !versionValid
-                  ? <span className="hqpm-field__hint hqpm-field__hint--error">{copy.shareInvalidVersion}</span>
-                  : null}
-            </div>
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-category">{copy.category}</label>
-              <select
-                id="hqpm-share-category"
-                className="hqpm-select"
-                value={form.categoryId}
-                disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ categoryId: event.target.value })}
-              >
-                {form.categoryId === '' ? <option value="">—</option> : null}
-                {categoryOptions.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="hqpm-field">
-            <label className="hqpm-field__label" htmlFor="hqpm-share-display-name">{copy.shareDisplayName}</label>
-            <input
-              id="hqpm-share-display-name"
-              type="text"
-              className="hqpm-input"
-              value={form.displayName}
-              disabled={selected === null || submitting}
-              onChange={(event) => patchForm({ displayName: event.target.value })}
-            />
-          </div>
-
-          <div className="hqpm-field">
-            <label className="hqpm-field__label" htmlFor="hqpm-share-short">{copy.shareShortDescription}</label>
-            <input
-              id="hqpm-share-short"
-              type="text"
-              className="hqpm-input"
-              value={form.shortDescription}
-              disabled={selected === null || submitting}
-              onChange={(event) => patchForm({ shortDescription: event.target.value })}
-            />
-          </div>
-
-          <div className="hqpm-field-row">
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-license">{copy.shareLicenseLabel}</label>
-              <select
-                id="hqpm-share-license"
-                className="hqpm-select"
-                value={form.license}
-                disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ license: event.target.value })}
-              >
-                {licenseOptions.map((license) => (
-                  <option key={license} value={license}>{license}</option>
-                ))}
-              </select>
-            </div>
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-notes">{copy.shareReleaseNotesLabel}</label>
-              <input
-                id="hqpm-share-notes"
-                type="text"
-                className="hqpm-input"
-                value={form.releaseNotes}
-                placeholder={copy.releaseNotesPlaceholder}
-                disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ releaseNotes: event.target.value })}
-              />
-            </div>
-          </div>
-
-          {form.license === 'Other'
+  const pickerList = candidatesLoading
+    ? <p className="hqpm-muted">{copy.loading}</p>
+    : candidates !== null && candidates.length === 0
+      ? <p className="hqpm-field__hint">{copy.shareSelectEmpty}</p>
+      : (
+        <>
+          {eligibleCandidates.length === 0
             ? (
-              <div className="hqpm-field">
-                <label className="hqpm-field__label" htmlFor="hqpm-share-license-name">{copy.shareLicenseNameLabel}</label>
-                <input
-                  id="hqpm-share-license-name"
-                  type="text"
-                  className="hqpm-input"
-                  value={form.licenseName}
-                  disabled={selected === null || submitting}
-                  onChange={(event) => patchForm({ licenseName: event.target.value })}
-                />
-              </div>
+              <p className="hqpm-field__hint">
+                {pickerSearch.trim() !== ''
+                  ? formatCopy(copy.sharePickerEmptyMatch, { query: pickerSearch.trim() })
+                  : copy.sharePickerNoneEligible}
+              </p>
             )
-            : null}
+            : (
+              <div className="hqpm-picker__list" role="listbox" aria-label={copy.shareSelectLabel}>
+                {eligibleCandidates.map((candidate) => {
+                  const k = keyOf(candidate)
+                  const isSelected = selectedKey === k
+                  return (
+                    <button
+                      key={k}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      disabled={submitting}
+                      className={`hqpm-picker__item${isSelected ? ' hqpm-picker__item--selected' : ''}`}
+                      onClick={() => selectCandidate(k)}
+                    >
+                      <TypeIcon type={candidate.type} size="sm" />
+                      <span className="hqpm-picker__body">
+                        <span className="hqpm-picker__row">
+                          <span className="hqpm-picker__name">{candidate.name}</span>
+                          {candidate.version !== null
+                            ? <span className="hqpm-tag hqpm-tag--mono">v{candidate.version}</span>
+                            : null}
+                          <span className="hqpm-tag hqpm-tag--category">{typeLabel(candidate.type, copy)}</span>
+                        </span>
+                        {candidate.description === undefined || candidate.description === null || candidate.description.trim() === ''
+                          ? null
+                          : <span className="hqpm-picker__desc">{candidate.description}</span>}
+                      </span>
+                      {isSelected ? <CheckIcon size={15} className="hqpm-picker__check" /> : null}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+        </>
+      )
 
-          <details className="hqpm-more-details">
-            <summary>{copy.shareMoreDetails}</summary>
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-long">{copy.shareLongDescription}</label>
-              <textarea
-                id="hqpm-share-long"
-                className="hqpm-textarea"
-                value={form.longDescription}
-                placeholder={copy.shareLongDescriptionPlaceholder}
-                disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ longDescription: event.target.value })}
-              />
+  const shareSelectView = (
+    <section className="hqpm-publish-select hqpm-panel">
+      <div className="hqpm-publish-head">
+        <h2 className="hqpm-publish-head__title">{copy.publishSelectTitle}</h2>
+        <p className="hqpm-publish-head__sub">{copy.publishSelectSubtitle}</p>
+      </div>
+
+      <div className="hqpm-picker">
+        <div className="hqpm-picker__toolbar">
+          <label className="hqpm-search hqpm-picker__search">
+            <SearchIcon size={14} className="hqpm-search__icon" />
+            <input
+              type="search"
+              className="hqpm-input"
+              value={pickerSearch}
+              placeholder={copy.sharePickerSearchPlaceholder}
+              aria-label={copy.sharePickerSearchPlaceholder}
+              disabled={submitting}
+              onChange={(event) => setPickerSearch(event.target.value)}
+            />
+          </label>
+          <div className="hqpm-segmented" role="group" aria-label={copy.shareSelectLabel}>
+            {(['all', 'plugin', 'skill'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                className={`hqpm-segment${pickerType === option ? ' hqpm-segment--active' : ''}`}
+                aria-pressed={pickerType === option}
+                onClick={() => setPickerType(option)}
+              >
+                {option === 'all' ? copy.filterAll : option === 'plugin' ? copy.filterPlugins : copy.filterSkills}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {candidatesLoading
+          ? <p className="hqpm-muted">{copy.loading}</p>
+          : candidates !== null && candidates.length === 0
+            ? <p className="hqpm-field__hint">{copy.shareSelectEmpty}</p>
+            : (
+              <>
+                <div className="hqpm-publish-counts">
+                  <span>{formatCopy(copy.sharePickerEligibleHeading, { count: String(eligibleCandidates.length) })}</span>
+                  {excludedCandidates.length > 0
+                    ? (
+                      <button
+                        type="button"
+                        className="hqpm-publish-excluded-link"
+                        onClick={() => setExcludedOpen(true)}
+                      >
+                        <InfoIcon size={13} />
+                        {formatCopy(copy.publishExcludedCount, { count: String(excludedCandidates.length) })}
+                      </button>
+                    )
+                    : null}
+                </div>
+                {pickerList}
+              </>
+            )}
+      </div>
+    </section>
+  )
+
+  const shareDetailsView = selected === null
+    ? shareSelectView
+    : (
+      <div className="hqpm-share-grid hqpm-publish-details">
+        <div className="hqpm-publish-left">
+          <div className="hqpm-publish-banner hqpm-panel">
+            <div className="hqpm-publish-banner__main">
+              <span className={`hqpm-publish-banner__icon hqpm-publish-banner__icon--${selected.type}`}>
+                <TypeIcon type={selected.type} size="sm" />
+              </span>
+              <div className="hqpm-publish-banner__text">
+                <div className="hqpm-publish-banner__row">
+                  <span className="hqpm-publish-banner__name">{selected.name}</span>
+                  <span className="hqpm-tag hqpm-tag--mono">v{form.version}</span>
+                  <span className="hqpm-tag hqpm-tag--category">{typeLabel(selected.type, copy)}</span>
+                  <span className="hqpm-tag hqpm-tag--category">{sourceKindLabel(selected.sourceKind, copy)}</span>
+                </div>
+                <p className="hqpm-publish-banner__note">{copy.publishVersionNote}</p>
+              </div>
             </div>
-            <div className="hqpm-field">
-              <label className="hqpm-field__label" htmlFor="hqpm-share-repo">{copy.shareRepositoryLabel}</label>
-              <input
-                id="hqpm-share-repo"
-                type="url"
-                className="hqpm-input"
-                value={form.repositoryUrl}
-                placeholder="https://…"
-                disabled={selected === null || submitting}
-                onChange={(event) => patchForm({ repositoryUrl: event.target.value })}
-              />
-            </div>
-          </details>
-
-          {formError === null ? null : <InlineAlert tone="error">{formError}</InlineAlert>}
-
-          <div className="hqpm-share-actions">
             <button
               type="button"
-              className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
-              disabled={!canSubmit}
-              onClick={handleSubmitClick}
+              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
+              disabled={submitting}
+              onClick={() => setPublishStep(1)}
             >
-              <UploadIcon size={14} />
-              {submitting ? copy.shareSubmitting : copy.shareSubmit}
+              <ChevronLeftIcon size={13} />
+              {copy.publishChange}
             </button>
           </div>
-        </section>
+
+          <section className="hqpm-publish-form hqpm-share-form hqpm-panel">
+            <div className="hqpm-field-row">
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-display-name">{copy.shareDisplayName}</label>
+                <input
+                  id="hqpm-share-display-name"
+                  type="text"
+                  className="hqpm-input"
+                  value={form.displayName}
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ displayName: event.target.value })}
+                />
+              </div>
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-category">{copy.category}</label>
+                <select
+                  id="hqpm-share-category"
+                  className="hqpm-select"
+                  value={form.categoryId}
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ categoryId: event.target.value })}
+                >
+                  {form.categoryId === '' ? <option value="">—</option> : null}
+                  {categoryOptions.map((category) => (
+                    <option key={category.id} value={category.id}>{category.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="hqpm-field">
+              <label className="hqpm-field__label" htmlFor="hqpm-share-short">{copy.shareShortDescription}</label>
+              <textarea
+                id="hqpm-share-short"
+                className="hqpm-textarea hqpm-textarea--short"
+                rows={2}
+                value={form.shortDescription}
+                disabled={submitting}
+                onChange={(event) => patchForm({ shortDescription: event.target.value })}
+              />
+            </div>
+
+            <div className="hqpm-field-row">
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-license">{copy.shareLicenseLabel}</label>
+                <select
+                  id="hqpm-share-license"
+                  className="hqpm-select"
+                  value={form.license}
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ license: event.target.value })}
+                >
+                  {licenseOptions.map((license) => (
+                    <option key={license} value={license}>{license}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-notes">{copy.shareReleaseNotesLabel}</label>
+                <input
+                  id="hqpm-share-notes"
+                  type="text"
+                  className="hqpm-input"
+                  value={form.releaseNotes}
+                  placeholder={copy.releaseNotesPlaceholder}
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ releaseNotes: event.target.value })}
+                />
+              </div>
+            </div>
+
+            {form.license === 'Other'
+              ? (
+                <div className="hqpm-field">
+                  <label className="hqpm-field__label" htmlFor="hqpm-share-license-name">{copy.shareLicenseNameLabel}</label>
+                  <input
+                    id="hqpm-share-license-name"
+                    type="text"
+                    className="hqpm-input"
+                    value={form.licenseName}
+                    disabled={submitting}
+                    onChange={(event) => patchForm({ licenseName: event.target.value })}
+                  />
+                </div>
+              )
+              : null}
+
+            <details className="hqpm-more-details">
+              <summary>{copy.shareMoreDetails}</summary>
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-long">{copy.shareLongDescription}</label>
+                <textarea
+                  id="hqpm-share-long"
+                  className="hqpm-textarea"
+                  value={form.longDescription}
+                  placeholder={copy.shareLongDescriptionPlaceholder}
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ longDescription: event.target.value })}
+                />
+              </div>
+              <div className="hqpm-field">
+                <label className="hqpm-field__label" htmlFor="hqpm-share-repo">{copy.shareRepositoryLabel}</label>
+                <input
+                  id="hqpm-share-repo"
+                  type="url"
+                  className="hqpm-input"
+                  value={form.repositoryUrl}
+                  placeholder="https://…"
+                  disabled={submitting}
+                  onChange={(event) => patchForm({ repositoryUrl: event.target.value })}
+                />
+              </div>
+            </details>
+
+            {formError === null ? null : <InlineAlert tone="error">{formError}</InlineAlert>}
+          </section>
+        </div>
 
         <aside className="hqpm-share-preview hqpm-panel">
           <h2 className="hqpm-panel__title">{copy.sharePreviewTitle}</h2>
@@ -1885,7 +1925,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             {formatCopy(copy.sharePreviewHint, { file: MARKET_METADATA_FILENAME })}
           </p>
 
-          {selected === null || !selected.eligible
+          {!selected.eligible
             ? <p className="hqpm-muted">{copy.sharePreviewNoSelection}</p>
             : previewLoading
               ? <p className="hqpm-muted">{copy.sharePreviewLoading}</p>
@@ -1897,23 +1937,12 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                     <>
                       <dl className="hqpm-preview-meta">
                         <div>
-                          <dt>{copy.sharePreviewFilesTitle}</dt>
+                          <dt>{copy.publishFilesLabel}</dt>
                           <dd>{formatCopy(copy.sharePreviewCount, { count: String(preview.fileCount) })}</dd>
                         </div>
                         <div>
-                          <dt>{copy.sharePreviewSizeLabel}</dt>
+                          <dt>{copy.publishSizeLabel}</dt>
                           <dd>{formatByteSize(preview.byteSize, copy)}</dd>
-                        </div>
-                        <div className="hqpm-preview-meta__digest">
-                          <dt>{copy.sharePreviewDigestLabel}</dt>
-                          <dd>
-                            <span className="hqpm-copy-row">
-                              <span className="hqpm-mono" title={preview.sha512}>
-                                {preview.sha512.slice(0, 20)}…{preview.sha512.slice(-12)}
-                              </span>
-                              <CopyButton value={preview.sha512} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
-                            </span>
-                          </dd>
                         </div>
                       </dl>
 
@@ -1970,14 +1999,160 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                         )
                         : null}
 
-                      <div className="hqpm-field">
-                        <span className="hqpm-field__label">{MARKET_METADATA_FILENAME}</span>
-                        <pre className="hqpm-json">{JSON.stringify(preview.market, null, 2)}</pre>
+                      <div className="hqpm-preflight">
+                        <div className="hqpm-preflight__title">{copy.publishPreflight}</div>
+                        <div className="hqpm-preflight__item">
+                          <CheckCircleIcon size={14} className="hqpm-preflight__ok" />
+                          <span>{copy.publishCheckPackage}</span>
+                        </div>
+                        <div className="hqpm-preflight__item">
+                          {hasReadme
+                            ? <CheckCircleIcon size={14} className="hqpm-preflight__ok" />
+                            : <AlertTriangleIcon size={14} className="hqpm-preflight__warn" />}
+                          <span>{hasReadme ? copy.publishCheckReadme : copy.publishCheckReadmeMissing}</span>
+                        </div>
+                        <div className="hqpm-preflight__item">
+                          {screenshotCount > 0
+                            ? <CheckCircleIcon size={14} className="hqpm-preflight__ok" />
+                            : <AlertTriangleIcon size={14} className="hqpm-preflight__warn" />}
+                          <span>
+                            {screenshotCount > 0
+                              ? formatCopy(copy.publishCheckScreenshots, { count: String(screenshotCount) })
+                              : copy.publishCheckNoScreenshots}
+                          </span>
+                        </div>
+                      </div>
+
+                      <details className="hqpm-details hqpm-inspect">
+                        <summary>{copy.publishInspect}</summary>
+                        <div className="hqpm-inspect__body">
+                          <dl className="hqpm-preview-meta">
+                            <div className="hqpm-preview-meta__digest">
+                              <dt>{copy.sharePreviewDigestLabel}</dt>
+                              <dd>
+                                <span className="hqpm-copy-row">
+                                  <span className="hqpm-mono" title={preview.sha512}>
+                                    {preview.sha512.slice(0, 20)}…{preview.sha512.slice(-12)}
+                                  </span>
+                                  <CopyButton value={preview.sha512} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+                                </span>
+                              </dd>
+                            </div>
+                          </dl>
+                          <div className="hqpm-field">
+                            <span className="hqpm-field__label">{MARKET_METADATA_FILENAME}</span>
+                            <pre className="hqpm-json">{JSON.stringify(preview.market, null, 2)}</pre>
+                          </div>
+                        </div>
+                      </details>
+
+                      <div className="hqpm-share-actions">
+                        <button
+                          type="button"
+                          className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                          disabled={!canSubmit}
+                          onClick={handleSubmitClick}
+                        >
+                          <UploadIcon size={14} />
+                          {submitting ? copy.shareSubmitting : copy.shareSubmit}
+                        </button>
                       </div>
                     </>
                   )}
         </aside>
       </div>
+    )
+
+  const shareSuccessView = (
+    <section className="hqpm-publish-success hqpm-panel">
+      <span className="hqpm-publish-success__icon">
+        <CheckCircleIcon size={24} />
+      </span>
+      <h2 className="hqpm-publish-success__title">{copy.publishSubmittedTitle}</h2>
+      <p className="hqpm-publish-success__sub">{copy.publishSubmittedSubtitle}</p>
+      <div className="hqpm-publish-success__file hqpm-mono">
+        {selectedZipName} · {shareSubmitted?.id ?? ''}
+      </div>
+      <button
+        type="button"
+        className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+        onClick={() => {
+          setShareSubmitted(null)
+          setPublishStep(1)
+          resetShare()
+          setShareVersion((value) => value + 1)
+        }}
+      >
+        {copy.publishSubmitAnother}
+      </button>
+    </section>
+  )
+
+  const excludedModal = excludedOpen
+    ? (
+      <div
+        className="hqpm-scrim"
+        onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setExcludedOpen(false)
+        }}
+      >
+        <div
+          className="hqpm-dialog hqpm-excluded-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-label={formatCopy(copy.publishExcludedTitle, { count: String(excludedCandidates.length) })}
+        >
+          <div className="hqpm-dialog__header">
+            <div>
+              <h2 className="hqpm-dialog__title">
+                {formatCopy(copy.publishExcludedTitle, { count: String(excludedCandidates.length) })}
+              </h2>
+              <p className="hqpm-excluded-modal__sub">{copy.publishExcludedSubtitle}</p>
+            </div>
+            <button
+              type="button"
+              className="hqpm-icon-btn"
+              aria-label={copy.close}
+              onClick={() => setExcludedOpen(false)}
+            >
+              <XIcon size={16} />
+            </button>
+          </div>
+          <div className="hqpm-dialog__body hqpm-excluded-list">
+            {excludedCandidates.map((candidate) => (
+              <div className="hqpm-excluded-item" key={keyOf(candidate)}>
+                <span className="hqpm-picker__row">
+                  <span className="hqpm-picker__name">{candidate.name}</span>
+                  <span className="hqpm-tag hqpm-tag--category">{typeLabel(candidate.type, copy)}</span>
+                </span>
+                <span className="hqpm-picker__reason">{candidateReason(candidate, copy)}</span>
+              </div>
+            ))}
+          </div>
+          <div className="hqpm-dialog__footer">
+            <button
+              type="button"
+              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm"
+              onClick={() => setExcludedOpen(false)}
+            >
+              {copy.close}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+    : null
+
+  const shareTab = (
+    <div className="hqpm-tabbody hqpm-publish">
+      {candidatesError === null ? null : <InlineAlert tone="error">{candidatesError}</InlineAlert>}
+      {stepper}
+      {shareSubmitted !== null
+        ? shareSuccessView
+        : publishStep === 1 || selected === null
+          ? shareSelectView
+          : shareDetailsView}
+      {excludedModal}
     </div>
   )
 
@@ -2555,14 +2730,18 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             <PlusIcon size={14} />
             {copy.addPlugin}
           </button>
-          <button
-            type="button"
-            className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
-            onClick={() => setTab('share')}
-          >
-            <ShareIcon size={14} />
-            {copy.submitArtifact}
-          </button>
+          {tab === 'share'
+            ? null
+            : (
+              <button
+                type="button"
+                className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                onClick={() => setTab('share')}
+              >
+                <PlusIcon size={14} />
+                {copy.submitArtifact}
+              </button>
+            )}
         </div>
       </header>
 
