@@ -55,10 +55,10 @@ The page lives in DSH's native slots rather than in an overlay:
   Nothing is uploaded until the user explicitly confirms publishing.
 - **My Submissions** lists the user's own submissions with status (submitted,
   under review, approved, rejected, withdrawn), submission time, version,
-  metadata, upload id and rejection feedback. Rejected submissions can be
-  prefilled and resubmitted; interrupted uploads can be retried from
-  `pending-submissions.json`. Pending or approved versions cannot be edited or
-  replaced.
+  metadata, upload id and rejection feedback. Withdrawn and rejected submissions
+  are read-only in the history (no retry/resubmit action); interrupted uploads
+  can still be retried from `pending-submissions.json`. Pending or approved
+  versions cannot be edited or replaced.
 
 ## What it owns — and what it does not
 

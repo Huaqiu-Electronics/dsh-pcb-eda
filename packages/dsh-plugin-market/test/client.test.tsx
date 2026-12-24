@@ -1077,7 +1077,7 @@ describe('Share Artifact tab', () => {
 })
 
 describe('My Submissions tab', () => {
-  it('shows statuses, rejection feedback, pending retry and prefilled resubmission', async () => {
+  it('shows statuses, rejection feedback and pending retry without resubmitting settled artifacts', async () => {
     const rejected = submission({
       id: 'sub_rej',
       uploadId: 'up_2',
@@ -1089,12 +1089,20 @@ describe('My Submissions tab', () => {
       rejectionReason: '缺少许可证',
       reviews: [{ decision: 'reject', comment: '请补充说明', reviewer: '审阅人', createdAt: NOW }],
     })
+    const withdrawn = submission({
+      id: 'sub_wd',
+      uploadId: 'up_3',
+      status: 'withdrawn',
+      name: '@fixture/withdrawn',
+      displayName: 'Withdrawn Plugin',
+      shortDescription: 'withdrawn desc',
+    })
     const page = await mountPage({
       'GET /submissions': () => ({
-        items: [submission(), rejected],
+        items: [submission(), rejected, withdrawn],
         page: 1,
         pageSize: 50,
-        total: 2,
+        total: 3,
         totalPages: 1,
         pending: [{
           id: 'pend_1',
@@ -1112,36 +1120,23 @@ describe('My Submissions tab', () => {
         submission: submission({ id: 'sub_retry', status: 'submitted' }),
         uploaded: true,
       }),
-      'GET /share/candidates': () => ({
-        items: [{
-          type: 'plugin',
-          name: '@fixture/rejected',
-          displayName: 'Rejected Plugin',
-          version: '1.0.0',
-          sourceKind: 'market',
-          eligible: true,
-          managed: true,
-          description: 'rejected desc',
-        }],
-      }),
-      'POST /share/preview': () => sharePreview({ name: '@fixture/rejected', version: '1.0.0' }),
-      'POST /share/submit': () => ({
-        submission: submission({ id: 'sub_resub', status: 'submitted' }),
-        uploaded: true,
-      }),
     })
 
     await act(async () => { tabByText(page.container, '我的提交')?.click() })
     await flush(40)
 
-    const cards = [...page.container.querySelectorAll('.hqpm-sub')]
+    const cards = [...page.container.querySelectorAll('.hqpm-sub:not(.hqpm-sub--pending)')]
     expect(page.container.querySelector('.hqpm-status--approved')?.textContent).toBe('已通过')
     expect(page.container.querySelector('.hqpm-status--rejected')?.textContent).toBe('已驳回')
+    expect(page.container.querySelector('.hqpm-status--withdrawn')?.textContent).toBe('已撤回')
     expect([...page.container.querySelectorAll('.hqpm-reject__line')].map((line) => line.textContent)).toEqual([
       '缺少许可证',
     ])
     expect(page.container.textContent).toContain('请补充说明')
     expect(page.bodyOf('GET', '/submissions')).toBeUndefined()
+    // Rejected and withdrawn submissions have no retry/resubmit button in the history.
+    expect(cards.filter((card) => card.textContent?.includes('重新提交'))).toHaveLength(0)
+    expect(cards.filter((card) => card.textContent?.includes('重试'))).toHaveLength(0)
 
     const pendingSection = page.container.querySelector('.hqpm-pending-section')
     expect(pendingSection?.textContent).toContain('待重试的上传')
@@ -1152,33 +1147,6 @@ describe('My Submissions tab', () => {
     await flush(40)
     expect(page.called('POST', '/submissions/pend_1/retry')).toBe(true)
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已提交审核，提交 ID：sub_retry')
-
-    expect(cards.filter((card) => card.textContent?.includes('重新提交'))).toHaveLength(1)
-    await act(async () => { buttonByText(page.container, '重新提交')?.click() })
-    await flush(80)
-
-    expect(page.container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('分享制品')
-    expect(page.container.querySelector('.hqpm-alert--warning')?.textContent).toContain('正在重新提交被驳回的提交 sub_rej')
-    expect((page.container.querySelector('#hqpm-share-display-name') as HTMLInputElement).value).toBe('Rejected Plugin')
-    expect((page.container.querySelector('#hqpm-share-version') as HTMLInputElement).value).toBe('1.0.0')
-    expect((page.container.querySelector('#hqpm-share-short') as HTMLInputElement).value).toBe('rejected desc')
-    expect((page.container.querySelector('#hqpm-share-category') as HTMLSelectElement).value).toBe('pcb')
-    expect((page.container.querySelector('#hqpm-share-notes') as HTMLInputElement).value).toBe('resubmit notes')
-
-    await flush(360)
-    await act(async () => { buttonByText(page.container, '打包并提交审核')?.click() })
-    await act(async () => { buttonByText(page.container, '确认提交')?.click() })
-    await flush(40)
-    expect(page.bodyOf('POST', '/share/submit')).toMatchObject({
-      type: 'plugin',
-      name: '@fixture/rejected',
-      version: '1.0.0',
-      displayName: 'Rejected Plugin',
-      shortDescription: 'rejected desc',
-      categoryId: 'pcb',
-      releaseNotes: 'resubmit notes',
-      resubmitSubmissionId: 'sub_rej',
-    })
     await page.unmount()
   })
 

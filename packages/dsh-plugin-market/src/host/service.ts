@@ -612,7 +612,11 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       return {
         ...page,
         pending: records
-          .filter((record) => record.submissionId === undefined || record.lastError !== undefined)
+          .filter((record) => {
+            const status = record.submission?.status
+            if (status === 'rejected' || status === 'withdrawn') return false
+            return record.submissionId === undefined || record.lastError !== undefined
+          })
           .sort((left, right) => (left.createdAt < right.createdAt ? 1 : left.createdAt > right.createdAt ? -1 : 0))
           .map(toPendingView),
       }

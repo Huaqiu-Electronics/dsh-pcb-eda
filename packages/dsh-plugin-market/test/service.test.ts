@@ -1062,6 +1062,13 @@ describe('submissions', () => {
           submissionId: 'sub_3',
           submission: submission({ id: 'sub_3', status: 'approved' }),
         }),
+        pendingRecord({
+          id: 'pend_withdrawn',
+          createdAt: '2026-01-06T00:00:00.000Z',
+          submissionId: 'sub_4',
+          submission: submission({ id: 'sub_4', status: 'withdrawn' }),
+          lastError: 'withdrawn',
+        }),
       ],
     })
     h.client.listMySubmissions.mockResolvedValueOnce({

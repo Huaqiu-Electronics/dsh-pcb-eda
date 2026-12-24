@@ -609,7 +609,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [form, setForm] = useState<ShareFormState>(EMPTY_FORM)
   const [formError, setFormError] = useState<string | null>(null)
-  const [resubmitSubmissionId, setResubmitSubmissionId] = useState<string | null>(null)
   const [preview, setPreview] = useState<SharePreview | null>(null)
   const [previewLoading, setPreviewLoading] = useState(false)
   const [previewError, setPreviewError] = useState<string | null>(null)
@@ -969,7 +968,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const selectCandidate = useCallback((key: string) => {
     setSelectedKey(key === '' ? null : key)
     setFormError(null)
-    setResubmitSubmissionId(null)
     const candidate = candidates?.find((item) => keyOf(item) === key)
     if (candidate === undefined) {
       setForm({ ...EMPTY_FORM, categoryId: defaultCategoryId })
@@ -996,7 +994,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const resetShare = useCallback(() => {
     setSelectedKey(null)
     setForm({ ...EMPTY_FORM, categoryId: defaultCategoryId })
-    setResubmitSubmissionId(null)
     setFormError(null)
     setPreview(null)
     setPreviewError(null)
@@ -1050,7 +1047,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         ...(form.licenseName.trim() === '' ? {} : { licenseName: form.licenseName.trim() }),
         ...(form.repositoryUrl.trim() === '' ? {} : { repositoryUrl: form.repositoryUrl.trim() }),
         ...(form.releaseNotes.trim() === '' ? {} : { releaseNotes: form.releaseNotes.trim() }),
-        ...(resubmitSubmissionId === null ? {} : { resubmitSubmissionId }),
       })
       showNotice(formatCopy(copy.shareSubmittedToast, { id: result.submission.id }))
       setConfirming(false)
@@ -1065,7 +1061,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     } finally {
       setSubmitting(false)
     }
-  }, [selected, preview, submitting, form, resubmitSubmissionId, copy, resetShare, reloadCatalogAndInstalled, showNotice])
+  }, [selected, preview, submitting, form, copy, resetShare, reloadCatalogAndInstalled, showNotice])
 
   const retryPending = useCallback(async (view: PendingSubmissionView) => {
     setRetryId(view.id)
@@ -1096,51 +1092,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       setDiscardId(null)
     }
   }, [copy, showNotice])
-
-  const startResubmit = useCallback(async (submission: MarketSubmission) => {
-    setFailure(null)
-    if (submission.status !== 'rejected') {
-      setFailure(copy.resubmitUnavailable)
-      return
-    }
-    let list: readonly ShareCandidate[] | null = candidates
-    if (list === null) {
-      try {
-        const result = await api.shareCandidates()
-        list = result.items
-        setCandidates(result.items)
-        setCandidatesError(null)
-      } catch (error) {
-        setFailure(errorText(error, copy))
-        return
-      }
-    }
-    if (list === null) {
-      setFailure(copy.resubmitUnavailable)
-      return
-    }
-    const candidate = list.find((item) => item.type === submission.type && item.name === submission.name)
-    if (candidate === undefined || !candidate.eligible) {
-      setFailure(copy.resubmitUnavailable)
-      return
-    }
-    setSelectedKey(keyOf(candidate))
-    setResubmitSubmissionId(submission.id)
-    setFormError(null)
-    setForm({
-      displayName: submission.displayName,
-      version: submission.version,
-      shortDescription: submission.shortDescription,
-      longDescription: submission.longDescription ?? '',
-      categoryId: submission.categoryId,
-      license: submission.license,
-      licenseName: submission.licenseName ?? '',
-      repositoryUrl: '',
-      releaseNotes: submission.releaseNotes ?? '',
-    })
-    setTab('share')
-    showNotice(copy.resubmitPrefilled)
-  }, [candidates, copy, showNotice])
 
   const installSelectedVersion = useCallback(async () => {
     if (detail === null || selectedVersion === '' || detailInstalling) return
@@ -1670,9 +1621,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const shareTab = (
     <div className="hqpm-tabbody">
       {candidatesError === null ? null : <InlineAlert tone="error">{candidatesError}</InlineAlert>}
-      {resubmitSubmissionId === null
-        ? null
-        : <InlineAlert tone="warning">{formatCopy(copy.shareResubmitNotice, { id: resubmitSubmissionId })}</InlineAlert>}
       <div className="hqpm-share-grid">
         <section className="hqpm-share-form hqpm-panel">
           <div className="hqpm-field">
@@ -2117,20 +2065,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             </div>
           </div>
         </details>
-        {rejected
-          ? (
-            <div className="hqpm-sub__actions">
-              <button
-                type="button"
-                className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
-                onClick={() => { void startResubmit(submission) }}
-              >
-                <UploadIcon size={13} />
-                {copy.resubmit}
-              </button>
-            </div>
-          )
-          : null}
       </article>
     )
   }
