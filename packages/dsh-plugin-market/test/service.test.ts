@@ -454,13 +454,13 @@ describe('discover', () => {
       installState: 'update_available',
       installedVersion: '1.0.0',
       compatible: true,
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
     })
     expect(skill).toMatchObject({
       installState: 'installed',
       installedVersion: '0.2.0',
       compatible: true,
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
     })
     expect(fresh).toMatchObject({
       installState: 'incompatible',
@@ -539,7 +539,7 @@ describe('detail', () => {
       installedVersion: '1.0.0',
       installState: 'update_available',
       compatibilityError: 'requires DSH >=9.0.0',
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
       submission: { id: 'sub_9', status: 'under_review' },
     })
   })
@@ -610,7 +610,7 @@ describe('installed', () => {
       latestVersion: '1.1.0',
       updateAvailable: true,
       submission: null,
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
     })
 
     expect(items[1]).toMatchObject({
@@ -625,7 +625,7 @@ describe('installed', () => {
       latestVersion: '0.2.0',
       updateAvailable: false,
       submission: { id: 'sub_skill', status: 'approved' },
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
     })
 
     const status = await h.service.status()
@@ -791,7 +791,7 @@ describe('installed', () => {
       sourceKind: 'market',
       removable: true,
       artifactId: 'art_gerber',
-      eligibility: { eligible: true, kind: 'market' },
+      eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
     })
   })
 })

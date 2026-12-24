@@ -40,6 +40,7 @@ export function classifySource(source: string | undefined): ShareEligibility['ki
 
 const REASONS: Readonly<Record<string, DisplayNotice>> = Object.freeze({
   'share.managed': { code: 'share.managed', text: 'installed from the Huaqiu marketplace' },
+  'share.marketInstalled': { code: 'share.marketInstalled', text: 'this plugin cannot be shared from its source' },
   'share.registry': { code: 'share.registry', text: 'installed from a registry package, which can be packaged for sharing' },
   'share.notInstalled': { code: 'share.notInstalled', text: 'this artifact is not installed in the current profile' },
   'share.bundled': { code: 'share.bundled', text: 'this artifact is supplied by the DSH installation and cannot be shared by users' },
@@ -71,7 +72,7 @@ export function evaluateShareEligibility(facts: EligibilityFacts): ShareEligibil
     return refusal('bundled', 'share.bundled')
   }
   if (facts.managed === true) {
-    return acceptance('market', 'share.managed')
+    return refusal('market', 'share.marketInstalled')
   }
   const kind = classifySource(facts.source)
   switch (kind) {
@@ -103,7 +104,7 @@ export function skillEligibility(input: {
   if (input.bundled === true) return refusal('bundled', 'share.bundled')
   if (input.shareable === false) return refusal('unknown', 'share.unknown')
   if (!input.valid) return refusal('unknown', 'share.invalidFrontmatter')
-  if (input.managed) return acceptance('market', 'share.managed')
+  if (input.managed) return refusal('market', 'share.marketInstalled')
   return acceptance(input.projectLevel ? 'project' : 'local', 'share.registry')
 }
 

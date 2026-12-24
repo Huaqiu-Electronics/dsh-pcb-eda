@@ -42,9 +42,14 @@ describe('evaluateShareEligibility', () => {
     expect(eligibility.reason).toMatch(/registry package/)
   })
 
-  it('allows a marketplace-managed artifact regardless of its recorded source', () => {
+  it('refuses marketplace-managed artifacts so installed copies cannot be re-shared', () => {
     const eligibility = evaluateShareEligibility(facts({ managed: true, source: 'file:/tmp/whatever' }))
-    expect(eligibility).toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
+    expect(eligibility).toMatchObject({
+      eligible: false,
+      kind: 'market',
+      reasonCode: 'share.marketInstalled',
+    })
+    expect(eligibility.reason).toBe('this plugin cannot be shared from its source')
   })
 
   it('refuses every source the spec refuses, each with its own sentence', () => {
@@ -84,7 +89,7 @@ describe('evaluateShareEligibility', () => {
 describe('skillEligibility', () => {
   it('distinguishes managed, user-level, project-level and invalid skills', () => {
     expect(skillEligibility({ managed: true, projectLevel: false, valid: true }))
-      .toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
+      .toMatchObject({ eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' })
     expect(skillEligibility({ managed: false, projectLevel: false, valid: true }))
       .toMatchObject({ eligible: true, kind: 'local', reasonCode: 'share.registry' })
     expect(skillEligibility({ managed: false, projectLevel: true, valid: true }))
@@ -138,7 +143,7 @@ describe('toInstalledPlugin', () => {
     expect(JSON.stringify(installed)).not.toMatch(/\/(?:Users|tmp)\//)
 
     const managed = toInstalledPlugin({ ...bundle, source: 'file:/tmp/x' }, true)
-    expect(managed.eligibility).toMatchObject({ eligible: true, kind: 'market' })
+    expect(managed.eligibility).toMatchObject({ eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' })
   })
 })
 

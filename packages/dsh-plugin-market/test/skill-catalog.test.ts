@@ -318,7 +318,7 @@ describe('skill source classification', () => {
     })
 
     expect(skillEligibilityOf(entry({}), false)).toMatchObject({ eligible: true, kind: 'local', reasonCode: 'share.registry' })
-    expect(skillEligibilityOf(entry({}), true)).toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
+    expect(skillEligibilityOf(entry({}), true)).toMatchObject({ eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' })
     expect(skillEligibilityOf(entry({ source: 'project-dsh' }), false)).toMatchObject({ eligible: true, kind: 'project', reasonCode: 'share.registry' })
     expect(skillEligibilityOf(entry({ source: 'bundled' }), false)).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
     expect(skillEligibilityOf(entry({ source: 'custom' }), false)).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })

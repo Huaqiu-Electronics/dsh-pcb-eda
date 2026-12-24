@@ -230,11 +230,11 @@ describe('share candidates', () => {
     const result = await h.service.candidates()
     const keys = result.items.map((item) => `${item.type}:${item.name}`)
     expect(keys).toEqual([
-      'plugin:@fixture/plugin',
-      'skill:managed-skill',
       'plugin:dsh-plugin-whale-pet',
       'skill:find-skills',
       'skill:project-skill',
+      'plugin:@fixture/plugin',
+      'skill:managed-skill',
       'plugin:@fixture/linked',
       'skill:broken-skill',
       'skill:bundled-skill',
@@ -245,15 +245,17 @@ describe('share candidates', () => {
 
     expect(byKey.get('plugin:@fixture/plugin')).toMatchObject({
       managed: true,
-      eligible: true,
+      eligible: false,
       sourceKind: 'market',
+      reasonCode: 'share.marketInstalled',
       version: '1.0.0',
       displayName: '@fixture/plugin',
     })
     expect(byKey.get('skill:managed-skill')).toMatchObject({
       managed: true,
-      eligible: true,
+      eligible: false,
       sourceKind: 'market',
+      reasonCode: 'share.marketInstalled',
       version: '0.5.0',
       description: 'Description of managed-skill',
     })
@@ -357,6 +359,25 @@ describe('share preview and submit', () => {
     await expect(h.service.preview('plugin', '@missing/plugin')).rejects.toMatchObject({
       code: 'not_installed',
     })
+    const managed = await makeService({
+      installed: [{ type: 'plugin', name: '@fixture/plugin', version: '1.0.0', installedAt: NOW, artifactId: 'art_1' }],
+      bundles: [bundle({ name: '@fixture/plugin', source: 'file:/tmp/market-cache', version: '1.0.0' })],
+    })
+    await expect(managed.service.preview('plugin', '@fixture/plugin')).rejects.toMatchObject({
+      code: 'not_eligible',
+      params: { name: '@fixture/plugin', type: 'plugin', reasonCode: 'share.marketInstalled' },
+    })
+    await expect(managed.service.submit({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      displayName: 'Fixture Plugin',
+      shortDescription: 'Fixture plugin',
+      categoryId: 'other',
+      license: 'MIT',
+    })).rejects.toMatchObject({ code: 'not_eligible' })
+    expect(managed.preview).not.toHaveBeenCalled()
+    expect(managed.client.uploadArtifact).not.toHaveBeenCalled()
     expect(h.preview).not.toHaveBeenCalled()
   })
 })
