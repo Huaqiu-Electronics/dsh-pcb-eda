@@ -72,3 +72,38 @@ I've created a runnable prototype (`dsh_plugin_market_publish_flow_prototype.tsx
 * **2-step flow:** Step 1 focuses strictly on picking a local plugin or skill (with excluded built-in items tucked into a modal); Step 2 pairs a balanced form with a **sticky Package Summary** card.
 * **Metadata banner:** Read-only `v1.0.1` and `plugin`/`skill` chips move out of the form grid so every input is genuinely editable.
 * **Pre-flight checklist & collapsible inspector:** Keeps the right card scannable while keeping `SHA-512` and `huaqiu-market.json` one click away for power users.
+
+
+##  My Submissions tab
+
+Looking at your My Submissions tab, the overall card aesthetic is already clean and matches the Publish flow well! Here are the 5 highest-impact UI/UX improvements to make it much more scannable and actionable:
+
+Replace the giant native <select> dropdown with status filter pills (with counts)
+
+In your second screenshot, the full-width native OS dropdown covers the entire first card just to pick among 6 statuses (All, Submitted, Under review, Approved, Rejected, Withdrawn).
+
+Horizontal pill tabs with live counts (All (4), In Review (1), Approved (1), Withdrawn (2)) let users see their queue at a glance and filter in one click.
+
+Group multiple versions of the same extension
+
+Notice cordis-styling-nitpicking appears twice (v0.1.1 and v0.1.0) as two nearly identical full-height cards.
+
+Showing one card per extension (the latest submission on top) with a compact version switcher/history inside Details & review history cuts visual clutter in half.
+
+Deduplicate the title/slug line
+
+dsh-pre-push-checks currently appears directly above dsh-pre-push-checks · v0.1.0.
+
+Only show the slug underneath when it differs from the Display Name; otherwise put v0.1.0 inline next to the title.
+
+Tighten description height (line-clamp-1) & add color-coded status badges
+
+Clamping descriptions to 1 line keeps cards compact so 5–6 submissions fit comfortably above the fold.
+
+Distinct muted badge colors (amber for Under review, green for Approved, rose for Rejected, neutral slate for Withdrawn) make scanning instant.
+
+Surface contextual quick actions
+
+Add a subtle primary action right in the card header/footer based on status: Withdraw for pending items, Resubmit for rejected/withdrawn items, and View in Market for approved ones.
+
+I will now update PublishFlowPrototype.jsx so the Publish and My Submissions tabs are both interactive inside the same prototype—clicking My Submissions in the header lets you try the pill filters, grouped versions, status badges, and expandable review timelines.
