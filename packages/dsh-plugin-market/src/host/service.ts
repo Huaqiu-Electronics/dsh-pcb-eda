@@ -631,6 +631,27 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       if (typeof input.uploadId !== 'string' || input.uploadId.trim() === '') {
         throw new ServiceError('invalid_input', 'uploadId is required', { field: 'uploadId' })
       }
+      // Refuse before touching the marketplace when the submission is already
+      // settled (withdrawn or approved): only a rejected submission is resubmittable.
+      let current: MarketSubmission | null = null
+      try {
+        current = (await client.getMySubmission(id)) ?? null
+      } catch {
+        current = null
+      }
+      if (current !== null && current.status !== 'rejected') {
+        throw new MarketError(
+          'conflict',
+          current.status === 'withdrawn'
+            ? `submission ${id} was withdrawn and cannot be resubmitted`
+            : `submission ${id} is ${current.status} and cannot be resubmitted`,
+          {
+            status: 409,
+            code: 'conflict',
+            details: { reason: 'submission_not_rejected', status: current.status },
+          },
+        )
+      }
       let submission: MarketSubmission
       try {
         submission = await client.resubmitSubmission(id, {

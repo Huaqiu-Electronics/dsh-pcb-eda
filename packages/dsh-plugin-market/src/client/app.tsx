@@ -1099,6 +1099,10 @@ export function MarketPage(props: MarketPageProps): ReactElement {
 
   const startResubmit = useCallback(async (submission: MarketSubmission) => {
     setFailure(null)
+    if (submission.status !== 'rejected') {
+      setFailure(copy.resubmitUnavailable)
+      return
+    }
     let list: readonly ShareCandidate[] | null = candidates
     if (list === null) {
       try {

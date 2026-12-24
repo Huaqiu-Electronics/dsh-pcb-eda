@@ -81,7 +81,7 @@ export interface ShareServiceOptions {
     | 'resubmitSubmission'
     | 'getMySubmission'
     | 'listMySubmissions'
-  >
+  > & Partial<Pick<MarketplaceClient, 'listMyArtifacts'>>
   readonly pending: PendingStore
   readonly now?: () => Date
 }
@@ -280,9 +280,13 @@ export function createShareService(options: ShareServiceOptions): ShareService {
     return DEFAULT_PREVIEW_VERSION
   }
 
+  function withdrawnError(message: string, name: string, type: ArtifactType): ServiceError {
+    return new ServiceError('not_eligible', message, { type, name, reasonCode: 'share.withdrawn' })
+  }
+
   async function findSubmission(
     predicate: (item: MarketSubmission) => boolean,
-    filter: { status?: 'rejected' | 'submitted' | 'under_review' | 'approved' } = {},
+    filter: { status?: 'rejected' | 'submitted' | 'under_review' | 'approved' | 'withdrawn' } = {},
   ): Promise<MarketSubmission | null> {
     try {
       for (let pageNo = 1; pageNo <= 5; pageNo += 1) {
@@ -324,6 +328,26 @@ export function createShareService(options: ShareServiceOptions): ShareService {
       })
     }
 
+    // A withdrawn artifact cannot be submitted again, regardless of version.
+    if (typeof client.listMyArtifacts === 'function') {
+      try {
+        const owned = await client.listMyArtifacts()
+        const existingArtifact = owned.items.find(
+          (item) => item.type === input.type && item.name === input.name,
+        )
+        if (existingArtifact?.status === 'withdrawn') {
+          throw withdrawnError(
+            `artifact ${input.type}:${input.name} was withdrawn and cannot be submitted again`,
+            input.name,
+            input.type,
+          )
+        }
+      } catch (error) {
+        if (error instanceof ServiceError) throw error
+        // The marketplace remains the source of truth; a failed lookup falls through to it.
+      }
+    }
+
     const prepared = await packages.prepare(input.type, input.name, input.version)
     const preview = prepared.preview
 
@@ -348,6 +372,13 @@ export function createShareService(options: ShareServiceOptions): ShareService {
       const current = await refreshRecord(previous)
       if (current !== null) {
         if (ACTIVE_STATUSES.has(current.status)) return { submission: current, uploaded: false }
+        if (current.status === 'withdrawn') {
+          throw withdrawnError(
+            `submission ${current.id} was withdrawn and cannot be resubmitted`,
+            input.name,
+            input.type,
+          )
+        }
         if (current.status === 'rejected' && resubmitTarget === undefined) resubmitTarget = current.id
       }
     }
@@ -362,6 +393,37 @@ export function createShareService(options: ShareServiceOptions): ShareService {
         { status: 'rejected' },
       )
       if (rejected !== null) resubmitTarget = rejected.id
+    }
+    if (resubmitTarget === undefined) {
+      const withdrawn = await findSubmission(
+        (item) =>
+          item.type === input.type
+          && item.name === input.name
+          && item.version === input.version
+          && item.status === 'withdrawn',
+        { status: 'withdrawn' },
+      )
+      if (withdrawn !== null) {
+        throw withdrawnError(
+          `submission ${withdrawn.id} was withdrawn and cannot be resubmitted`,
+          input.name,
+          input.type,
+        )
+      }
+    } else {
+      let target: MarketSubmission | null = null
+      try {
+        target = (await client.getMySubmission(resubmitTarget)) ?? null
+      } catch {
+        target = null
+      }
+      if (target !== null && target.status === 'withdrawn') {
+        throw withdrawnError(
+          `submission ${target.id} was withdrawn and cannot be resubmitted`,
+          input.name,
+          input.type,
+        )
+      }
     }
 
     const upload = await client.uploadArtifact({
