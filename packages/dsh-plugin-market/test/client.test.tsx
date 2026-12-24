@@ -438,7 +438,8 @@ describe('MarketPage header and tabs', () => {
     expect(zh).toContain('huaqiu-market')
     expect(zh).toContain('发现适用于 DSH Desktop 的插件与技能')
     expect(zh).toContain('添加插件')
-    expect(zh).toContain('+ 发布')
+    expect(zh).not.toContain('+ 发布')
+    expect(zh).toContain('hqpm-masthead')
     expect(zh).toContain('发现')
     expect(zh).toContain('已安装')
     expect(zh).toContain('发布')
@@ -447,7 +448,7 @@ describe('MarketPage header and tabs', () => {
 
     const en = renderToStaticMarkup(<MarketPage copy={copyFor('en')} language="en" />)
     expect(en).toContain('Discover')
-    expect(en).toContain('+ Publish')
+    expect(en).not.toContain('+ Publish')
     expect(en).toContain('Publish')
     expect(en).toContain('My Submissions')
   })
@@ -965,7 +966,7 @@ describe('Publish tab', () => {
       'GET /submissions': () => ({ items: [], page: 1, pageSize: 50, total: 0, totalPages: 0, pending: [] }),
     })
 
-    await act(async () => { buttonByText(page.container, '+ 发布')?.click() })
+    await act(async () => { tabByText(page.container, '发布')?.click() })
     await flush(40)
 
     const options = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-picker__list [role="option"]')]

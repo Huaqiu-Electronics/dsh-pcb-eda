@@ -1697,7 +1697,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                           ? null
                           : <span className="hqpm-picker__desc">{candidate.description}</span>}
                       </span>
-                      {isSelected ? <CheckIcon size={15} className="hqpm-picker__check" /> : null}
+                      <span className="hqpm-picker__chevron" aria-hidden="true">›</span>
                     </button>
                   )
                 })}
@@ -1920,7 +1920,10 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         </div>
 
         <aside className="hqpm-share-preview hqpm-panel">
-          <h2 className="hqpm-panel__title">{copy.sharePreviewTitle}</h2>
+          <div className="hqpm-preview-heading">
+            <PackageIcon size={16} />
+            <h2 className="hqpm-panel__title">{copy.sharePreviewTitle}</h2>
+          </div>
           <p className="hqpm-panel__hint">
             {formatCopy(copy.sharePreviewHint, { file: MARKET_METADATA_FILENAME })}
           </p>
@@ -2707,7 +2710,8 @@ export function MarketPage(props: MarketPageProps): ReactElement {
 
   return (
     <div className="hqpm-page">
-      <header className="hqpm-topbar">
+      <header className="hqpm-masthead">
+        <div className="hqpm-topbar">
         <div className="hqpm-hero">
           <span className="hqpm-hero__mark" aria-hidden="true">
             <PackageIcon size={20} />
@@ -2730,20 +2734,8 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             <PlusIcon size={14} />
             {copy.addPlugin}
           </button>
-          {tab === 'share'
-            ? null
-            : (
-              <button
-                type="button"
-                className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
-                onClick={() => setTab('share')}
-              >
-                <PlusIcon size={14} />
-                {copy.submitArtifact}
-              </button>
-            )}
         </div>
-      </header>
+        </div>
 
       <div className="hqpm-tabbar">
         <div className="hqpm-tabs hqpm-tabs--line" role="tablist" aria-label={copy.title}>
@@ -2774,6 +2766,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           {checkingUpdates ? copy.checkingUpdates : copy.checkUpdates}
         </button>
       </div>
+      </header>
 
       <div className="hqpm-scroll">
         <div className="hqpm-shell hqpm-shell--wide">
