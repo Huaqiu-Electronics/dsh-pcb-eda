@@ -18,8 +18,8 @@ The page lives in DSH's native slots rather than in an overlay:
   are views of one component tree sharing selection, query and busy state.
 - `sidebar.panellist` id `plugin-market` contributes the sidebar row. DSH owns
   its geometry, hover, pin, collapse rail and `aria-current` state; the page's
-  stylesheet only adds the trailing check mark on the active row and the update
-  count badge, which appears only when updates are available.
+  stylesheet only decorates the panel icon and adds the update count badge,
+  which appears only when updates are available.
 - **Add plugin** stays as this plugin's own dialog mirroring DSH's official one
   (package name, GitHub URL or local path → inspect → install → installed/failed,
   with the example guide, install source, script approval and **Enable now**).

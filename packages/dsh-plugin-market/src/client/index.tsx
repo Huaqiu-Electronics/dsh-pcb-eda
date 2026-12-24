@@ -8,7 +8,7 @@
  *   main column when the panel is selected — no overlay or popup dialog.
  * - `sidebar.panellist` adds the Plugin Market row to the sidebar's own panel
  *   list, so DSH owns its geometry, hover and active background. The page's
- *   stylesheet adds the prototype's trailing check mark to that active row.
+ *   stylesheet only decorates the panel icon and its update count badge.
  *
  * The page itself (Installed, Discover, Detail, Share and Add plugin) is a
  * React root inside the `main` slot occupant. `inject` names only the `slots`

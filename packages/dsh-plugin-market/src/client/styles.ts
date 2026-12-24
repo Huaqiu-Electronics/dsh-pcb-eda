@@ -6,15 +6,11 @@
  * palette the prototype was drawn against.
  *
  * The sidebar keeps ownership of the panel row, its hover state and its
- * selection background. Two rules only decorate our own sidebar item:
- * `:has(.hqpm-nav-icon)` scopes them to the Plugin Market panel, and the active
- * row receives the prototype's trailing check mark. The check gives way to the
- * row's unpin control on hover and hides in the collapsed rail.
+ * selection background. Our stylesheet only decorates the panel icon and the
+ * update count badge, scoped to the Plugin Market row with `:has(.hqpm-nav-icon)`.
  *
  * @module @huaqiu/dsh-plugin-market/client/styles
  */
-
-const CHECK_MASK = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E\")"
 
 export const STYLE_TEXT = `
 .hqpm-page {
@@ -1200,7 +1196,7 @@ body[data-ds-dark-theme] .hqpm-scrim { background: rgba(0, 0, 0, 0.55); }
   overflow-wrap: anywhere;
 }
 
-/* ── Sidebar panel icon + checked active state ─────────────────────────── */
+/* ── Sidebar panel icon ────────────────────────────────────────────────── */
 
 .hqpm-nav-icon {
   display: inline-flex;
@@ -1209,36 +1205,6 @@ body[data-ds-dark-theme] .hqpm-scrim { background: rgba(0, 0, 0, 0.55); }
   line-height: 0;
 }
 .hqpm-nav-icon svg { display: block; }
-nav[class*="panelList"] [class*="panelEntry"]:has(.hqpm-nav-icon) > button[class*="panelRow"] {
-  position: relative;
-}
-nav[class*="panelList"] [class*="panelEntryActive"]:has(.hqpm-nav-icon) > button[class*="panelRow"]::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  width: 14px;
-  height: 14px;
-  transform: translateY(-50%);
-  background-color: var(--dsw-alias-brand-primary, #2c5e44);
-  -webkit-mask-image: ${CHECK_MASK};
-  -webkit-mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  -webkit-mask-size: contain;
-  mask-image: ${CHECK_MASK};
-  mask-repeat: no-repeat;
-  mask-position: center;
-  mask-size: contain;
-  pointer-events: none;
-}
-@media (hover: hover) {
-  nav[class*="panelList"] [class*="panelEntry"]:has(.hqpm-nav-icon):hover > button[class*="panelRow"]::after {
-    opacity: 0;
-  }
-}
-[class*="collapsed"] nav[class*="panelList"] [class*="panelEntryActive"]:has(.hqpm-nav-icon) > button[class*="panelRow"]::after {
-  display: none;
-}
 
 /* ── Narrow layouts ────────────────────────────────────────────────────── */
 
