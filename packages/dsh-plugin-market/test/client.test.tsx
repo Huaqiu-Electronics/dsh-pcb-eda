@@ -650,7 +650,7 @@ describe('Installed tab', () => {
     await act(async () => { tabByText(page.container, '已安装')?.click() })
     await flush(30)
 
-    expect(page.container.querySelector('.hqpm-trackbar')?.textContent).toContain('由 installed.json 记录')
+    expect(page.container.querySelector('.hqpm-trackbar')?.textContent).toContain('最近检查：')
     expect(buttonByText(page.container, '全部更新 (1)')).toBeDefined()
 
     // Defaults to the Plugins sub-tab (1 plugin).
@@ -1161,6 +1161,93 @@ describe('My Submissions tab', () => {
     await flush(40)
     expect(page.called('POST', '/submissions/pend_1/retry')).toBe(true)
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已提交审核，提交 ID：sub_retry')
+    await page.unmount()
+  })
+
+  it('filters submissions client-side and groups versions per extension', async () => {
+    const older = submission({
+      id: 'sub_old',
+      version: '1.1.0',
+      status: 'rejected',
+      submittedAt: '2026-01-01T00:00:00.000Z',
+      rejectionReason: 'old rejection',
+      reviews: [{ decision: 'reject', comment: 'fix me', reviewer: 'admin', createdAt: '2026-01-01T06:00:00.000Z' }],
+    })
+    const latest = submission({
+      id: 'sub_new',
+      version: '1.2.0',
+      status: 'approved',
+      submittedAt: '2026-01-03T00:00:00.000Z',
+      releaseNotes: 'newer release',
+      publishedAt: '2026-01-03T06:00:00.000Z',
+    })
+    const skill = submission({
+      id: 'sub_skill',
+      type: 'skill',
+      name: 'demo-skill',
+      displayName: 'Demo Skill',
+      version: '0.2.0',
+      shortDescription: 'demo skill description',
+      status: 'withdrawn',
+      submittedAt: '2026-01-02T00:00:00.000Z',
+    })
+    const page = await mountPage({
+      'GET /submissions': () => ({
+        items: [latest, skill, older],
+        page: 1,
+        pageSize: 100,
+        total: 3,
+        totalPages: 1,
+        pending: [],
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '我的提交')?.click() })
+    await flush(40)
+
+    const pills = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-sub-pill')]
+    const pill = (status: string) => pills.find((item) => item.dataset.status === status)
+    expect(pill('all')?.textContent?.replace(/\s/g, '')).toBe('全部2')
+    expect(pill('approved')?.textContent?.replace(/\s/g, '')).toBe('已通过1')
+    expect(pill('withdrawn')?.textContent?.replace(/\s/g, '')).toBe('已撤回1')
+    expect(pill('rejected')?.textContent?.replace(/\s/g, '')).toBe('已驳回0')
+
+    let cards = [...page.container.querySelectorAll<HTMLElement>('.hqpm-sub:not(.hqpm-sub--pending)')]
+    expect(cards).toHaveLength(2)
+    const pluginCard = cards.find((card) => card.textContent?.includes('@fixture/plugin'))
+    expect(pluginCard?.textContent).toContain('v1.2.0')
+    expect(pluginCard?.textContent).toContain('2 个版本')
+    expect(pluginCard?.querySelector('.hqpm-sub__body')?.textContent).not.toContain('v1.1.0')
+    const panel = pluginCard?.querySelector<HTMLElement>('.hqpm-sub__panel')
+    expect(panel?.hasAttribute('hidden')).toBe(true)
+
+    await act(async () => { buttonByText(pluginCard ?? page.container, '详情与审核记录')?.click() })
+    expect(panel?.hasAttribute('hidden')).toBe(false)
+    expect(panel?.querySelectorAll('.hqpm-sub-version')).toHaveLength(2)
+    expect(panel?.textContent).toContain('v1.2.0')
+    expect(panel?.textContent).toContain('v1.1.0')
+    expect(panel?.textContent).toContain('newer release')
+    expect(panel?.textContent).toContain('fix me')
+
+    await act(async () => { pill('withdrawn')?.click() })
+    cards = [...page.container.querySelectorAll<HTMLElement>('.hqpm-sub:not(.hqpm-sub--pending)')]
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('Demo Skill')
+    expect(page.called('GET', '/submissions')).toBe(true)
+
+    await act(async () => { pill('all')?.click() })
+    await act(async () => { buttonByText(page.container, '技能')?.click() })
+    cards = [...page.container.querySelectorAll<HTMLElement>('.hqpm-sub:not(.hqpm-sub--pending)')]
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('Demo Skill')
+
+    await act(async () => { buttonByText(page.container, '全部')?.click() })
+    const search = page.container.querySelector<HTMLInputElement>('input[type="search"]')
+    expect(search).not.toBeNull()
+    await act(async () => { if (search !== null) setValue(search, 'fixture') })
+    cards = [...page.container.querySelectorAll<HTMLElement>('.hqpm-sub:not(.hqpm-sub--pending)')]
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('@fixture/plugin')
     await page.unmount()
   })
 

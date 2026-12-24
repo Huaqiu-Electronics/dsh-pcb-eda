@@ -63,6 +63,7 @@ import {
   ArrowUpCircleIcon,
   CheckCircleIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ClockIcon,
   CopyIcon,
@@ -130,6 +131,21 @@ function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy)
       return copy.statusRejected
     default:
       return copy.statusWithdrawn
+  }
+}
+
+function reviewDecisionLabel(decision: string, copy: MarketCopy): string {
+  switch (decision) {
+    case 'approve':
+      return copy.statusApproved
+    case 'reject':
+      return copy.statusRejected
+    case 'withdraw':
+      return copy.statusWithdrawn
+    case 'request_changes':
+      return copy.reviewDecisionRequestChanges
+    default:
+      return decision
   }
 }
 
@@ -694,16 +710,11 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [submissionsError, setSubmissionsError] = useState<string | null>(null)
   const [submissionsAuth, setSubmissionsAuth] = useState(false)
   const [submissionsSearchInput, setSubmissionsSearchInput] = useState('')
-  const [submissionsQuery, setSubmissionsQuery] = useState('')
   const [submissionsType, setSubmissionsType] = useState<'all' | ArtifactType>('all')
   const [submissionsStatus, setSubmissionsStatus] = useState<'all' | MarketSubmissionStatus>('all')
+  const [expandedSubmissionKey, setExpandedSubmissionKey] = useState<string | null>(null)
   const [retryId, setRetryId] = useState<string | null>(null)
   const [discardId, setDiscardId] = useState<string | null>(null)
-
-  useEffect(() => {
-    const timer = setTimeout(() => setSubmissionsQuery(submissionsSearchInput.trim()), 250)
-    return () => clearTimeout(timer)
-  }, [submissionsSearchInput])
 
   useEffect(() => {
     if (tab !== 'submissions') return
@@ -711,13 +722,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     setSubmissionsLoading(true)
     setSubmissionsAuth(false)
     setSubmissionsError(null)
-    api.submissions({
-      page: 1,
-      pageSize: 20,
-      ...(submissionsQuery === '' ? {} : { q: submissionsQuery }),
-      ...(submissionsType === 'all' ? {} : { type: submissionsType }),
-      ...(submissionsStatus === 'all' ? {} : { status: submissionsStatus }),
-    })
+    api.submissions({ page: 1, pageSize: 100 })
       .then((result) => {
         if (!cancelled) setSubmissions(result)
       })
@@ -736,19 +741,13 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     return () => {
       cancelled = true
     }
-  }, [tab, submissionsVersion, submissionsQuery, submissionsType, submissionsStatus, copy])
+  }, [tab, submissionsVersion, copy])
 
   const loadMoreSubmissions = useCallback(async () => {
     if (submissions === null || submissionsLoadingMore || submissions.page >= submissions.totalPages) return
     setSubmissionsLoadingMore(true)
     try {
-      const next = await api.submissions({
-        page: submissions.page + 1,
-        pageSize: 20,
-        ...(submissionsQuery === '' ? {} : { q: submissionsQuery }),
-        ...(submissionsType === 'all' ? {} : { type: submissionsType }),
-        ...(submissionsStatus === 'all' ? {} : { status: submissionsStatus }),
-      })
+      const next = await api.submissions({ page: submissions.page + 1, pageSize: 100 })
       setSubmissions((prev) => {
         if (prev === null) return next
         const seen = new Set(prev.items.map((item) => item.id))
@@ -760,7 +759,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     } finally {
       setSubmissionsLoadingMore(false)
     }
-  }, [submissions, submissionsLoadingMore, submissionsQuery, submissionsType, submissionsStatus, copy])
+  }, [submissions, submissionsLoadingMore, copy])
 
   // ── Detail modal ──────────────────────────────────────────────────────────
   const [detailId, setDetailId] = useState<string | null>(null)
@@ -2160,94 +2159,212 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   )
 
   // ── Render: My Submissions ────────────────────────────────────────────────
-  const renderSubmission = (submission: MarketSubmission) => {
-    const rejected = submission.status === 'rejected'
+  const submissionGroups = useMemo(() => {
+    const map = new Map<string, MarketSubmission[]>()
+    for (const item of submissions?.items ?? []) {
+      const key = keyOf(item)
+      const existing = map.get(key)
+      if (existing === undefined) map.set(key, [item])
+      else existing.push(item)
+    }
+    return [...map.entries()].map(([key, versions]) => {
+      versions.sort((left, right) => {
+        const diff = Date.parse(right.submittedAt) - Date.parse(left.submittedAt)
+        if (diff !== 0) return diff
+        return right.version.localeCompare(left.version)
+      })
+      const latest = versions[0] as MarketSubmission
+      return { key, type: latest.type, name: latest.name, versions, latest }
+    }).sort((left, right) => Date.parse(right.latest.submittedAt) - Date.parse(left.latest.submittedAt))
+  }, [submissions])
+
+  const submissionStatusCounts = useMemo(() => {
+    const counts: Record<'all' | MarketSubmissionStatus, number> = {
+      all: 0,
+      submitted: 0,
+      under_review: 0,
+      approved: 0,
+      rejected: 0,
+      withdrawn: 0,
+    }
+    for (const group of submissionGroups) {
+      counts.all += 1
+      counts[group.latest.status] += 1
+    }
+    return counts
+  }, [submissionGroups])
+
+  const filteredSubmissionGroups = useMemo(() => {
+    const query = submissionsSearchInput.trim().toLowerCase()
+    return submissionGroups.filter((group) => {
+      const latest = group.latest
+      if (submissionsType !== 'all' && group.type !== submissionsType) return false
+      if (submissionsStatus !== 'all' && latest.status !== submissionsStatus) return false
+      if (query === '') return true
+      return (
+        group.name.toLowerCase().includes(query)
+        || latest.displayName.toLowerCase().includes(query)
+        || latest.shortDescription.toLowerCase().includes(query)
+      )
+    })
+  }, [submissionGroups, submissionsSearchInput, submissionsType, submissionsStatus])
+
+  const submissionFeedback = (submission: MarketSubmission): string[] => {
+    if (submission.status !== 'rejected') return []
     const feedback: string[] = []
-    if (rejected) {
-      if (submission.rejectionReason !== null && submission.rejectionReason !== '') {
-        feedback.push(submission.rejectionReason)
-      } else {
-        for (const review of submission.reviews) {
-          if (review.comment === null || review.comment === '') continue
-          feedback.push(review.reviewer === null || review.reviewer === '' ? review.comment : `${review.reviewer}: ${review.comment}`)
-        }
+    if (submission.rejectionReason !== null && submission.rejectionReason !== '') {
+      feedback.push(submission.rejectionReason)
+    } else {
+      for (const review of submission.reviews) {
+        if (review.comment === null || review.comment === '') continue
+        feedback.push(review.reviewer === null || review.reviewer === '' ? review.comment : `${review.reviewer}: ${review.comment}`)
       }
     }
+    return feedback
+  }
+
+  const renderSubmissionVersion = (submission: MarketSubmission) => {
+    const events: Array<{ label: string; time: string; note: string | null }> = [
+      {
+        label: copy.statusSubmitted,
+        time: submission.submittedAt,
+        note: formatCopy(copy.submissionsVersionUploadedNote, { version: submission.version }),
+      },
+      ...submission.reviews.map((review) => ({
+        label: reviewDecisionLabel(review.decision, copy),
+        time: review.createdAt,
+        note: review.comment === null || review.comment === ''
+          ? null
+          : (review.reviewer === null || review.reviewer === '' ? review.comment : `${review.reviewer}: ${review.comment}`),
+      })),
+    ]
     return (
-      <article className={`hqpm-sub hqpm-sub--${submission.status}`} key={submission.id}>
-        <div className="hqpm-sub__head">
-          <TypeIcon type={submission.type} size="sm" />
-          <div className="hqpm-sub__title">
-            <span className="hqpm-sub__name">{submission.displayName}</span>
-            <span className="hqpm-sub__pkg hqpm-mono">{submission.name} · v{submission.version}</span>
-          </div>
+      <div className="hqpm-sub-version" key={submission.id}>
+        <div className="hqpm-sub-version__head">
+          <span className="hqpm-sub-version__num hqpm-mono">v{submission.version}</span>
           <span className={`hqpm-status hqpm-status--${submission.status}`}>
-            {submissionStatusIcon(submission.status)}
+            <span className="hqpm-status__dot" aria-hidden="true" />
             {submissionStatusLabel(submission.status, copy)}
           </span>
+          <span className="hqpm-sub-version__date">{formatDateTime(submission.submittedAt, language)}</span>
+          {submission.releaseNotes === null || submission.releaseNotes.trim() === ''
+            ? null
+            : <span className="hqpm-sub-version__notes">“{submission.releaseNotes}”</span>}
         </div>
-        <p className="hqpm-sub__desc">{submission.shortDescription}</p>
-        <div className="hqpm-sub__meta">
-          {formatCopy(copy.submittedOn, { date: formatDateTime(submission.submittedAt, language) })}
-          {' · '}
-          {categoryName(submission.categoryId, categories, copy)}
-          {' · '}
-          {licenseText(submission.license, submission.licenseName)}
+        <div className="hqpm-sub-timeline">
+          {events.map((event, index) => (
+            <div className="hqpm-sub-event" key={`${submission.id}-ev-${index}`}>
+              <span className="hqpm-sub-event__label">{event.label}</span>
+              <span className="hqpm-sub-event__time">{formatDateTime(event.time, language)}</span>
+              {event.note === null ? null : <span className="hqpm-sub-event__note">— {event.note}</span>}
+            </div>
+          ))}
         </div>
-        {feedback.length === 0
-          ? null
-          : (
-            <div className="hqpm-reject">
-              <div className="hqpm-reject__title">
-                <AlertTriangleIcon size={14} />
-                <span>{copy.rejectionReason}</span>
+        <div className="hqpm-sub__ids hqpm-mono">
+          <span className="hqpm-copy-row">
+            <span>{copy.submissionDetailId}: {submission.id}</span>
+            <CopyButton value={submission.id} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+          </span>
+          <span className="hqpm-copy-row">
+            <span>{copy.submissionUploadId}: {submission.uploadId}</span>
+            <CopyButton value={submission.uploadId} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
+          </span>
+        </div>
+      </div>
+    )
+  }
+
+  const renderSubmissionGroup = (group: {
+    readonly key: string
+    readonly type: ArtifactType
+    readonly name: string
+    readonly versions: readonly MarketSubmission[]
+    readonly latest: MarketSubmission
+  }) => {
+    const latest = group.latest
+    const expanded = expandedSubmissionKey === group.key
+    const feedback = submissionFeedback(latest)
+    return (
+      <article className={`hqpm-sub hqpm-sub--group hqpm-sub--${latest.status}`} key={group.key}>
+        <div className="hqpm-sub__body">
+          <div className="hqpm-sub__head">
+            <TypeIcon type={latest.type} size="sm" />
+            <div className="hqpm-sub__title">
+              <div className="hqpm-sub__title-row">
+                <span className="hqpm-sub__name">{latest.displayName}</span>
+                <span className="hqpm-sub__version hqpm-mono">v{latest.version}</span>
+                {group.versions.length > 1
+                  ? (
+                    <span className="hqpm-sub__versions-badge">
+                      {formatCopy(copy.submissionsVersionsCount, { count: String(group.versions.length) })}
+                    </span>
+                  )
+                  : null}
               </div>
-              {feedback.map((line, index) => (
-                <p className="hqpm-reject__line" key={`${submission.id}-fb-${index}`}>{line}</p>
-              ))}
+              {latest.displayName !== latest.name
+                ? <span className="hqpm-sub__pkg hqpm-mono">{latest.name}</span>
+                : null}
             </div>
-          )}
-        <details className="hqpm-sub__details">
-          <summary>{copy.submissionsDetailsToggle}</summary>
-          <div className="hqpm-sub__details-body">
-            <div className="hqpm-sub__ids hqpm-mono">
-              <span className="hqpm-copy-row">
-                <span>{copy.submissionDetailId}: {submission.id}</span>
-                <CopyButton value={submission.id} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
-              </span>
-              <span className="hqpm-copy-row">
-                <span>{copy.submissionUploadId}: {submission.uploadId}</span>
-                <CopyButton value={submission.uploadId} copyLabel={copy.shareCopyDigest} copiedLabel={copy.shareCopied} />
-              </span>
-            </div>
-            <div>
-              <span className="hqpm-field__label">{copy.submissionsReviewHistory}</span>
-              {submission.reviews.length === 0
-                ? <p className="hqpm-field__hint">{copy.submissionsNoHistory}</p>
-                : (
-                  <ul className="hqpm-review-list">
-                    {submission.reviews.map((review, index) => (
-                      <li className="hqpm-review-item" key={`${submission.id}-rv-${index}`}>
-                        <div className="hqpm-review-item__head">
-                          <strong>{review.decision}</strong>
-                          {review.reviewer === null || review.reviewer === '' ? null : <span>{review.reviewer}</span>}
-                          <span className="hqpm-review-item__date">{formatDateTime(review.createdAt, language)}</span>
-                        </div>
-                        {review.comment === null || review.comment === ''
-                          ? null
-                          : <p className="hqpm-review-item__comment">{review.comment}</p>}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-            </div>
+            <span className={`hqpm-status hqpm-status--${latest.status}`}>
+              <span className="hqpm-status__dot" aria-hidden="true" />
+              {submissionStatusLabel(latest.status, copy)}
+            </span>
           </div>
-        </details>
+          {latest.shortDescription.trim() === ''
+            ? null
+            : <p className="hqpm-sub__desc hqpm-sub__desc--clamp">{latest.shortDescription}</p>}
+          {feedback.length === 0
+            ? null
+            : (
+              <div className="hqpm-reject">
+                <div className="hqpm-reject__title">
+                  <AlertTriangleIcon size={14} />
+                  <span>{copy.rejectionReason}</span>
+                </div>
+                {feedback.map((line, index) => (
+                  <p className="hqpm-reject__line" key={`${latest.id}-fb-${index}`}>{line}</p>
+                ))}
+              </div>
+            )}
+          <div className="hqpm-sub__footer">
+            <div className="hqpm-sub__meta">
+              <ClockIcon size={13} />
+              <span>{formatCopy(copy.submittedOn, { date: formatDateTime(latest.submittedAt, language) })}</span>
+              <span aria-hidden="true">·</span>
+              <span>{categoryName(latest.categoryId, categories, copy)}</span>
+              <span aria-hidden="true">·</span>
+              <span>{licenseText(latest.license, latest.licenseName)}</span>
+            </div>
+            <button
+              type="button"
+              className="hqpm-sub__toggle"
+              aria-expanded={expanded}
+              onClick={() => setExpandedSubmissionKey(expanded ? null : group.key)}
+            >
+              <ChevronDownIcon
+                size={14}
+                className={`hqpm-sub__chevron${expanded ? ' hqpm-sub__chevron--open' : ''}`}
+              />
+              <span>{copy.submissionsDetailsToggle}</span>
+            </button>
+          </div>
+        </div>
+        <div className="hqpm-sub__panel" hidden={!expanded}>
+          {group.versions.map(renderSubmissionVersion)}
+        </div>
       </article>
     )
   }
 
-  const submissionsFiltered = submissionsQuery !== '' || submissionsType !== 'all' || submissionsStatus !== 'all'
+  const submissionsFiltered = submissionsSearchInput.trim() !== '' || submissionsType !== 'all' || submissionsStatus !== 'all'
+  const statusFilterOptions: readonly ('all' | MarketSubmissionStatus)[] = [
+    'all',
+    'submitted',
+    'under_review',
+    'approved',
+    'rejected',
+    'withdrawn',
+  ]
 
   let submissionsBody: ReactNode
   if (submissionsAuth) {
@@ -2289,19 +2406,26 @@ export function MarketPage(props: MarketPageProps): ReactElement {
               </button>
             ))}
           </div>
-          <select
-            className="hqpm-select hqpm-select--inline"
-            aria-label={copy.submissionStatus}
-            value={submissionsStatus}
-            onChange={(event) => setSubmissionsStatus(event.target.value as 'all' | MarketSubmissionStatus)}
-          >
-            <option value="all">{copy.submissionsFilterAllStatus}</option>
-            <option value="submitted">{copy.statusSubmitted}</option>
-            <option value="under_review">{copy.statusUnderReview}</option>
-            <option value="approved">{copy.statusApproved}</option>
-            <option value="rejected">{copy.statusRejected}</option>
-            <option value="withdrawn">{copy.statusWithdrawn}</option>
-          </select>
+        </div>
+
+        <div className="hqpm-sub-pills" role="group" aria-label={copy.submissionStatus}>
+          {statusFilterOptions.map((status) => {
+            const active = submissionsStatus === status
+            const label = status === 'all' ? copy.filterAll : submissionStatusLabel(status, copy)
+            return (
+              <button
+                key={status}
+                type="button"
+                className={`hqpm-sub-pill${active ? ' hqpm-sub-pill--active' : ''}`}
+                aria-pressed={active}
+                data-status={status}
+                onClick={() => setSubmissionsStatus(status)}
+              >
+                <span>{label}</span>
+                <span className="hqpm-sub-pill__count">{submissionStatusCounts[status]}</span>
+              </button>
+            )
+          })}
         </div>
 
         {submissions.pending.length > 0
@@ -2363,13 +2487,19 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           : null}
         {submissionsError === null ? null : <InlineAlert tone="error">{submissionsError}</InlineAlert>}
         {submissionsLoading ? <p className="hqpm-muted">{copy.submissionsLoading}</p> : null}
-        {submissions.items.length === 0 && submissions.pending.length === 0 && !submissionsLoading
+        {filteredSubmissionGroups.length === 0 && submissions.pending.length === 0 && !submissionsLoading
           ? <p className="hqpm-empty">{submissionsFiltered ? copy.submissionsEmptyMatch : copy.submissionsEmpty}</p>
           : (
             <>
-              <div className="hqpm-stack">
-                {submissions.items.map(renderSubmission)}
-              </div>
+              {filteredSubmissionGroups.length > 0
+                ? (
+                  <div className="hqpm-stack">
+                    {filteredSubmissionGroups.map(renderSubmissionGroup)}
+                  </div>
+                )
+                : (submissionsFiltered && !submissionsLoading
+                  ? <p className="hqpm-empty">{copy.submissionsEmptyMatch}</p>
+                  : null)}
               {submissions.page < submissions.totalPages
                 ? (
                   <div className="hqpm-more">
