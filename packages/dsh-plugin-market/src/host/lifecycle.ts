@@ -89,6 +89,15 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-tool-worktree',
 ])
 
+/**
+ * Huaqiu's own product packages (`@huaqiu/hardware-engineering` and the
+ * product rows it ships) are built into the installation, not user-installed
+ * plugins. They are omitted from the Installed list unless the marketplace
+ * itself installed an artifact of that name (`installed.json`), which is the
+ * only case where the user chose to add it.
+ */
+export const HUAQIU_BUILTIN_SCOPE = '@huaqiu/'
+
 export interface InstalledCatalogEntry {
   readonly latestVersion?: string
   readonly compatible: boolean
@@ -124,6 +133,11 @@ export function inProfile(bundle: BundleInfoLike): boolean {
   return bundle.enabled || bundle.installed || bundle.availability === 'profile'
 }
 
+/** Whether the bundle is a Huaqiu product builtin rather than a user install. */
+export function isHuaqiuBuiltin(name: string): boolean {
+  return name.startsWith(HUAQIU_BUILTIN_SCOPE)
+}
+
 export function createLifecycle(options: LifecycleOptions): Lifecycle {
   const { pluginManager } = options
   const isManaged = async (name: string): Promise<boolean> => (await options.isManaged?.(name)) === true
@@ -137,11 +151,16 @@ export function createLifecycle(options: LifecycleOptions): Lifecycle {
 
   return {
     async list() {
-      const listed = await bundles()
-      const visible = listed.filter(inProfile)
-      return Promise.all(
-        visible.map(async (bundle) => toInstalledPlugin(bundle, await isManaged(bundle.name))),
-      ).then((items) => items.sort((left, right) => (left.name < right.name ? -1 : 1)))
+      const listed = (await bundles()).filter(inProfile)
+      const projected = await Promise.all(
+        listed.map(async (bundle) => {
+          const managed = await isManaged(bundle.name)
+          return isHuaqiuBuiltin(bundle.name) && !managed ? null : toInstalledPlugin(bundle, managed)
+        }),
+      )
+      return projected
+        .filter((item): item is InstalledPlugin => item !== null)
+        .sort((left, right) => (left.name < right.name ? -1 : 1))
     },
     async find(name) {
       const bundle = (await bundles()).find((item) => item.name === name)

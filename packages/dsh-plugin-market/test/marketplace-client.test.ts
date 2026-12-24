@@ -185,7 +185,7 @@ describe('authentication', () => {
     license: 'MIT',
   }
 
-  it('sends X-Token only on authenticated requests and never a client-supplied user id', async () => {
+  it('sends X-Token and the Host-attested user only on authenticated requests', async () => {
     const sent: { url: string; headers: Record<string, string> }[] = []
     const recording = (async (raw: string | URL | Request, init?: RequestInit) => {
       const url = typeof raw === 'string' ? raw : raw instanceof URL ? raw.toString() : raw.url
@@ -193,18 +193,62 @@ describe('authentication', () => {
       if (url.endsWith('/artifacts') && init?.method === 'POST') return new Response(JSON.stringify(submissionWire), { status: 200 })
       return new Response(artifactListBody(), { status: 200 })
     }) as unknown as typeof fetch
-    const authClient = createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: recording, token: async () => 'sekret' })
+    const authClient = createMarketplaceClient({
+      baseUrl,
+      timeoutMs: 100,
+      fetchImpl: recording,
+      token: async () => 'sekret',
+      user: async () => ({ id: 'u_1001', nickname: '张工' }),
+    })
 
     const submission = await authClient.createArtifactSubmission(input)
     expect(sent[0]?.url).toBe(`${api}/artifacts`)
     expect(sent[0]?.headers['x-token']).toBe('sekret')
-    expect(sent[0]?.headers['x-huaqiu-user']).toBeUndefined()
-    expect(sent[0]?.headers['x-huaqiu-nickname']).toBeUndefined()
+    expect(sent[0]?.headers['x-huaqiu-user']).toBe('u_1001')
+    expect(sent[0]?.headers['x-huaqiu-nickname']).toBe(encodeURIComponent('张工'))
     expect(submission).toMatchObject({ id: 'sub_201', uploadId: 'up_101', status: 'submitted', submittedAt: T0_ISO })
 
     sent.length = 0
     await authClient.listArtifacts()
     expect(sent[0]?.headers['x-token']).toBeUndefined()
+    expect(sent[0]?.headers['x-huaqiu-user']).toBeUndefined()
+  })
+
+  it('still sends only X-Token when the Host has no user identity', async () => {
+    const sent: Record<string, string>[] = []
+    const recording = (async (_raw: string | URL | Request, init?: RequestInit) => {
+      sent.push(Object.fromEntries(new Headers(init?.headers).entries()))
+      return new Response(JSON.stringify(submissionWire), { status: 200 })
+    }) as unknown as typeof fetch
+    const authClient = createMarketplaceClient({
+      baseUrl,
+      timeoutMs: 100,
+      fetchImpl: recording,
+      token: async () => 'sekret',
+      user: async () => null,
+    })
+    await authClient.createArtifactSubmission(input)
+    expect(sent[0]?.['x-token']).toBe('sekret')
+    expect(sent[0]?.['x-huaqiu-user']).toBeUndefined()
+    expect(sent[0]?.['x-huaqiu-nickname']).toBeUndefined()
+  })
+
+  it('ignores a failing user resolver rather than blocking authentication', async () => {
+    const sent: Record<string, string>[] = []
+    const recording = (async (_raw: string | URL | Request, init?: RequestInit) => {
+      sent.push(Object.fromEntries(new Headers(init?.headers).entries()))
+      return new Response(JSON.stringify(submissionWire), { status: 200 })
+    }) as unknown as typeof fetch
+    const authClient = createMarketplaceClient({
+      baseUrl,
+      timeoutMs: 100,
+      fetchImpl: recording,
+      token: async () => 'sekret',
+      user: async () => { throw new Error('auth service not ready') },
+    })
+    await authClient.createArtifactSubmission(input)
+    expect(sent[0]?.['x-token']).toBe('sekret')
+    expect(sent[0]?.['x-huaqiu-user']).toBeUndefined()
   })
 
   it('refuses an authenticated call when nobody is signed in, without calling fetch', async () => {

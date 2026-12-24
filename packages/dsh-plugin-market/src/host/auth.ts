@@ -13,9 +13,15 @@
  *
  * @module @huaqiu/dsh-plugin-market/host/auth
  */
-import type { TokenResolver } from './marketplace-client'
+import type { TokenResolver, UserResolver } from './marketplace-client'
 
 /** The part of `ctx.huaqiuAuth` this plugin depends on. */
+export interface HuaqiuUserIdentity {
+  readonly id: string
+  /** Optional display identity; sent percent-encoded, never trusted for auth. */
+  readonly nickname?: string
+}
+
 export interface HuaqiuAuthApiLike {
   isAuthenticated?(): Promise<boolean>
   getAccessToken?(): Promise<string | null>
@@ -35,8 +41,8 @@ export interface AuthBridge {
   isAuthenticated(): Promise<boolean>
   /** The Host-owned token, or null. Never given to the renderer. */
   token(): Promise<string | null>
-  /** Display identity only: the user id and an optional nickname. */
-  user(): Promise<{ readonly id: string; readonly name: string } | null>
+  /** The user id (and optional nickname) the Host's credential belongs to. */
+  user(): Promise<HuaqiuUserIdentity | null>
   /** Mark the credential stale after a rejected request, keeping it recoverable. */
   invalidate(): void
 }
@@ -85,7 +91,8 @@ export function createAuthBridge(resolve: () => HuaqiuAuthServiceLike | undefine
       try {
         const info = await current.getUserInfo()
         if (info === null || typeof info.id !== 'string' || info.id === '') return null
-        return { id: info.id, name: info.nickname !== undefined && info.nickname !== '' ? info.nickname : info.id }
+        const nickname = info.nickname !== undefined && info.nickname.trim() !== '' ? info.nickname : undefined
+        return { id: info.id, ...(nickname === undefined ? {} : { nickname }) }
       } catch {
         return null
       }
@@ -105,4 +112,19 @@ export function createAuthBridge(resolve: () => HuaqiuAuthServiceLike | undefine
 /** The token resolver the marketplace client wants. */
 export function tokenResolverOf(bridge: AuthBridge): TokenResolver {
   return () => bridge.token()
+}
+
+/**
+ * The user-id resolver the marketplace client wants.
+ *
+ * Deployments whose token check only answers "valid / invalid" require the
+ * caller to attest who holds the token (`x-huaqiu-user`). The DSH Host owns
+ * both values from the same session, so the marketplace client sends them
+ * together on authenticated requests; the renderer never sees either.
+ */
+export function userResolverOf(bridge: AuthBridge): UserResolver {
+  return async () => {
+    const identity = await bridge.user()
+    return identity === null ? null : { id: identity.id, ...(identity.nickname === undefined ? {} : { nickname: identity.nickname }) }
+  }
 }

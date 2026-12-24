@@ -173,6 +173,9 @@ export interface ApproveInput {
 
 export type TokenResolver = () => Promise<string | null>
 
+/** The user id (and optional nickname) the Host's credential belongs to. */
+export type UserResolver = () => Promise<{ readonly id: string; readonly nickname?: string } | null>
+
 export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000
 export const DEFAULT_UPLOAD_TIMEOUT_MS = 120_000
 
@@ -182,6 +185,15 @@ export interface MarketplaceClientOptions {
   readonly uploadTimeoutMs?: number
   readonly fetchImpl?: typeof fetch
   readonly token?: TokenResolver
+  /**
+   * Identity attestation sent next to `x-token` on authenticated requests.
+   *
+   * Deployments whose token validation only returns boolean need the caller to
+   * state which user holds the token. The Host reads both from the same DSH
+   * auth session, so a caller can never supply a mismatched pair from the
+   * browser; deployments that resolve the user from the token ignore it.
+   */
+  readonly user?: UserResolver
   readonly userAgent?: string
 }
 
@@ -244,6 +256,7 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
   const doFetch = options.fetchImpl ?? globalThis.fetch
   const userAgent = options.userAgent ?? '@huaqiu/dsh-plugin-market'
   const resolveToken = options.token ?? (async () => null)
+  const resolveUser = options.user ?? (async () => null)
 
   async function send(request: RequestOptions): Promise<Response> {
     const url = new URL(`${apiBase}${request.path}`)
@@ -262,6 +275,13 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
         throw new MarketError('unauthorized', 'sign in to Huaqiu to continue')
       }
       headers['x-token'] = token
+      const user = await resolveUser().catch(() => null)
+      const id = user?.id.trim() ?? ''
+      if (id !== '') {
+        headers['x-huaqiu-user'] = id
+        const nickname = user?.nickname?.trim() ?? ''
+        if (nickname !== '') headers['x-huaqiu-nickname'] = encodeURIComponent(nickname)
+      }
     }
 
     const deadlineMs = request.timeoutMs ?? timeoutMs

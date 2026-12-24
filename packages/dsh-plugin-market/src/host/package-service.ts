@@ -9,9 +9,9 @@
  *   (`node_modules/`, `.git/`, `.plugin-manager/`), credential files removed by
  *   `selectDistributablePluginFiles`, symlinks escaping the root and
  *   non-regular files refused.
- * - **Skills** are walked from `$DSH_HOME/skills/<name>/`: the marketplace
- *   ownership marker is excluded, and the directory is repackaged as
- *   `huaqiu-market.json` + `<name>/…`.
+ * - **Skills** are walked from the resolved DSH skill directory (user DSH root,
+ *   shared agents root, …): the marketplace ownership marker is excluded, and
+ *   the directory is repackaged as `huaqiu-market.json` + `<name>/…`.
  * - Both inject a root `huaqiu-market.json`
  *   (`{schemaVersion: 1, type, name, version}`).
  *
@@ -62,16 +62,24 @@ const PRUNED_ANYWHERE: ReadonlySet<string> = new Set(['.git', '.plugin-manager',
 export class ShareError extends Error {
   override readonly name = 'ShareError'
   readonly kind: 'unresolved' | 'invalid-package' | 'invalid-skill' | 'too-large' | 'unsafe' | 'empty'
-  constructor(kind: ShareError['kind'], message: string) {
+  /** The artifact kind being packaged; lets the UI name the directory it could not find. */
+  readonly artifactType: ArtifactType | undefined
+  constructor(kind: ShareError['kind'], message: string, artifactType?: ArtifactType) {
     super(message)
     this.kind = kind
+    this.artifactType = artifactType
   }
 }
 
 export interface PackageServiceOptions {
   /** Resolve the absolute directory of the installed plugin copy. */
   readonly locatePlugin: (name: string) => Promise<string | undefined>
-  /** The resolved DSH home root (skills live under `<homeRoot>/skills`). */
+  /**
+   * Resolve the directory of a skill DSH can see (user DSH root, shared
+   * agents root, project roots). Defaults to `<homeRoot>/skills/<name>`.
+   */
+  readonly locateSkill?: (name: string) => Promise<string | null | undefined>
+  /** The resolved DSH home root (the managed skill root is `<homeRoot>/skills`). */
   readonly homeRoot: string
   readonly maxFiles?: number
   readonly maxBytes?: number
@@ -353,10 +361,15 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
 
   async function prepareSkill(name: string, version: Version): Promise<PreparedShare> {
     if (!isSkillName(name)) throw new ShareError('invalid-skill', `${name} is not a valid skill name`)
-    const skillDir = join(skillsRoot(options.homeRoot), name)
+    const skillDir = options.locateSkill === undefined
+      ? join(skillsRoot(options.homeRoot), name)
+      : await options.locateSkill(name)
+    if (skillDir === undefined || skillDir === null) {
+      throw new ShareError('unresolved', `DSH could not resolve a shareable skill directory for ${name}`)
+    }
     const info = await stat(skillDir).catch(() => null)
     if (info === null || !info.isDirectory()) {
-      throw new ShareError('unresolved', `${name} is not present under the user skills directory`)
+      throw new ShareError('unresolved', `${name} is not present under a shareable skill directory`)
     }
     let facts
     try {
@@ -409,8 +422,15 @@ export function createPackageService(options: PackageServiceOptions): PackageSer
   }
 
   return {
-    prepare(type, name, version) {
-      return type === 'plugin' ? preparePlugin(name, version) : prepareSkill(name, version)
+    async prepare(type, name, version) {
+      try {
+        return type === 'plugin' ? await preparePlugin(name, version) : await prepareSkill(name, version)
+      } catch (error) {
+        if (error instanceof ShareError && error.artifactType === undefined) {
+          throw new ShareError(error.kind, error.message, type)
+        }
+        throw error
+      }
     },
   }
 }

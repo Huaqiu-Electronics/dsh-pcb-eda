@@ -230,7 +230,7 @@ export interface MarketplaceSkillMarker {
   readonly managedBy: 'huaqiu-plugin-market'
 }
 
-export type BundleSourceKind = 'registry' | 'market' | 'file' | 'link' | 'git' | 'bundled' | 'unknown'
+export type BundleSourceKind = 'registry' | 'market' | 'local' | 'file' | 'link' | 'git' | 'bundled' | 'project' | 'unknown'
 
 export interface ShareEligibility {
   readonly eligible: boolean
@@ -245,8 +245,10 @@ export interface InstalledItem {
   readonly type: ArtifactType
   readonly name: string
   readonly displayName: string
-  readonly version: Version
-  readonly installedAt: string
+  /** Null when the local skill declares no version; never invented. */
+  readonly version: Version | null
+  /** Present for marketplace-managed artifacts; local installs have no recorded date. */
+  readonly installedAt?: string
   readonly artifactId?: string
   readonly enabled: boolean
   readonly removable: boolean

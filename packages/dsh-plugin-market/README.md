@@ -40,10 +40,15 @@ The page lives in DSH's native slots rather than in an overlay:
   version history and release notes. Installation uses the **selected version**,
   not a hard-coded latest, and a direct-download / manual-install fallback is
   offered alongside stage-specific feedback.
-- **Installed (N)** lists marketplace-managed plugins and skills with installed
-  version, install time, latest published version, Update and Remove actions,
-  last reconciliation/check time and **Update All**. Progress and results are
-  shown per artifact.
+- **Installed (N)** lists every plugin and skill DSH reports for the profile:
+  in-profile plugins (DSH and Huaqiu builtin bundles excluded) and the skills
+  from DSH's skill registry, read through the default agent-preset scope so
+  user-level filesystem skills are included. `installed.json` only enriches the
+  artifacts the marketplace installed itself — installed version, install time,
+  latest version/Update, Remove and pending submission; unmanaged local plugins
+  and skills stay visible without those actions. Skills with no declared
+  version show no version tag, and the panel shows last
+  reconciliation/check time and **Update All**.
 - **Share Artifact** lists local share candidates, prefills metadata, validates
   versions, collects category, license, release notes and optional metadata, and
   renders a live ZIP tree preview including the injected `huaqiu-market.json`.
@@ -243,7 +248,11 @@ batch because one fails. There are no background update timers.
 ## Share workflow
 
 Candidates include marketplace-managed plugins, validated local user plugins,
-marketplace-managed skills and valid user-level local skills. Development
+marketplace-managed skills and valid user-level local skills. Skills come from
+DSH's own skill catalog (the same scoped `ctx.skills.list()` the web UI reads),
+so user-level roots (`$DSH_HOME/skills`, `~/.agents/skills`) are shareable while
+project-level skills, DSH-bundled skills, host-configured custom roots and
+plugin-registered runtime skills are inventoried but refused. Development
 `link:` packages, Git installations, bundled/official packages, unknown plugin
 sources, project-level skills and skills with invalid frontmatter are refused
 with explicit reason codes and localized messages.

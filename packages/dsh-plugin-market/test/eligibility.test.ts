@@ -86,11 +86,18 @@ describe('skillEligibility', () => {
     expect(skillEligibility({ managed: true, projectLevel: false, valid: true }))
       .toMatchObject({ eligible: true, kind: 'market', reasonCode: 'share.managed' })
     expect(skillEligibility({ managed: false, projectLevel: false, valid: true }))
-      .toMatchObject({ eligible: true, kind: 'unknown', reasonCode: 'share.registry' })
+      .toMatchObject({ eligible: true, kind: 'local', reasonCode: 'share.registry' })
     expect(skillEligibility({ managed: false, projectLevel: true, valid: true }))
       .toMatchObject({ eligible: false, reasonCode: 'share.projectLevel' })
     expect(skillEligibility({ managed: true, projectLevel: false, valid: false }))
       .toMatchObject({ eligible: false, reasonCode: 'share.invalidFrontmatter' })
+  })
+
+  it('refuses bundled skills and skills without a shareable directory bundle', () => {
+    expect(skillEligibility({ managed: false, projectLevel: false, valid: true, bundled: true }))
+      .toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
+    expect(skillEligibility({ managed: false, projectLevel: false, valid: true, shareable: false }))
+      .toMatchObject({ eligible: false, kind: 'unknown', reasonCode: 'share.unknown' })
   })
 })
 

@@ -148,6 +148,7 @@ export function errorText(error: unknown, copy: MarketCopy): string {
   if (code === 'http_error') return formatCopy(copy.errorHttp, { status: String(status ?? 0) })
   if (code === 'invalid_input' && params.field === 'licenseName') return copy.shareLicenseNameRequired
   if (code === 'share.managedConflict') return copy.shareReasonManagedConflict
+  if (code === 'share_unresolved' && params.type === 'skill') return copy.errorShareSkillUnresolved
   return messageText(code, message, copy, params)
 }
 
@@ -163,6 +164,7 @@ const SOURCE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze
   file: 'sourceFile',
   git: 'sourceGit',
   bundled: 'sourceBundled',
+  project: 'sourceProject',
   unknown: 'sourceUnknown',
   local: 'sourceLocal',
 })

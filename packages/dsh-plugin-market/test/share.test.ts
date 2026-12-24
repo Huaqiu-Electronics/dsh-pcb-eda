@@ -211,7 +211,10 @@ describe('prepare plugin', () => {
   it('refuses when there is no directory to package', async () => {
     const service = createPackageService({ locatePlugin: async () => undefined, homeRoot: root })
     await expect(service.prepare('plugin', '@fixture/plugin', '1.0.0')).rejects.toBeInstanceOf(ShareError)
-    await expect(service.prepare('plugin', '@fixture/plugin', '1.0.0')).rejects.toMatchObject({ kind: 'unresolved' })
+    await expect(service.prepare('plugin', '@fixture/plugin', '1.0.0')).rejects.toMatchObject({
+      kind: 'unresolved',
+      artifactType: 'plugin',
+    })
   })
 
   it('refuses a package beyond the file limit', async () => {
@@ -263,6 +266,20 @@ describe('prepare skill', () => {
     const { homeRoot } = await makeSkill('bad-skill', { 'SKILL.md': '# no frontmatter\n' })
     const service = createPackageService({ locatePlugin: async () => undefined, homeRoot })
     await expect(service.prepare('skill', 'bad-skill', '0.1.0')).rejects.toMatchObject({ kind: 'invalid-skill' })
+  })
+
+  it('packages a skill from a resolved directory outside the user DSH root', async () => {
+    const { skillDir } = await makeSkill('agent-skill')
+    const service = createPackageService({
+      locatePlugin: async () => undefined,
+      locateSkill: async (name) => (name === 'agent-skill' ? skillDir : null),
+      homeRoot: root,
+    })
+    const prepared = await service.prepare('skill', 'agent-skill', '0.3.0')
+    expect(prepared.sourceDir).toBe(skillDir)
+    expect(prepared.preview.files).toContain('agent-skill/SKILL.md')
+    await expect(service.prepare('skill', 'missing-skill', '0.3.0'))
+      .rejects.toMatchObject({ kind: 'unresolved', artifactType: 'skill' })
   })
 
   it('reads a real file to confirm the archive is a readable zip', async () => {

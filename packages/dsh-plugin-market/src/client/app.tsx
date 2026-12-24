@@ -1195,11 +1195,14 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                                 {item.displayName}
                               </button>
                             )}
-                          <span className="hqpm-tag hqpm-tag--mono">v{item.version}</span>
+                          {item.version === null
+                            ? null
+                            : <span className="hqpm-tag hqpm-tag--mono">v{item.version}</span>}
                         </span>
                         <span className="hqpm-card__by">
-                          {formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}
-                          {' · '}
+                          {item.installedAt === undefined
+                            ? null
+                            : <>{formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}{' · '}</>}
                           {typeLabel(item.type, copy)}
                           {' · '}
                           {sourceKindLabel(item.sourceKind, copy)}
@@ -1242,15 +1245,19 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                           </button>
                         )
                         : <span className="hqpm-upToDate"><CheckIcon size={13} />{copy.upToDate}</span>}
-                      <button
-                        type="button"
-                        className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
-                        disabled={busyRemove || busyUpdate}
-                        onClick={() => { void removeOne(item) }}
-                      >
-                        <TrashIcon size={13} />
-                        {removingKey === key ? copy.removingItem : copy.removeArtifact}
-                      </button>
+                      {item.removable
+                        ? (
+                          <button
+                            type="button"
+                            className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
+                            disabled={busyRemove || busyUpdate}
+                            onClick={() => { void removeOne(item) }}
+                          >
+                            <TrashIcon size={13} />
+                            {removingKey === key ? copy.removingItem : copy.removeArtifact}
+                          </button>
+                        )
+                        : null}
                     </div>
                   </article>
                 )

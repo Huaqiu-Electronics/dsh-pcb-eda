@@ -468,6 +468,11 @@ describe('statusForError', () => {
     expect(statusForError(new InstallError('register', 'x')).status).toBe(500)
 
     expect(statusForError(new ShareError('unresolved', 'x')).status).toBe(404)
+    expect(statusForError(new ShareError('unresolved', 'x', 'skill'))).toMatchObject({
+      status: 404,
+      code: 'share_unresolved',
+      params: { type: 'skill' },
+    })
     expect(statusForError(new ShareError('too-large', 'x'))).toMatchObject({ status: 413, code: 'share_too-large' })
     expect(statusForError(new ShareError('invalid-package', 'x'))).toMatchObject({ status: 409, code: 'share_invalid-package' })
 

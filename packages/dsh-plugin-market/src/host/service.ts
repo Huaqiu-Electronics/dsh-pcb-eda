@@ -26,6 +26,7 @@ import type {
   InstallResult,
   InstalledItem,
   MarketArtifactDetail,
+  MarketAvailableUpdate,
   MarketCategoryList,
   MarketInstallationMetadata,
   MarketStatus,
@@ -46,7 +47,6 @@ import type { AuthBridge } from './auth'
 import { compareVersions, satisfies } from './semver'
 import type { ResolvedConfig } from './config'
 import { ServiceError } from './errors'
-import { evaluateShareEligibility, skillEligibility } from './eligibility'
 import type { InstalledStore } from './installed-store'
 import type { InstallService } from './install-service'
 import type { Lifecycle } from './lifecycle'
@@ -55,6 +55,7 @@ import { MarketError, type ArtifactListQuery, type MarketplaceClient } from './m
 import { newPendingId, toPendingView, type PendingRecord, type PendingStore } from './pending'
 import type { Reconciler } from './reconcile'
 import type { ShareService, ShareSubmitInput } from './share-service'
+import { skillEligibilityOf, skillSourceKind, type SkillCatalog } from './skill-catalog'
 import type { UpdateService } from './update-service'
 
 export { ServiceError }
@@ -154,6 +155,8 @@ export interface ServiceOptions {
   readonly shares: ShareService
   readonly installed: InstalledStore
   readonly pending: PendingStore
+  /** DSH-visible skills (user DSH root, shared agents root, project roots, bundled). */
+  readonly skills: Pick<SkillCatalog, 'list'>
   readonly dshVersion: string | null
   readonly managerVersion: string
   readonly platform: string
@@ -262,25 +265,97 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     }
   }
 
-  async function installedEntries() {
-    await safeReconcile()
-    return installed.list()
+  /**
+   * The local inventory the Installed tab and catalog state both read.
+   *
+   * Plugins are all in-profile bundles DSH reports (builtin DSH/Huaqiu bundles
+   * excluded; see `lifecycle.list`); skills are everything `ctx.skills` says
+   * DSH can see. `installed.json` only enriches the artifacts the marketplace
+   * installed itself — marketplace marker, recorded date, update shortcut and
+   * pending submission. A locally installed plugin or skill never becomes
+   * marketplace-managed merely because its name matches an `installed.json`
+   * entry unless that entry exists and the native artifact is still present.
+   */
+  async function buildInventory(availableUpdates: readonly MarketAvailableUpdate[]): Promise<InstalledItem[]> {
+    const managedEntries = await installed.list()
+    const managedByKey = new Map(managedEntries.map((entry) => [`${entry.type}:${entry.name}`, entry]))
+    const updatesByKey = new Map(availableUpdates.map((update) => [`${update.type}:${update.name}`, update]))
+    const items: InstalledItem[] = []
+    const seen = new Set<string>()
+
+    let plugins: readonly Awaited<ReturnType<Lifecycle['list']>>[number][] = []
+    try {
+      plugins = await lifecycle.list()
+    } catch {
+      plugins = []
+    }
+    for (const plugin of plugins) {
+      const key = `plugin:${plugin.name}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const managed = managedByKey.get(key)
+      const update = managed === undefined ? undefined : updatesByKey.get(key)
+      const record = await pending.latest('plugin', plugin.name).catch(() => null)
+      const version = plugin.version ?? managed?.version ?? null
+      items.push({
+        type: 'plugin',
+        name: plugin.name,
+        displayName: plugin.displayName,
+        version,
+        ...(managed === undefined ? {} : { installedAt: managed.installedAt }),
+        ...(managed?.artifactId === undefined ? {} : { artifactId: managed.artifactId }),
+        enabled: plugin.enabled,
+        removable: managed !== undefined && plugin.removable,
+        sourceKind: plugin.sourceKind,
+        eligibility: plugin.eligibility,
+        latestVersion: managed === undefined ? version : update?.latestVersion ?? managed.version,
+        updateAvailable: managed !== undefined && update !== undefined && update.latestVersion !== managed.version,
+        submission: activeSubmissionOf(record),
+      })
+    }
+
+    let skills: readonly Awaited<ReturnType<SkillCatalog['list']>>[number][] = []
+    try {
+      skills = await options.skills.list()
+    } catch {
+      skills = []
+    }
+    for (const skill of skills) {
+      const key = `skill:${skill.name}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const managed = managedByKey.get(key)
+      const update = managed === undefined ? undefined : updatesByKey.get(key)
+      const record = await pending.latest('skill', skill.name).catch(() => null)
+      const eligibility = skillEligibilityOf(skill, managed !== undefined)
+      const version = managed?.version ?? skill.version
+      items.push({
+        type: 'skill',
+        name: skill.name,
+        displayName: skill.name,
+        version,
+        ...(managed === undefined ? {} : { installedAt: managed.installedAt }),
+        ...(managed?.artifactId === undefined ? {} : { artifactId: managed.artifactId }),
+        enabled: true,
+        removable: managed !== undefined,
+        sourceKind: managed === undefined ? skillSourceKind(skill.source) : eligibility.kind,
+        eligibility,
+        latestVersion: managed === undefined ? version : update?.latestVersion ?? managed.version,
+        updateAvailable: managed !== undefined && update !== undefined && update.latestVersion !== managed.version,
+        submission: activeSubmissionOf(record),
+      })
+    }
+
+    return items.sort((left, right) => {
+      if (left.type !== right.type) return left.type === 'plugin' ? -1 : 1
+      return left.name < right.name ? -1 : left.name > right.name ? 1 : 0
+    })
   }
 
-  async function eligibilityOf(
-    type: ArtifactType,
-    name: string,
-    entryExists: boolean,
-  ): Promise<DiscoverItem['eligibility']> {
-    if (!entryExists) return null
-    if (type === 'skill') {
-      return skillEligibility({ managed: true, projectLevel: false, valid: true })
-    }
-    try {
-      return (await lifecycle.find(name))?.eligibility ?? null
-    } catch {
-      return null
-    }
+  async function localInventory(): Promise<ReadonlyMap<string, InstalledItem>> {
+    await safeReconcile()
+    const items = await buildInventory(updates.state().updates)
+    return new Map(items.map((item) => [`${item.type}:${item.name}`, item]))
   }
 
   async function probe(): Promise<{ reachable: boolean; warning?: string; warningCode?: string }> {
@@ -384,16 +459,15 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         throw error
       }
 
-      const entries = await installedEntries()
-      const installedMap = new Map(entries.map((entry) => [`${entry.type}:${entry.name}`, entry]))
+      const locals = await localInventory()
       const items: DiscoverItem[] = []
       for (const entry of page.items) {
-        const local = installedMap.get(`${entry.type}:${entry.name}`)
+        const local = locals.get(`${entry.type}:${entry.name}`)
         const installedVersion = local?.version ?? null
         const compatible = isCompatible(entry, constraintOptions)
         let state = installStateOf(installedVersion, { latestVersion: entry.latestVersion, compatible })
         if (query.compatibleOnly === true && !compatible) state = 'incompatible'
-        const eligibility = await eligibilityOf(entry.type, entry.name, local !== undefined)
+        const eligibility = local?.eligibility ?? null
         items.push({
           ...entry,
           installState: state,
@@ -412,12 +486,12 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
 
     async detail(id) {
       const detail: MarketArtifactDetail = await client.getArtifact(id)
-      const entries = await installedEntries()
-      const local = entries.find((entry) => entry.type === detail.type && entry.name === detail.name)
+      const locals = await localInventory()
+      const local = locals.get(`${detail.type}:${detail.name}`)
       const installedVersion = local?.version ?? null
       const compatible = isCompatible(detail, constraintOptions)
       const compatibilityError = incompatibilityOf(detail, constraintOptions)
-      const eligibility = await eligibilityOf(detail.type, detail.name, local !== undefined)
+      const eligibility = local?.eligibility ?? null
       const record = await pending.latest(detail.type, detail.name)
       return {
         ...detail,
@@ -434,65 +508,13 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     },
 
     async installed() {
-      const synced = await updates.sync()
-      const entries = await installed.list()
-      const items: InstalledItem[] = []
-      for (const entry of entries) {
-        const update = synced.updates.find((item) => item.type === entry.type && item.name === entry.name)
-        const latestVersion = update?.latestVersion ?? entry.version
-        const record = await pending.latest(entry.type, entry.name)
-        if (entry.type === 'plugin') {
-          let bundle = null
-          try {
-            bundle = await lifecycle.bundle(entry.name)
-          } catch {
-            bundle = null
-          }
-          if (bundle === null) continue
-          const eligibility = evaluateShareEligibility({
-            name: entry.name,
-            official: bundle.official,
-            availability: bundle.availability,
-            installed: bundle.installed,
-            ...(bundle.source === undefined ? {} : { source: bundle.source }),
-            ...(bundle.readOnlyReason === undefined ? {} : { readOnlyReason: bundle.readOnlyReason }),
-            managed: true,
-          })
-          items.push({
-            type: entry.type,
-            name: entry.name,
-            displayName: bundleDisplayName((bundle as { meta?: unknown }).meta, entry.name),
-            version: entry.version,
-            installedAt: entry.installedAt,
-            ...(entry.artifactId === undefined ? {} : { artifactId: entry.artifactId }),
-            enabled: bundle.enabled,
-            removable: true,
-            sourceKind: eligibility.kind,
-            eligibility,
-            latestVersion,
-            updateAvailable: update !== undefined && update.latestVersion !== entry.version,
-            submission: activeSubmissionOf(record),
-          })
-          continue
-        }
-        const eligibility = skillEligibility({ managed: true, projectLevel: false, valid: true })
-        items.push({
-          type: entry.type,
-          name: entry.name,
-          displayName: entry.name,
-          version: entry.version,
-          installedAt: entry.installedAt,
-          ...(entry.artifactId === undefined ? {} : { artifactId: entry.artifactId }),
-          enabled: true,
-          removable: true,
-          sourceKind: eligibility.kind,
-          eligibility,
-          latestVersion,
-          updateAvailable: update !== undefined && update.latestVersion !== entry.version,
-          submission: activeSubmissionOf(record),
-        })
+      let availableUpdates = updates.state().updates
+      try {
+        availableUpdates = (await updates.sync()).updates
+      } catch {
+        // The local inventory still answers from DSH's own state.
       }
-      return items
+      return buildInventory(availableUpdates)
     },
 
     async install(input) {
@@ -717,17 +739,4 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       return options.add.registries()
     },
   }
-}
-
-function bundleDisplayName(meta: unknown, fallback: string): string {
-  if (typeof meta === 'object' && meta !== null) {
-    const title = (meta as { title?: unknown }).title
-    if (typeof title === 'string' && title.trim() !== '') return title.trim()
-    if (typeof title === 'object' && title !== null) {
-      for (const value of Object.values(title as Record<string, unknown>)) {
-        if (typeof value === 'string' && value.trim() !== '') return value.trim()
-      }
-    }
-  }
-  return fallback
 }

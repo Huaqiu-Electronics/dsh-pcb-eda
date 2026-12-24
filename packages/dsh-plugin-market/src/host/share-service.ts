@@ -20,7 +20,7 @@
  *
  * @module @huaqiu/dsh-plugin-market/host/share-service
  */
-import { readdir, stat } from 'node:fs/promises'
+import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type {
   ArtifactType,
@@ -42,7 +42,8 @@ import type { PackageService } from './package-service'
 import { artifactFilename } from './package-service'
 import { newPendingId } from './pending'
 import type { PendingMetadata, PendingRecord, PendingStore } from './pending'
-import { readSkillDirectory, readSkillMarker, skillRoots } from './skill'
+import { readSkillDirectory, readSkillMarker } from './skill'
+import { skillEligibilityOf, type SkillCatalog } from './skill-catalog'
 import { skillsRoot } from './store'
 
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
@@ -68,6 +69,8 @@ export interface ShareSubmitInput {
 export interface ShareServiceOptions {
   readonly installed: Pick<InstalledStore, 'list'>
   readonly lifecycle: Pick<Lifecycle, 'bundles' | 'list' | 'find'>
+  /** The DSH-visible skill inventory, used to list local skill candidates. */
+  readonly skills: Pick<SkillCatalog, 'list'>
   readonly homeRoot: string
   readonly profileDir?: string
   readonly packages: PackageService
@@ -95,18 +98,6 @@ function messageOf(error: unknown): string {
 
 function semverOf(value: unknown): string | null {
   return typeof value === 'string' && SEMVER_PATTERN.test(value) ? value : null
-}
-
-async function readDirectoryNames(directory: string): Promise<string[]> {
-  try {
-    const entries = await readdir(directory, { withFileTypes: true })
-    return entries
-      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'))
-      .map((entry) => entry.name)
-      .sort()
-  } catch {
-    return []
-  }
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -231,80 +222,24 @@ export function createShareService(options: ShareServiceOptions): ShareService {
       }))
     }
 
-    // ── Local skills across the roots DSH may load from ─────────────────────
-    for (const root of skillRoots(options.homeRoot, options.profileDir)) {
-      if (root.label === 'user' && root.path === skillsRoot(options.homeRoot)) {
-        for (const name of await readDirectoryNames(root.path)) {
-          const key = `skill:${name}`
-          if (candidates.has(key) || managedSkills.has(name)) continue
-          const directory = join(root.path, name)
-          try {
-            const facts = await readSkillDirectory(directory, name)
-            const eligibility = skillEligibility({ managed: false, projectLevel: false, valid: true })
-            candidates.set(key, toCandidate('skill', name, eligibility, {
-              displayName: name,
-              version: facts.version,
-              description: facts.description,
-              managed: false,
-            }))
-          } catch (error) {
-            const eligibility = skillEligibility({ managed: false, projectLevel: false, valid: false })
-            candidates.set(key, toCandidate('skill', name, eligibility, {
-              displayName: name,
-              version: null,
-              description: null,
-              managed: false,
-            }))
-            void error
-          }
-        }
-        continue
-      }
-      if (root.label === 'project') {
-        for (const name of await readDirectoryNames(root.path)) {
-          const key = `skill:${name}`
-          if (candidates.has(key)) continue
-          const directory = join(root.path, name)
-          let version: string | null = null
-          try {
-            version = (await readSkillDirectory(directory, name)).version
-          } catch {
-            version = null
-          }
-          const eligibility = skillEligibility({ managed: false, projectLevel: true, valid: true })
-          candidates.set(key, toCandidate('skill', name, eligibility, {
-            displayName: name,
-            version,
-            description: null,
-            managed: false,
-          }))
-        }
-        continue
-      }
-      // Agents-level skills are user-level and shareable when valid.
-      for (const name of await readDirectoryNames(root.path)) {
-        const key = `skill:${name}`
-        if (candidates.has(key)) continue
-        const directory = join(root.path, name)
-        try {
-          const facts = await readSkillDirectory(directory, name)
-          const eligibility = skillEligibility({ managed: false, projectLevel: false, valid: true })
-          candidates.set(key, toCandidate('skill', name, eligibility, {
-            displayName: name,
-            version: facts.version,
-            description: facts.description,
-            managed: false,
-          }))
-        } catch {
-          const eligibility = skillEligibility({ managed: false, projectLevel: false, valid: false })
-          candidates.set(key, toCandidate('skill', name, eligibility, {
-            displayName: name,
-            version: null,
-            description: null,
-            managed: false,
-          }))
-        }
-      }
+    // ── Local skills DSH can see ────────────────────────────────────────────
+    let skillEntries: Awaited<ReturnType<ShareServiceOptions['skills']['list']>> = []
+    try {
+      skillEntries = await options.skills.list()
+    } catch {
+      skillEntries = []
+    }
+    for (const entry of skillEntries) {
+      if (managedSkills.has(entry.name)) continue
+      const key = `skill:${entry.name}`
+      if (candidates.has(key)) continue
+      const eligibility = skillEligibilityOf(entry, false)
+      candidates.set(key, toCandidate('skill', entry.name, eligibility, {
+        displayName: entry.name,
+        version: entry.version,
+        description: entry.description,
+        managed: false,
+      }))
     }
 
     return [...candidates.values()].sort((left, right) => {

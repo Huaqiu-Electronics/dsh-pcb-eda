@@ -10,7 +10,7 @@
  * @module @huaqiu/dsh-plugin-market/host/skill
  */
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import type {
   ArtifactType,
@@ -265,26 +265,57 @@ export async function readSkillMarker(directory: string): Promise<MarketplaceSki
   }
 }
 
+/** Source label for each root DSH's filesystem skill provider scans. */
+export type SkillRootSource = 'user-dsh' | 'project-dsh' | 'project-agents' | 'user-agents'
+
 export interface SkillRoot {
   readonly label: 'user' | 'project' | 'agents'
   readonly path: string
+  /** The `SkillSummary.source` DSH would report for skills discovered here. */
+  readonly source: SkillRootSource
+  /** DSH's user-dsh root skips its internal `.system` directory. */
+  readonly skipSystem?: boolean
 }
 
 /**
- * Every skill root DSH may load, for name-conflict scanning.
+ * Resolve the shared agent configuration root the way DSH does:
+ * `$DSH_AGENTS_HOME` (expanding a leading `~`) then `~/.agents`.
+ */
+export function resolveAgentsHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string {
+  const raw = env.DSH_AGENTS_HOME?.trim()
+  const selected = raw === undefined || raw === ''
+    ? join(home, '.agents')
+    : raw === '~'
+      ? home
+      : raw.startsWith('~/') || raw.startsWith('~\\')
+        ? join(home, raw.slice(2))
+        : raw
+  return resolve(selected)
+}
+
+/**
+ * Every skill root DSH may load, for name-conflict scanning and local
+ * discovery fallback.
  *
  * The managed install target is always the user root (`$DSH_HOME/skills`).
+ * Project roots follow DSH's filesystem provider: `<project>/.dsh/skills` and
+ * `<project>/.agents/skills`. The shared agents root is `$DSH_AGENTS_HOME/skills`
+ * (`~/.agents/skills` by default).
  */
-export function skillRoots(homeRoot: string, profileDir?: string): SkillRoot[] {
+export function skillRoots(
+  homeRoot: string,
+  profileDir?: string,
+  agentsHome: string = resolveAgentsHome(),
+): SkillRoot[] {
   return [
-    { label: 'user', path: join(homeRoot, 'skills') },
+    { label: 'user', path: join(homeRoot, 'skills'), source: 'user-dsh', skipSystem: true },
     ...(profileDir === undefined
       ? []
       : [
-          { label: 'project' as const, path: join(profileDir, '.dsh', 'skills') },
-          { label: 'project' as const, path: join(profileDir, '.agents', 'skills') },
+          { label: 'project' as const, path: join(profileDir, '.dsh', 'skills'), source: 'project-dsh' as const },
+          { label: 'project' as const, path: join(profileDir, '.agents', 'skills'), source: 'project-agents' as const },
         ]),
-    { label: 'agents', path: join(homedir(), '.agents', 'skills') },
+    { label: 'agents', path: join(agentsHome, 'skills'), source: 'user-agents' },
   ]
 }
 

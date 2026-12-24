@@ -8,7 +8,7 @@ import { MarketPage } from '../src/client/app'
 import { ApiError } from '../src/client/api'
 import { PANEL_ICON_ATTRIBUTE, PANEL_ID, MarketPanelIcon, apply } from '../src/client/index'
 import { copyFor, formatCopy, type MarketCopy } from '../src/client/locales'
-import { errorText, formatByteSize, messageText } from '../src/client/messages'
+import { errorText, formatByteSize, messageText, sourceKindLabel } from '../src/client/messages'
 import { __resetMarketState, patchMarketState } from '../src/client/state'
 import { PLUGIN_MARKET_ROUTE_PREFIX } from '../src/shared/contracts'
 
@@ -733,6 +733,55 @@ describe('Installed tab', () => {
     expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('已移除 Demo Skill')
     await page.unmount()
   })
+
+  it('renders local plugins and skills without a version, date or Remove action', async () => {
+    const page = await mountPage({
+      'GET /installed': () => ({
+        items: [
+          installedItem({
+            name: 'dsh-plugin-whale-pet',
+            displayName: 'dsh-plugin-whale-pet',
+            version: '0.2.9',
+            installedAt: undefined,
+            artifactId: undefined,
+            removable: false,
+            sourceKind: 'registry',
+            eligibility: { eligible: true, kind: 'registry' },
+            latestVersion: '0.2.9',
+          }),
+          installedItem({
+            type: 'skill',
+            name: 'find-skills',
+            displayName: 'find-skills',
+            version: null,
+            installedAt: undefined,
+            artifactId: undefined,
+            removable: false,
+            sourceKind: 'local',
+            eligibility: { eligible: true, kind: 'local' },
+            latestVersion: null,
+          }),
+        ],
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+
+    const cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    expect(cards).toHaveLength(2)
+    expect(cards[0]?.textContent).toContain('dsh-plugin-whale-pet')
+    expect(cards[0]?.textContent).toContain('v0.2.9')
+    expect(cards[0]?.textContent).toContain('注册表')
+    expect(cards[0]?.textContent).not.toContain('安装于')
+    expect(cards[1]?.textContent).toContain('find-skills')
+    expect(cards[1]?.textContent).toContain('本地')
+    expect(cards[1]?.textContent).not.toContain('vnull')
+    expect(cards[1]?.textContent).not.toContain('vundefined')
+    expect(page.container.querySelectorAll('.hqpm-card--installed .hqpm-btn--danger')).toHaveLength(0)
+    expect(page.container.textContent).not.toContain('移除')
+    await page.unmount()
+  })
 })
 
 describe('Detail modal', () => {
@@ -1140,8 +1189,22 @@ describe('host message i18n', () => {
     expect(errorText(new ApiError(400, 'invalid_input', 'bad', { field: 'licenseName' }), zh)).toBe('许可证为 Other 时必须填写许可证名称')
     expect(errorText(new ApiError(404, 'http_error', 'HTTP 404'), zh)).toBe('服务返回 HTTP 404')
     expect(errorText(new ApiError(0, 'client_network', 'offline'), zh)).toBe('网络连接失败')
+    expect(errorText(new ApiError(404, 'share_unresolved', 'missing'), zh)).toBe('无法定位插件目录')
+    expect(errorText(new ApiError(404, 'share_unresolved', 'missing', { type: 'skill' }), zh)).toBe('无法定位技能目录')
+    expect(errorText(new ApiError(404, 'share_unresolved', 'missing', { type: 'skill' }), copyFor('en')))
+      .toBe('Could not locate the skill directory')
     expect(messageText('share.notInstalled', 'raw', zh)).toBe('该制品未安装在当前 profile 中')
     expect(messageText('share.managedConflict', 'raw', zh)).toBe('本地目录不由插件市场管理，无法替换')
+  })
+
+  it('labels every skill source kind, including project-level skills', () => {
+    const zh = copyFor('zh')
+    const en = copyFor('en')
+    expect(sourceKindLabel('project', zh)).toBe('项目')
+    expect(sourceKindLabel('project', en)).toBe('project')
+    expect(sourceKindLabel('local', en)).toBe('local')
+    expect(sourceKindLabel('bundled', en)).toBe('bundled with DSH')
+    expect(sourceKindLabel('brand-new', en)).toBe('brand-new')
   })
 
   it('renders eligibility reasons and market warnings in the host language', async () => {

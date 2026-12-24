@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BundleInfoLike } from '../src/host/install-service'
-import { createLifecycle, descriptionOf, HIDDEN_BUNDLES, inProfile, toInstalledPlugin } from '../src/host/lifecycle'
+import { createLifecycle, descriptionOf, HIDDEN_BUNDLES, HUAQIU_BUILTIN_SCOPE, inProfile, isHuaqiuBuiltin, toInstalledPlugin } from '../src/host/lifecycle'
 import { fakePluginManager } from './support/host'
 
 function bundle(name: string, overrides: Partial<BundleInfoLike> = {}): BundleInfoLike {
@@ -42,19 +42,42 @@ describe('inProfile', () => {
     expect(HIDDEN_BUNDLES.has('@deepseek-ai/dsh-web-app')).toBe(true)
     expect(HIDDEN_BUNDLES.has('@huaqiu/hardware-engineering')).toBe(false)
   })
+
+  it('recognises Huaqiu product builtins separately from DSH builtins', () => {
+    expect(HUAQIU_BUILTIN_SCOPE).toBe('@huaqiu/')
+    expect(isHuaqiuBuiltin('@huaqiu/hardware-engineering')).toBe(true)
+    expect(isHuaqiuBuiltin('@huaqiu/dsh-engineering-workbench')).toBe(true)
+    expect(isHuaqiuBuiltin('@deepseek-ai/dsh-base')).toBe(false)
+    expect(isHuaqiuBuiltin('dsh-plugin-whale-pet')).toBe(false)
+  })
 })
 
 describe('createLifecycle', () => {
-  it('lists only the profile bundles, sorted, without duplicates', async () => {
+  it('lists only the profile bundles, sorted, without duplicates, hiding builtins', async () => {
     const manager = fakePluginManager([
       bundle('@fixture/plugin', { enabled: true, installed: true, availability: 'profile' }),
       bundle('@deepseek-ai/dsh-experimental-unused'),
-      bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'profile' }),
-      bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'profile' }),
+      bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'installation' }),
+      bundle('@huaqiu/hardware-engineering', { enabled: true, installed: true, availability: 'installation' }),
+      bundle('@huaqiu/dsh-engineering-workbench', { enabled: true, installed: true, availability: 'profile' }),
     ])
     const lifecycle = createLifecycle({ pluginManager: manager })
     const listed = await lifecycle.list()
-    expect(listed.map((item) => item.name)).toEqual(['@fixture/plugin', '@huaqiu/hardware-engineering'])
+    expect(listed.map((item) => item.name)).toEqual(['@fixture/plugin'])
+  })
+
+  it('keeps a marketplace-managed plugin in the Huaqiu scope', async () => {
+    const manager = fakePluginManager([
+      bundle('@huaqiu/gerber-exporter', { enabled: true, installed: true, availability: 'profile' }),
+      bundle('@huaqiu/dsh-engineering-workbench', { enabled: true, installed: true, availability: 'profile' }),
+    ])
+    const lifecycle = createLifecycle({
+      pluginManager: manager,
+      isManaged: async (name) => name === '@huaqiu/gerber-exporter',
+    })
+    const listed = await lifecycle.list()
+    expect(listed.map((item) => item.name)).toEqual(['@huaqiu/gerber-exporter'])
+    expect(listed[0]?.sourceKind).toBe('market')
   })
 
   it('omits DSH builtin bundles from the Installed list', async () => {

@@ -10,6 +10,7 @@ import type { PendingRecord, PendingStore } from '../src/host/pending'
 import type { Reconciler } from '../src/host/reconcile'
 import { createPluginMarketService, type PluginMarketService } from '../src/host/service'
 import type { ShareService } from '../src/host/share-service'
+import type { SkillEntry } from '../src/host/skill-catalog'
 import { createUpdateService } from '../src/host/update-service'
 import type {
   ArtifactType,
@@ -55,6 +56,18 @@ function bundle(over: Record<string, unknown> = {}): BundleInfoLike {
     rows: [],
     ...over,
   } as BundleInfoLike
+}
+
+function skillEntry(over: Partial<SkillEntry> = {}): SkillEntry {
+  return {
+    name: 'demo-skill',
+    description: 'A test skill',
+    source: 'user-dsh',
+    directory: '/tmp/dsh-skills/demo-skill',
+    version: '0.2.0',
+    valid: true,
+    ...over,
+  }
 }
 
 function summary(over: Partial<MarketArtifactSummary> = {}): MarketArtifactSummary {
@@ -190,6 +203,7 @@ function metadataOf(over: Partial<MarketInstallationMetadata> = {}): MarketInsta
 interface HarnessOptions {
   readonly installed?: readonly InstalledArtifact[]
   readonly bundles?: readonly BundleInfoLike[]
+  readonly skills?: readonly SkillEntry[]
   readonly pending?: readonly PendingRecord[]
   readonly dshVersion?: string | null
   readonly managerVersion?: string
@@ -316,6 +330,10 @@ async function harness(options: HarnessOptions = {}) {
     now: () => new Date(CLOCK),
   })
 
+  const skills = {
+    list: vi.fn(async () => options.skills ?? []),
+  }
+
   const service: PluginMarketService = createPluginMarketService({
     config: {
       marketBaseUrl: 'https://www.eda.cn',
@@ -335,13 +353,14 @@ async function harness(options: HarnessOptions = {}) {
     shares,
     installed: home.installed,
     pending: home.pending as PendingStore,
+    skills,
     dshVersion: options.dshVersion === undefined ? '0.8.26' : options.dshVersion,
     managerVersion: options.managerVersion ?? '0.7.32',
     platform: 'darwin',
     pluginHome: home.home.root,
   })
 
-  return { service, home, manager, client, installer, lifecycle, shares, add, auth, updates, reconciler }
+  return { service, home, manager, client, installer, lifecycle, shares, add, auth, updates, reconciler, skills }
 }
 
 // ── Status & categories ─────────────────────────────────────────────────────
@@ -404,6 +423,7 @@ describe('discover', () => {
         artifact({ type: 'skill', name: 'demo-skill', version: '0.2.0', artifactId: 'art_skill' }),
       ],
       bundles: [bundle()],
+      skills: [skillEntry()],
     })
     h.client.listArtifacts.mockResolvedValueOnce({
       items: [
@@ -554,6 +574,7 @@ describe('installed', () => {
         artifact({ type: 'plugin', name: '@fixture/ghost', version: '1.0.0', artifactId: 'art_ghost' }),
       ],
       bundles: [bundle({ meta: { title: 'Fixture Plugin' } })],
+      skills: [skillEntry()],
       pending: [
         pendingRecord({
           id: 'pend_skill',
@@ -616,6 +637,158 @@ describe('installed', () => {
     const h = await harness({ installed: [artifact()], bundles: [bundle()] })
     const [item] = await h.service.installed()
     expect(item?.displayName).toBe('@fixture/plugin')
+  })
+
+  it('lists DSH-visible plugins and skills outside installed.json and filters builtin bundles', async () => {
+    const h = await harness({
+      bundles: [
+        bundle({
+          name: 'dsh-plugin-whale-pet',
+          version: '0.2.9',
+          enabled: true,
+          installed: true,
+          removable: true,
+          source: 'dsh-plugin-whale-pet@^0.2.9',
+        }),
+        bundle({
+          name: '@fixture/linked',
+          version: '1.0.0',
+          enabled: true,
+          installed: true,
+          removable: true,
+          source: 'link:/dev/linked',
+        }),
+        bundle({
+          name: '@huaqiu/hardware-engineering',
+          version: '0.8.26',
+          availability: 'installation',
+          enabled: true,
+          installed: true,
+          removable: false,
+        }),
+        bundle({
+          name: '@huaqiu/dsh-engineering-workbench',
+          version: '0.8.26',
+          availability: 'profile',
+          enabled: true,
+          installed: true,
+          removable: true,
+          source: 'link:/dev/workbench',
+        }),
+        bundle({ name: '@deepseek-ai/dsh-base', availability: 'installation', enabled: true, installed: true }),
+      ],
+      skills: [
+        skillEntry({
+          name: 'find-skills',
+          source: 'user-agents',
+          directory: '/Users/dev/.agents/skills/find-skills',
+          version: null,
+          description: 'Find skills',
+        }),
+        skillEntry({
+          name: 'project-skill',
+          source: 'project-dsh',
+          directory: '/work/project/.dsh/skills/project-skill',
+        }),
+        skillEntry({
+          name: 'bundled-skill',
+          source: 'bundled',
+          directory: '/opt/dsh/bundled/bundled-skill',
+        }),
+        skillEntry({
+          name: 'flat-skill',
+          source: 'user-agents',
+          directory: null,
+          version: null,
+          valid: false,
+        }),
+      ],
+    })
+
+    const items = await h.service.installed()
+    expect(items.map((item) => `${item.type}:${item.name}`)).toEqual([
+      'plugin:@fixture/linked',
+      'plugin:dsh-plugin-whale-pet',
+      'skill:bundled-skill',
+      'skill:find-skills',
+      'skill:flat-skill',
+      'skill:project-skill',
+    ])
+
+    expect(items[0]).toMatchObject({
+      sourceKind: 'link',
+      removable: false,
+      version: '1.0.0',
+      eligibility: { eligible: false, reasonCode: 'share.link' },
+    })
+    expect(items[0]).not.toHaveProperty('installedAt')
+    expect(items[0]).not.toHaveProperty('artifactId')
+
+    expect(items[1]).toMatchObject({
+      name: 'dsh-plugin-whale-pet',
+      version: '0.2.9',
+      enabled: true,
+      removable: false,
+      sourceKind: 'registry',
+      latestVersion: '0.2.9',
+      updateAvailable: false,
+      eligibility: { eligible: true, kind: 'registry' },
+    })
+
+    expect(items[3]).toMatchObject({
+      name: 'find-skills',
+      version: null,
+      sourceKind: 'local',
+      removable: false,
+      latestVersion: null,
+      updateAvailable: false,
+      eligibility: { eligible: true, kind: 'local' },
+    })
+    expect(items[3]).not.toHaveProperty('installedAt')
+
+    expect(items[2]).toMatchObject({
+      sourceKind: 'bundled',
+      eligibility: { eligible: false, reasonCode: 'share.bundled' },
+    })
+    expect(items[4]).toMatchObject({
+      sourceKind: 'local',
+      eligibility: { eligible: false, reasonCode: 'share.unknown' },
+    })
+    expect(items[5]).toMatchObject({
+      sourceKind: 'project',
+      eligibility: { eligible: false, reasonCode: 'share.projectLevel' },
+    })
+  })
+
+  it('keeps a marketplace-managed Huaqiu plugin visible while filtering builtin Huaqiu bundles', async () => {
+    const h = await harness({
+      installed: [artifact({ name: '@huaqiu/gerber-exporter', artifactId: 'art_gerber' })],
+      bundles: [
+        bundle({
+          name: '@huaqiu/gerber-exporter',
+          enabled: true,
+          installed: true,
+          removable: true,
+          source: 'link:/tmp/market-cache',
+        }),
+        bundle({
+          name: '@huaqiu/hardware-engineering',
+          availability: 'installation',
+          enabled: true,
+          installed: true,
+          removable: false,
+        }),
+      ],
+    })
+    const items = await h.service.installed()
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      name: '@huaqiu/gerber-exporter',
+      sourceKind: 'market',
+      removable: true,
+      artifactId: 'art_gerber',
+      eligibility: { eligible: true, kind: 'market' },
+    })
   })
 })
 

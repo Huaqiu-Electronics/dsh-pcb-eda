@@ -214,7 +214,12 @@ export function statusForError(error: unknown): {
   }
   if (error instanceof ShareError) {
     const status = error.kind === 'unresolved' ? 404 : error.kind === 'too-large' ? 413 : 409
-    return { status, code: `share_${error.kind}`, message: error.message }
+    return {
+      status,
+      code: `share_${error.kind}`,
+      message: error.message,
+      ...(error.artifactType === undefined ? {} : { params: { type: error.artifactType } }),
+    }
   }
   if (error instanceof UnsafeArchiveError) {
     return { status: 422, code: 'unsafe_archive', message: error.message }

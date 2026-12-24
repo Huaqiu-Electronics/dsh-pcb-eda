@@ -35,7 +35,7 @@ import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { HuaqiuAuthServiceLike } from './host/auth'
-import { createAuthBridge, tokenResolverOf } from './host/auth'
+import { createAuthBridge, tokenResolverOf, userResolverOf } from './host/auth'
 import { resolveConfig, type RawPluginConfig } from './host/config'
 import type { BundleInfoLike, ChangeResultLike, PluginManagerPort } from './host/install-service'
 import {
@@ -59,6 +59,7 @@ import { MARKET_ROUTE_PREFIX, createMarketHandler } from './host/routes'
 import { resolveDshVersion, resolveManagerVersion } from './host/runtime'
 import { createPluginMarketService } from './host/service'
 import { createShareService } from './host/share-service'
+import { createSkillCatalog, type SkillRegistryLike } from './host/skill-catalog'
 import { ensurePluginHome, hasVersion, pluginHome, resolveHome, versionDir } from './host/store'
 import { createUpdateService } from './host/update-service'
 
@@ -109,11 +110,21 @@ interface PluginPackagesLike {
 interface ProfileContextLike {
   readonly dir?: string
   readonly home?: string
+  /** Workspace directory DSH resolves project-level skill roots from. */
+  readonly cwd?: string
 }
 
 /** The one Host service read once, at apply time, through the context object. */
 interface HostServices {
   readonly profileContext?: ProfileContextLike
+}
+
+/**
+ * The `agentPresets` part the skill catalog retains: the default preset scope
+ * whose provider layers DSH's web UI lists. Read lazily like the others.
+ */
+interface AgentPresetsLike {
+  acquireScope?(id?: string): Promise<{ readonly key: unknown } & AsyncDisposable>
 }
 
 const COMPONENT = 'dsh-plugin-market'
@@ -253,6 +264,7 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     baseUrl: config.marketBaseUrl,
     timeoutMs: config.requestTimeoutMs,
     token: tokenResolverOf(auth),
+    user: userResolverOf(auth),
     userAgent: `@huaqiu/dsh-plugin-market/${resolveManagerVersion() ?? '0.0.0'}`,
   })
 
@@ -299,8 +311,35 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     return locatePackage(name)
   }
 
+  /**
+   * The skill inventory DSH itself sees. `ctx.skills` is read lazily; when
+   * that service is absent the catalog scans the same filesystem roots DSH
+   * scans (user DSH root, shared agents root, project roots).
+   *
+   * The filesystem provider is mounted inside the default agent preset, so the
+   * read retains that preset's scope via `agentPresets.acquireScope()` — the
+   * same read the web UI's skill catalog performs — to include user-level
+   * skills as well as plugin-registered ones.
+   */
+  const skills = createSkillCatalog({
+    homeRoot,
+    ...(profile?.cwd === undefined ? {} : { cwd: profile.cwd }),
+    ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
+    resolveRegistry: () => serviceOf('skills') as SkillRegistryLike | undefined,
+    acquireScope: async () => {
+      const presets = serviceOf('agentPresets') as AgentPresetsLike | undefined
+      if (presets === undefined || typeof presets.acquireScope !== 'function') return undefined
+      try {
+        return await presets.acquireScope()
+      } catch {
+        return undefined
+      }
+    },
+  })
+
   const packages = createPackageService({
     locatePlugin,
+    locateSkill: (name) => skills.directoryOf(name),
     homeRoot,
     maxBytes: config.maxArtifactBytes,
   })
@@ -310,6 +349,7 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
   const shares = createShareService({
     installed,
     lifecycle,
+    skills,
     homeRoot,
     ...(profile?.dir === undefined ? {} : { profileDir: profile.dir }),
     packages,
@@ -329,6 +369,7 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     shares,
     installed,
     pending,
+    skills,
     dshVersion,
     managerVersion,
     platform: process.platform,
