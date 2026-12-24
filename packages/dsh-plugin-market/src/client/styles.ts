@@ -2711,11 +2711,33 @@ body[data-ds-dark-theme] .hqpm-publish-banner__icon--skill {
 }
 .hqpm-publish-details .hqpm-publish-banner { margin-bottom: 0; padding: 16px; }
 .hqpm-publish-form { padding: 22px; }
-.hqpm-publish-form .hqpm-field { margin-bottom: 16px; }
-.hqpm-publish-form .hqpm-field__label { font-size: 12px; }
+.hqpm-publish-form .hqpm-field { margin-top: 0; margin-bottom: 16px; }
+.hqpm-publish-form .hqpm-field-row {
+  align-items: start;
+  margin-bottom: 16px;
+}
+.hqpm-publish-form .hqpm-field-row > .hqpm-field {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.hqpm-publish-form .hqpm-field__label {
+  font-size: 12px;
+  line-height: 1.4;
+}
 .hqpm-publish-form .hqpm-input,
 .hqpm-publish-form .hqpm-select,
-.hqpm-publish-form .hqpm-textarea { background: var(--hqpm-bg); }
+.hqpm-publish-form .hqpm-textarea {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--hqpm-bg);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.hqpm-publish-form .hqpm-textarea {
+  min-height: 68px;
+  padding: 8px 12px;
+}
 .hqpm-publish-form .hqpm-more-details { margin-top: 0; padding: 0; overflow: hidden; border-radius: 12px; }
 .hqpm-publish-form .hqpm-more-details > summary {
   padding: 10px 14px;
