@@ -733,8 +733,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-plugin-market
       '@huaqiu/dsh-tool-ecad-selection':
-        specifier: 0.4.0
-        version: 0.4.0(@deepseek-ai/cordis@4.0.5)
+        specifier: 0.4.1
+        version: 0.4.1(@deepseek-ai/cordis@4.0.5)
       '@huaqiu/dsh-tool-kicad-schematic-gen':
         specifier: workspace:*
         version: link:../dsh-tool-kicad-schematic-gen
@@ -1295,8 +1295,8 @@ packages:
       '@deepseek-ai/cordis': ^4.0.1
       react: ^18
 
-  '@huaqiu/dsh-tool-ecad-selection@0.4.0':
-    resolution: {integrity: sha512-TgfU8hABxoxsSMh2yuIeMeE+UV5kxbfOhHwriJStKYlEZCuZDDZMD4Q6d7yLmVkUeodYbTzYjeo6tulkWuoPeA==}
+  '@huaqiu/dsh-tool-ecad-selection@0.4.1':
+    resolution: {integrity: sha512-SbplHCnbWH5NtT8ffo+KyqsuUezy0z8VqOe/5Zc69U443PhyjuD+Q7gG0rdF0ifioKt2Q+5T0eIFfuLmqBkFaw==}
     engines: {node: ^22.19.0 || >=24.0.0}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
@@ -4278,7 +4278,7 @@ snapshots:
       - '@angular/common'
       - '@angular/core'
 
-  '@huaqiu/dsh-tool-ecad-selection@0.4.0(@deepseek-ai/cordis@4.0.5)':
+  '@huaqiu/dsh-tool-ecad-selection@0.4.1(@deepseek-ai/cordis@4.0.5)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
       '@huaqiu/kicad-sexpr-parser': 0.1.5
