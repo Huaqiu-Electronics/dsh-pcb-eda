@@ -33,6 +33,7 @@ export const BUILTIN_TOOLS = [
   "get_schematic_render_capabilities",
   "get_selection_netlist",
   "hardware_bom",
+  "hardware_dfm_check",
   "hardware_fabricate",
   "hardware_place_pcb_order",
   "hardware_projects",
