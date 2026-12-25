@@ -29,7 +29,8 @@ vi.mock('three', () => {
 })
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class { async loadAsync() { return { scene: { traverse() {} }, scenes: [] } } } }))
 
-import { apply, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
+import { apply, DFM_CHECK_ACTION_ID, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
+import { DFM_CHECK_TAB_KIND } from '../src/client/document/contract.js'
 import { openOrderPage } from '../src/client/order-page.js'
 import { missingState, selectedArtifact } from '../src/client/components.js'
 import { DESTINATIONS, DESTINATION_LABELS, applicationFor } from '../src/client/model.js'
@@ -107,21 +108,22 @@ describe('client slot registrations', () => {
     expect(title?.store).toBe(viewer?.store)
   })
 
-  it('registers both document hand-offs on one seat, one application each', () => {
+  it('registers both document hand-offs and the DFM check on one seat', () => {
     const { registrations, context } = fakeContext()
     apply(context)
     const actions = registrations.filter(entry => entry.name === 'sidebar.right.tab.document.actions')
-    // Two registrations, not two dialects: same seat, same component, distinct
-    // ids and orders — and each face speaks for exactly one application (§4).
-    expect(actions).toHaveLength(2)
-    expect(actions.map(entry => entry.id)).toEqual([KICAD_ACTION_ID, SOLIDCRAFT_ACTION_ID])
+    // Two hand-off registrations, not two dialects: same seat, same component,
+    // distinct ids and orders — and each face speaks for exactly one application
+    // (§4). The DFM check joins the same seat ahead of `Open in KiCad`.
+    expect(actions).toHaveLength(3)
+    expect(actions.map(entry => entry.id)).toEqual([KICAD_ACTION_ID, SOLIDCRAFT_ACTION_ID, DFM_CHECK_ACTION_ID])
     // SolidCraft leads: a negative order puts it ahead of DSH's own "open with
     // the system default application" control (order 0), so the configured
     // toolchain — never the Windows association — decides the primary option for
     // a `.step` / `.stl` document.
-    expect(actions.map(entry => entry.order)).toEqual([90, -10])
+    expect(actions.map(entry => entry.order)).toEqual([90, -10, 85])
     expect(actions[1]?.order).toBeLessThan(0)
-    const faces = actions.map(entry => entry.inject?.() ?? {})
+    const faces = actions.slice(0, 2).map(entry => entry.inject?.() ?? {})
     expect(faces.map(face => face.application)).toEqual(['kicad', 'solidcraft'])
     expect(Object.keys(faces[0] ?? {}).sort()).toEqual(Object.keys(faces[1] ?? {}).sort())
     for (const face of faces) {
@@ -132,6 +134,27 @@ describe('client slot registrations', () => {
       expect(face.subscribe).toBeTypeOf('function')
       expect(face.notify).toBeTypeOf('function')
     }
+  })
+
+  it('opens a multi-instance DFM check tab carrying the exported dataset', () => {
+    const { registrations, opens, context } = fakeContext()
+    apply(context)
+    const face = registrations.find(entry => entry.id === DFM_CHECK_ACTION_ID)?.inject?.() as Record<string, unknown>
+    expect(face.exportGerber).toBeTypeOf('function')
+    expect(face.canDfm).toBeTypeOf('function')
+    expect(face.releaseGerber).toBeTypeOf('function')
+    ;(face.openDfmTab as (path: string, dataset: { datasetId: string; directory: string }) => void)(
+      'C:/ws/main.kicad_pcb', { datasetId: 'dfm-1', directory: 'C:/cache/dfm/dfm-1' },
+    )
+    expect(opens).toHaveLength(1)
+    expect(opens[0]?.kind).toBe(DFM_CHECK_TAB_KIND)
+    expect(opens[0]?.options?.params).toMatchObject({
+      path: 'C:/ws/main.kicad_pcb',
+      source: 'kicad',
+      datasetId: 'dfm-1',
+      gerberDirectory: 'C:/cache/dfm/dfm-1',
+      navigationRevision: 1,
+    })
   })
 
   it('delivers the controller verbatim instead of a hooks compartment', () => {

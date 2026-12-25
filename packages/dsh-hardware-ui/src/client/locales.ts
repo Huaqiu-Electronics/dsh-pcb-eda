@@ -269,6 +269,16 @@ export const zh = {
   'document.actions.launched': '已用 {app} 打开 {name}。',
   'document.actions.failed': '启动 {app} 失败：{detail}',
 
+  // Document-header DFM check: export Gerbers with kicad-cli and open a new
+  // DFM tab rendering them with the embedded HQDFM window.
+  'document.actions.dfmCheck': 'DFM 检查',
+  'document.actions.dfmCheckTitle': '对 {name} 执行 DFM 检查',
+  'document.actions.dfmCheckBusy': '正在导出 Gerber…',
+  'document.actions.dfmCheckDone': '已生成 Gerber，正在打开 DFM 检查…',
+  'document.actions.dfmCheckFailed': 'DFM 检查失败：{detail}',
+  'document.actions.dfmCheckUnsupported': '当前桌面端不支持原生窗口嵌入，DFM 检查不可用。',
+  'document.actions.dfmCheckKicadCliMissing': '未配置 kicad-cli。请在「设置 → 硬件工程」中指定 KiCad 安装位置。',
+
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': '正在检查现有安装…',
   'toolchain.kicadMissing': 'KiCad 未配置',
@@ -634,6 +644,16 @@ export const en: Record<HardwareCopyKey, string> = {
   'document.actions.noEditor': 'The configured {app} installation has no editor for {ext} files.',
   'document.actions.launched': 'Opened {name} in {app}.',
   'document.actions.failed': 'Could not start {app}: {detail}',
+
+  // Document-header DFM check: export Gerbers with kicad-cli and open a new
+  // DFM tab rendering them with the embedded HQDFM window.
+  'document.actions.dfmCheck': 'DFM check',
+  'document.actions.dfmCheckTitle': 'Run DFM check on {name}',
+  'document.actions.dfmCheckBusy': 'Exporting Gerbers…',
+  'document.actions.dfmCheckDone': 'Gerbers exported; opening DFM check…',
+  'document.actions.dfmCheckFailed': 'DFM check failed: {detail}',
+  'document.actions.dfmCheckUnsupported': 'Native window embedding is not available in this desktop host; DFM check is unavailable.',
+  'document.actions.dfmCheckKicadCliMissing': 'kicad-cli is not configured. Set the KiCad installation in Settings → Hardware Engineering.',
 
   // Toolchain capability: discovery, validation, download, notices.
   'toolchain.checking': 'Checking for an existing installation…',

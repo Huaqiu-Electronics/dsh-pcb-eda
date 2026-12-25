@@ -7,6 +7,8 @@ import { Orders } from './Orders'
 import { MechOrder } from './MechOrder'
 import type { MechOrderCategory } from './mech-order/contract'
 import { Dfm } from './Dfm'
+import { DfmCheckBody } from './DfmCheckBody'
+import { DFM_CHECK_TAB_KIND } from '../../dsh-hardware-ui/src/client/document/contract'
 import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
@@ -24,6 +26,22 @@ import { useLocale } from './use-locale'
 export function EngineeringTabTitle({ view }: { view: View }) {
   useLocale()
   return <>{t(pages[view].title)}</>
+}
+
+function basenameOf(path: string): string {
+  const index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return index < 0 ? path : path.slice(index + 1)
+}
+
+/** Live chip title for a per-board DFM check tab opened from a document header. */
+export function DfmCheckTitle({ useTabInfo }: {
+  useTabInfo: () => { tab: { navigation: { params?: unknown } } }
+}) {
+  useLocale()
+  const { tab } = useTabInfo()
+  const params = tab.navigation.params as { readonly path?: string } | undefined
+  const name = typeof params?.path === 'string' ? basenameOf(params.path) : ''
+  return <>{name === '' ? t('dfm.checkTabTitle') : t('dfm.checkTabLabel', { name })}</>
 }
 
 export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
@@ -168,6 +186,30 @@ export function apply(ctx:Client) {
         :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
         :view==='orders'?{}:{open,draft,view,selectionFor,files:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
+  }
+  // Each `DFM 检查` click on a `.kicad_pcb` document opens its own tab with the
+  // Gerber dataset already exported by the document-header action. `keepMounted`
+  // matches the original DFM destination: switching tabs only hides the native
+  // window, never stops/restarts HQDFM (which costs 15s+ and can hit the host's
+  // `ready` timeout). `DfmCheckBody` is standalone so `Dfm.tsx` stays untouched.
+  if (nativeEmbedding) {
+    ctx.effect(() => ctx.sidebarRightTabs.register({
+      id: DFM_CHECK_TAB_KIND,
+      kind: DFM_CHECK_TAB_KIND,
+      multiple: true,
+      keepMounted: true,
+      title: () => t('dfm.checkTabTitle'),
+    }), 'engineering tab: dfm-check')
+    ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab.title',
+      key: DFM_CHECK_TAB_KIND,
+      inject: () => ({}),
+    }, DfmCheckTitle)), 'engineering tab title: dfm-check')
+    ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab',
+      key: DFM_CHECK_TAB_KIND,
+      inject: () => ({ selectionFor }),
+    }, DfmCheckBody)), 'engineering page: dfm-check')
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer
   // would watch for a menubar that can never appear. The shell fact says which

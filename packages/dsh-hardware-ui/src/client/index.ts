@@ -36,10 +36,11 @@ import type {
 } from './model.js'
 import { createHardwareStore } from './store.js'
 import { COPY, HARDWARE_UI_NS, installCopyLocale, type CopyLocale } from './copy.js'
-import { loadInstallations, loadProjects, openArtifact } from './transport.js'
+import { exportDfmGerber, loadInstallations, loadProjects, openArtifact, releaseDfmGerber } from './transport.js'
 import { installDocumentPreviews } from './document/index.js'
 import { OpenInApplicationAction, type ApplicationActionInjected } from './document/OpenInApplicationAction.js'
-import { DOCUMENT_ACTION_SLOT } from './document/contract.js'
+import { DfmCheckAction, type DfmCheckActionInjected } from './document/DfmCheckAction.js'
+import { DOCUMENT_ACTION_SLOT, DFM_CHECK_TAB_KIND, type DfmCheckTabParams } from './document/contract.js'
 import { setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
 import { OrderWatcher } from './order-watcher.js'
@@ -59,6 +60,8 @@ export const PLACE_ORDER_TAB_KIND = 'hardware-place-order'
 export const KICAD_ACTION_ID = 'hardware-ui-open-in-kicad'
 /** Document-header action that hands the previewed model to SolidCraft. */
 export const SOLIDCRAFT_ACTION_ID = 'hardware-ui-open-in-solidcraft'
+/** Document-header action that exports Gerbers and opens a DFM check tab. */
+export const DFM_CHECK_ACTION_ID = 'hardware-ui-dfm-check'
 /** Host plugin row id whose volatile config backs the product settings page. */
 export const HARDWARE_CONFIG_ENTRY = 'hardware-artifacts'
 
@@ -84,6 +87,8 @@ declare global {
         close?: () => void | Promise<void>
         openWorkspace?: () => void | Promise<void>
       }
+      /** Desktop's embedded HQDFM bridge, published by the app preload. */
+      dfm?: { readonly supported: boolean }
     }
   }
 }
@@ -515,6 +520,40 @@ export function apply(ctx: ClientContext): void {
       }),
     }, OpenInApplicationAction)), `hardware-ui: open in ${entry.application} action`)
   }
+
+  // `DFM 检查` on a `.kicad_pcb` document: export Gerbers once here, then hand
+  // the dataset to a new multi-instance DFM tab registered by the engineering
+  // workbench. `order: 85` puts it just left of `Open in KiCad` (order 90).
+  effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
+    name: DOCUMENT_ACTION_SLOT,
+    id: DFM_CHECK_ACTION_ID,
+    order: 85,
+    locale: HARDWARE_UI_NS,
+    inject: (): DfmCheckActionInjected => ({
+      installations: () => loadInstallations(),
+      canDfm: () => typeof window !== 'undefined' && window.dshDesktop?.dfm?.supported === true,
+      exportGerber: path => exportDfmGerber({ source: 'kicad', path, inputPath: path }),
+      openDfmTab: (path, dataset) => {
+        const tabs = ctx.sidebarRight
+        if (tabs === undefined) throw new Error('sidebarRight is unavailable')
+        navigation += 1
+        const params: DfmCheckTabParams = {
+          path,
+          source: 'kicad',
+          datasetId: dataset.datasetId,
+          gerberDirectory: dataset.directory,
+          navigationRevision: navigation,
+        }
+        tabs.openTab(DFM_CHECK_TAB_KIND, {
+          params: params as unknown as Readonly<Record<string, unknown>>,
+          revealIfOpened: true,
+        })
+      },
+      releaseGerber: datasetId => releaseDfmGerber(datasetId),
+      notify: (tone, text) => toolchain.toast(tone, text),
+      subscribe: listener => toolchain.onCapabilityChange(listener),
+    }),
+  }, DfmCheckAction)), 'hardware-ui: dfm check action')
 
   // Document renderers ride DSH's own document pipeline: they contribute
   // registry entries and bodies, and nothing else. Installed through a nested
