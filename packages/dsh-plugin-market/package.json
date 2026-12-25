@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-plugin-market",
-  "version": "0.8.26",
+  "version": "0.8.27",
   "type": "module",
   "description": "Huaqiu Plugin Market for DSH: discover, install, update and share approved DSH plugins and skills.",
   "keywords": [
