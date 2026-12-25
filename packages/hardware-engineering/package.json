@@ -41,7 +41,7 @@
     "@huaqiu/dsh-kicad": "workspace:*",
     "@huaqiu/dsh-plugin-market": "workspace:*",
     "@huaqiu/dsh-tool-ecad-selection": "0.4.1",
-    "@huaqiu/dsh-hqpcb-lite": "0.1.0-20261216.2",
+    "@huaqiu/dsh-hqpcb-lite": "0.1.0-20261222.1",
     "@huaqiu/dsh-tool-kicad-schematic-gen": "workspace:*",
     "@huaqiu/dsh-tool-part-search": "workspace:*",
     "@huaqiu/dsh-tool-symbol-footprint": "workspace:*",

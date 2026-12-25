@@ -721,8 +721,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-hardware-ui
       '@huaqiu/dsh-hqpcb-lite':
-        specifier: 0.1.0-20261216.2
-        version: 0.1.0-20261216.2(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)
+        specifier: 0.1.0-20261222.1
+        version: 0.1.0-20261222.1(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)
       '@huaqiu/dsh-huaqiu-about':
         specifier: workspace:*
         version: link:../dsh-huaqiu-about
@@ -1288,8 +1288,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261216.2':
-    resolution: {integrity: sha512-IRkMB8fDffyq5nXEsi8oMNhPrmtSpfMu/iU1LNHRDcl8k3oxbMOdW8g3CupEmNeYB49/N0WFHFOYqic9i+40DQ==}
+  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261222.1':
+    resolution: {integrity: sha512-PHzEXDBmwUOPi5JKcEjJMsCZJDe82ajE6zaoGmPwtEfpr+iMLA6RQ77SfSZ+oIY9J0mRncGVTI0G7HAfmumtyA==}
     engines: {node: ^22.13.0 || >=23.4.0}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.1
@@ -1306,8 +1306,8 @@ packages:
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
 
-  '@huaqiu/js-gerbv@0.2.18':
-    resolution: {integrity: sha512-zIRUyzFGV/0r31i37QJ5XffCLn2FWj7CupYHnJX4cS+vtGclhRUD00lgbTQlUBD8OtIuazxOYsIf3iLNx+2lUA==}
+  '@huaqiu/js-gerbv@0.2.29':
+    resolution: {integrity: sha512-9gofxK2AzSfnrNC6u70PmbPdcD6qbqUqhyMQesCZdlIzmVuhBdJXHN6/kdF1c191MOt9/ee9NYYXUQWWTB9r/g==}
     engines: {node: '>=20'}
 
   '@huaqiu/kicad-sexpr-parser@0.1.5':
@@ -4262,10 +4262,10 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261216.2(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)':
+  '@huaqiu/dsh-hqpcb-lite@0.1.0-20261222.1(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(@deepseek-ai/cordis@4.0.5)(react@18.3.1)':
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
-      '@huaqiu/js-gerbv': 0.2.18
+      '@huaqiu/js-gerbv': 0.2.29
       '@turf/turf': 7.5.1
       '@xmldom/xmldom': 0.9.12
       clipper2-js: 1.2.4(@angular/common@15.2.10(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))(rxjs@7.8.2))(@angular/core@15.2.10(rxjs@7.8.2)(zone.js@0.13.3))
@@ -4290,7 +4290,7 @@ snapshots:
       jszip: 3.10.2
       react: 18.3.1
 
-  '@huaqiu/js-gerbv@0.2.18':
+  '@huaqiu/js-gerbv@0.2.29':
     dependencies:
       earcut: 3.2.4
       opentype.js: 1.3.4
