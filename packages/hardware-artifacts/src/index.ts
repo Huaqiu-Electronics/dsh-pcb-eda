@@ -11,6 +11,7 @@ import { optionalNativeTools, provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
 import Schema from '@deepseek-ai/schemastery'
 import { createHardwareHandler, HARDWARE_ROUTE_PREFIX } from './routes.js'
+import { PcbFabricationHost } from './pcb-fabrication.js'
 import { HardwareArtifactService } from './service.js'
 import { createHardwareDfmCheckTool, createHardwareTools } from './tools.js'
 import { ToolchainManager, type ToolchainConfigPatch } from './toolchain/index.js'
@@ -39,6 +40,11 @@ export type {
 } from './service.js'
 export { HardwareArtifactService } from './service.js'
 export type { PreparedAssembly } from './service.js'
+export { PcbFabricationHost, pcbFabricationForm } from './pcb-fabrication.js'
+export type {
+  PcbFabricationErrorReason, PcbFabricationFile, PcbFabricationInput,
+  PcbFabricationOpenResult, PcbFabricationOptions, PcbFabricationPlot,
+} from './pcb-fabrication.js'
 export {
   DEFAULT_ORDER_BASE_URL, DEFAULT_ORDER_PAGE_BASE, ORDER_PATHS, ORDER_SOURCE_TID, orderBomCsv,
   orderBomRows, orderIdsFromUrl, parsePositions, pcbOrderForm, pcbOrderUrl, positionsCsv,
@@ -270,10 +276,40 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     // string, so this stays a preview limit rather than "no limit".
     maxSourceBytes: 256 * 1024 * 1024,
   })
-  ctx.effect(() => ctx.provide('hardwareArtifacts', service))
   // DFM datasets outlive the renderer that exported them: a Host shutdown that
   // never saw the tab's release must still leave no temporary Gerber data.
   ctx.effect(() => () => { service.discardDfmDatasets() }, 'hardware-artifacts: DFM datasets')
+
+  /**
+   * hqpcb-lite's PCB fabrication contract, exposed on `hardwareArtifacts`.
+   *
+   * The plugin extracts the real process facts and plots, then calls
+   * `previewPcbFabrication` / `openPcbFabrication` on this same capability.
+   * Keeping `service.ts` untouched preserves the existing KiCad order path.
+   */
+  const pcbFabrication = new PcbFabricationHost({
+    onOrderCreated: properties => {
+      hostService<{ track(event: string, properties?: Record<string, unknown>): void }>('huaqiuAnalytics')
+        ?.track('pcb_order_create', properties)
+    },
+    settings: () => ({
+      orderBaseUrl: readConfig(config.orderBaseUrl),
+      accessToken: readConfig(config.accessToken),
+    }),
+    authToken: async () => {
+      try {
+        return (await huaqiuAuth()?.auth?.getAccessToken?.()) ?? null
+      } catch {
+        return null
+      }
+    },
+    openOrderUrl: url => service.openOrderUrl(url),
+  })
+  const hardwareArtifactsService = Object.assign(service, {
+    previewPcbFabrication: pcbFabrication.previewPcbFabrication,
+    openPcbFabrication: pcbFabrication.openPcbFabrication,
+  })
+  ctx.effect(() => ctx.provide('hardwareArtifacts', hardwareArtifactsService))
 
   /**
    * Toolchain capability (status/validate/discover/download).

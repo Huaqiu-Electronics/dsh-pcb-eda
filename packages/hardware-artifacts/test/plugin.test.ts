@@ -15,6 +15,7 @@ interface StubHost {
   readonly provided: string[]
   readonly effects: string[]
   readonly prompts: (() => string)[]
+  readonly providedServices: Record<string, unknown>
 }
 
 function mount(options: {
@@ -52,7 +53,10 @@ function mount(options: {
   }
   const ctx = {
     get: (name: string) => services[name],
-    provide: (name: string) => { provided.push(name) },
+    provide: (name: string, value: unknown) => {
+      provided.push(name)
+      services[name] = value
+    },
     effect: (fn: () => unknown, label?: string) => {
       effects.push(label ?? '')
       // Cordis invokes the effect body and keeps its disposer; nothing here
@@ -64,7 +68,7 @@ function mount(options: {
     ...(options.prompt === true ? { systemPrompt: services.systemPrompt } : {}),
   }
   apply(ctx as unknown as Parameters<typeof apply>[0], {})
-  return { registered, provided, effects, prompts }
+  return { registered, provided, effects, prompts, providedServices: services }
 }
 
 describe('profile wiring', () => {
@@ -73,6 +77,11 @@ describe('profile wiring', () => {
     expect(host.registered).toEqual(hardwareToolNames())
     expect(host.provided).toEqual(['hardwareArtifacts', 'hardwareToolchains'])
     expect(host.effects).toContain('hardware-artifacts: hardware_fabricate')
+    // hqpcb-lite injects `hardwareArtifacts` for its two-step order flow.
+    const artifacts = host.providedServices.hardwareArtifacts as Record<string, unknown>
+    expect(typeof artifacts.previewPcbFabrication).toBe('function')
+    expect(typeof artifacts.openPcbFabrication).toBe('function')
+    expect(typeof artifacts.openOrderUrl).toBe('function')
   })
 
   it('mounts without a tool registry, losing only the agent surface', () => {
