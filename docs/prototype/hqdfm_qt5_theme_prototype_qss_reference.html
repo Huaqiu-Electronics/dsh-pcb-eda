@@ -1,0 +1,3339 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HQDFM Qt5 Theme Reference Prototype — 华秋智联 EE Studio</title>
+
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Load Inter & JetBrains Mono fonts for crisp UI and tabular coordinates/code -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Microsoft YaHei UI"', '"PingFang SC"', '"Noto Sans CJK SC"', 'system-ui', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    /* =========================================================================
+       DESIGN TOKENS: Extracted directly from 华秋智联 EE Studio production UI
+       Light Theme  <- Warm sage-ivory palette (v2-9b1ae2fd997b80bf8f23a8cb98d15c0a)
+       Dark Theme   <- Deep cosmic slate-navy  (v2-5f35fa914d5f26082a1e07763144f92e)
+       Every token maps 1-to-1 to concrete hex values in the Qt5 QSS generator.
+       ========================================================================= */
+
+    :root[data-theme="light"] {
+      /* Shell & Surfaces */
+      --bg-app-backdrop: #DDE2DA;
+      --bg-chrome: #ECEFE9;          /* Outer EE Studio frame, QMenuBar, QStatusBar */
+      --bg-sidebar: #E8ECE6;         /* Dock rails & secondary frame chrome */
+      --bg-panel: #F5F5F0;           /* QMainWindow central card, QDockWidget content */
+      --bg-surface: #FCFBF8;         /* QLineEdit, QComboBox, QPushButton, elevated cards */
+      --bg-surface-alt: #F0F2ED;     /* Alternating QTableWidget rows, segmented track */
+      --bg-surface-hover: #EAEEE8;   /* Control hover background */
+      --bg-surface-pressed: #DFE5DC; /* Control pressed background */
+      --bg-selected: #E4ECEF;        /* Table row / item selection tint */
+      --bg-pill-active: #FFFFFF;     /* Active tab / segmented pill / right rail chip */
+      --bg-header: #ECEFE9;          /* QHeaderView::section & dock titles */
+      --bg-menu-popup: #FCFBF8;      /* QMenu / QComboBox popup */
+
+      /* Borders & Dividers (Qt5 uses 1px crisp borders instead of CSS shadows) */
+      --border-subtle: #DFE3DC;
+      --border-default: #CFD5CD;
+      --border-strong: #B4BDB3;
+      --border-focus: #5B7684;
+
+      /* Typography */
+      --text-primary: #2B3438;
+      --text-secondary: #4E5B60;
+      --text-muted: #7C888C;
+      --text-placeholder: #9BA4A7;
+      --text-disabled: #ABB3B5;
+      --text-on-accent: #FFFFFF;
+
+      /* Primary Brand / Action (matches muted slate-teal send button in light screenshot) */
+      --accent-primary: #5D7885;
+      --accent-primary-hover: #4D6673;
+      --accent-primary-pressed: #3E535E;
+      --accent-soft: #E2E8EC;        /* matches 预览版 badge */
+      --accent-soft-border: #C7D3D9;
+      --accent-soft-text: #465E6A;
+      --brand-red: #D12A2A;
+
+      /* Semantic DFM / PCBA / Validation Colors (harmonized, no harsh neon!) */
+      --dfm-solid: #2E7D5B;          /* DFM Analysis CTA */
+      --dfm-solid-hover: #25684B;
+      --dfm-solid-pressed: #1D533C;
+      --dfm-soft: #E3F0E9;
+      --dfm-soft-border: #B3D5C3;
+      --dfm-soft-text: #1F5B40;
+
+      --pcba-solid: #2B6F99;         /* PCBA Analysis CTA */
+      --pcba-solid-hover: #235B7E;
+      --pcba-solid-pressed: #1A4864;
+      --pcba-soft: #E2EEF5;
+      --pcba-soft-border: #B2D0E2;
+      --pcba-soft-text: #1E5070;
+
+      --warn-soft: #FBF1DC;
+      --warn-border: #E8CF9F;
+      --warn-text: #8A560A;
+      --warn-solid: #C27B12;
+
+      --error-soft: #FCE9E9;
+      --error-border: #E8BBBB;
+      --error-text: #9E2929;
+      --error-solid: #C43E3E;
+
+      --info-soft: #E7ECEE;
+      --info-border: #CBD5D9;
+      --info-text: #4B5E67;
+
+      /* Status dot (已登录) */
+      --status-online: #31A374;
+
+      /* Scrollbars */
+      --scroll-track: transparent;
+      --scroll-handle: #C8CEC6;
+      --scroll-handle-hover: #AEB6AC;
+      --scroll-handle-pressed: #8F998E;
+
+      /* Tooltip */
+      --tooltip-bg: #2B3438;
+      --tooltip-text: #F5F5F0;
+      --tooltip-border: #2B3438;
+
+      /* Subtle prototype elevation (Qt5 substitutes with crisp borders) */
+      --elev-window: 0 12px 32px rgba(38, 48, 45, 0.12), 0 1px 3px rgba(38, 48, 45, 0.08);
+      --elev-popup: 0 8px 24px rgba(38, 48, 45, 0.14);
+      --elev-pill: 0 1px 2px rgba(38, 48, 45, 0.06);
+
+      /* PCB Canvas Default */
+      --ee-trace-stroke: rgba(120, 134, 132, 0.16);
+      --ee-bg-grad: #F4F4EF;
+    }
+
+    :root[data-theme="dark"] {
+      /* Shell & Surfaces */
+      --bg-app-backdrop: #0B0F16;
+      --bg-chrome: #131A24;          /* Outer EE Studio frame, QMenuBar, QStatusBar */
+      --bg-sidebar: #1C2430;         /* Dock rails & secondary frame chrome */
+      --bg-panel: #212A36;           /* QMainWindow central card, QDockWidget content */
+      --bg-surface: #2B3444;         /* QLineEdit, QComboBox, prompt box card */
+      --bg-surface-alt: #252E3C;     /* Alternating QTableWidget rows, segmented track */
+      --bg-surface-hover: #344052;   /* Control hover background */
+      --bg-surface-pressed: #3D4A5E; /* Control pressed background */
+      --bg-selected: #203C56;        /* Table row / item selection tint */
+      --bg-pill-active: #344154;     /* Active tab / segmented pill / right rail chip */
+      --bg-header: #1B232F;          /* QHeaderView::section & dock titles */
+      --bg-menu-popup: #232D3B;      /* QMenu / QComboBox popup */
+
+      /* Borders & Dividers */
+      --border-subtle: #2B3544;
+      --border-default: #3A4658;
+      --border-strong: #4F5E74;
+      --border-focus: #35A0DC;
+
+      /* Typography */
+      --text-primary: #EDF2F7;
+      --text-secondary: #C3CDD9;
+      --text-muted: #8290A3;
+      --text-placeholder: #758497;
+      --text-disabled: #556375;
+      --text-on-accent: #FFFFFF;
+
+      /* Primary Brand / Action (matches vibrant cerulean send button in dark screenshot) */
+      --accent-primary: #329BD6;
+      --accent-primary-hover: #42ADE8;
+      --accent-primary-pressed: #2383BA;
+      --accent-soft: #1E3A54;        /* matches 预览版 badge */
+      --accent-soft-border: #316492;
+      --accent-soft-text: #85C7FF;
+      --brand-red: #E03A3A;
+
+      /* Semantic DFM / PCBA / Validation Colors */
+      --dfm-solid: #24966A;          /* Harmonized with dark screenshot mint dot */
+      --dfm-solid-hover: #2CAD7B;
+      --dfm-solid-pressed: #1D7C57;
+      --dfm-soft: #17362A;
+      --dfm-soft-border: #28624B;
+      --dfm-soft-text: #6BE0B0;
+
+      --pcba-solid: #2B8BC4;
+      --pcba-solid-hover: #389CD6;
+      --pcba-solid-pressed: #2173A3;
+      --pcba-soft: #19364C;
+      --pcba-soft-border: #2A5F87;
+      --pcba-soft-text: #7BC9F7;
+
+      --warn-soft: #3B2E17;
+      --warn-border: #6D5120;
+      --warn-text: #F5C86B;
+      --warn-solid: #D6942A;
+
+      --error-soft: #3F1F24;
+      --error-border: #76333B;
+      --error-text: #F79494;
+      --error-solid: #D95353;
+
+      --info-soft: #283242;
+      --info-border: #3F4D61;
+      --info-text: #A6B4C6;
+
+      /* Status dot (已登录) */
+      --status-online: #3CCB91;
+
+      /* Scrollbars */
+      --scroll-track: transparent;
+      --scroll-handle: #3B4758;
+      --scroll-handle-hover: #4E5E74;
+      --scroll-handle-pressed: #62748D;
+
+      /* Tooltip */
+      --tooltip-bg: #141B25;
+      --tooltip-text: #EDF2F7;
+      --tooltip-border: #3F4D62;
+
+      /* Elevation */
+      --elev-window: 0 18px 44px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.4);
+      --elev-popup: 0 12px 30px rgba(0, 0, 0, 0.5);
+      --elev-pill: 0 1px 3px rgba(0, 0, 0, 0.35);
+
+      /* Subtle cosmic background approximation (pure CSS gradients, no external image URLs) */
+      --ee-trace-stroke: rgba(110, 145, 195, 0.14);
+      --ee-bg-grad:
+        radial-gradient(ellipse at 25% 15%, rgba(44, 66, 110, 0.34), transparent 55%),
+        radial-gradient(ellipse at 78% 82%, rgba(28, 72, 98, 0.28), transparent 50%),
+        radial-gradient(circle at 60% 35%, rgba(160, 185, 225, 0.08), transparent 35%),
+        linear-gradient(145deg, #0D121B 0%, #111824 55%, #0E1520 100%);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg-app-backdrop);
+      color: var(--text-primary);
+      font-family: "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+      font-size: 13px;
+      line-height: 1.4;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Qt5-styled slim scrollbars */
+    .qt-scroll::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    .qt-scroll::-webkit-scrollbar-track {
+      background: var(--scroll-track);
+    }
+    .qt-scroll::-webkit-scrollbar-thumb {
+      background: var(--scroll-handle);
+      border-radius: 4px;
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    .qt-scroll::-webkit-scrollbar-thumb:hover {
+      background: var(--scroll-handle-hover);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    .qt-scroll::-webkit-scrollbar-thumb:active {
+      background: var(--scroll-handle-pressed);
+      border: 2px solid transparent;
+      background-clip: padding-box;
+    }
+    .qt-scroll::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Embedded EE Studio backdrop surface */
+    .ee-canvas-bg {
+      background: var(--ee-bg-grad);
+      position: relative;
+    }
+
+    /* Subtle Qt5 window wrapper */
+    .qt-window {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-default);
+      box-shadow: var(--elev-window);
+    }
+
+    /* Simulated Qt5 Splitter Handle */
+    .qt-splitter {
+      width: 5px;
+      background: transparent;
+      cursor: col-resize;
+      position: relative;
+      flex-shrink: 0;
+      user-select: none;
+      touch-action: none;
+    }
+    .qt-splitter::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 2px;
+      width: 1px;
+      background: var(--border-subtle);
+      transition: background 0.15s ease, width 0.15s ease, left 0.15s ease;
+    }
+    .qt-splitter:hover::after,
+    .qt-splitter.dragging::after {
+      background: var(--border-focus);
+      width: 2px;
+      left: 1.5px;
+    }
+
+    /* Qt5 Button primitives */
+    .qt-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border-default);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+      white-space: nowrap;
+      user-select: none;
+    }
+    .qt-btn:hover:not(:disabled) {
+      background: var(--bg-surface-hover);
+      border-color: var(--border-strong);
+    }
+    .qt-btn:active:not(:disabled) {
+      background: var(--bg-surface-pressed);
+    }
+    .qt-btn:focus-visible {
+      outline: 2px solid var(--border-focus);
+      outline-offset: -1px;
+    }
+    .qt-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+      color: var(--text-disabled);
+    }
+
+    .qt-btn-primary {
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+      color: var(--text-on-accent);
+    }
+    .qt-btn-primary:hover:not(:disabled) {
+      background: var(--accent-primary-hover);
+      border-color: var(--accent-primary-hover);
+    }
+    .qt-btn-primary:active:not(:disabled) {
+      background: var(--accent-primary-pressed);
+      border-color: var(--accent-primary-pressed);
+    }
+
+    .qt-btn-pcba {
+      background: var(--pcba-solid);
+      border-color: var(--pcba-solid);
+      color: #FFFFFF;
+    }
+    .qt-btn-pcba:hover:not(:disabled) {
+      background: var(--pcba-solid-hover);
+      border-color: var(--pcba-solid-hover);
+    }
+    .qt-btn-pcba:active:not(:disabled) {
+      background: var(--pcba-solid-pressed);
+      border-color: var(--pcba-solid-pressed);
+    }
+
+    .qt-btn-dfm {
+      background: var(--dfm-solid);
+      border-color: var(--dfm-solid);
+      color: #FFFFFF;
+    }
+    .qt-btn-dfm:hover:not(:disabled) {
+      background: var(--dfm-solid-hover);
+      border-color: var(--dfm-solid-hover);
+    }
+    .qt-btn-dfm:active:not(:disabled) {
+      background: var(--dfm-solid-pressed);
+      border-color: var(--dfm-solid-pressed);
+    }
+
+    .qt-btn-ghost {
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-secondary);
+    }
+    .qt-btn-ghost:hover:not(:disabled) {
+      background: var(--bg-surface-hover);
+      border-color: transparent;
+      color: var(--text-primary);
+    }
+    .qt-btn-ghost:active:not(:disabled) {
+      background: var(--bg-surface-pressed);
+    }
+
+    /* Qt5 ToolButton */
+    .qt-toolbtn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      cursor: pointer;
+      transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+      flex-shrink: 0;
+    }
+    .qt-toolbtn:hover:not(:disabled) {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+    .qt-toolbtn:active:not(:disabled) {
+      background: var(--bg-surface-pressed);
+    }
+    .qt-toolbtn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent-soft-border);
+      color: var(--accent-soft-text);
+    }
+    .qt-toolbtn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    /* Qt5 Inputs & ComboBox */
+    .qt-input, .qt-select {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 5px;
+      border: 1px solid var(--border-default);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .qt-input::placeholder {
+      color: var(--text-placeholder);
+    }
+    .qt-input:hover:not(:disabled), .qt-select:hover:not(:disabled) {
+      border-color: var(--border-strong);
+    }
+    .qt-input:focus, .qt-select:focus {
+      border-color: var(--border-focus);
+    }
+    .qt-input:disabled, .qt-select:disabled {
+      opacity: 0.5;
+      background: var(--bg-surface-alt);
+      cursor: not-allowed;
+    }
+    .qt-select {
+      padding-right: 24px;
+      appearance: none;
+      cursor: pointer;
+      background-image: linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+                        linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+      background-position: calc(100% - 11px) 10px, calc(100% - 7px) 10px;
+      background-size: 4px 4px, 4px 4px;
+      background-repeat: no-repeat;
+    }
+
+    /* Qt5 Custom Checkbox & Radio matching clean QSS SVG indicator style */
+    .qt-check {
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.1s ease, border-color 0.1s ease;
+    }
+    .qt-check:hover:not(:disabled) {
+      border-color: var(--border-focus);
+    }
+    .qt-check:checked {
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+    }
+    .qt-check:checked::after {
+      content: "";
+      width: 4px;
+      height: 8px;
+      border: solid #FFFFFF;
+      border-width: 0 1.8px 1.8px 0;
+      transform: rotate(45deg) translate(-0.5px, -0.5px);
+    }
+    .qt-check:indeterminate {
+      background: var(--accent-primary);
+      border-color: var(--accent-primary);
+    }
+    .qt-check:indeterminate::after {
+      content: "";
+      width: 7px;
+      height: 1.8px;
+      background: #FFFFFF;
+      border-radius: 1px;
+    }
+    .qt-check:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .qt-radio {
+      appearance: none;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      cursor: pointer;
+      position: relative;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .qt-radio:hover:not(:disabled) {
+      border-color: var(--border-focus);
+    }
+    .qt-radio:checked {
+      border-color: var(--accent-primary);
+      background: var(--bg-surface);
+    }
+    .qt-radio:checked::after {
+      content: "";
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--accent-primary);
+    }
+    .qt-radio:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Qt5 Slider styling */
+    .qt-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--border-default);
+      outline: none;
+    }
+    .qt-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 2px solid var(--accent-primary);
+      cursor: pointer;
+    }
+    .qt-slider::-webkit-slider-thumb:hover {
+      background: var(--accent-soft);
+    }
+
+    /* Qt5 Segmented Control (CAM View / Real View) */
+    .qt-segmented {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: 7px;
+      background: var(--bg-surface-alt);
+      border: 1px solid var(--border-subtle);
+      gap: 2px;
+    }
+    .qt-seg-btn {
+      padding: 0 10px;
+      height: 24px;
+      border-radius: 5px;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: transparent;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.12s ease;
+    }
+    .qt-seg-btn:hover:not(.active) {
+      color: var(--text-primary);
+    }
+    .qt-seg-btn.active {
+      background: var(--bg-pill-active);
+      border-color: var(--border-subtle);
+      color: var(--text-primary);
+      box-shadow: var(--elev-pill);
+    }
+
+    /* Badge / Status Pill */
+    .qt-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 18px;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .qt-badge-info {
+      background: var(--info-soft);
+      border-color: var(--info-border);
+      color: var(--info-text);
+    }
+    .qt-badge-accent {
+      background: var(--accent-soft);
+      border-color: var(--accent-soft-border);
+      color: var(--accent-soft-text);
+    }
+    .qt-badge-pass {
+      background: var(--dfm-soft);
+      border-color: var(--dfm-soft-border);
+      color: var(--dfm-soft-text);
+    }
+    .qt-badge-warn {
+      background: var(--warn-soft);
+      border-color: var(--warn-border);
+      color: var(--warn-text);
+    }
+    .qt-badge-error {
+      background: var(--error-soft);
+      border-color: var(--error-border);
+      color: var(--error-text);
+    }
+
+    /* Menu bar item & dropdown popup */
+    .qt-menu-item {
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+    .qt-menu-item:hover, .qt-menu-item.open {
+      background: var(--bg-surface-hover);
+      color: var(--text-primary);
+    }
+    .qt-popup {
+      background: var(--bg-menu-popup);
+      border: 1px solid var(--border-default);
+      border-radius: 8px;
+      box-shadow: var(--elev-popup);
+      padding: 4px;
+      z-index: 60;
+    }
+    .qt-popup-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 5px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+    .qt-popup-row:hover {
+      background: var(--bg-selected);
+    }
+
+    /* Hover Tooltip preview on toolbar icons */
+    [data-tip] {
+      position: relative;
+    }
+    [data-tip]:hover::after {
+      content: attr(data-tip);
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--tooltip-bg);
+      color: var(--tooltip-text);
+      border: 1px solid var(--tooltip-border);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 3px 8px;
+      border-radius: 5px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 80;
+      box-shadow: var(--elev-pill);
+    }
+
+    /* Smooth analysis row highlight */
+    .analysis-row {
+      border-bottom: 1px solid var(--border-subtle);
+      transition: background 0.1s ease;
+    }
+    .analysis-row:hover {
+      background: var(--bg-surface-hover);
+    }
+    .analysis-row.selected {
+      background: var(--bg-selected);
+    }
+
+    /* Subtle pulse for analyzing indicator */
+    @keyframes qtSpin {
+      to { transform: rotate(360deg); }
+    }
+    .qt-spinner {
+      width: 11px;
+      height: 11px;
+      border: 1.8px solid var(--border-strong);
+      border-top-color: var(--accent-primary);
+      border-radius: 50%;
+      animation: qtSpin 0.65s linear infinite;
+    }
+
+    /* Responsive container fixes */
+    @media (max-width: 1024px) {
+      .dfm-main-grid {
+        flex-direction: column;
+        height: auto !important;
+      }
+      .dfm-dock-left, .dfm-dock-right {
+        width: 100% !important;
+        max-height: 310px;
+      }
+      .dfm-canvas-wrap {
+        min-height: 360px;
+        width: 100%;
+      }
+      .qt-splitter {
+        display: none;
+      }
+    }
+
+    /* Toast fade */
+    .toast-anim {
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    /* Code viewer formatting */
+    .qss-code {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      tab-size: 2;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- =========================================================================
+       PROTOTYPE CONTROL STRIP (Meta navigation — NOT part of Qt5 window chrome)
+       Lets stakeholders toggle Light/Dark themes, Embedded vs Standalone shell,
+       inspect the Qt5 Widget State Matrix, and copy QSS/JSON tokens for agent.
+       ========================================================================= -->
+  <header id="proto-bar" class="sticky top-0 z-50 border-b px-3 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2"
+          style="background: var(--bg-chrome); border-color: var(--border-default);">
+    <div class="flex items-center gap-2.5">
+      <!-- Huaqiu Brand Mark -->
+      <div class="w-6 h-6 rounded-md flex items-center justify-center shrink-0" style="background: var(--brand-red);">
+        <svg viewBox="0 0 24 24" class="w-4 h-4 fill-white" aria-hidden="true">
+          <path d="M5 4h3.2v6.4h7.6V4H19v16h-3.2v-6.6H8.2V20H5V4z"/>
+        </svg>
+      </div>
+      <div class="leading-tight">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-xs sm:text-[13px]" style="color: var(--text-primary);">HQDFM 4.8 · Qt5 Theme Prototype</span>
+          <span class="qt-badge qt-badge-accent hidden sm:inline-flex">Agent QSS Ref v1.0</span>
+        </div>
+        <div class="text-[11px] hidden md:block" style="color: var(--text-muted);">
+          Matched to 华秋智联 EE Studio production Light &amp; Dark palettes
+        </div>
+      </div>
+    </div>
+
+    <!-- Primary Prototype Tabs -->
+    <nav class="qt-segmented order-3 sm:order-2 w-full sm:w-auto justify-center overflow-x-auto" aria-label="Prototype views">
+      <button type="button" class="qt-seg-btn active" data-view-tab="preview">DFM App Preview</button>
+      <button type="button" class="qt-seg-btn" data-view-tab="matrix">Qt5 Widget Matrix</button>
+      <button type="button" class="qt-seg-btn" data-view-tab="spec">QSS Tokens &amp; Spec</button>
+    </nav>
+
+    <!-- Theme & Shell Controls -->
+    <div class="flex items-center gap-2 order-2 sm:order-3">
+      <!-- Shell Mode Toggle (only visible in preview mode) -->
+      <div id="shell-mode-group" class="hidden xl:flex qt-segmented" title="Switch between embedded EE Studio frame and standalone Qt5 window">
+        <button type="button" class="qt-seg-btn active" data-shell-mode="embedded">Embedded</button>
+        <button type="button" class="qt-seg-btn" data-shell-mode="standalone">Standalone</button>
+      </div>
+
+      <!-- Canvas BG Mode Toggle -->
+      <select id="canvas-bg-select" class="qt-select h-7 text-[11.5px] hidden md:block" title="Gerber viewport background preference">
+        <option value="slate">Canvas: Slate</option>
+        <option value="obsidian">Canvas: Obsidian</option>
+        <option value="classic">Canvas: Classic Black</option>
+        <option value="paper">Canvas: Warm Paper</option>
+      </select>
+
+      <!-- Production Light / Dark Theme Switcher -->
+      <div class="qt-segmented" role="group" aria-label="Theme Switcher">
+        <button type="button" class="qt-seg-btn active flex items-center gap-1" data-theme-btn="light">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          Light
+        </button>
+        <button type="button" class="qt-seg-btn flex items-center gap-1" data-theme-btn="dark">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          Dark
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Subtle mobile/tablet shell notice & quick action bar -->
+  <div id="preview-subbar" class="px-3 sm:px-4 py-1.5 border-b flex flex-wrap items-center justify-between gap-2 text-[11.5px]"
+       style="background: var(--bg-sidebar); border-color: var(--border-subtle); color: var(--text-muted);">
+    <div class="flex items-center gap-2 flex-wrap">
+      <span><strong style="color: var(--text-primary);">Interactive Preview:</strong> Click <em style="color: var(--dfm-solid);">DFM Analysis</em> or any <em style="color: var(--text-secondary);">Check</em> button to simulate violations on canvas. Drag splitter borders to resize docks.</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button type="button" class="qt-btn h-6 px-2 text-[11px] xl:hidden" id="mobile-shell-toggle">Switch to Standalone</button>
+      <button type="button" class="qt-btn h-6 px-2 text-[11px]" id="btn-copy-quick-qss">Copy Current QSS</button>
+      <button type="button" class="qt-btn h-6 px-2 text-[11px]" id="btn-reset-demo">Reset Analysis</button>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       MAIN WORKSPACE CONTENT
+       ========================================================================= -->
+  <main class="flex-1 p-2 sm:p-3 lg:p-4 flex flex-col">
+
+    <!-- =======================================================================
+         VIEW 1: INTERACTIVE HQDFM PROTOTYPE (Embedded in EE Studio or Standalone)
+         ======================================================================= -->
+    <section id="view-preview" class="flex-1 flex flex-col">
+      <!-- Outer shell container: in "embedded" mode, displays miniature 华秋智联 EE Studio chrome -->
+      <div id="ee-shell-wrapper" class="rounded-xl overflow-hidden flex-1 flex flex-col border transition-all"
+           style="background: var(--bg-chrome); border-color: var(--border-default); box-shadow: var(--elev-window); min-height: 680px;">
+
+        <!-- EE Studio Top Global Bar (Hidden in standalone mode) -->
+        <div id="ee-top-bar" class="h-9 px-3 flex items-center justify-between border-b shrink-0"
+             style="background: var(--bg-chrome); border-color: var(--border-subtle);">
+          <div class="flex items-center gap-4 text-[12px]" style="color: var(--text-secondary);">
+            <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/>
+            </svg>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">应用</span>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">编辑</span>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">设计</span>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">评审</span>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">制造</span>
+            <span class="hover:opacity-100 opacity-85 cursor-default hidden sm:inline">下单</span>
+          </div>
+          <div class="flex items-center gap-3 text-[11px]" style="color: var(--text-muted);">
+            <span class="hidden sm:inline">华秋智联 EE Studio Host Shell</span>
+            <div class="flex items-center gap-2.5 opacity-75">
+              <span>—</span><span>□</span><span>✕</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- EE Studio Main Body (Left Sidebar + AI Chat + Embedded HQDFM + Right Rail) -->
+        <div class="flex-1 flex min-h-0">
+
+          <!-- Miniature EE Studio Left Sidebar (Hidden on <2xl or standalone mode) -->
+          <aside id="ee-left-rail" class="hidden 2xl:flex w-[188px] shrink-0 flex-col p-2.5 border-r"
+                 style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+            <div class="flex items-center gap-2 px-1 py-1.5 mb-2">
+              <div class="w-5 h-5 rounded flex items-center justify-center shrink-0" style="background: var(--brand-red);">
+                <svg viewBox="0 0 24 24" class="w-3.5 h-3.5 fill-white"><path d="M5 4h3.2v6.4h7.6V4H19v16h-3.2v-6.6H8.2V20H5V4z"/></svg>
+              </div>
+              <span class="font-semibold text-[12px] truncate" style="color: var(--text-primary);">华秋智联 EE Studio</span>
+            </div>
+
+            <button type="button" class="qt-btn w-full mb-3 h-7 text-[11.5px]" style="background: var(--bg-surface);">+ 新会话</button>
+
+            <div class="space-y-1 text-[11.5px]" style="color: var(--text-secondary);">
+              <div class="px-2 py-1.5 rounded-md flex items-center gap-2" style="background: transparent;">
+                <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
+                <span>封装生成</span>
+              </div>
+              <div class="px-2 py-1.5 rounded-md flex items-center gap-2">
+                <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h6l4-6v12l-4-6M14 12h6"/></svg>
+                <span>符号生成</span>
+              </div>
+              <div class="px-2 py-1.5 rounded-md flex items-center gap-2">
+                <svg class="w-3.5 h-3.5 opacity-75" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/><path d="M10 7h4v7"/></svg>
+                <span>原理图生成</span>
+              </div>
+            </div>
+
+            <div class="mt-4 pt-3 border-t text-[10.5px] font-medium px-2 flex items-center justify-between"
+                 style="border-color: var(--border-subtle); color: var(--text-muted);">
+              <span>工作区</span>
+              <span>02</span>
+            </div>
+            <div class="mt-1.5 space-y-1 text-[11.5px]">
+              <div class="px-2 py-1.5 rounded-md flex items-center justify-between"
+                   style="background: var(--bg-pill-active); border: 1px solid var(--border-subtle); color: var(--text-primary);">
+                <span class="truncate">pcb-projects</span>
+                <span class="text-[10px]" style="color: var(--text-muted);">刚刚</span>
+              </div>
+              <div class="px-2 py-1.5 rounded-md flex items-center justify-between" style="color: var(--text-secondary);">
+                <span class="truncate">智能健康手环</span>
+                <span class="text-[10px]" style="color: var(--text-muted);">2天</span>
+              </div>
+            </div>
+
+            <div class="mt-auto pt-3 border-t flex items-center justify-between px-1" style="border-color: var(--border-subtle);">
+              <div class="flex items-center gap-2 min-w-0">
+                <div class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold shrink-0"
+                     style="background: var(--accent-soft); color: var(--accent-soft-text);">HQ</div>
+                <div class="leading-tight min-w-0">
+                  <div class="text-[11px] font-medium truncate" style="color: var(--text-primary);">华秋 EDA AI</div>
+                  <div class="flex items-center gap-1 text-[10px]" style="color: var(--text-muted);">
+                    <span class="w-1.5 h-1.5 rounded-full" style="background: var(--status-online);"></span>已登录
+                  </div>
+                </div>
+              </div>
+            </div>
+          </aside>
+
+          <!-- Miniature EE Studio AI Prompt Strip (matches screenshot 3/4 side-by-side layout) -->
+          <div id="ee-chat-pane" class="hidden xl:flex w-[260px] shrink-0 flex-col justify-center p-3 border-r ee-canvas-bg overflow-hidden"
+               style="border-color: var(--border-subtle);">
+            <!-- Decorative PCB traces SVG for Light mode authenticity -->
+            <svg class="absolute inset-0 w-full h-full pointer-events-none opacity-80" viewBox="0 0 260 640" preserveAspectRatio="xMidYMid slice">
+              <path d="M0 120 H55 L75 140 H120" fill="none" stroke="var(--ee-trace-stroke)" stroke-width="1.2"/>
+              <circle cx="122" cy="140" r="2.5" fill="none" stroke="var(--ee-trace-stroke)" stroke-width="1.2"/>
+              <path d="M260 460 H205 L185 440 H140" fill="none" stroke="var(--ee-trace-stroke)" stroke-width="1.2"/>
+              <circle cx="138" cy="440" r="2.5" fill="none" stroke="var(--ee-trace-stroke)" stroke-width="1.2"/>
+              <rect x="200" y="90" width="42" height="42" rx="4" fill="none" stroke="var(--ee-trace-stroke)" stroke-dasharray="2 2"/>
+            </svg>
+
+            <div class="relative z-10 flex flex-col gap-2.5">
+              <div class="text-center mb-1">
+                <div class="text-[16px] font-semibold tracking-tight flex items-center justify-center gap-1.5" style="color: var(--text-primary);">
+                  让硬件创新更简单
+                  <span class="qt-badge qt-badge-accent text-[9.5px] py-0 px-1.5 leading-4">预览版</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="qt-badge" style="background: var(--bg-surface); border-color: var(--border-default); color: var(--text-secondary);">pcb-projects</span>
+                <span class="qt-badge" style="background: var(--bg-surface); border-color: var(--border-default); color: var(--text-secondary);">标准模式</span>
+              </div>
+              <div class="rounded-xl p-2.5 border flex flex-col gap-3"
+                   style="background: var(--bg-surface); border-color: var(--border-default);">
+                <div class="text-[11px] leading-relaxed" style="color: var(--text-placeholder);">
+                  描述你想要设计的硬件，/输入调用指令，@引用文件或对话
+                </div>
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-1.5">
+                    <span class="w-5 h-5 rounded-full border flex items-center justify-center text-[11px]"
+                          style="border-color: var(--border-default); color: var(--text-secondary);">+</span>
+                    <span class="text-[10.5px]" style="color: var(--text-muted);">完全权限</span>
+                  </div>
+                  <button type="button" class="w-6 h-6 rounded-full flex items-center justify-center text-white"
+                          style="background: var(--accent-primary);" aria-label="Send">
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+                  </button>
+                </div>
+              </div>
+              <div class="rounded-lg p-2 border text-[10.5px]" style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-secondary);">
+                <div class="font-medium" style="color: var(--text-primary);">DFM 自动审查</div>
+                <div style="color: var(--text-muted);">对比当前最小线宽/孔环规则并高亮异常位置</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- =================================================================
+               EMBEDDED HQDFM 4.8.0.1 QT5 APPLICATION WINDOW
+               Every single pixel below is the target style reference for Qt5 QSS
+               ================================================================= -->
+          <div class="flex-1 flex flex-col min-w-0 p-0 sm:p-1.5" id="hqdfm-embed-pad" style="background: var(--bg-chrome);">
+
+            <!-- EE Studio Host Inner Tab Strip (hidden in standalone) -->
+            <div id="ee-dfm-tabbar" class="h-8 px-2 flex items-center justify-between border border-b-0 rounded-t-lg shrink-0"
+                 style="background: var(--bg-sidebar); border-color: var(--border-default);">
+              <div class="flex items-center gap-1">
+                <div class="px-2.5 py-1 rounded-t-md text-[11.5px] font-medium flex items-center gap-2 border-b-2"
+                     style="background: var(--bg-panel); color: var(--text-primary); border-color: var(--accent-primary);">
+                  <span>DFM analysis</span>
+                  <span class="opacity-60 hover:opacity-100 cursor-pointer">×</span>
+                </div>
+                <button type="button" class="w-5 h-5 rounded flex items-center justify-center text-[13px]"
+                        style="color: var(--text-muted);">+</button>
+              </div>
+              <div class="flex items-center gap-2 text-[11px]" style="color: var(--text-muted);">
+                <span class="hidden sm:inline font-mono opacity-80">Qt5 QMainWindow</span>
+                <span>◫</span><span>⛶</span>
+              </div>
+            </div>
+
+            <!-- ACTUAL HQDFM QT5 WINDOW -->
+            <div id="hqdfm-window" class="flex-1 flex flex-col min-h-0 rounded-b-lg border overflow-hidden"
+                 style="background: var(--bg-panel); border-color: var(--border-default);">
+
+              <!-- 1. HQDFM Custom Titlebar -->
+              <div class="h-8 px-2.5 flex items-center justify-between border-b shrink-0 select-none"
+                   style="background: var(--bg-chrome); border-color: var(--border-subtle);">
+                <div class="flex items-center gap-2">
+                  <span class="w-4 h-4 rounded flex items-center justify-center text-[8px] font-bold text-white"
+                        style="background: var(--pcba-solid);">HQ</span>
+                  <span class="text-[12px] font-semibold" style="color: var(--text-primary);">HQDFM 4.8.0.1</span>
+                  <span class="qt-badge qt-badge-info text-[10px] py-0 px-1.5 leading-4 hidden sm:inline-flex">Qt 5.15 QSS Target</span>
+                </div>
+                <div class="flex items-center gap-3 text-[11.5px]" style="color: var(--text-secondary);">
+                  <span class="flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[11px]"
+                        style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                    <svg class="w-3 h-3 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+                    <span class="hidden sm:inline font-mono text-[10.5px]">jf_66463080(6215935)</span>
+                  </span>
+                  <div class="flex items-center gap-1 opacity-75">
+                    <button type="button" class="w-6 h-5 rounded hover:bg-black/10 flex items-center justify-center text-[11px]" aria-label="Minimize">—</button>
+                    <button type="button" class="w-6 h-5 rounded hover:bg-black/10 flex items-center justify-center text-[11px]" aria-label="Maximize">□</button>
+                    <button type="button" class="w-6 h-5 rounded hover:bg-red-500/80 hover:text-white flex items-center justify-center text-[11px]" aria-label="Close">✕</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 2. QMenuBar -->
+              <div class="h-7 px-2 flex items-center gap-0.5 border-b shrink-0 relative overflow-x-auto no-scrollbar"
+                   style="background: var(--bg-panel); border-color: var(--border-subtle);" id="qt-menubar">
+                <div class="qt-menu-item" data-menu="file">File(F)</div>
+                <div class="qt-menu-item" data-menu="edit">Edit</div>
+                <div class="qt-menu-item" data-menu="view">View</div>
+                <div class="qt-menu-item" data-menu="ops">Operations</div>
+                <div class="qt-menu-item" data-menu="tools">Tools(T)</div>
+                <div class="qt-menu-item" data-menu="settings">Settings</div>
+                <div class="qt-menu-item" data-menu="rules">Rule Management</div>
+                <!-- Dropdown QMenu Popup (populated via JS) -->
+                <div id="qt-menu-popup" class="qt-popup hidden absolute top-full left-2 min-w-[190px]"></div>
+              </div>
+
+              <!-- 3. QToolBar -->
+              <div class="px-2 py-1.5 flex items-center gap-1 border-b shrink-0 overflow-x-auto qt-scroll"
+                   style="background: var(--bg-panel); border-color: var(--border-default);" id="qt-toolbar">
+                <!-- Group 1: File I/O -->
+                <button type="button" class="qt-toolbtn" data-tip="Save (Ctrl+S)">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tip="Open Gerber">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tip="Export PDF Report">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15h6M9 11h2"/></svg>
+                </button>
+
+                <span class="w-px h-5 mx-1 shrink-0" style="background: var(--border-subtle);"></span>
+
+                <!-- Group 2: Select & Measure -->
+                <button type="button" class="qt-toolbtn active" data-tool="select" data-tip="Box Select">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tool="pan" data-tip="Pan Canvas">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M18 11V6a2 2 0 0 0-4 0v4M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8l-1.5-1.5a2 2 0 0 0-2.8 2.8L7 20.6A4 4 0 0 0 9.8 22H16a4 4 0 0 0 4-4v-5a2 2 0 0 0-2-2z"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tool="measure" data-tip="Measure Distance (M)">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0z"/><path d="M14.5 12.5l2-2M11.5 9.5l2-2M8.5 6.5l2-2"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tip="Highlight Net">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.5 6H12v12h3.5"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" data-tip="Copper Clearance">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="5" width="7" height="14" rx="1"/><rect x="14" y="5" width="7" height="14" rx="1"/><path d="M10 12h4"/></svg>
+                </button>
+
+                <span class="w-px h-5 mx-1 shrink-0" style="background: var(--border-subtle);"></span>
+
+                <!-- Group 3: View, Zoom & Flip -->
+                <button type="button" class="qt-toolbtn" id="tb-grid-toggle" data-tip="Toggle Grid">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" id="tb-flip-h" data-tip="Flip Horizontal">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v18M8 7l-5 5 5 5V7zM16 7l5 5-5 5V7z"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" id="tb-zoom-in" data-tip="Zoom In (+)">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M11 8v6M8 11h6"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" id="tb-zoom-out" data-tip="Zoom Out (-)">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35M8 11h6"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" id="tb-zoom-fit" data-tip="Fit Board (F)">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" disabled data-tip="Undo">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+                </button>
+                <button type="button" class="qt-toolbtn" disabled data-tip="Redo">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M15 14l5-5-5-5"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>
+                </button>
+
+                <span class="w-px h-5 mx-1 shrink-0" style="background: var(--border-subtle);"></span>
+
+                <!-- Group 4: 3DView & Quotation Set -->
+                <button type="button" class="qt-btn h-[26px] px-2.5 text-[11.5px]" id="btn-open-3d">
+                  <svg class="w-3.5 h-3.5 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                  3DView
+                </button>
+                <button type="button" class="qt-btn h-[26px] px-2.5 text-[11.5px]" id="btn-open-quote">
+                  PCB Quotation Set
+                </button>
+              </div>
+
+              <!-- 4. CENTRAL HORIZONTAL QSPLITTER WORKSPACE -->
+              <div class="flex-1 flex min-h-0 dfm-main-grid" style="height: 515px;">
+
+                <!-- 4A. LEFT DOCK (Layers & Components) -->
+                <aside id="dock-left" class="dfm-dock-left flex flex-col shrink-0 min-w-[215px]"
+                       style="width: 248px; background: var(--bg-panel);">
+                  <!-- Action CTAs (Harmonized PCBA Analysis + DFM Analysis) -->
+                  <div class="p-2.5 border-b space-y-2" style="border-color: var(--border-subtle);">
+                    <div class="grid grid-cols-2 gap-1.5">
+                      <button type="button" class="qt-btn qt-btn-pcba h-[30px] px-2 text-[11.5px]" id="btn-run-pcba">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4"/></svg>
+                        <span class="truncate">PCBA Analysis</span>
+                      </button>
+                      <button type="button" class="qt-btn qt-btn-dfm h-[30px] px-2 text-[11.5px]" id="btn-run-dfm">
+                        <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+                        <span class="truncate">DFM Analysis</span>
+                      </button>
+                    </div>
+                    <!-- CAM / Real View + Create Profile -->
+                    <div class="flex items-center gap-1.5">
+                      <div class="qt-segmented flex-1">
+                        <button type="button" class="qt-seg-btn active flex-1 px-1" data-cam-mode="cam">CAM View</button>
+                        <button type="button" class="qt-seg-btn flex-1 px-1" data-cam-mode="real">Real View</button>
+                      </div>
+                      <button type="button" class="qt-btn h-[28px] px-2 text-[11px]" id="btn-create-profile">Profile</button>
+                    </div>
+                  </div>
+
+                  <!-- Layers / Components TabBar -->
+                  <div class="px-2.5 pt-2 flex items-center justify-between border-b shrink-0"
+                       style="border-color: var(--border-subtle); background: var(--bg-header);">
+                    <div class="flex items-center gap-3">
+                      <button type="button" class="pb-1.5 text-[12px] font-medium border-b-2 transition-colors"
+                              style="border-color: var(--accent-primary); color: var(--text-primary);" data-left-tab="layers">Layers</button>
+                      <button type="button" class="pb-1.5 text-[12px] font-medium border-b-2 transition-colors"
+                              style="border-color: transparent; color: var(--text-muted);" data-left-tab="components">Components</button>
+                    </div>
+                    <div class="flex items-center gap-1 pb-1">
+                      <button type="button" class="qt-toolbtn w-5 h-5" id="btn-show-all-layers" title="Show All Layers">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      </button>
+                      <button type="button" class="qt-toolbtn w-5 h-5" id="btn-add-layer" title="Add Layer">
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Layer Stack Table (Modernized subtle tinted swatch vs legacy harsh neon bar) -->
+                  <div id="left-panel-layers" class="flex-1 overflow-y-auto qt-scroll p-1.5 space-y-0.5">
+                    <!-- Populated via JS -->
+                  </div>
+
+                  <!-- Components Table (Hidden by default) -->
+                  <div id="left-panel-components" class="hidden flex-1 overflow-y-auto qt-scroll p-1.5 space-y-0.5">
+                    <!-- Populated via JS -->
+                  </div>
+
+                  <!-- Subtle hint inside Layer Dock documenting the QStyledItemDelegate improvement -->
+                  <div class="px-2.5 py-1.5 border-t text-[10.5px] flex items-center justify-between"
+                       style="border-color: var(--border-subtle); background: var(--bg-sidebar); color: var(--text-muted);">
+                    <span>9 Gerber layers loaded</span>
+                    <span class="font-mono">2L FR-4</span>
+                  </div>
+                </aside>
+
+                <!-- Left Splitter Handle -->
+                <div class="qt-splitter" id="split-left" title="Drag to resize dock"></div>
+
+                <!-- 4B. CENTER GERBER / PCB VIEWPORT -->
+                <section class="dfm-canvas-wrap flex-1 flex flex-col min-w-0 min-h-[280px]" style="background: var(--bg-panel);">
+                  <!-- Document QTabBar -->
+                  <div class="h-8 px-2 flex items-center justify-between border-b shrink-0"
+                       style="background: var(--bg-header); border-color: var(--border-subtle);">
+                    <div class="flex items-center gap-1 h-full pt-1">
+                      <div class="h-full px-3 rounded-t-md border border-b-0 flex items-center gap-2 text-[12px] font-medium"
+                           style="background: var(--bg-panel); border-color: var(--border-subtle); color: var(--text-primary);">
+                        <span class="w-2 h-2 rounded-full" style="background: var(--dfm-solid);"></span>
+                        <span>dfm</span>
+                      </div>
+                      <button type="button" class="w-6 h-6 rounded hover:opacity-100 opacity-70 flex items-center justify-center text-[14px]"
+                              style="color: var(--text-muted);">+</button>
+                    </div>
+                    <div class="flex items-center gap-2 text-[11px]" style="color: var(--text-muted);">
+                      <span id="viewport-mode-badge" class="qt-badge qt-badge-info py-0 leading-4 text-[10px]">CAM View</span>
+                      <span class="font-mono tabular-nums hidden sm:inline" id="zoom-readout">100%</span>
+                    </div>
+                  </div>
+
+                  <!-- Interactive HTML5 Gerber Canvas -->
+                  <div class="flex-1 relative overflow-hidden" id="pcb-canvas-container">
+                    <canvas id="pcb-canvas" class="block w-full h-full cursor-crosshair"></canvas>
+
+                    <!-- Violation Banner (appears when user selects a flagged rule) -->
+                    <div id="canvas-violation-hud" class="hidden absolute top-2.5 left-2.5 right-2.5 sm:right-auto max-w-md px-3 py-2 rounded-lg border flex items-center gap-2.5 text-[11.5px]"
+                         style="background: var(--bg-menu-popup); border-color: var(--warn-border); color: var(--text-primary); box-shadow: var(--elev-popup);">
+                      <span id="hud-dot" class="w-2 h-2 rounded-full shrink-0" style="background: var(--warn-solid);"></span>
+                      <div class="min-w-0 flex-1">
+                        <div class="font-semibold truncate" id="hud-title">Violation Highlight</div>
+                        <div class="text-[11px] truncate" style="color: var(--text-muted);" id="hud-desc">Details</div>
+                      </div>
+                      <button type="button" class="qt-toolbtn w-5 h-5" id="hud-close" aria-label="Close">✕</button>
+                    </div>
+
+                    <!-- Floating Bottom-Left Mini Legend -->
+                    <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-md border text-[10.5px] font-mono hidden sm:flex items-center gap-3 pointer-events-none"
+                         style="background: rgba(15, 22, 31, 0.72); border-color: rgba(255,255,255,0.12); color: #CBD5E1; backdrop-filter: blur(4px);">
+                      <span>complex_hierarchy.gbr</span>
+                      <span>100.69 × 80.03 mm</span>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Right Splitter Handle -->
+                <div class="qt-splitter" id="split-right" title="Drag to resize dock"></div>
+
+                <!-- 4C. RIGHT DOCK (PCB Analysis / PCBA Analysis Results) -->
+                <aside id="dock-right" class="dfm-dock-right flex flex-col shrink-0 min-w-[270px]"
+                       style="width: 332px; background: var(--bg-panel);">
+                  <!-- Analysis TabBar -->
+                  <div class="px-2.5 pt-2 flex items-center justify-between border-b shrink-0"
+                       style="border-color: var(--border-subtle); background: var(--bg-header);">
+                    <div class="flex items-center gap-4">
+                      <button type="button" class="pb-1.5 text-[12px] font-medium border-b-2 transition-colors"
+                              style="border-color: var(--accent-primary); color: var(--text-primary);" data-right-tab="pcb">PCB Analysis</button>
+                      <button type="button" class="pb-1.5 text-[12px] font-medium border-b-2 transition-colors"
+                              style="border-color: transparent; color: var(--text-muted);" data-right-tab="pcba">PCBA Analysis</button>
+                    </div>
+                    <span class="pb-1 text-[10.5px] font-mono" style="color: var(--text-muted);" id="analysis-count-label">22 items</span>
+                  </div>
+
+                  <!-- KPI Summary Strip (Pass / Warn / Error counters) -->
+                  <div class="px-2.5 py-2 border-b grid grid-cols-3 gap-1.5 shrink-0"
+                       style="border-color: var(--border-subtle); background: var(--bg-sidebar);">
+                    <div class="rounded-md px-2 py-1 border text-center" style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                      <div class="text-[13px] font-semibold tabular-nums leading-tight" style="color: var(--dfm-solid);" id="kpi-pass">—</div>
+                      <div class="text-[10px]" style="color: var(--text-muted);">Pass</div>
+                    </div>
+                    <div class="rounded-md px-2 py-1 border text-center" style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                      <div class="text-[13px] font-semibold tabular-nums leading-tight" style="color: var(--warn-solid);" id="kpi-warn">—</div>
+                      <div class="text-[10px]" style="color: var(--text-muted);">Warning</div>
+                    </div>
+                    <div class="rounded-md px-2 py-1 border text-center" style="background: var(--bg-surface); border-color: var(--border-subtle);">
+                      <div class="text-[13px] font-semibold tabular-nums leading-tight" style="color: var(--error-solid);" id="kpi-error">—</div>
+                      <div class="text-[10px]" style="color: var(--text-muted);">Critical</div>
+                    </div>
+                  </div>
+
+                  <!-- Proper Unclipped Column Header -->
+                  <div class="grid grid-cols-[1fr_102px_54px] px-2.5 py-1.5 text-[10.5px] font-semibold border-b shrink-0 uppercase tracking-wide"
+                       style="background: var(--bg-header); border-color: var(--border-subtle); color: var(--text-muted);">
+                    <span>Check Item</span>
+                    <span>Result</span>
+                    <span class="text-right">Action</span>
+                  </div>
+
+                  <!-- Scrollable DFM Rule Table (NO clipped text!) -->
+                  <div id="analysis-table-body" class="flex-1 overflow-y-auto qt-scroll">
+                    <!-- Populated via JS -->
+                  </div>
+
+                  <!-- Selected Rule Detail Footer Drawer -->
+                  <div id="analysis-detail-box" class="px-2.5 py-2 border-t text-[11px] shrink-0"
+                       style="border-color: var(--border-subtle); background: var(--bg-sidebar); color: var(--text-secondary);">
+                    <div class="font-medium mb-0.5 flex items-center justify-between" style="color: var(--text-primary);">
+                      <span id="detail-title">Select a rule or run analysis</span>
+                      <span class="font-mono text-[10px]" id="detail-spec" style="color: var(--text-muted);">IPC Class 2</span>
+                    </div>
+                    <div class="leading-snug" id="detail-body" style="color: var(--text-muted);">
+                      Legacy HQDFM clipped column headers &amp; results. This Qt5 reference widens the dock, uses pill badges, and eliminates harsh neon borders.
+                    </div>
+                  </div>
+                </aside>
+              </div>
+
+              <!-- 5. QSTATUSBAR -->
+              <div class="min-h-[30px] px-2 py-1 border-t flex flex-wrap items-center justify-between gap-2 text-[11.5px] shrink-0"
+                   style="background: var(--bg-chrome); border-color: var(--border-default); color: var(--text-secondary);">
+                <div class="flex items-center gap-1.5">
+                  <select class="qt-select h-[22px] text-[11px] py-0" id="coord-mode">
+                    <option>Absolute</option>
+                    <option>Relative</option>
+                  </select>
+                  <input type="text" class="qt-input h-[22px] w-28 text-[11px] font-mono tabular-nums" placeholder="X, Y" id="coord-input" />
+                  <button type="button" class="qt-btn h-[22px] px-2.5 text-[11px]" id="coord-ok">OK</button>
+                </div>
+
+                <div class="flex items-center gap-2 text-[11px] min-w-0">
+                  <span class="w-1.5 h-1.5 rounded-full shrink-0" id="status-dot" style="background: var(--status-online);"></span>
+                  <span class="truncate" id="status-message">File load successful</span>
+                </div>
+
+                <div class="flex items-center gap-2">
+                  <span class="font-mono tabular-nums text-[11px]" style="color: var(--text-primary);" id="cursor-coords">X: 2.877, Y: -4.049</span>
+                  <select class="qt-select h-[22px] text-[11px] py-0" id="unit-select">
+                    <option value="inch">Inch</option>
+                    <option value="mm">mm</option>
+                    <option value="mil">mil</option>
+                  </select>
+                  <select class="qt-select h-[22px] text-[11px] py-0" id="snap-select">
+                    <option>Snap Off</option>
+                    <option>Grid 0.1</option>
+                    <option>Pad Center</option>
+                  </select>
+                  <!-- Subtle QSizeGrip visual indicator -->
+                  <svg class="w-2.5 h-2.5 opacity-40 shrink-0" viewBox="0 0 10 10">
+                    <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" stroke-width="1.2"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Miniature EE Studio Right Vertical Dock Rail (Hidden in standalone / <lg) -->
+          <aside id="ee-right-rail" class="hidden lg:flex w-[58px] shrink-0 flex-col items-center py-2.5 gap-1 border-l"
+                 style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+            <div class="text-[10.5px] font-medium mb-1" style="color: var(--text-muted);">设计 ⌄</div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/><path d="M10 7h4v7"/></svg>
+              <span>原理图</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M11 9h4v6"/></svg>
+              <span>PCB</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+              <span>3D</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3L3 8l9 5 9-5-9-5z"/><path d="M3 16l9 5 9-5"/></svg>
+              <span>结构件</span>
+            </div>
+            <div class="w-8 h-px my-1" style="background: var(--border-subtle);"></div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+              <span>评审</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"/></svg>
+              <span>制造</span>
+            </div>
+            <!-- Active DFM Pill (matching screenshot's elevated white/slate pill!) -->
+            <div class="w-12 py-1.5 rounded-xl flex flex-col items-center gap-0.5 text-[10px] font-semibold border"
+                 style="background: var(--bg-pill-active); border-color: var(--border-default); color: var(--text-primary); box-shadow: var(--elev-pill);">
+              <svg class="w-4 h-4" style="color: var(--dfm-solid);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+              <span>DFM</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h4"/></svg>
+              <span>订单</span>
+            </div>
+            <div class="w-11 py-1.5 rounded-lg flex flex-col items-center gap-0.5 text-[10px]" style="color: var(--text-secondary);">
+              <svg class="w-4 h-4 opacity-80" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+              <span>工具</span>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 2: QT5 WIDGET & STATE MATRIX (Visual spec for local QSS agent)
+         ======================================================================= -->
+    <section id="view-matrix" class="hidden max-w-7xl mx-auto w-full space-y-4">
+      <div class="rounded-xl p-4 border flex flex-wrap items-center justify-between gap-3"
+           style="background: var(--bg-panel); border-color: var(--border-default);">
+        <div>
+          <h2 class="text-[15px] font-semibold" style="color: var(--text-primary);">Qt5 Widget &amp; Pseudo-State Matrix</h2>
+          <p class="text-[12px]" style="color: var(--text-muted);">
+            Live rendering of every standard Qt5 widget in the active <strong style="color: var(--text-primary);" id="matrix-theme-name">Light</strong> theme — use as visual regression target for QSS selectors.
+          </p>
+        </div>
+        <span class="qt-badge qt-badge-accent">No CSS box-shadow · 1px crisp borders</span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+
+        <!-- Card 1: QPushButton & QToolButton -->
+        <div class="rounded-xl p-4 border space-y-3" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--border-subtle);">
+            <h3 class="font-semibold text-[13px]">QPushButton &amp; QToolButton</h3>
+            <code class="text-[10.5px] font-mono" style="color: var(--text-muted);">height: 28px · radius: 6px</code>
+          </div>
+          <div class="space-y-2.5 text-[11.5px]">
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" class="qt-btn qt-btn-primary">Primary Action</button>
+              <button type="button" class="qt-btn qt-btn-pcba">PCBA Analysis</button>
+              <button type="button" class="qt-btn qt-btn-dfm">DFM Analysis</button>
+              <button type="button" class="qt-btn">Secondary</button>
+              <button type="button" class="qt-btn qt-btn-ghost">Ghost / Flat</button>
+              <button type="button" class="qt-btn" disabled>Disabled</button>
+            </div>
+            <div class="pt-1 flex flex-wrap items-center gap-2 border-t" style="border-color: var(--border-subtle);">
+              <span class="text-[11px] mr-1" style="color: var(--text-muted);">QToolButton:</span>
+              <button type="button" class="qt-toolbtn" title="Normal">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+              </button>
+              <button type="button" class="qt-toolbtn active" title="Checked / Active">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3 2"/></svg>
+              </button>
+              <button type="button" class="qt-toolbtn" disabled title="Disabled">
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 14L4 9l5-5M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+              </button>
+              <button type="button" class="qt-btn h-7 px-2 text-[11px]" style="border-color: var(--error-border); color: var(--error-text); background: var(--error-soft);">Danger / Reset</button>
+            </div>
+            <div class="text-[11px] p-2 rounded-md border" style="background: var(--bg-sidebar); border-color: var(--border-subtle); color: var(--text-muted);">
+              Qt5 Selector Tip: Use dynamic properties <code class="font-mono" style="color: var(--text-primary);">btn-&gt;setProperty("variant", "primary")</code>, <code class="font-mono" style="color: var(--text-primary);">"dfm"</code>, or <code class="font-mono" style="color: var(--text-primary);">"pcba"</code>, then call <code class="font-mono">style()-&gt;polish(btn)</code>.
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: QLineEdit, QComboBox, QSpinBox -->
+        <div class="rounded-xl p-4 border space-y-3" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--border-subtle);">
+            <h3 class="font-semibold text-[13px]">QLineEdit, QComboBox &amp; QSpinBox</h3>
+            <code class="text-[10.5px] font-mono" style="color: var(--text-muted);">height: 26–28px · radius: 5px</code>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11.5px]">
+            <div>
+              <label class="block mb-1 text-[11px]" style="color: var(--text-muted);">Normal / Placeholder</label>
+              <input type="text" class="qt-input w-full" placeholder="Min Trace Width (mil)..." />
+            </div>
+            <div>
+              <label class="block mb-1 text-[11px]" style="color: var(--text-muted);">Focused State</label>
+              <input type="text" class="qt-input w-full font-mono" value="4.000 mil" style="border-color: var(--border-focus);" />
+            </div>
+            <div>
+              <label class="block mb-1 text-[11px]" style="color: var(--text-muted);">QComboBox</label>
+              <select class="qt-select w-full">
+                <option>IPC Class 2 (Standard)</option>
+                <option>IPC Class 3 (High Rel)</option>
+                <option>Huaqiu Custom Rule</option>
+              </select>
+            </div>
+            <div>
+              <label class="block mb-1 text-[11px]" style="color: var(--text-muted);">Disabled Input</label>
+              <input type="text" class="qt-input w-full" value="Read-only parameter" disabled />
+            </div>
+          </div>
+          <div class="pt-1 border-t flex items-center gap-3 flex-wrap" style="border-color: var(--border-subtle);">
+            <span class="text-[11px]" style="color: var(--text-muted);">Popup Menu Preview:</span>
+            <div class="qt-popup inline-block min-w-[180px] text-[11.5px]">
+              <div class="qt-popup-row"><span>mm (Metric)</span><span class="font-mono text-[10px]" style="color: var(--text-muted);">0.01</span></div>
+              <div class="qt-popup-row" style="background: var(--bg-selected);"><span>mil (Imperial)</span><span style="color: var(--accent-primary);">✓</span></div>
+              <div class="qt-popup-row"><span>Inch</span><span class="font-mono text-[10px]" style="color: var(--text-muted);">0.001</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: QCheckBox, QRadioButton, QSlider, QProgressBar -->
+        <div class="rounded-xl p-4 border space-y-3" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--border-subtle);">
+            <h3 class="font-semibold text-[13px]">CheckBoxes, Radios, Sliders &amp; Progress</h3>
+            <code class="text-[10.5px] font-mono" style="color: var(--text-muted);">indicator: 15×15px SVG</code>
+          </div>
+          <div class="grid grid-cols-2 gap-3 text-[12px]">
+            <div class="space-y-2">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="qt-check" /><span>Unchecked</span></label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="qt-check" checked /><span>Checked</span></label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="checkbox" class="qt-check" id="matrix-indet" /><span>Indeterminate</span></label>
+              <label class="flex items-center gap-2 opacity-60"><input type="checkbox" class="qt-check" checked disabled /><span>Disabled</span></label>
+            </div>
+            <div class="space-y-2">
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="mr" class="qt-radio" /><span>Absolute</span></label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="mr" class="qt-radio" checked /><span>Relative</span></label>
+              <label class="flex items-center gap-2 cursor-pointer"><input type="radio" name="mr" class="qt-radio" disabled /><span>Disabled</span></label>
+            </div>
+          </div>
+          <div class="space-y-2.5 pt-2 border-t" style="border-color: var(--border-subtle);">
+            <div class="flex items-center gap-3 text-[11px]" style="color: var(--text-muted);">
+              <span class="w-16">Opacity</span>
+              <input type="range" class="qt-slider flex-1" value="72" />
+              <span class="font-mono tabular-nums w-8 text-right">72%</span>
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1" style="color: var(--text-muted);">
+                <span>QProgressBar (Analyzing Gerber layers...)</span><span class="font-mono">68%</span>
+              </div>
+              <div class="h-2 rounded-full overflow-hidden border" style="background: var(--bg-surface-alt); border-color: var(--border-subtle);">
+                <div class="h-full rounded-full" style="width: 68%; background: var(--dfm-solid);"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 4: Semantic Status Badges, Tooltips & QMessageBox -->
+        <div class="rounded-xl p-4 border space-y-3" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--border-subtle);">
+            <h3 class="font-semibold text-[13px]">Status Badges, QToolTip &amp; QMessageBox</h3>
+            <code class="text-[10.5px] font-mono" style="color: var(--text-muted);">pill radius: 999px</code>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="qt-badge qt-badge-info">Not analyzed</span>
+            <span class="qt-badge qt-badge-accent">预览版 / Info</span>
+            <span class="qt-badge qt-badge-pass">● Pass</span>
+            <span class="qt-badge qt-badge-warn">▲ 2 Warnings</span>
+            <span class="qt-badge qt-badge-error">✕ 1 Critical</span>
+          </div>
+          <div class="flex items-center gap-3 pt-1">
+            <span class="text-[11px]" style="color: var(--text-muted);">QToolTip:</span>
+            <span class="px-2.5 py-1 rounded-md text-[11px] border" style="background: var(--tooltip-bg); color: var(--tooltip-text); border-color: var(--tooltip-border);">Measure Distance (M)</span>
+          </div>
+          <!-- Mini QMessageBox Preview -->
+          <div class="rounded-lg border p-3 space-y-2" style="background: var(--bg-surface); border-color: var(--border-default);">
+            <div class="flex items-start gap-2.5">
+              <div class="w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-[12px] font-bold"
+                   style="background: var(--warn-soft); color: var(--warn-text); border: 1px solid var(--warn-border);">!</div>
+              <div class="text-[11.5px]">
+                <div class="font-semibold" style="color: var(--text-primary);">QMessageBox — Rule Conflict</div>
+                <div style="color: var(--text-muted);">Smallest trace spacing (3.4 mil) is below Huaqiu 2-layer standard (4.0 mil).</div>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="qt-btn h-6 px-2.5 text-[11px]">Ignore</button>
+              <button type="button" class="qt-btn qt-btn-primary h-6 px-2.5 text-[11px]">Inspect on PCB</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 5: QTableWidget & QHeaderView (Full Width) -->
+        <div class="rounded-xl p-4 border space-y-3 lg:col-span-2" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <div class="flex items-center justify-between border-b pb-2" style="border-color: var(--border-subtle);">
+            <h3 class="font-semibold text-[13px]">QTableWidget / QTreeView &amp; QHeaderView</h3>
+            <code class="text-[10.5px] font-mono" style="color: var(--text-muted);">row-height: 30px · alternating rows · no gridlines</code>
+          </div>
+          <div class="overflow-x-auto rounded-lg border" style="border-color: var(--border-subtle);">
+            <table class="w-full text-left border-collapse text-[12px]">
+              <thead>
+                <tr style="background: var(--bg-header); color: var(--text-muted); border-bottom: 1px solid var(--border-default);">
+                  <th class="py-2 px-3 font-semibold text-[11px]">Rule Name</th>
+                  <th class="py-2 px-3 font-semibold text-[11px]">Layer</th>
+                  <th class="py-2 px-3 font-semibold text-[11px]">Measured</th>
+                  <th class="py-2 px-3 font-semibold text-[11px]">Production Limit</th>
+                  <th class="py-2 px-3 font-semibold text-[11px]">Status</th>
+                  <th class="py-2 px-3 font-semibold text-[11px] text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr class="border-b" style="background: var(--bg-panel); border-color: var(--border-subtle);">
+                  <td class="py-2 px-3 font-medium">Smallest Trace Width</td>
+                  <td class="py-2 px-3 font-mono text-[11px]" style="color: var(--text-muted);">Bot Copper</td>
+                  <td class="py-2 px-3 font-mono tabular-nums">5.20 mil</td>
+                  <td class="py-2 px-3 font-mono tabular-nums" style="color: var(--text-muted);">≥ 4.00 mil</td>
+                  <td class="py-2 px-3"><span class="qt-badge qt-badge-pass">● Pass</span></td>
+                  <td class="py-2 px-3 text-right"><button type="button" class="qt-btn h-6 px-2 text-[11px]">Details</button></td>
+                </tr>
+                <tr class="border-b" style="background: var(--bg-selected); border-color: var(--border-subtle);">
+                  <td class="py-2 px-3 font-medium">Copper/Edge Gap (Selected Row)</td>
+                  <td class="py-2 px-3 font-mono text-[11px]" style="color: var(--text-muted);">Outline</td>
+                  <td class="py-2 px-3 font-mono tabular-nums">7.80 mil</td>
+                  <td class="py-2 px-3 font-mono tabular-nums" style="color: var(--text-muted);">≥ 10.00 mil</td>
+                  <td class="py-2 px-3"><span class="qt-badge qt-badge-warn">▲ Warn</span></td>
+                  <td class="py-2 px-3 text-right"><button type="button" class="qt-btn h-6 px-2 text-[11px]">Locate</button></td>
+                </tr>
+                <tr class="border-b" style="background: var(--bg-surface-alt); border-color: var(--border-subtle);">
+                  <td class="py-2 px-3 font-medium">Smallest Trace Spacing</td>
+                  <td class="py-2 px-3 font-mono text-[11px]" style="color: var(--text-muted);">Top Copper</td>
+                  <td class="py-2 px-3 font-mono tabular-nums">3.10 mil</td>
+                  <td class="py-2 px-3 font-mono tabular-nums" style="color: var(--text-muted);">≥ 4.00 mil</td>
+                  <td class="py-2 px-3"><span class="qt-badge qt-badge-error">✕ Critical</span></td>
+                  <td class="py-2 px-3 text-right"><button type="button" class="qt-btn h-6 px-2 text-[11px]">Locate</button></td>
+                </tr>
+                <tr style="background: var(--bg-panel);">
+                  <td class="py-2 px-3 font-medium">Special Drills</td>
+                  <td class="py-2 px-3 font-mono text-[11px]" style="color: var(--text-muted);">Drl</td>
+                  <td class="py-2 px-3 font-mono tabular-nums">—</td>
+                  <td class="py-2 px-3 font-mono tabular-nums" style="color: var(--text-muted);">IPC Class 2</td>
+                  <td class="py-2 px-3"><span class="qt-badge qt-badge-info">Not analyzed</span></td>
+                  <td class="py-2 px-3 text-right"><button type="button" class="qt-btn h-6 px-2 text-[11px]">Check</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VIEW 3: QSS TOKENS, COMPATIBILITY NOTES & LIVE QT5 QSS GENERATOR
+         ======================================================================= -->
+    <section id="view-spec" class="hidden max-w-7xl mx-auto w-full space-y-4">
+      <!-- Intro Banner -->
+      <div class="rounded-xl p-4 border flex flex-wrap items-center justify-between gap-3"
+           style="background: var(--bg-panel); border-color: var(--border-default);">
+        <div>
+          <h2 class="text-[15px] font-semibold" style="color: var(--text-primary);">Local Agent Reference: Design Tokens &amp; Qt5 QSS Blueprint</h2>
+          <p class="text-[12px]" style="color: var(--text-muted);">
+            Click any swatch to copy hex values. Export ready-to-use <code class="font-mono">hqdfm_light.qss</code>, <code class="font-mono">hqdfm_dark.qss</code>, or <code class="font-mono">design_tokens.json</code> below.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" class="qt-btn" id="btn-dl-json">Download tokens.json</button>
+          <button type="button" class="qt-btn qt-btn-primary" id="btn-dl-qss">Download Active .qss</button>
+        </div>
+      </div>
+
+      <!-- Color Token Matrix (Light vs Dark side-by-side) -->
+      <div class="rounded-xl border overflow-hidden" style="background: var(--bg-panel); border-color: var(--border-default);">
+        <div class="px-4 py-2.5 border-b flex items-center justify-between" style="background: var(--bg-header); border-color: var(--border-subtle);">
+          <h3 class="font-semibold text-[13px]">1. Production Palette Token Mapping (Light ↔ Dark)</h3>
+          <span class="text-[11px]" style="color: var(--text-muted);">Click hex pill to copy</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-[11.5px]">
+            <thead>
+              <tr style="border-bottom: 1px solid var(--border-default); color: var(--text-muted); background: var(--bg-sidebar);">
+                <th class="py-2 px-3 font-semibold">Token Role</th>
+                <th class="py-2 px-3 font-semibold">Production Light</th>
+                <th class="py-2 px-3 font-semibold">Production Dark</th>
+                <th class="py-2 px-3 font-semibold">Target Qt5 QSS Selectors</th>
+              </tr>
+            </thead>
+            <tbody id="token-matrix-body">
+              <!-- Populated via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Qt5 Pitfalls & Agent Implementation Checklist -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div class="rounded-xl border p-4 space-y-2.5" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <h3 class="font-semibold text-[13px] border-b pb-2" style="border-color: var(--border-subtle);">2. Critical Qt5 QSS Rules for Local Agent</h3>
+          <ul class="space-y-2 text-[12px]" style="color: var(--text-secondary);">
+            <li><strong style="color: var(--text-primary);">No CSS Variables or Modern CSS:</strong> Qt5 QSS cannot parse <code class="font-mono">var(--x)</code>, <code class="font-mono">box-shadow</code>, <code class="font-mono">backdrop-filter</code>, or <code class="font-mono">transition</code>. Substitute template tokens at build time into two static files (<code class="font-mono">hqdfm_light.qss</code> &amp; <code class="font-mono">hqdfm_dark.qss</code>).</li>
+            <li><strong style="color: var(--text-primary);">Elevation via 1px Borders:</strong> Replace drop shadows on cards, menus, and toolbars with crisp 1px borders (<code class="font-mono">border-subtle</code> / <code class="font-mono">border-default</code>).</li>
+            <li><strong style="color: var(--text-primary);">Custom QWidget Containers:</strong> Set <code class="font-mono">widget-&gt;setAttribute(Qt::WA_StyledBackground, true);</code> or override <code class="font-mono">paintEvent()</code> so QSS backgrounds apply reliably.</li>
+            <li><strong style="color: var(--text-primary);">Layer Color Bars &amp; Eye Icons:</strong> Do <em>not</em> fill entire text cells with neon yellow/green as in HQDFM 4.8 legacy. Use a custom <code class="font-mono">QStyledItemDelegate</code> drawing a 4px color swatch bar + 12% tinted background pill so text keeps AA contrast.</li>
+            <li><strong style="color: var(--text-primary);">ComboBox &amp; SpinBox Sub-Controls:</strong> Explicitly style <code class="font-mono">::drop-down</code> and <code class="font-mono">::down-arrow</code> with embedded SVG resources (<code class="font-mono">:/qss/chevron-down-*.svg</code>) to avoid native Windows 98 arrow artifacts.</li>
+            <li><strong style="color: var(--text-primary);">QSplitter Handles:</strong> Use <code class="font-mono">QSplitter::handle { width: 1px; background: ...; }</code> and set <code class="font-mono">setHandleWidth(5)</code> with transparent outer margin for comfortable drag hitboxes.</li>
+          </ul>
+        </div>
+
+        <div class="rounded-xl border p-4 space-y-2.5" style="background: var(--bg-panel); border-color: var(--border-default);">
+          <h3 class="font-semibold text-[13px] border-b pb-2" style="border-color: var(--border-subtle);">3. Geometry, Typography &amp; Required SVG Pack</h3>
+          <div class="grid grid-cols-2 gap-2 text-[11.5px]">
+            <div class="p-2 rounded-md border" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+              <div class="font-semibold mb-0.5" style="color: var(--text-primary);">Font Family</div>
+              <div class="font-mono text-[10.5px]" style="color: var(--text-muted);">"Microsoft YaHei UI", "Segoe UI", "PingFang SC"</div>
+            </div>
+            <div class="p-2 rounded-md border" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+              <div class="font-semibold mb-0.5" style="color: var(--text-primary);">Font Scale</div>
+              <div class="font-mono text-[10.5px]" style="color: var(--text-muted);">12px base · 11px status/badge · 13px title</div>
+            </div>
+            <div class="p-2 rounded-md border" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+              <div class="font-semibold mb-0.5" style="color: var(--text-primary);">Border Radii</div>
+              <div class="font-mono text-[10.5px]" style="color: var(--text-muted);">4px menu · 5px input · 6px btn · 8px dock/card</div>
+            </div>
+            <div class="p-2 rounded-md border" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+              <div class="font-semibold mb-0.5" style="color: var(--text-primary);">Control Heights</div>
+              <div class="font-mono text-[10.5px]" style="color: var(--text-muted);">26px input · 28px btn · 30px CTA · 30px row</div>
+            </div>
+          </div>
+          <div class="text-[11.5px] pt-1" style="color: var(--text-secondary);">
+            <div class="font-semibold mb-1" style="color: var(--text-primary);">Recommended <code class="font-mono">:/qss/icons/</code> SVG Assets (Light + Dark variants):</div>
+            <div class="flex flex-wrap gap-1.5 font-mono text-[10.5px]">
+              <span class="qt-badge qt-badge-info">check.svg</span>
+              <span class="qt-badge qt-badge-info">minus.svg</span>
+              <span class="qt-badge qt-badge-info">chevron-down.svg</span>
+              <span class="qt-badge qt-badge-info">chevron-right.svg</span>
+              <span class="qt-badge qt-badge-info">eye-on.svg</span>
+              <span class="qt-badge qt-badge-info">eye-off.svg</span>
+              <span class="qt-badge qt-badge-info">close-sm.svg</span>
+              <span class="qt-badge qt-badge-info">sizegrip.svg</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Code Viewer: Starter Qt5 QSS & JSON Generator -->
+      <div class="rounded-xl border overflow-hidden" style="background: var(--bg-panel); border-color: var(--border-default);">
+        <div class="px-3 py-2 border-b flex flex-wrap items-center justify-between gap-2" style="background: var(--bg-header); border-color: var(--border-subtle);">
+          <div class="qt-segmented">
+            <button type="button" class="qt-seg-btn active" data-code-tab="light-qss">hqdfm_light.qss</button>
+            <button type="button" class="qt-seg-btn" data-code-tab="dark-qss">hqdfm_dark.qss</button>
+            <button type="button" class="qt-seg-btn" data-code-tab="json">design_tokens.json</button>
+          </div>
+          <button type="button" class="qt-btn h-7 px-3 text-[11.5px] qt-btn-primary" id="btn-copy-code">Copy Output</button>
+        </div>
+        <div class="p-3 overflow-x-auto max-h-[460px] qt-scroll" style="background: var(--bg-chrome);">
+          <pre id="qss-code-output" class="qss-code m-0" style="color: var(--text-primary);"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================================
+       IN-APP MODAL (Simulated QDialog for 3DView / Quotation Set / Create Profile)
+       Never uses native alert() or confirm()
+       ========================================================================= -->
+  <div id="qt-modal-backdrop" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4"
+       style="background: rgba(10, 14, 20, 0.55); backdrop-filter: blur(2px);">
+    <div class="w-full max-w-md rounded-xl border overflow-hidden"
+         style="background: var(--bg-panel); border-color: var(--border-default); box-shadow: var(--elev-popup);">
+      <div class="h-10 px-4 flex items-center justify-between border-b"
+           style="background: var(--bg-header); border-color: var(--border-subtle);">
+        <span class="font-semibold text-[13px]" id="modal-title" style="color: var(--text-primary);">Dialog</span>
+        <button type="button" class="qt-toolbtn w-6 h-6" id="modal-close" aria-label="Close dialog">✕</button>
+      </div>
+      <div class="p-4 text-[12px]" id="modal-body" style="color: var(--text-secondary);"></div>
+      <div class="px-4 py-2.5 border-t flex justify-end gap-2"
+           style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+        <button type="button" class="qt-btn" id="modal-cancel">Close</button>
+        <button type="button" class="qt-btn qt-btn-primary" id="modal-ok">Apply</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast-box" class="toast-anim opacity-0 pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-lg border text-[12px] font-medium flex items-center gap-2"
+       style="background: var(--tooltip-bg); color: var(--tooltip-text); border-color: var(--tooltip-border); box-shadow: var(--elev-popup);">
+    <span class="w-2 h-2 rounded-full" style="background: var(--status-online);"></span>
+    <span id="toast-text">Copied to clipboard</span>
+  </div>
+
+  <!-- =========================================================================
+       APPLICATION SCRIPT
+       1. Token Registry & Qt5 QSS Generator
+       2. Interactive PCB/Gerber Canvas Renderer (Layers, Zoom, Pan, Violations)
+       3. Dock Splitters, Menus, Analysis Runner, Modals & Clipboard Utility
+       ========================================================================= -->
+  <script>
+    (function () {
+      'use strict';
+
+      /* -----------------------------------------------------------------------
+         1. DESIGN TOKEN DEFINITIONS (Single Source of Truth for UI & QSS Export)
+         ----------------------------------------------------------------------- */
+      const TOKEN_SPEC = [
+        { key: 'bgChrome',       label: 'Window Chrome / Frame',     light: '#ECEFE9', dark: '#131A24', selectors: 'QMainWindow, QMenuBar, QStatusBar' },
+        { key: 'bgSidebar',      label: 'Sidebar / Dock Rail',       light: '#E8ECE6', dark: '#1C2430', selectors: 'QDockWidget#rail, QWidget[role="sidebar"]' },
+        { key: 'bgPanel',        label: 'Primary Panel / Workspace', light: '#F5F5F0', dark: '#212A36', selectors: 'QDockWidget, QTabWidget::pane, QToolBar' },
+        { key: 'bgSurface',      label: 'Control / Input Surface',   light: '#FCFBF8', dark: '#2B3444', selectors: 'QPushButton, QLineEdit, QComboBox, QSpinBox' },
+        { key: 'bgSurfaceAlt',   label: 'Alt Row / Track',           light: '#F0F2ED', dark: '#252E3C', selectors: 'QTableView::item:alternate, QProgressBar' },
+        { key: 'bgHover',        label: 'Hover Surface',             light: '#EAEEE8', dark: '#344052', selectors: 'QPushButton:hover, QToolButton:hover, ::item:hover' },
+        { key: 'bgPressed',      label: 'Pressed Surface',           light: '#DFE5DC', dark: '#3D4A5E', selectors: 'QPushButton:pressed, QToolButton:pressed' },
+        { key: 'bgSelected',     label: 'Selected Row / Item',       light: '#E4ECEF', dark: '#203C56', selectors: 'QTableView::item:selected, QMenu::item:selected' },
+        { key: 'bgPillActive',   label: 'Active Segmented Pill',     light: '#FFFFFF', dark: '#344154', selectors: 'QTabBar::tab:selected, QToolButton:checked' },
+        { key: 'bgHeader',       label: 'Header / Title Strip',      light: '#ECEFE9', dark: '#1B232F', selectors: 'QHeaderView::section, QDockWidget::title' },
+        { key: 'borderSubtle',   label: 'Hairline Divider',          light: '#DFE3DC', dark: '#2B3544', selectors: 'QSplitter::handle, QToolBar::separator, table rows' },
+        { key: 'borderDefault',  label: 'Control / Card Border',     light: '#CFD5CD', dark: '#3A4658', selectors: 'QLineEdit, QComboBox, QPushButton, QMenu' },
+        { key: 'borderStrong',   label: 'Hover Border',              light: '#B4BDB3', dark: '#4F5E74', selectors: 'QLineEdit:hover, QCheckBox::indicator' },
+        { key: 'borderFocus',    label: 'Focus Ring Border',         light: '#5B7684', dark: '#35A0DC', selectors: 'QLineEdit:focus, QComboBox:focus, QSplitter:hover' },
+        { key: 'textPrimary',    label: 'Primary Text',              light: '#2B3438', dark: '#EDF2F7', selectors: 'QWidget, QLabel, QPushButton' },
+        { key: 'textSecondary',  label: 'Secondary Text',            light: '#4E5B60', dark: '#C3CDD9', selectors: 'QMenuBar::item, QStatusBar, QToolButton' },
+        { key: 'textMuted',      label: 'Muted / Header Label',      light: '#7C888C', dark: '#8290A3', selectors: 'QHeaderView::section, QTabBar::tab' },
+        { key: 'textDisabled',   label: 'Disabled Text',             light: '#ABB3B5', dark: '#556375', selectors: 'QWidget:disabled' },
+        { key: 'accentPrimary',  label: 'Primary Action CTA',        light: '#5D7885', dark: '#329BD6', selectors: 'QPushButton[variant="primary"], QCheckBox:checked' },
+        { key: 'accentHover',    label: 'Primary Hover',             light: '#4D6673', dark: '#42ADE8', selectors: 'QPushButton[variant="primary"]:hover' },
+        { key: 'accentPressed',  label: 'Primary Pressed',           light: '#3E535E', dark: '#2383BA', selectors: 'QPushButton[variant="primary"]:pressed' },
+        { key: 'accentSoft',     label: 'Soft Accent / Badge Bg',    light: '#E2E8EC', dark: '#1E3A54', selectors: 'QToolButton:checked, QLabel[badge="accent"]' },
+        { key: 'accentSoftText', label: 'Soft Accent Text',          light: '#465E6A', dark: '#85C7FF', selectors: 'QLabel[badge="accent"], QToolButton:checked' },
+        { key: 'dfmSolid',       label: 'DFM Analysis / Pass CTA',   light: '#2E7D5B', dark: '#24966A', selectors: 'QPushButton[dfmRole="dfm"], QProgressBar::chunk' },
+        { key: 'pcbaSolid',      label: 'PCBA Analysis CTA',         light: '#2B6F99', dark: '#2B8BC4', selectors: 'QPushButton[dfmRole="pcba"]' },
+        { key: 'warnSolid',      label: 'Warning Accent',            light: '#C27B12', dark: '#D6942A', selectors: 'QLabel[badge="warn"]' },
+        { key: 'errorSolid',     label: 'Critical / Error Accent',   light: '#C43E3E', dark: '#D95353', selectors: 'QLabel[badge="error"], QPushButton[variant="danger"]' },
+        { key: 'scrollHandle',   label: 'ScrollBar Thumb',           light: '#C8CEC6', dark: '#3B4758', selectors: 'QScrollBar::handle' },
+        { key: 'tooltipBg',      label: 'Tooltip Surface',           light: '#2B3438', dark: '#141B25', selectors: 'QToolTip' }
+      ];
+
+      function getPalette(mode) {
+        const out = {};
+        TOKEN_SPEC.forEach(t => { out[t.key] = mode === 'dark' ? t.dark : t.light; });
+        if (mode === 'dark') {
+          out.accentSoftBorder = '#316492';
+          out.dfmHover = '#2CAD7B'; out.dfmPressed = '#1D7C57';
+          out.dfmSoft = '#17362A'; out.dfmSoftBorder = '#28624B'; out.dfmSoftText = '#6BE0B0';
+          out.pcbaHover = '#389CD6'; out.pcbaPressed = '#2173A3';
+          out.warnSoft = '#3B2E17'; out.warnBorder = '#6D5120'; out.warnText = '#F5C86B';
+          out.errorSoft = '#3F1F24'; out.errorBorder = '#76333B'; out.errorText = '#F79494';
+          out.infoSoft = '#283242'; out.infoBorder = '#3F4D61'; out.infoText = '#A6B4C6';
+          out.tooltipText = '#EDF2F7'; out.tooltipBorder = '#3F4D62';
+          out.scrollHover = '#4E5E74'; out.scrollPressed = '#62748D';
+          out.iconVariant = 'dark';
+        } else {
+          out.accentSoftBorder = '#C7D3D9';
+          out.dfmHover = '#25684B'; out.dfmPressed = '#1D533C';
+          out.dfmSoft = '#E3F0E9'; out.dfmSoftBorder = '#B3D5C3'; out.dfmSoftText = '#1F5B40';
+          out.pcbaHover = '#235B7E'; out.pcbaPressed = '#1A4864';
+          out.warnSoft = '#FBF1DC'; out.warnBorder = '#E8CF9F'; out.warnText = '#8A560A';
+          out.errorSoft = '#FCE9E9'; out.errorBorder = '#E8BBBB'; out.errorText = '#9E2929';
+          out.infoSoft = '#E7ECEE'; out.infoBorder = '#CBD5D9'; out.infoText = '#4B5E67';
+          out.tooltipText = '#F5F5F0'; out.tooltipBorder = '#2B3438';
+          out.scrollHover = '#AEB6AC'; out.scrollPressed = '#8F998E';
+          out.iconVariant = 'light';
+        }
+        return out;
+      }
+
+      /* Build complete, Qt5-compatible QSS stylesheet (no var(), no box-shadow) */
+      function generateQt5QSS(mode) {
+        const c = getPalette(mode);
+        const title = mode === 'dark'
+          ? 'HQDFM 4.8 - Production Dark Theme (Matched to Huaqiu EE Studio)'
+          : 'HQDFM 4.8 - Production Light Theme (Matched to Huaqiu EE Studio)';
+
+        return `/* ============================================================================
+ * ${title}
+ * Target: Qt 5.12 - 5.15 QSS (Strictly avoids CSS variables, shadows & Qt6 syntax)
+ * Apply via: qApp->setStyleSheet(qssText);
+ * Note: Ensure WA_StyledBackground is enabled on custom QWidget panels.
+ * ============================================================================ */
+
+/* Global Base */
+QWidget {
+    background-color: ${c.bgPanel};
+    color: ${c.textPrimary};
+    font-family: "Microsoft YaHei UI", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    font-size: 12px;
+    selection-background-color: ${c.bgSelected};
+    selection-color: ${c.textPrimary};
+}
+
+QWidget:disabled {
+    color: ${c.textDisabled};
+}
+
+QMainWindow, QDialog {
+    background-color: ${c.bgChrome};
+}
+
+/* Menu Bar & Popup Menus */
+QMenuBar {
+    background-color: ${c.bgPanel};
+    border-bottom: 1px solid ${c.borderSubtle};
+    padding: 2px 6px;
+    spacing: 2px;
+}
+
+QMenuBar::item {
+    background-color: transparent;
+    color: ${c.textSecondary};
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+
+QMenuBar::item:selected,
+QMenuBar::item:pressed {
+    background-color: ${c.bgHover};
+    color: ${c.textPrimary};
+}
+
+QMenu {
+    background-color: ${c.bgSurface};
+    border: 1px solid ${c.borderDefault};
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 6px 24px 6px 12px;
+    border-radius: 5px;
+    color: ${c.textPrimary};
+}
+
+QMenu::item:selected {
+    background-color: ${c.bgSelected};
+}
+
+QMenu::separator {
+    height: 1px;
+    background-color: ${c.borderSubtle};
+    margin: 4px 8px;
+}
+
+/* ToolBar & ToolButtons */
+QToolBar {
+    background-color: ${c.bgPanel};
+    border-bottom: 1px solid ${c.borderDefault};
+    padding: 4px 6px;
+    spacing: 3px;
+}
+
+QToolBar::separator {
+    width: 1px;
+    background-color: ${c.borderSubtle};
+    margin: 4px 6px;
+}
+
+QToolButton {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 4px;
+    min-width: 22px;
+    min-height: 22px;
+    color: ${c.textSecondary};
+}
+
+QToolButton:hover {
+    background-color: ${c.bgHover};
+    color: ${c.textPrimary};
+}
+
+QToolButton:pressed {
+    background-color: ${c.bgPressed};
+}
+
+QToolButton:checked {
+    background-color: ${c.accentSoft};
+    border-color: ${c.accentSoftBorder};
+    color: ${c.accentSoftText};
+}
+
+/* Standard Push Buttons */
+QPushButton {
+    background-color: ${c.bgSurface};
+    color: ${c.textPrimary};
+    border: 1px solid ${c.borderDefault};
+    border-radius: 6px;
+    padding: 4px 12px;
+    min-height: 20px;
+    font-weight: 500;
+}
+
+QPushButton:hover {
+    background-color: ${c.bgHover};
+    border-color: ${c.borderStrong};
+}
+
+QPushButton:pressed {
+    background-color: ${c.bgPressed};
+}
+
+QPushButton:disabled {
+    background-color: ${c.bgSurfaceAlt};
+    border-color: ${c.borderSubtle};
+    color: ${c.textDisabled};
+}
+
+/* Semantic Dynamic Properties: setProperty("variant" / "dfmRole", ...) */
+QPushButton[variant="primary"] {
+    background-color: ${c.accentPrimary};
+    border-color: ${c.accentPrimary};
+    color: #FFFFFF;
+}
+QPushButton[variant="primary"]:hover {
+    background-color: ${c.accentHover};
+    border-color: ${c.accentHover};
+}
+QPushButton[variant="primary"]:pressed {
+    background-color: ${c.accentPressed};
+    border-color: ${c.accentPressed};
+}
+
+QPushButton[dfmRole="pcba"] {
+    background-color: ${c.pcbaSolid};
+    border-color: ${c.pcbaSolid};
+    color: #FFFFFF;
+}
+QPushButton[dfmRole="pcba"]:hover { background-color: ${c.pcbaHover}; border-color: ${c.pcbaHover}; }
+QPushButton[dfmRole="pcba"]:pressed { background-color: ${c.pcbaPressed}; border-color: ${c.pcbaPressed}; }
+
+QPushButton[dfmRole="dfm"] {
+    background-color: ${c.dfmSolid};
+    border-color: ${c.dfmSolid};
+    color: #FFFFFF;
+}
+QPushButton[dfmRole="dfm"]:hover { background-color: ${c.dfmHover}; border-color: ${c.dfmHover}; }
+QPushButton[dfmRole="dfm"]:pressed { background-color: ${c.dfmPressed}; border-color: ${c.dfmPressed}; }
+
+QPushButton[variant="ghost"] {
+    background-color: transparent;
+    border-color: transparent;
+    color: ${c.textSecondary};
+}
+QPushButton[variant="ghost"]:hover {
+    background-color: ${c.bgHover};
+    color: ${c.textPrimary};
+}
+
+/* Inputs, SpinBoxes & ComboBoxes */
+QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox {
+    background-color: ${c.bgSurface};
+    color: ${c.textPrimary};
+    border: 1px solid ${c.borderDefault};
+    border-radius: 5px;
+    padding: 2px 8px;
+    min-height: 22px;
+}
+
+QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover, QComboBox:hover {
+    border-color: ${c.borderStrong};
+}
+
+QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus {
+    border-color: ${c.borderFocus};
+}
+
+QComboBox {
+    padding-right: 22px;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 20px;
+    border: none;
+    background: transparent;
+}
+
+QComboBox::down-arrow {
+    image: url(:/qss/icons/chevron-down-${c.iconVariant}.svg);
+    width: 10px;
+    height: 10px;
+}
+
+QComboBox QAbstractItemView {
+    background-color: ${c.bgSurface};
+    border: 1px solid ${c.borderDefault};
+    border-radius: 6px;
+    padding: 3px;
+    outline: 0;
+}
+
+/* CheckBox & RadioButton (use SVG assets via Qt Resource system) */
+QCheckBox, QRadioButton {
+    spacing: 6px;
+    color: ${c.textPrimary};
+}
+
+QCheckBox::indicator {
+    width: 15px;
+    height: 15px;
+    border-radius: 4px;
+    border: 1px solid ${c.borderStrong};
+    background-color: ${c.bgSurface};
+}
+QCheckBox::indicator:hover { border-color: ${c.borderFocus}; }
+QCheckBox::indicator:checked {
+    background-color: ${c.accentPrimary};
+    border-color: ${c.accentPrimary};
+    image: url(:/qss/icons/check-white.svg);
+}
+QCheckBox::indicator:indeterminate {
+    background-color: ${c.accentPrimary};
+    border-color: ${c.accentPrimary};
+    image: url(:/qss/icons/minus-white.svg);
+}
+
+QRadioButton::indicator {
+    width: 15px;
+    height: 15px;
+    border-radius: 8px;
+    border: 1px solid ${c.borderStrong};
+    background-color: ${c.bgSurface};
+}
+QRadioButton::indicator:checked {
+    border: 4px solid ${c.accentPrimary};
+    background-color: #FFFFFF;
+}
+
+/* Dock Widgets & Splitter */
+QDockWidget {
+    background-color: ${c.bgPanel};
+    titlebar-close-icon: url(:/qss/icons/close-sm-${c.iconVariant}.svg);
+}
+
+QDockWidget::title {
+    background-color: ${c.bgHeader};
+    border-bottom: 1px solid ${c.borderSubtle};
+    padding: 5px 8px;
+    font-weight: 600;
+    color: ${c.textPrimary};
+}
+
+QSplitter::handle {
+    background-color: ${c.borderSubtle};
+}
+QSplitter::handle:horizontal { width: 1px; }
+QSplitter::handle:vertical   { height: 1px; }
+QSplitter::handle:hover      { background-color: ${c.borderFocus}; }
+
+/* TabWidget & TabBar */
+QTabWidget::pane {
+    border: 1px solid ${c.borderSubtle};
+    border-top: none;
+    background-color: ${c.bgPanel};
+}
+
+QTabBar {
+    background-color: ${c.bgHeader};
+}
+
+QTabBar::tab {
+    background-color: transparent;
+    color: ${c.textMuted};
+    padding: 6px 12px;
+    border-bottom: 2px solid transparent;
+    font-weight: 500;
+}
+
+QTabBar::tab:hover {
+    color: ${c.textPrimary};
+}
+
+QTabBar::tab:selected {
+    color: ${c.textPrimary};
+    background-color: ${c.bgPanel};
+    border-bottom: 2px solid ${c.accentPrimary};
+}
+
+/* Table / Tree Views & Headers (DFM Rules & Layer Stack) */
+QTableView, QTableWidget, QTreeView, QTreeWidget {
+    background-color: ${c.bgPanel};
+    alternate-background-color: ${c.bgSurfaceAlt};
+    border: none;
+    gridline-color: ${c.borderSubtle};
+    outline: 0;
+}
+
+QTableView::item, QTreeView::item {
+    padding: 4px 6px;
+    border-bottom: 1px solid ${c.borderSubtle};
+}
+
+QTableView::item:hover, QTreeView::item:hover {
+    background-color: ${c.bgHover};
+}
+
+QTableView::item:selected, QTreeView::item:selected {
+    background-color: ${c.bgSelected};
+    color: ${c.textPrimary};
+}
+
+QHeaderView::section {
+    background-color: ${c.bgHeader};
+    color: ${c.textMuted};
+    border: none;
+    border-bottom: 1px solid ${c.borderDefault};
+    padding: 5px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* Status Pill Badges: QLabel[badge="pass|warn|error|info|accent"] */
+QLabel[badge="info"]   { background: ${c.infoSoft};   border: 1px solid ${c.infoBorder};   color: ${c.infoText};   border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+QLabel[badge="accent"] { background: ${c.accentSoft}; border: 1px solid ${c.accentSoftBorder}; color: ${c.accentSoftText}; border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+QLabel[badge="pass"]   { background: ${c.dfmSoft};    border: 1px solid ${c.dfmSoftBorder}; color: ${c.dfmSoftText}; border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+QLabel[badge="warn"]   { background: ${c.warnSoft};   border: 1px solid ${c.warnBorder};   color: ${c.warnText};   border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+QLabel[badge="error"]  { background: ${c.errorSoft};  border: 1px solid ${c.errorBorder};  color: ${c.errorText};  border-radius: 9px; padding: 1px 7px; font-size: 11px; }
+
+/* ProgressBar & Slider */
+QProgressBar {
+    background-color: ${c.bgSurfaceAlt};
+    border: 1px solid ${c.borderSubtle};
+    border-radius: 4px;
+    height: 8px;
+    text-align: center;
+    color: transparent;
+}
+
+QProgressBar::chunk {
+    background-color: ${c.dfmSolid};
+    border-radius: 3px;
+}
+
+QSlider::groove:horizontal {
+    height: 4px;
+    background-color: ${c.borderDefault};
+    border-radius: 2px;
+}
+
+QSlider::handle:horizontal {
+    width: 14px;
+    height: 14px;
+    margin: -5px 0;
+    border-radius: 7px;
+    background-color: ${c.bgSurface};
+    border: 2px solid ${c.accentPrimary};
+}
+
+/* ScrollBars (Modern slim pill handle without bulky legacy arrows) */
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 0;
+}
+QScrollBar::handle:vertical {
+    background: ${c.scrollHandle};
+    border-radius: 4px;
+    min-height: 28px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical:hover   { background: ${c.scrollHover}; }
+QScrollBar::handle:vertical:pressed { background: ${c.scrollPressed}; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+
+QScrollBar:horizontal {
+    background: transparent;
+    height: 8px;
+    margin: 0;
+}
+QScrollBar::handle:horizontal {
+    background: ${c.scrollHandle};
+    border-radius: 4px;
+    min-width: 28px;
+    margin: 2px;
+}
+QScrollBar::handle:horizontal:hover { background: ${c.scrollHover}; }
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0; }
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: transparent; }
+
+/* StatusBar & ToolTip */
+QStatusBar {
+    background-color: ${c.bgChrome};
+    border-top: 1px solid ${c.borderDefault};
+    color: ${c.textSecondary};
+    padding: 2px 6px;
+}
+QStatusBar::item { border: none; }
+
+QSizeGrip {
+    image: url(:/qss/icons/sizegrip-${c.iconVariant}.svg);
+    width: 10px;
+    height: 10px;
+}
+
+QToolTip {
+    background-color: ${c.tooltipBg};
+    color: ${c.tooltipText};
+    border: 1px solid ${c.tooltipBorder};
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 11px;
+}
+`;
+      }
+
+      function generateTokensJSON() {
+        return JSON.stringify({
+          meta: {
+            product: 'HQDFM 4.8.0.1 (Qt5)',
+            reference: '华秋智联 EE Studio Production Themes',
+            version: '1.0.0',
+            notes: [
+              'Use static precompiled .qss files for Qt5 (no CSS variables or box-shadow).',
+              'Use QStyledItemDelegate for layer color bars to avoid low-contrast legacy full-row fills.',
+              'Ensure WA_StyledBackground = true on custom container widgets.'
+            ]
+          },
+          geometry: {
+            fontFamily: '"Microsoft YaHei UI", "Segoe UI", "PingFang SC", sans-serif',
+            fontSizeBase: '12px',
+            fontSizeBadge: '11px',
+            buttonHeight: '28px',
+            ctaHeight: '30px',
+            inputHeight: '26px',
+            tableRowHeight: '30px',
+            radiusMicro: '4px',
+            radiusInput: '5px',
+            radiusButton: '6px',
+            radiusPanel: '8px',
+            radiusPill: '999px'
+          },
+          light: getPalette('light'),
+          dark: getPalette('dark')
+        }, null, 2);
+      }
+
+      /* -----------------------------------------------------------------------
+         2. APPLICATION STATE & MOCK HQDFM DATA (matching screenshot items)
+         ----------------------------------------------------------------------- */
+      const state = {
+        theme: 'light',
+        viewTab: 'preview',
+        shellMode: 'embedded',
+        codeTab: 'light-qss',
+        camMode: 'cam',         // 'cam' | 'real'
+        canvasBg: 'slate',      // 'slate' | 'obsidian' | 'classic' | 'paper'
+        showGrid: true,
+        flipH: false,
+        leftTab: 'layers',
+        rightTab: 'pcb',
+        activeLayerId: 4,
+        activeTool: 'select',
+        selectedRuleId: null,
+        unit: 'inch',
+        analyzing: false,
+        zoom: 1,
+        panX: 0,
+        panY: 0,
+        layers: [
+          { id: 1, name: 'Top Silk', color: '#E5484D', visible: true, checked: false },
+          { id: 2, name: 'Top Solder', color: '#189B74', visible: true, checked: false },
+          { id: 3, name: 'Top Copper', color: '#3B82F6', visible: true, checked: false },
+          { id: 4, name: 'Bot Copper', color: '#E2B729', visible: true, checked: false },
+          { id: 5, name: 'Bot Solder', color: '#28A682', visible: true, checked: false },
+          { id: 6, name: 'Drl', color: '#22B8CF', visible: true, checked: false },
+          { id: 7, name: 'Outline', color: '#A36EE8', visible: true, checked: false },
+          { id: 8, name: 'Drl Draw', color: '#6E85C4', visible: true, checked: false },
+          { id: 9, name: 'complex_hierarchy-F_Courtyard.gbr', color: '#DA57B8', visible: true, checked: false }
+        ],
+        components: [
+          { ref: 'P101', val: 'CONN_2', pkg: 'HDR-2x1', x: 8, y: 12 },
+          { ref: 'P102', val: 'CONN_2', pkg: 'HDR-2x1', x: 8, y: 31 },
+          { ref: 'C101', val: '10uF/25V', pkg: 'C0805', x: 35, y: 18 },
+          { ref: 'C104', val: '47uF/20V', pkg: 'CP_Elec', x: 52, y: 15 },
+          { ref: 'D101', val: '1N4007', pkg: 'SMA', x: 28, y: 26 },
+          { ref: 'Q301', val: 'MPSA42', pkg: 'SOT-23', x: 46, y: 42 },
+          { ref: 'Q302', val: 'MPSA92', pkg: 'SOT-23', x: 57, y: 49 },
+          { ref: 'R301', val: '4.7K', pkg: 'R0603', x: 32, y: 54 },
+          { ref: 'R306', val: '47R', pkg: 'R0603', x: 80, y: 44 },
+          { ref: 'P302', val: 'CONN_2', pkg: 'HDR-2x1', x: 92, y: 36 },
+          { ref: 'P202', val: 'CONN_2', pkg: 'HDR-2x1', x: 92, y: 59 }
+        ],
+        pcbRules: [
+          { id: 'layer_count', name: 'Layer Count', value: '2', status: 'static', action: false, limit: '2-Layer FR-4', detail: 'Detected Top & Bottom copper pours with single drill set.' },
+          { id: 'pcb_size', name: 'PCB Size', value: '100.69×80.03', status: 'static', action: true, limit: 'Max 500×500 mm', detail: 'Rectangular outline detected from Outline Gerber layer.' },
+          { id: 'basic_param', name: 'Basic Parameters', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '1.6 mm', limit: 'Std FR-4', detail: 'Standard 1.6 mm thickness, 1 oz copper weight verified.' },
+          { id: 'ipc_check', name: 'IPC Check', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: 'Class 2', limit: 'IPC-A-600', detail: 'All net continuity and teardrop clearances comply with Class 2.' },
+          { id: 'sig_integrity', name: 'Signal Integrity', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: 'OK', limit: 'Impedance', detail: 'No unreferenced high-speed differential splits detected.' },
+          { id: 'trace_width', name: 'Smallest Trace Width', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '5.2 mil', limit: '≥ 4.0 mil', detail: 'Minimum trace width is 5.2 mil on Bot Copper (safe margin).' },
+          { id: 'trace_space', name: 'Smallest Trace Spacing', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'error', mockVal: '3.1 mil', limit: '≥ 4.0 mil', detail: '2 copper tracks near Q301/U2 clearance are only 3.1 mil apart; risk of solder bridging/etch short.', pos: { x: 0.44, y: 0.46 } },
+          { id: 'smd_space', name: 'SMD Pad Spacing', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '6.8 mil', limit: '≥ 5.0 mil', detail: 'Pad-to-pad clearances meet standard HASL / ENIG stencil limits.' },
+          { id: 'pad_size', name: 'Pad Size', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '0.62 mm', limit: '≥ 0.40 mm', detail: 'All SMD & PTH pad diameters fall within manufacturing spec.' },
+          { id: 'annular_ring', name: 'Annular Ring Size', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'warn', mockVal: '4.1 mil', limit: '≥ 5.0 mil', detail: '3 via pads along center routing channel have narrow 4.1 mil annular rings.', pos: { x: 0.62, y: 0.34 } },
+          { id: 'drill_copper', name: 'Drill to Copper', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '8.4 mil', limit: '≥ 7.0 mil', detail: 'Via holes keep safe clearance from adjacent copper pours.' },
+          { id: 'copper_edge', name: 'Copper/Edge Gap', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'warn', mockVal: '7.8 mil', limit: '≥ 10.0 mil', detail: 'Right board edge copper near P202 approaches V-cut/rout outline (7.8 mil).', pos: { x: 0.90, y: 0.56 } },
+          { id: 'drill_on_pad', name: 'Drill On Pad', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: 'None', limit: '0 hits', detail: 'No un-plugged via-in-pad collisions found.' },
+          { id: 'drill_size', name: 'Drill Size', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '0.30 mm', limit: '≥ 0.20 mm', detail: 'Smallest mechanical drill is 0.30 mm (standard fee tier).' },
+          { id: 'drill_space', name: 'Drill Spacing', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '0.54 mm', limit: '≥ 0.45 mm', detail: 'Hole wall-to-wall distances prevent drill wandering.' },
+          { id: 'drill_edge', name: 'Drill to Edge', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '1.10 mm', limit: '≥ 0.50 mm', detail: 'Mounting and connector holes are cleanly inset.' },
+          { id: 'special_drills', name: 'Special Drills', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '0', limit: 'None', detail: 'No countersunk or back-drilled holes detected.' },
+          { id: 'abn_drills', name: 'Abnormal Drills', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '0', limit: '0 hits', detail: 'No overlapping or duplicate drill hits.' },
+          { id: 'solder_mask', name: 'Solder Mask Analysis', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: 'OK', limit: '≥ 2 mil', detail: 'Solder mask bridges between connector pins exceed minimum.' },
+          { id: 'missing_mask', name: 'Missing Mask Opening', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'error', mockVal: '1 Pad', limit: '0 hits', detail: 'Test pad near C104/D101 lacks a solder mask opening on Bot Solder.', pos: { x: 0.30, y: 0.22 } },
+          { id: 'silk_analysis', name: 'Silkscreen Analysis', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'warn', mockVal: '2 Clip', limit: '0.15 mm', detail: 'Reference designator "R307" clips adjacent exposed pad.', pos: { x: 0.78, y: 0.45 } },
+          { id: 'types_devices', name: 'Types of Devices', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '14 Types', limit: 'BOM Match', detail: '14 distinct package types parsed from courtyard & silkscreen.' }
+        ],
+        pcbaRules: [
+          { id: 'bom_match', name: 'BOM Matching', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '100%', limit: 'LCSC Stock', detail: 'All 14 unique MPNs mapped to active Huaqiu SMT library.' },
+          { id: 'comp_space', name: 'Component Spacing', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'warn', mockVal: '0.18 mm', limit: '≥ 0.25 mm', detail: 'C101 and D101 courtyard edges sit close for reflow rework.', pos: { x: 0.33, y: 0.24 } },
+          { id: 'polarity', name: 'Polarity Check', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: 'Verified', limit: 'IPC-7351', detail: 'Diode D101 cathode silk mark matches pin-1 orientation.' },
+          { id: 'edge_clearance', name: 'Rail Edge Clearance', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'pass', mockVal: '3.2 mm', limit: '≥ 3.0 mm', detail: 'All SMD parts clear conveyor rail clamping zone.' },
+          { id: 'fiducials', name: 'Fiducial Markers', value: 'Not analyzed', status: 'info', action: true, mockStatus: 'error', mockVal: 'Missing', limit: '≥ 2 Marks', detail: 'No optical fiducials found on panel corners for fine-pitch pick & place.', pos: { x: 0.14, y: 0.14 } }
+        ]
+      };
+
+      /* -----------------------------------------------------------------------
+         3. UTILITIES: Clipboard (iframe-safe execCommand), Toast & Modals
+         ----------------------------------------------------------------------- */
+      let toastTimer = null;
+      function showToast(msg) {
+        const box = document.getElementById('toast-box');
+        document.getElementById('toast-text').textContent = msg;
+        box.style.opacity = '1';
+        box.style.transform = 'translate(-50%, 0)';
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          box.style.opacity = '0';
+          box.style.transform = 'translate(-50%, 6px)';
+        }, 2100);
+      }
+
+      function copyText(text, label) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(ok ? `${label || 'Copied'} ✓` : 'Copy failed — select manually');
+        } catch (err) {
+          showToast('Copy unavailable in this context');
+        }
+      }
+
+      function downloadFile(content, filename, mime) {
+        try {
+          const blob = new Blob([content], { type: mime || 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(() => URL.revokeObjectURL(url), 500);
+          showToast(`Downloaded ${filename}`);
+        } catch (err) {
+          showToast('Download blocked by browser');
+        }
+      }
+
+      function openModal(title, htmlContent, okLabel, onOk) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-body').innerHTML = htmlContent;
+        const okBtn = document.getElementById('modal-ok');
+        okBtn.textContent = okLabel || 'OK';
+        okBtn.onclick = () => {
+          if (typeof onOk === 'function') onOk();
+          closeModal();
+        };
+        document.getElementById('qt-modal-backdrop').classList.remove('hidden');
+      }
+      function closeModal() {
+        document.getElementById('qt-modal-backdrop').classList.add('hidden');
+      }
+
+      /* -----------------------------------------------------------------------
+         4. THEME, VIEW TABS & SHELL MODE MANAGEMENT
+         ----------------------------------------------------------------------- */
+      function setTheme(mode) {
+        state.theme = mode;
+        document.documentElement.setAttribute('data-theme', mode);
+        document.querySelectorAll('[data-theme-btn]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-theme-btn') === mode);
+        });
+        document.getElementById('matrix-theme-name').textContent = mode === 'dark' ? 'Dark' : 'Light';
+        // Sync QSS tab to active theme automatically for convenience
+        if (state.codeTab === 'light-qss' || state.codeTab === 'dark-qss') {
+          state.codeTab = mode === 'dark' ? 'dark-qss' : 'light-qss';
+          document.querySelectorAll('[data-code-tab]').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-code-tab') === state.codeTab);
+          });
+        }
+        renderCodeOutput();
+        renderLayers();
+        drawPCB();
+      }
+
+      function setViewTab(tab) {
+        state.viewTab = tab;
+        document.querySelectorAll('[data-view-tab]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-view-tab') === tab);
+        });
+        document.getElementById('view-preview').classList.toggle('hidden', tab !== 'preview');
+        document.getElementById('preview-subbar').classList.toggle('hidden', tab !== 'preview');
+        document.getElementById('view-matrix').classList.toggle('hidden', tab !== 'matrix');
+        document.getElementById('view-spec').classList.toggle('hidden', tab !== 'spec');
+        document.getElementById('shell-mode-group').style.opacity = tab === 'preview' ? '1' : '0.4';
+        if (tab === 'preview') {
+          requestAnimationFrame(() => resizeAndDrawCanvas());
+        }
+      }
+
+      function setShellMode(mode) {
+        state.shellMode = mode;
+        const isEmbedded = mode === 'embedded';
+        document.querySelectorAll('[data-shell-mode]').forEach(b => {
+          b.classList.toggle('active', b.getAttribute('data-shell-mode') === mode);
+        });
+        ['ee-top-bar', 'ee-left-rail', 'ee-chat-pane', 'ee-right-rail', 'ee-dfm-tabbar'].forEach(id => {
+          const el = document.getElementById(id);
+          if (!el) return;
+          if (isEmbedded) {
+            el.style.removeProperty('display');
+          } else {
+            el.style.display = 'none';
+          }
+        });
+        const pad = document.getElementById('hqdfm-embed-pad');
+        const win = document.getElementById('hqdfm-window');
+        if (isEmbedded) {
+          pad.className = 'flex-1 flex flex-col min-w-0 p-0 sm:p-1.5';
+          win.className = 'flex-1 flex flex-col min-h-0 rounded-b-lg border overflow-hidden';
+        } else {
+          pad.className = 'flex-1 flex flex-col min-w-0 p-0';
+          win.className = 'flex-1 flex flex-col min-h-0 rounded-xl overflow-hidden';
+        }
+        document.getElementById('mobile-shell-toggle').textContent = isEmbedded ? 'Switch to Standalone' : 'Show EE Host';
+        requestAnimationFrame(() => resizeAndDrawCanvas());
+      }
+
+      /* -----------------------------------------------------------------------
+         5. RENDER LEFT DOCK (Layers & Components) & RIGHT DOCK (Analysis Table)
+         ----------------------------------------------------------------------- */
+      function renderLayers() {
+        const container = document.getElementById('left-panel-layers');
+        container.innerHTML = '';
+        state.layers.forEach(layer => {
+          const isActive = state.activeLayerId === layer.id;
+          const row = document.createElement('div');
+          row.className = 'flex items-center gap-1.5 px-1.5 py-1 rounded-md border cursor-pointer text-[11.5px] transition-colors';
+          row.style.background = isActive
+            ? 'var(--bg-selected)'
+            : 'transparent';
+          row.style.borderColor = isActive
+            ? 'var(--border-focus)'
+            : 'transparent';
+
+          row.innerHTML = `
+            <input type="checkbox" class="qt-check w-[13px] h-[13px]" ${layer.checked ? 'checked' : ''} data-layer-chk="${layer.id}" aria-label="Select ${layer.name}" />
+            <span class="w-3 text-[10.5px] font-mono text-center tabular-nums" style="color: var(--text-muted);">${layer.id}</span>
+            <button type="button" class="w-5 h-5 rounded flex items-center justify-center shrink-0 hover:opacity-100 ${layer.visible ? 'opacity-90' : 'opacity-35'}"
+                    data-layer-eye="${layer.id}" title="Toggle visibility">
+              ${layer.visible
+                ? `<svg class="w-3.5 h-3.5" style="color: var(--text-secondary);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`
+                : `<svg class="w-3.5 h-3.5" style="color: var(--text-muted);" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 20c-7 0-11-8-11-8a21.8 21.8 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a21.8 21.8 0 0 1-2.16 3.19M1 1l22 22"/></svg>`
+              }
+            </button>
+            <div class="flex-1 min-w-0 flex items-center gap-2 px-1.5 py-0.5 rounded"
+                 style="background: ${layer.color}20; border-left: 3px solid ${layer.color};">
+              <span class="w-2 h-2 rounded-full shrink-0" style="background: ${layer.color};"></span>
+              <span class="truncate font-medium" style="color: var(--text-primary);">${layer.name}</span>
+            </div>
+          `;
+
+          row.addEventListener('click', (e) => {
+            if (e.target.closest('[data-layer-chk]') || e.target.closest('[data-layer-eye]')) return;
+            state.activeLayerId = layer.id;
+            renderLayers();
+            drawPCB();
+          });
+          row.querySelector('[data-layer-chk]').addEventListener('change', (e) => {
+            layer.checked = e.target.checked;
+          });
+          row.querySelector('[data-layer-eye]').addEventListener('click', (e) => {
+            e.stopPropagation();
+            layer.visible = !layer.visible;
+            renderLayers();
+            drawPCB();
+          });
+          container.appendChild(row);
+        });
+      }
+
+      function renderComponents() {
+        const container = document.getElementById('left-panel-components');
+        container.innerHTML = '';
+        state.components.forEach(comp => {
+          const el = document.createElement('div');
+          el.className = 'flex items-center justify-between px-2 py-1.5 rounded-md cursor-pointer text-[11.5px] border border-transparent hover:border-[var(--border-subtle)]';
+          el.style.color = 'var(--text-primary)';
+          el.innerHTML = `
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="font-mono font-semibold text-[11px]" style="color: var(--accent-soft-text);">${comp.ref}</span>
+              <span class="truncate" style="color: var(--text-secondary);">${comp.val}</span>
+            </div>
+            <span class="font-mono text-[10px]" style="color: var(--text-muted);">${comp.pkg}</span>
+          `;
+          el.addEventListener('click', () => {
+            document.getElementById('status-message').textContent = `Focused ${comp.ref} (${comp.val}, ${comp.pkg})`;
+            showViolationHud(comp.ref, `${comp.val} · ${comp.pkg}`, `Located at (${comp.x} mm, ${comp.y} mm) on board`, 'accent', { x: comp.x / 100, y: comp.y / 80 });
+          });
+          container.appendChild(el);
+        });
+      }
+
+      function getCurrentRules() {
+        return state.rightTab === 'pcb' ? state.pcbRules : state.pcbaRules;
+      }
+
+      function renderAnalysisTable() {
+        const rules = getCurrentRules();
+        const body = document.getElementById('analysis-table-body');
+        document.getElementById('analysis-count-label').textContent = `${rules.length} items`;
+        body.innerHTML = '';
+
+        let pass = 0, warn = 0, err = 0;
+        rules.forEach(r => {
+          if (r.status === 'pass') pass++;
+          if (r.status === 'warn') warn++;
+          if (r.status === 'error') err++;
+        });
+        const analyzedAny = pass + warn + err > 0;
+        document.getElementById('kpi-pass').textContent = analyzedAny ? pass : '—';
+        document.getElementById('kpi-warn').textContent = analyzedAny ? warn : '—';
+        document.getElementById('kpi-error').textContent = analyzedAny ? err : '—';
+
+        rules.forEach(rule => {
+          const row = document.createElement('div');
+          row.className = 'analysis-row grid grid-cols-[1fr_102px_54px] items-center px-2.5 py-1.5 text-[11.5px] cursor-pointer'
+            + (state.selectedRuleId === rule.id ? ' selected' : '');
+
+          let badgeHTML = '';
+          if (rule.status === 'static') {
+            badgeHTML = `<span class="font-mono tabular-nums font-medium text-[11px]" style="color: var(--text-primary);">${rule.value}</span>`;
+          } else if (rule.status === 'analyzing') {
+            badgeHTML = `<span class="inline-flex items-center gap-1.5 text-[11px]" style="color: var(--text-muted);"><span class="qt-spinner"></span>Run...</span>`;
+          } else if (rule.status === 'pass') {
+            badgeHTML = `<span class="qt-badge qt-badge-pass py-0 leading-[17px] text-[10.5px]">● ${rule.value}</span>`;
+          } else if (rule.status === 'warn') {
+            badgeHTML = `<span class="qt-badge qt-badge-warn py-0 leading-[17px] text-[10.5px]">▲ ${rule.value}</span>`;
+          } else if (rule.status === 'error') {
+            badgeHTML = `<span class="qt-badge qt-badge-error py-0 leading-[17px] text-[10.5px]">✕ ${rule.value}</span>`;
+          } else {
+            badgeHTML = `<span class="qt-badge qt-badge-info py-0 leading-[17px] text-[10.5px]">${rule.value}</span>`;
+          }
+
+          row.innerHTML = `
+            <span class="truncate pr-2 font-medium" style="color: var(--text-primary);" title="${rule.name}">${rule.name}</span>
+            <div class="truncate">${badgeHTML}</div>
+            <div class="text-right">
+              ${rule.action
+                ? `<button type="button" class="qt-btn h-[21px] px-2 text-[10.5px]" data-rule-check="${rule.id}">${(rule.status === 'warn' || rule.status === 'error') ? 'View' : 'Check'}</button>`
+                : `<span class="text-[10px]" style="color: var(--text-muted);">—</span>`
+              }
+            </div>
+          `;
+
+          row.addEventListener('click', (e) => {
+            if (e.target.closest('[data-rule-check]')) return;
+            selectRule(rule);
+          });
+          const btn = row.querySelector('[data-rule-check]');
+          if (btn) {
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              runSingleRule(rule);
+            });
+          }
+          body.appendChild(row);
+        });
+      }
+
+      let activeMarker = null;
+      function selectRule(rule) {
+        state.selectedRuleId = rule.id;
+        document.getElementById('detail-title').textContent = rule.name;
+        document.getElementById('detail-spec').textContent = rule.limit;
+        document.getElementById('detail-body').textContent = rule.detail;
+        if (rule.pos && (rule.status === 'warn' || rule.status === 'error')) {
+          showViolationHud(rule.name, `${rule.value} (Limit: ${rule.limit})`, rule.detail, rule.status, rule.pos);
+        } else {
+          hideViolationHud();
+        }
+        renderAnalysisTable();
+        drawPCB();
+      }
+
+      function showViolationHud(title, val, desc, kind, pos) {
+        activeMarker = { pos, kind, label: title };
+        const hud = document.getElementById('canvas-violation-hud');
+        hud.classList.remove('hidden');
+        hud.style.borderColor = kind === 'error'
+          ? 'var(--error-border)'
+          : (kind === 'warn' ? 'var(--warn-border)' : 'var(--accent-soft-border)');
+        document.getElementById('hud-dot').style.background = kind === 'error'
+          ? 'var(--error-solid)'
+          : (kind === 'warn' ? 'var(--warn-solid)' : 'var(--accent-primary)');
+        document.getElementById('hud-title').textContent = `${title} · ${val}`;
+        document.getElementById('hud-desc').textContent = desc;
+        drawPCB();
+      }
+
+      function hideViolationHud() {
+        activeMarker = null;
+        document.getElementById('canvas-violation-hud').classList.add('hidden');
+        drawPCB();
+      }
+
+      function runSingleRule(rule) {
+        if (!rule.mockStatus) {
+          selectRule(rule);
+          return;
+        }
+        if (rule.status === 'warn' || rule.status === 'error') {
+          selectRule(rule);
+          return;
+        }
+        rule.status = 'analyzing';
+        renderAnalysisTable();
+        setTimeout(() => {
+          rule.status = rule.mockStatus;
+          rule.value = rule.mockVal;
+          selectRule(rule);
+          document.getElementById('status-message').textContent = `Checked ${rule.name}: ${rule.value}`;
+        }, 280);
+      }
+
+      function runBatchAnalysis(tab) {
+        if (state.analyzing) return;
+        state.analyzing = true;
+        state.rightTab = tab;
+        document.querySelectorAll('[data-right-tab]').forEach(b => {
+          const isMatch = b.getAttribute('data-right-tab') === tab;
+          b.style.borderColor = isMatch ? 'var(--accent-primary)' : 'transparent';
+          b.style.color = isMatch ? 'var(--text-primary)' : 'var(--text-muted)';
+        });
+
+        const rules = getCurrentRules();
+        rules.forEach(r => { if (r.mockStatus) r.status = 'analyzing'; });
+        renderAnalysisTable();
+        document.getElementById('status-message').textContent = `Running ${tab.toUpperCase()} Analysis...`;
+
+        setTimeout(() => {
+          let firstIssue = null;
+          rules.forEach(r => {
+            if (r.mockStatus) {
+              r.status = r.mockStatus;
+              r.value = r.mockVal;
+              if (!firstIssue && r.status === 'error') firstIssue = r;
+            }
+          });
+          state.analyzing = false;
+          renderAnalysisTable();
+          if (firstIssue) {
+            selectRule(firstIssue);
+          }
+          document.getElementById('status-message').textContent = `${tab.toUpperCase()} Analysis complete — review flagged items`;
+          showToast(`${tab.toUpperCase()} Analysis finished`);
+        }, 720);
+      }
+
+      /* -----------------------------------------------------------------------
+         6. INTERACTIVE HTML5 PCB / GERBER CANVAS RENDERER
+         Draws an authentic 2-layer board inspired by screenshots 3 & 4
+         ----------------------------------------------------------------------- */
+      const canvas = document.getElementById('pcb-canvas');
+      const ctx = canvas.getContext('2d');
+      let boardRect = { x: 0, y: 0, w: 0, h: 0 };
+
+      function getCanvasBgColor() {
+        if (state.canvasBg === 'obsidian') return '#0B1018';
+        if (state.canvasBg === 'classic') return '#030405';
+        if (state.canvasBg === 'paper') return state.theme === 'dark' ? '#1A2029' : '#EAEBE4';
+        return state.theme === 'dark' ? '#0D131D' : '#161E24'; // refined slate default
+      }
+
+      function isLayerVisible(id) {
+        const l = state.layers.find(x => x.id === id);
+        return l ? l.visible : false;
+      }
+
+      function resizeAndDrawCanvas() {
+        try {
+          const wrap = document.getElementById('pcb-canvas-container');
+          const rect = wrap.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) return;
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.round(rect.width * dpr);
+          canvas.height = Math.round(rect.height * dpr);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawPCB();
+        } catch (err) {
+          console.error('Canvas resize error:', err);
+        }
+      }
+
+      // Deterministic pseudo-random helper so traces look realistic and stable
+      function drawPCB() {
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        if (!w || !h) return;
+
+        // Background
+        ctx.fillStyle = getCanvasBgColor();
+        ctx.fillRect(0, 0, w, h);
+
+        // Subtle engineering grid
+        if (state.showGrid) {
+          const step = 22 * Math.max(0.6, Math.min(state.zoom, 2));
+          ctx.strokeStyle = state.canvasBg === 'paper' && state.theme === 'light'
+            ? 'rgba(40,55,55,0.08)'
+            : 'rgba(180,205,230,0.05)';
+          ctx.lineWidth = 1;
+          const ox = ((state.panX % step) + step) % step;
+          const oy = ((state.panY % step) + step) % step;
+          ctx.beginPath();
+          for (let x = ox; x < w; x += step) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+          for (let y = oy; y < h; y += step) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+          ctx.stroke();
+        }
+
+        // Compute centered PCB board bounding box (aspect 100.69 x 80.03)
+        const baseW = Math.min(w * 0.72, h * 0.78 * (100.69 / 80.03));
+        const baseH = baseW * (80.03 / 100.69);
+        const bw = baseW * state.zoom;
+        const bh = baseH * state.zoom;
+        const bx = (w - bw) / 2 + state.panX;
+        const by = (h - bh) / 2 + state.panY;
+        boardRect = { x: bx, y: by, w: bw, h: bh };
+
+        ctx.save();
+        if (state.flipH) {
+          ctx.translate(bx + bw / 2, by + bh / 2);
+          ctx.scale(-1, 1);
+          ctx.translate(-(bx + bw / 2), -(by + bh / 2));
+        }
+
+        const isReal = state.camMode === 'real';
+        const sx = (nx) => bx + nx * bw;
+        const sy = (ny) => by + ny * bh;
+
+        // Board Substrate / Base
+        if (isReal) {
+          ctx.fillStyle = '#0D4A2E'; // authentic dark emerald solder mask
+          ctx.fillRect(bx, by, bw, bh);
+        } else {
+          ctx.fillStyle = '#0E1216';
+          ctx.fillRect(bx, by, bw, bh);
+        }
+
+        // Layer 4: Bottom Copper Pour (rich gold-amber just like HQDFM screenshot)
+        if (isLayerVisible(4)) {
+          ctx.fillStyle = isReal ? 'rgba(26, 118, 72, 0.78)' : '#DFB814';
+          ctx.fillRect(sx(0.015), sy(0.02), bw * 0.97, bh * 0.96);
+
+          // Copper pour isolation channels / routing moats (dark carved lines)
+          ctx.strokeStyle = isReal ? '#0B3E26' : '#101418';
+          ctx.lineWidth = Math.max(1.5, bw * 0.008);
+          const moats = [
+            [[0.08, 0.14], [0.24, 0.14], [0.28, 0.20], [0.28, 0.42], [0.20, 0.50]],
+            [[0.30, 0.06], [0.30, 0.28], [0.46, 0.28], [0.54, 0.36], [0.74, 0.36]],
+            [[0.12, 0.65], [0.36, 0.65], [0.42, 0.58], [0.64, 0.58], [0.72, 0.48]],
+            [[0.52, 0.10], [0.52, 0.24], [0.68, 0.24], [0.78, 0.14], [0.88, 0.14]],
+            [[0.22, 0.80], [0.48, 0.80], [0.56, 0.72], [0.82, 0.72]],
+            [[0.16, 0.32], [0.42, 0.32], [0.48, 0.40], [0.48, 0.68]],
+            [[0.62, 0.44], [0.78, 0.44], [0.84, 0.52], [0.84, 0.78]]
+          ];
+          moats.forEach(poly => {
+            ctx.beginPath();
+            poly.forEach((pt, idx) => idx === 0 ? ctx.moveTo(sx(pt[0]), sy(pt[1])) : ctx.lineTo(sx(pt[0]), sy(pt[1])));
+            ctx.stroke();
+          });
+
+          // Right side demo dark window (echoes screenshot's black hierarchy legend area)
+          ctx.fillStyle = isReal ? 'rgba(9,52,32,0.9)' : '#0B0E11';
+          ctx.fillRect(sx(0.89), sy(0.04), bw * 0.085, bh * 0.34);
+        }
+
+        // Layer 3: Top Copper Traces (Royal Blue in CAM, subtle lighter green trace in Real View)
+        if (isLayerVisible(3)) {
+          ctx.strokeStyle = isReal ? '#2B9F63' : '#2563EB';
+          ctx.lineWidth = Math.max(1.2, bw * 0.0055);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          const traces = [
+            [[0.10, 0.18], [0.22, 0.18], [0.28, 0.24], [0.40, 0.24], [0.44, 0.36]],
+            [[0.10, 0.40], [0.24, 0.40], [0.30, 0.46], [0.46, 0.46], [0.54, 0.52]],
+            [[0.36, 0.72], [0.48, 0.72], [0.56, 0.64], [0.70, 0.64], [0.78, 0.56]],
+            [[0.62, 0.18], [0.74, 0.18], [0.80, 0.26], [0.86, 0.26]],
+            [[0.18, 0.58], [0.28, 0.58], [0.34, 0.50], [0.34, 0.36]],
+            [[0.44, 0.48], [0.60, 0.48], [0.66, 0.40], [0.86, 0.40]]
+          ];
+          traces.forEach(t => {
+            ctx.beginPath();
+            t.forEach((pt, idx) => idx === 0 ? ctx.moveTo(sx(pt[0]), sy(pt[1])) : ctx.lineTo(sx(pt[0]), sy(pt[1])));
+            ctx.stroke();
+          });
+        }
+
+        // Layer 2 & 5: Solder Mask Pads & SMD Connectors
+        const pads = [
+          // Left connectors (P101, P102)
+          { x: 0.05, y: 0.10, w: 0.04, h: 0.14 }, { x: 0.05, y: 0.32, w: 0.04, h: 0.14 },
+          { x: 0.05, y: 0.68, w: 0.04, h: 0.14 },
+          // Right connectors (P302, P202)
+          { x: 0.90, y: 0.40, w: 0.04, h: 0.14 }, { x: 0.90, y: 0.66, w: 0.04, h: 0.14 },
+          // Electrolytic Caps & ICs
+          { x: 0.24, y: 0.11, w: 0.07, h: 0.06 }, { x: 0.46, y: 0.11, w: 0.09, h: 0.08 },
+          { x: 0.22, y: 0.38, w: 0.10, h: 0.09 }, { x: 0.58, y: 0.28, w: 0.08, h: 0.11 },
+          { x: 0.42, y: 0.48, w: 0.09, h: 0.08 }, { x: 0.68, y: 0.46, w: 0.08, h: 0.09 },
+          { x: 0.32, y: 0.68, w: 0.07, h: 0.06 }, { x: 0.56, y: 0.72, w: 0.08, h: 0.07 }
+        ];
+        if (isLayerVisible(2) || isLayerVisible(5)) {
+          pads.forEach(p => {
+            ctx.fillStyle = isReal ? '#C9B178' : 'rgba(22, 156, 120, 0.75)';
+            ctx.strokeStyle = isReal ? '#E6CF96' : '#0EA57D';
+            ctx.lineWidth = 1;
+            ctx.fillRect(sx(p.x), sy(p.y), bw * p.w, bh * p.h);
+            ctx.strokeRect(sx(p.x), sy(p.y), bw * p.w, bh * p.h);
+          });
+        }
+
+        // Layer 6 & 8: Drill Holes & Via Clusters
+        const drills = [
+          [0.07, 0.14], [0.07, 0.20], [0.07, 0.36], [0.07, 0.42], [0.07, 0.72], [0.07, 0.78],
+          [0.92, 0.44], [0.92, 0.50], [0.92, 0.70], [0.92, 0.76],
+          [0.24, 0.24], [0.30, 0.22], [0.36, 0.28], [0.42, 0.20], [0.48, 0.32], [0.52, 0.38],
+          [0.62, 0.34], [0.66, 0.30], [0.74, 0.28], [0.78, 0.36], [0.82, 0.48], [0.76, 0.58],
+          [0.64, 0.62], [0.56, 0.60], [0.44, 0.54], [0.38, 0.48], [0.32, 0.42], [0.26, 0.56],
+          [0.22, 0.68], [0.34, 0.74], [0.46, 0.78], [0.58, 0.80], [0.70, 0.76], [0.80, 0.68],
+          [0.16, 0.26], [0.18, 0.48], [0.54, 0.18], [0.70, 0.16], [0.48, 0.66], [0.28, 0.34]
+        ];
+        if (isLayerVisible(6) || isLayerVisible(8)) {
+          drills.forEach(([dx, dy]) => {
+            const r = Math.max(2, bw * 0.0085);
+            ctx.beginPath();
+            ctx.arc(sx(dx), sy(dy), r, 0, Math.PI * 2);
+            ctx.fillStyle = isReal ? '#D4BA75' : (isLayerVisible(8) ? '#6E85C4' : '#22B8CF');
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(sx(dx), sy(dy), r * 0.48, 0, Math.PI * 2);
+            ctx.fillStyle = '#080B0F';
+            ctx.fill();
+          });
+        }
+
+        // Layer 1: Top Silkscreen Designators
+        if (isLayerVisible(1)) {
+          ctx.fillStyle = isReal ? '#F1F5F9' : '#E5484D';
+          ctx.font = `600 ${Math.max(8, bw * 0.022)}px "JetBrains Mono", monospace`;
+          const labels = [
+            ['P101', 0.10, 0.16], ['P102', 0.10, 0.38], ['C101', 0.25, 0.10], ['C104', 0.47, 0.10],
+            ['D101', 0.23, 0.27], ['Q301', 0.43, 0.46], ['Q302', 0.59, 0.52], ['R306', 0.77, 0.43],
+            ['P302', 0.85, 0.47], ['P202', 0.85, 0.73], ['4.7K', 0.29, 0.66], ['MPSA42', 0.52, 0.71]
+          ];
+          labels.forEach(([txt, lx, ly]) => ctx.fillText(txt, sx(lx), sy(ly)));
+
+          ctx.fillStyle = isReal ? '#E2E8F0' : '#E5C646';
+          ctx.font = `500 ${Math.max(7, bw * 0.017)}px "JetBrains Mono", monospace`;
+          ctx.fillText('Complex hierarchy', sx(0.76), sy(0.24));
+        }
+
+        // Layer 9: Courtyard Bounding Boxes
+        if (isLayerVisible(9) && !isReal) {
+          ctx.strokeStyle = 'rgba(216, 87, 184, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 3]);
+          pads.slice(5, 11).forEach(p => {
+            ctx.strokeRect(sx(p.x - 0.01), sy(p.y - 0.01), bw * (p.w + 0.02), bh * (p.h + 0.02));
+          });
+          ctx.setLineDash([]);
+        }
+
+        // Layer 7: Board Outline
+        if (isLayerVisible(7)) {
+          ctx.strokeStyle = isReal ? '#E2E8F0' : '#A36EE8';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(bx, by, bw, bh);
+        }
+
+        // Active Violation Reticle Marker
+        if (activeMarker && activeMarker.pos) {
+          const mx = sx(activeMarker.pos.x);
+          const my = sy(activeMarker.pos.y);
+          const col = activeMarker.kind === 'error'
+            ? '#FF5252'
+            : (activeMarker.kind === 'warn' ? '#FBBF24' : '#38BDF8');
+
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(mx, my, Math.max(14, bw * 0.036), 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = col + '28';
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.moveTo(mx - 24, my); ctx.lineTo(mx - 10, my);
+          ctx.moveTo(mx + 10, my); ctx.lineTo(mx + 24, my);
+          ctx.moveTo(mx, my - 24); ctx.lineTo(mx, my - 10);
+          ctx.moveTo(mx, my + 10); ctx.lineTo(mx, my + 24);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+
+        document.getElementById('zoom-readout').textContent = `${Math.round(state.zoom * 100)}%`;
+      }
+
+      /* Canvas Pan / Zoom / Live Coordinate Readout */
+      let isDraggingCanvas = false, dragStartX = 0, dragStartY = 0;
+      canvas.addEventListener('pointerdown', (e) => {
+        isDraggingCanvas = true;
+        dragStartX = e.clientX - state.panX;
+        dragStartY = e.clientY - state.panY;
+        canvas.setPointerCapture(e.pointerId);
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        if (boardRect.w > 0) {
+          const mmX = ((cx - boardRect.x) / boardRect.w) * 100.69;
+          const mmY = ((cy - boardRect.y) / boardRect.h) * 80.03;
+          let ux = mmX, uy = mmY;
+          if (state.unit === 'inch') { ux = mmX / 25.4; uy = mmY / 25.4; }
+          if (state.unit === 'mil') { ux = (mmX / 25.4) * 1000; uy = (mmY / 25.4) * 1000; }
+          const dec = state.unit === 'mil' ? 1 : 3;
+          document.getElementById('cursor-coords').textContent = `X: ${ux.toFixed(dec)}, Y: ${uy.toFixed(dec)}`;
+        }
+        if (isDraggingCanvas) {
+          state.panX = e.clientX - dragStartX;
+          state.panY = e.clientY - dragStartY;
+          drawPCB();
+        }
+      });
+      canvas.addEventListener('pointerup', (e) => {
+        isDraggingCanvas = false;
+        try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+      });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.12 : 0.89;
+        state.zoom = Math.max(0.45, Math.min(4.0, state.zoom * factor));
+        drawPCB();
+      }, { passive: false });
+
+      /* -----------------------------------------------------------------------
+         7. DRAGGABLE QSPLITTER HANDLERS (Desktop Left & Right Docks)
+         ----------------------------------------------------------------------- */
+      function initSplitter(splitterId, dockId, direction) {
+        const splitter = document.getElementById(splitterId);
+        const dock = document.getElementById(dockId);
+        if (!splitter || !dock) return;
+
+        let active = false, startX = 0, startW = 0;
+        splitter.addEventListener('pointerdown', (e) => {
+          active = true;
+          startX = e.clientX;
+          startW = dock.getBoundingClientRect().width;
+          splitter.classList.add('dragging');
+          splitter.setPointerCapture(e.pointerId);
+        });
+        splitter.addEventListener('pointermove', (e) => {
+          if (!active) return;
+          const dx = e.clientX - startX;
+          const next = direction === 'left' ? startW + dx : startW - dx;
+          const clamped = Math.max(220, Math.min(460, next));
+          dock.style.width = `${clamped}px`;
+          resizeAndDrawCanvas();
+        });
+        splitter.addEventListener('pointerup', (e) => {
+          if (!active) return;
+          active = false;
+          splitter.classList.remove('dragging');
+          try { splitter.releasePointerCapture(e.pointerId); } catch (_) {}
+        });
+      }
+
+      /* -----------------------------------------------------------------------
+         8. RENDER TOKEN MATRIX TABLE & QSS CODE VIEWER
+         ----------------------------------------------------------------------- */
+      function renderTokenMatrix() {
+        const body = document.getElementById('token-matrix-body');
+        body.innerHTML = '';
+        TOKEN_SPEC.forEach((t, i) => {
+          const tr = document.createElement('tr');
+          tr.style.borderBottom = '1px solid var(--border-subtle)';
+          tr.style.background = i % 2 === 0 ? 'var(--bg-panel)' : 'var(--bg-surface-alt)';
+          tr.innerHTML = `
+            <td class="py-1.5 px-3 font-medium" style="color: var(--text-primary);">${t.label}</td>
+            <td class="py-1.5 px-3">
+              <button type="button" class="inline-flex items-center gap-2 px-2 py-0.5 rounded border font-mono text-[11px] hover:opacity-90"
+                      style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-primary);" data-copy-hex="${t.light}">
+                <span class="w-3.5 h-3.5 rounded-sm border border-black/15" style="background: ${t.light};"></span>${t.light}
+              </button>
+            </td>
+            <td class="py-1.5 px-3">
+              <button type="button" class="inline-flex items-center gap-2 px-2 py-0.5 rounded border font-mono text-[11px] hover:opacity-90"
+                      style="background: var(--bg-surface); border-color: var(--border-subtle); color: var(--text-primary);" data-copy-hex="${t.dark}">
+                <span class="w-3.5 h-3.5 rounded-sm border border-white/20" style="background: ${t.dark};"></span>${t.dark}
+              </button>
+            </td>
+            <td class="py-1.5 px-3 font-mono text-[10.5px]" style="color: var(--text-muted);">${t.selectors}</td>
+          `;
+          tr.querySelectorAll('[data-copy-hex]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const hex = btn.getAttribute('data-copy-hex');
+              copyText(hex, `Copied ${hex}`);
+            });
+          });
+          body.appendChild(tr);
+        });
+      }
+
+      function renderCodeOutput() {
+        const out = document.getElementById('qss-code-output');
+        if (state.codeTab === 'light-qss') out.textContent = generateQt5QSS('light');
+        else if (state.codeTab === 'dark-qss') out.textContent = generateQt5QSS('dark');
+        else out.textContent = generateTokensJSON();
+      }
+
+      /* -----------------------------------------------------------------------
+         9. QMENUBAR DROPDOWNS
+         ----------------------------------------------------------------------- */
+      const MENUS = {
+        file: [['Open Gerber...', 'Ctrl+O'], ['Open ODB++ / IPC-2581...', ''], ['Save Project', 'Ctrl+S'], ['Export PDF Report', 'Ctrl+E']],
+        edit: [['Undo', 'Ctrl+Z'], ['Redo', 'Ctrl+Y'], ['Delete Selected', 'Del'], ['Measure Distance', 'M']],
+        view: [['Zoom Fit', 'F'], ['Toggle Grid', 'G'], ['Flip Horizontal', 'H'], ['Switch CAM / Real View', 'V']],
+        ops: [['Run DFM Analysis', 'F5'], ['Run PCBA Analysis', 'F6'], ['Create Board Profile', '']],
+        tools: [['Copper Clearance Check', ''], ['Unit Converter', ''], ['PCB Quotation Set', '']],
+        settings: [['Theme: Switch Light / Dark', ''], ['Display & Snap Rules', ''], ['Shortcut Bindings', '']],
+        rules: [['IPC-A-600 Class 2', '✓'], ['Huaqiu Standard 2L', ''], ['Custom Rule JSON...', '']]
+      };
+      const popup = document.getElementById('qt-menu-popup');
+      document.querySelectorAll('#qt-menubar .qt-menu-item').forEach(item => {
+        item.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const key = item.getAttribute('data-menu');
+          const wasOpen = item.classList.contains('open');
+          document.querySelectorAll('#qt-menubar .qt-menu-item').forEach(m => m.classList.remove('open'));
+          if (wasOpen) { popup.classList.add('hidden'); return; }
+          item.classList.add('open');
+          popup.style.left = `${Math.max(4, item.offsetLeft)}px`;
+          popup.innerHTML = MENUS[key].map(([label, sc]) =>
+            `<div class="qt-popup-row"><span>${label}</span><span class="font-mono text-[10px]" style="color: var(--text-muted);">${sc}</span></div>`
+          ).join('');
+          popup.querySelectorAll('.qt-popup-row').forEach(r => {
+            r.addEventListener('click', () => {
+              const txt = r.firstChild.textContent;
+              if (txt.includes('Switch Light / Dark')) setTheme(state.theme === 'light' ? 'dark' : 'light');
+              else if (txt.includes('DFM Analysis')) runBatchAnalysis('pcb');
+              else if (txt.includes('PCBA Analysis')) runBatchAnalysis('pcba');
+              else if (txt.includes('Zoom Fit')) { state.zoom = 1; state.panX = 0; state.panY = 0; drawPCB(); }
+              else if (txt.includes('Toggle Grid')) { state.showGrid = !state.showGrid; drawPCB(); }
+              else if (txt.includes('Flip')) { state.flipH = !state.flipH; drawPCB(); }
+              else showToast(`Menu action: ${txt}`);
+              popup.classList.add('hidden');
+              item.classList.remove('open');
+            });
+          });
+          popup.classList.remove('hidden');
+        });
+      });
+      document.addEventListener('click', () => {
+        popup.classList.add('hidden');
+        document.querySelectorAll('#qt-menubar .qt-menu-item').forEach(m => m.classList.remove('open'));
+      });
+
+      /* -----------------------------------------------------------------------
+         10. EVENT WIRING
+         ----------------------------------------------------------------------- */
+      function wireEvents() {
+        document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+          btn.addEventListener('click', () => setTheme(btn.getAttribute('data-theme-btn')));
+        });
+        document.querySelectorAll('[data-view-tab]').forEach(btn => {
+          btn.addEventListener('click', () => setViewTab(btn.getAttribute('data-view-tab')));
+        });
+        document.querySelectorAll('[data-shell-mode]').forEach(btn => {
+          btn.addEventListener('click', () => setShellMode(btn.getAttribute('data-shell-mode')));
+        });
+        document.getElementById('mobile-shell-toggle').addEventListener('click', () => {
+          setShellMode(state.shellMode === 'embedded' ? 'standalone' : 'embedded');
+        });
+        document.getElementById('canvas-bg-select').addEventListener('change', (e) => {
+          state.canvasBg = e.target.value;
+          drawPCB();
+        });
+
+        // Quick QSS buttons
+        document.getElementById('btn-copy-quick-qss').addEventListener('click', () => {
+          copyText(generateQt5QSS(state.theme), `Copied ${state.theme} Qt5 QSS`);
+        });
+        document.getElementById('btn-reset-demo').addEventListener('click', () => {
+          [...state.pcbRules, ...state.pcbaRules].forEach(r => {
+            if (r.mockStatus) { r.status = 'info'; r.value = 'Not analyzed'; }
+          });
+          state.selectedRuleId = null;
+          hideViolationHud();
+          renderAnalysisTable();
+          document.getElementById('status-message').textContent = 'File load successful';
+          showToast('Analysis state reset');
+        });
+
+        // ToolBar Actions
+        document.querySelectorAll('#qt-toolbar [data-tool]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            document.querySelectorAll('#qt-toolbar [data-tool]').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.activeTool = btn.getAttribute('data-tool');
+          });
+        });
+        document.getElementById('tb-grid-toggle').addEventListener('click', () => { state.showGrid = !state.showGrid; drawPCB(); });
+        document.getElementById('tb-flip-h').addEventListener('click', () => { state.flipH = !state.flipH; drawPCB(); });
+        document.getElementById('tb-zoom-in').addEventListener('click', () => { state.zoom = Math.min(4, state.zoom * 1.2); drawPCB(); });
+        document.getElementById('tb-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.45, state.zoom / 1.2); drawPCB(); });
+        document.getElementById('tb-zoom-fit').addEventListener('click', () => { state.zoom = 1; state.panX = 0; state.panY = 0; drawPCB(); });
+
+        // Left & Right Analysis Triggers
+        document.getElementById('btn-run-dfm').addEventListener('click', () => runBatchAnalysis('pcb'));
+        document.getElementById('btn-run-pcba').addEventListener('click', () => runBatchAnalysis('pcba'));
+        document.getElementById('hud-close').addEventListener('click', hideViolationHud);
+
+        document.querySelectorAll('[data-cam-mode]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.camMode = btn.getAttribute('data-cam-mode');
+            document.querySelectorAll('[data-cam-mode]').forEach(b => b.classList.toggle('active', b === btn));
+            document.getElementById('viewport-mode-badge').textContent = state.camMode === 'real' ? 'Real View' : 'CAM View';
+            drawPCB();
+          });
+        });
+
+        document.querySelectorAll('[data-left-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.leftTab = btn.getAttribute('data-left-tab');
+            document.querySelectorAll('[data-left-tab]').forEach(b => {
+              const act = b === btn;
+              b.style.borderColor = act ? 'var(--accent-primary)' : 'transparent';
+              b.style.color = act ? 'var(--text-primary)' : 'var(--text-muted)';
+            });
+            document.getElementById('left-panel-layers').classList.toggle('hidden', state.leftTab !== 'layers');
+            document.getElementById('left-panel-components').classList.toggle('hidden', state.leftTab !== 'components');
+          });
+        });
+
+        document.querySelectorAll('[data-right-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.rightTab = btn.getAttribute('data-right-tab');
+            document.querySelectorAll('[data-right-tab]').forEach(b => {
+              const act = b === btn;
+              b.style.borderColor = act ? 'var(--accent-primary)' : 'transparent';
+              b.style.color = act ? 'var(--text-primary)' : 'var(--text-muted)';
+            });
+            renderAnalysisTable();
+          });
+        });
+
+        document.getElementById('btn-show-all-layers').addEventListener('click', () => {
+          const allOn = state.layers.every(l => l.visible);
+          state.layers.forEach(l => l.visible = !allOn);
+          renderLayers();
+          drawPCB();
+        });
+        document.getElementById('btn-add-layer').addEventListener('click', () => {
+          showToast('Import Gerber layer dialog triggered');
+        });
+
+        // StatusBar Coordinate controls
+        document.getElementById('unit-select').addEventListener('change', (e) => {
+          state.unit = e.target.value;
+          showToast(`Display unit switched to ${e.target.value}`);
+        });
+        document.getElementById('coord-ok').addEventListener('click', () => {
+          const val = document.getElementById('coord-input').value.trim();
+          document.getElementById('status-message').textContent = val ? `Jumped to coordinate (${val})` : 'Enter X, Y coordinates';
+        });
+
+        // Code viewer tabs & export
+        document.querySelectorAll('[data-code-tab]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.codeTab = btn.getAttribute('data-code-tab');
+            document.querySelectorAll('[data-code-tab]').forEach(b => b.classList.toggle('active', b === btn));
+            renderCodeOutput();
+          });
+        });
+        document.getElementById('btn-copy-code').addEventListener('click', () => {
+          copyText(document.getElementById('qss-code-output').textContent, `Copied ${state.codeTab}`);
+        });
+        document.getElementById('btn-dl-qss').addEventListener('click', () => {
+          downloadFile(generateQt5QSS(state.theme), `hqdfm_${state.theme}.qss`, 'text/plain;charset=utf-8');
+        });
+        document.getElementById('btn-dl-json').addEventListener('click', () => {
+          downloadFile(generateTokensJSON(), 'hqdfm_design_tokens.json', 'application/json');
+        });
+
+        // Dialog previews (3DView, Quotation Set, Create Profile)
+        document.getElementById('modal-close').addEventListener('click', closeModal);
+        document.getElementById('modal-cancel').addEventListener('click', closeModal);
+        document.getElementById('qt-modal-backdrop').addEventListener('click', (e) => {
+          if (e.target.id === 'qt-modal-backdrop') closeModal();
+        });
+
+        document.getElementById('btn-open-3d').addEventListener('click', () => {
+          openModal('3DView — Isometric Stack Preview', `
+            <div class="flex flex-col items-center gap-3">
+              <svg viewBox="0 0 280 140" class="w-full h-36 rounded-lg border p-2" style="background: #0F1722; border-color: var(--border-subtle);">
+                <polygon points="40,86 140,122 240,86 140,50" fill="#0B5030" stroke="#22C55E" stroke-width="1.2"/>
+                <polygon points="40,78 140,114 240,78 140,42" fill="#0E6B40" stroke="#E2B729" stroke-width="1"/>
+                <polygon points="40,70 140,106 240,70 140,34" fill="#13854F" stroke="#F8FAFC" stroke-width="0.9"/>
+                <rect x="115" y="54" width="38" height="22" transform="skewY(18)" fill="#1E293B" stroke="#94A3B8" stroke-width="1"/>
+                <text x="14" y="22" fill="#94A3B8" font-size="10" font-family="monospace">2-Layer FR-4 · 1.6mm · 1oz Cu</text>
+              </svg>
+              <div class="text-[11.5px] w-full flex justify-between" style="color: var(--text-muted);">
+                <span>Dimensions: 100.69 × 80.03 × 1.60 mm</span><span>Surface: HASL</span>
+              </div>
+            </div>
+          `, 'Done');
+        });
+
+        document.getElementById('btn-open-quote').addEventListener('click', () => {
+          openModal('PCB Quotation Set', `
+            <div class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-2.5">
+                <div><label class="block text-[11px] mb-1" style="color: var(--text-muted);">Layers</label><select class="qt-select w-full"><option>2 Layers</option><option>4 Layers</option></select></div>
+                <div><label class="block text-[11px] mb-1" style="color: var(--text-muted);">Thickness</label><select class="qt-select w-full"><option>1.6 mm</option><option>1.2 mm</option></select></div>
+                <div><label class="block text-[11px] mb-1" style="color: var(--text-muted);">Solder Mask</label><select class="qt-select w-full"><option>Green</option><option>Matte Black</option><option>White</option></select></div>
+                <div><label class="block text-[11px] mb-1" style="color: var(--text-muted);">Quantity</label><input type="number" class="qt-input w-full font-mono" value="5" /></div>
+              </div>
+              <div class="p-2.5 rounded-lg border flex justify-between items-center" style="background: var(--bg-sidebar); border-color: var(--border-subtle);">
+                <span>Estimated Huaqiu PCB Price</span>
+                <span class="font-semibold font-mono text-[14px]" style="color: var(--dfm-solid);">$5.00</span>
+              </div>
+            </div>
+          `, 'Confirm', () => showToast('Quotation parameters saved'));
+        });
+
+        document.getElementById('btn-create-profile').addEventListener('click', () => {
+          openModal('Create Board Profile', `
+            <div class="space-y-2">
+              <p>Select method to extract the board outline polygon from <code class="font-mono">Outline</code> Gerber layer:</p>
+              <label class="flex items-center gap-2 p-2 rounded border cursor-pointer" style="border-color: var(--border-subtle);"><input type="radio" name="prof" class="qt-radio" checked /><span>Auto-detect closed Outline contour</span></label>
+              <label class="flex items-center gap-2 p-2 rounded border cursor-pointer" style="border-color: var(--border-subtle);"><input type="radio" name="prof" class="qt-radio" /><span>Use selected line segments</span></label>
+            </div>
+          `, 'Generate', () => showToast('Board profile updated (100.69×80.03 mm)'));
+        });
+
+        // Indeterminate checkbox visual sample in Widget Matrix
+        const indet = document.getElementById('matrix-indet');
+        if (indet) indet.indeterminate = true;
+
+        // Responsive Canvas resizing
+        window.addEventListener('resize', resizeAndDrawCanvas);
+        initSplitter('split-left', 'dock-left', 'left');
+        initSplitter('split-right', 'dock-right', 'right');
+      }
+
+      /* Bootstrap */
+      window.addEventListener('DOMContentLoaded', () => {
+        try {
+          wireEvents();
+          renderLayers();
+          renderComponents();
+          renderAnalysisTable();
+          renderTokenMatrix();
+          renderCodeOutput();
+          setTheme('light');
+          requestAnimationFrame(() => resizeAndDrawCanvas());
+        } catch (err) {
+          console.error('Initialization error:', err);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
