@@ -2,7 +2,7 @@
   "name": "@huaqiu/dsh-hardware-design-workflow",
   "private": true,
   "version": "0.8.12",
-  "description": "DSH skill for coordinating hardware design through editable KiCad schematic delivery.",
+  "description": "Plan hardware tasks from requirements and documentation to PCB fabrication and sourcing.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.mjs",

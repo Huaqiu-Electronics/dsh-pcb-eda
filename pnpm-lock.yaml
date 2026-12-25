@@ -399,7 +399,7 @@ importers:
         specifier: ^18
         version: 18.3.1
 
-  packages/dsh-kicad-schematic-drawing:
+  packages/dsh-kicad-schematic-generation:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: ^4.0.2

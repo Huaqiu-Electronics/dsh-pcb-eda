@@ -1,6 +1,6 @@
 # @huaqiu/dsh-tool-eda-module-search
 
-The `eda-module-search` skill and four DSH tools support stage 03 of the hardware workflow.
+The `eda-module-search` skill and four DSH tools help find reference circuits and download selected KiCad files.
 The plugin uses the `tools`, `skills`, `fs` and `sandboxPolicy` services.
 
 | Tool | Input | Effect |
@@ -10,13 +10,16 @@ The plugin uses the `tools`, `skills`, `fs` and `sandboxPolicy` services.
 | `eda_module_precise_search` | keyword or category | Narrow candidates |
 | `download_eda_module_schematic` | moduleId, optional targetDir | Save reference files |
 
-Search is read-only. Download also needs HQ Edge with an active KiCad project
-matching the current session. The target directory must already exist. A
+Search is read-only. Without HQ Edge, downloads use the session workspace. With HQ Edge,
+the active KiCad project must match the current session. The target directory must already exist. A
 successful download reports reference paths and footprint assets. It does
 not extract a BOM, infer connectivity, generate a drawing or run ERC.
 
 The model sees ordered rows with a shared `columns` header. Each row keeps
-the candidate ID, name, description and distinct category labels. Downloads
+the candidate ID, name, description and distinct category labels. The default
+view shows five hits with descriptions up to 100 characters. Pass `full: true`
+to see the complete first page (ten by default). Up to eight nonempty searches
+are reused per session for one minute. Downloads
 show file paths and statuses. Direct tool calls retain the original objects,
 archive entries and checksums.
 

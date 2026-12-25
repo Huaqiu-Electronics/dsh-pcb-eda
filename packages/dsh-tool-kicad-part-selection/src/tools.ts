@@ -1,4 +1,4 @@
-/** KiCad model and datasheet inspection, and Symbol import. */
+/** KiCad model and datasheet inspection, and project library imports. */
 
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -9,11 +9,11 @@ import { getDatasheet, type DatasheetOptions } from './datasheet.ts'
 import { importSymbol } from './import-symbol.ts'
 import { getComponentModels } from './models.ts'
 
+import { ModelCache, PartCache } from './service.ts'
 import { partIdentity } from './identity.ts'
 import { importComponent } from './import-component.ts'
-import {inspectModuleFootprints,localizeFootprints,type FootprintAssignment} from './module-footprints.ts'
 
-import { renderDatasheet, renderImport, renderMapping, renderModels } from './render.ts'
+import { renderDatasheet, renderImport, renderModels } from './render.ts'
 import type { Config } from './config.ts'
 
 /** Match the public identity contract of @huaqiu/dsh-tool-part-search. */
@@ -27,10 +27,11 @@ const componentParameters = {
   required: ['manufacturer_id', 'mpn'],
 } satisfies JsonSchemaNode
 
-function readParameters(description: string) {
+function readParameters(description: string, query = false) {
   return {
     ...componentParameters,
-    properties: { ...componentParameters.properties, full: { type: 'boolean', description } },
+    properties: { ...componentParameters.properties, full: { type: 'boolean', description },
+      ...(query ? { query: { type: 'string' as const, description: 'Exact phrase in extracted text.' } } : {}) },
   } satisfies JsonSchemaNode
 }
 
@@ -38,6 +39,7 @@ const importParameters = {
   ...componentParameters,
   properties: {
     ...componentParameters.properties,
+    mode: { type: 'string', enum: ['component', 'symbol'], description: 'Default: component (symbol + footprint).' },
     projectDir: { type: 'string', description: 'Existing KiCad directory. Defaults to workspace root.' },
   },
 } satisfies JsonSchemaNode
@@ -47,6 +49,59 @@ const builderCompatibilitySchema = { type: 'object', additionalProperties: false
   availableUnits: { type: 'array', items: { type: 'integer' } }, nextAction: { type: 'string' },
   normalization: { type: 'string', enum: ['common_only_to_unit_1'] },
 }, required: ['status', 'availableUnits', 'nextAction'] } satisfies JsonSchemaNode
+
+const pinsSchema = {
+  type: 'array',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      unit: { type: 'string' },
+      number: { type: 'string' },
+      name: { type: 'string' },
+      type: { type: 'string' },
+    },
+    required: ['unit', 'number', 'name', 'type'],
+  },
+} satisfies JsonSchemaNode
+
+const symbolResult = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    part: { type: 'string' },
+    libId: { type: 'string' },
+    libraryPath: { type: 'string' },
+    tablePath: { type: 'string' },
+    sourceUrl: { type: 'string' },
+    sha256: { type: 'string' },
+    pinCount: { type: 'number' },
+    pins: pinsSchema,
+    builderCompatibility: builderCompatibilitySchema,
+    symbolTextRepaired: { type: 'boolean' },
+    library: { type: 'string', enum: ['created', 'existing'] },
+    table: { type: 'string', enum: ['created', 'updated', 'existing'] },
+  },
+  required: ['part', 'libId', 'libraryPath', 'tablePath', 'sourceUrl', 'sha256', 'pinCount', 'pins', 'symbolTextRepaired', 'builderCompatibility', 'library', 'table'],
+} satisfies JsonSchemaNode
+
+const componentResult = {
+  type: 'object', additionalProperties: true,
+  properties: {
+    ...symbolResult.properties,
+    hasSymbol: { type: 'boolean', enum: [true] }, hasFootprint: { type: 'boolean', enum: [true] },
+    footprintId: { type: 'string' }, footprintPath: { type: 'string' }, footprintTablePath: { type: 'string' },
+    footprintSourceUrl: { type: 'string' }, footprintSha256: { type: 'string' },
+    padCount: { type: 'number' },
+    validation: { type: 'object', additionalProperties: false, properties: {
+      pinPadMatch: { type: 'string', enum: ['number_sets_match'] },
+      pinNumbers: { type: 'array', items: { type: 'string' } }, padNumbers: { type: 'array', items: { type: 'string' } },
+      electricalCompatibility: { type: 'string', enum: ['not_checked'] }, packageDimensions: { type: 'string', enum: ['not_checked'] },
+    }, required: ['pinPadMatch', 'pinNumbers', 'padNumbers', 'electricalCompatibility', 'packageDimensions'] },
+    nextAction: { type: 'string' },
+  },
+  required: [...symbolResult.required, 'hasSymbol', 'hasFootprint', 'footprintId', 'footprintPath', 'footprintTablePath', 'validation', 'nextAction'],
+} satisfies JsonSchemaNode
 
 export function createKicadLibraryTools(ctx: Context, config: Config): ToolDefinition[] {
   const datasheetOptions: DatasheetOptions = {
@@ -59,9 +114,20 @@ export function createKicadLibraryTools(ctx: Context, config: Config): ToolDefin
     allowedPdfHosts: config.allowedPdfHosts,
   }
 
+  const sessions = new WeakMap<object, ReturnType<typeof newCache>>()
+  function newCache() {
+    return { models: new ModelCache(), sheets: new PartCache<Awaited<ReturnType<typeof getDatasheet>>>() }
+  }
+  function cacheFor(session?: object) {
+    if (!session) return newCache()
+    const cache = sessions.get(session) ?? newCache()
+    sessions.set(session, cache)
+    return cache
+  }
+
   const modelsTool: ToolDefinition = {
     name: 'get_kicad_component_models',
-    description: 'Inspect KiCad models and compare pin/pad numbers without writing. Electrical functions and dimensions remain unchecked.',
+    description: 'Inspect KiCad models and compare pin/pad numbers only.',
     parameters: readParameters('Include all pins, units and pads.'),
     output: {
       schema: {
@@ -81,20 +147,7 @@ export function createKicadLibraryTools(ctx: Context, config: Config): ToolDefin
               subsymbols: { type: 'array', items: { type: 'string' } },
               pinCount: { type: 'number' },
               builderCompatibility: builderCompatibilitySchema,
-              pins: {
-                type: 'array',
-                items: {
-                  type: 'object',
-                  additionalProperties: false,
-                  properties: {
-                    unit: { type: 'string' },
-                    number: { type: 'string' },
-                    name: { type: 'string' },
-                    type: { type: 'string' },
-                  },
-                  required: ['unit', 'number', 'name', 'type'],
-                },
-              },
+              pins: pinsSchema,
             },
             required: ['status'],
           },
@@ -144,57 +197,23 @@ export function createKicadLibraryTools(ctx: Context, config: Config): ToolDefin
         throw new Error('component arguments must be an object')
       }
       const { mfgId, mpn } = partIdentity(args as Record<string, unknown>)
-      return getComponentModels(mfgId, mpn.trim(), config, exec.signal)
+      const cache = cacheFor(exec.agent?.session).models
+      try {
+        const result = await getComponentModels(mfgId, mpn, { ...config, cache }, exec.signal)
+        if (result.symbol.status !== 'parsed' || result.footprint.status !== 'parsed') cache.urls.delete(result.part)
+        return result
+      } catch (error) {
+        cache.urls.delete(mfgId + ':' + mpn)
+        throw error
+      }
     },
+    isConcurrencySafe: () => true,
     presentCall: args => ({ card: 'generic', title: 'Inspect KiCad models', kind: 'read', rawInput: args }),
-  }
-  const importTool: ToolDefinition = {
-    name: 'import_kicad_symbol',
-    description: 'Register only the symbol in the project library. Reports repairs and unit support. Preserves conflicting files.',
-    parameters: importParameters,
-    output: {
-      schema: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          part: { type: 'string' },
-          libId: { type: 'string' },
-          libraryPath: { type: 'string' },
-          tablePath: { type: 'string' },
-          sourceUrl: { type: 'string' },
-          sha256: { type: 'string' },
-          pinCount: { type: 'number' },
-              builderCompatibility: builderCompatibilitySchema,
-          symbolTextRepaired: { type: 'boolean' },
-          library: { type: 'string', enum: ['created', 'existing'] },
-          table: { type: 'string', enum: ['created', 'updated', 'existing'] },
-        },
-        required: ['part', 'libId', 'libraryPath', 'tablePath', 'sourceUrl', 'sha256', 'pinCount', 'symbolTextRepaired', 'builderCompatibility', 'library', 'table'],
-      },
-      render: renderImport,
-    },
-    async execute(args: unknown, exec) {
-      if (typeof args !== 'object' || args === null || Array.isArray(args)) {
-        throw new Error('component arguments must be an object')
-      }
-      const { mfgId, mpn } = partIdentity(args as Record<string, unknown>)
-      const { projectDir } = args as Record<string, unknown>
-      if (projectDir !== undefined && (typeof projectDir !== 'string' || projectDir.trim().length === 0)) {
-        throw new Error('projectDir must be a non-empty path when supplied')
-      }
-      const agent = exec.agent
-      if (agent === undefined) throw new Error('import_kicad_symbol requires an agent session workspace')
-      const workspaceRoot = agent.session.header.cwd
-      if (workspaceRoot === undefined) throw new Error('import_kicad_symbol requires an agent session workspace')
-      return importSymbol(mfgId, mpn.trim(), projectDir as string | undefined, workspaceRoot,
-        config, ctx.fs, ctx.sandboxPolicy.resolve({ session: agent.session }), exec.signal)
-    },
-    presentCall: args => ({ card: 'generic', title: 'Import KiCad Symbol', kind: 'edit', rawInput: args }),
   }
   const datasheetTool: ToolDefinition = {
     name: 'get_kicad_datasheet',
-    description: 'Read IC datasheet excerpts with source links. Check full text for limits. PDF extraction may miss tables or diagrams.',
-    parameters: readParameters('Include all extracted text within source limits.'),
+    description: 'Read datasheet excerpts and sources. Extraction may omit tables or figures.',
+    parameters: readParameters('Show all extracted text, ignoring query.', true),
     output: {
       schema: {
         type: 'object', additionalProperties: false,
@@ -224,66 +243,53 @@ export function createKicadLibraryTools(ctx: Context, config: Config): ToolDefin
         throw new Error('datasheet arguments must be an object')
       }
       const { mfgId, mpn } = partIdentity(args as Record<string, unknown>)
-      return getDatasheet(mfgId, mpn.trim(), datasheetOptions, exec.signal)
+      const { query } = args as { query?: unknown }
+      if (query !== undefined && (typeof query !== 'string' || !query.trim() || query.length > 120)) {
+        throw new Error('query must contain 1 to 120 characters')
+      }
+      exec.signal.throwIfAborted()
+      const sheets = cacheFor(exec.agent?.session).sheets
+      const key = mfgId + ':' + mpn
+      const hit = sheets.get(key)
+      if (hit) return structuredClone(hit)
+      const result = await getDatasheet(mfgId, mpn, datasheetOptions, exec.signal)
+      if (result.status === 'found') sheets.set(key, structuredClone(result))
+      return result
     },
+    isConcurrencySafe: () => true,
     presentCall: args => ({ card: 'generic', title: 'Read IC datasheet', kind: 'read', rawInput: args }),
   }
   const componentTool: ToolDefinition = {
     name: 'import_kicad_component',
-    description: 'Register the project symbol and footprint. Checks pin/pad numbers only. Conflicts stop import. Interrupted writes may leave partial files.',
+    description: 'Import a KiCad symbol and optional footprint. Returns the symbol library path and pins. Interrupted writes may be partial.',
     parameters: importParameters,
     output: {
-      schema: {
-        type: 'object', additionalProperties: true,
-        properties: {
-          part: { type: 'string' }, hasSymbol: { type: 'boolean', enum: [true] }, hasFootprint: { type: 'boolean', enum: [true] },
-          libId: { type: 'string' }, libraryPath: { type: 'string' }, tablePath: { type: 'string' },
-          footprintId: { type: 'string' }, footprintPath: { type: 'string' }, footprintTablePath: { type: 'string' },
-          footprintSourceUrl: { type: 'string' }, footprintSha256: { type: 'string' },
-          pinCount: { type: 'number' }, padCount: { type: 'number' }, builderCompatibility: builderCompatibilitySchema,
-          validation: { type: 'object', additionalProperties: false, properties: {
-            pinPadMatch: { type: 'string', enum: ['number_sets_match'] },
-            pinNumbers: { type: 'array', items: { type: 'string' } }, padNumbers: { type: 'array', items: { type: 'string' } },
-            electricalCompatibility: { type: 'string', enum: ['not_checked'] }, packageDimensions: { type: 'string', enum: ['not_checked'] },
-          }, required: ['pinPadMatch', 'pinNumbers', 'padNumbers', 'electricalCompatibility', 'packageDimensions'] },
-          nextAction: { type: 'string' },
-        },
-        required: ['part', 'hasSymbol', 'hasFootprint', 'libId', 'libraryPath', 'footprintId', 'footprintPath', 'footprintTablePath', 'validation', 'builderCompatibility', 'nextAction'],
-      },
+      schema: { oneOf: [componentResult, symbolResult] },
       render: renderImport,
     },
     async execute(args: unknown, exec) {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error('component arguments must be an object')
-      const { mfgId, mpn } = partIdentity(args as Record<string, unknown>)
-      const { projectDir } = args as Record<string, unknown>
+      const input = args as Record<string, unknown>
+      const { mfgId, mpn } = partIdentity(input)
+      const { projectDir, mode = 'component' } = input
+      if (mode !== 'component' && mode !== 'symbol') throw new Error('mode must be component or symbol')
       if (projectDir !== undefined && (typeof projectDir !== 'string' || !projectDir.trim())) throw new Error('projectDir must be a non-empty path when supplied')
       const agent = exec.agent
       const cwd = agent?.session.header.cwd
       if (!agent || !cwd) throw new Error('import_kicad_component requires an agent session workspace')
-      return importComponent(mfgId, mpn, projectDir as string | undefined, cwd, config,
-        ctx.fs, ctx.sandboxPolicy.resolve({ session: agent.session }), exec.signal)
+      const run = mode === 'symbol' ? importSymbol : importComponent
+      const cache = cacheFor(agent.session).models
+      try {
+        return await run(mfgId, mpn, projectDir as string | undefined, cwd, { ...config, cache },
+          ctx.fs, ctx.sandboxPolicy.resolve({ session: agent.session }), exec.signal)
+      } finally {
+        cache.urls.delete(mfgId + ':' + mpn)
+      }
     },
-    presentCall: args => ({ card: 'generic', title: 'Import KiCad component and footprint', kind: 'edit', rawInput: args }),
+    presentCall: args => ({
+      card: 'generic', kind: 'edit', rawInput: args,
+      title: (args as { mode?: string })?.mode === 'symbol' ? 'Import KiCad symbol' : 'Import KiCad symbol and footprint',
+    }),
   }
-  const moduleFootprints:ToolDefinition={
-   name:'localize_kicad_module_footprints',
-   description: 'List or audit footprints and prepared mappings. Import from footprintPath or exact manufacturer_id and mpn into project libraries. Never edit the source schematic.',
-   parameters:{type:'object',additionalProperties:false,properties:{
-    action:{type:'string',enum:['list','check_mapping','check','import']},schematicPath:{type:'string'},projectDir:{type:'string'},targetPath:{type:'string',description:'New .kicad_sch copy in workspace. Omit to prepare mappings only.'},
-    assignments:{type:'array',maxItems:200,items:{type:'object',additionalProperties:false,properties:{references:{type:'array',items:{type:'string'},minItems:1},manufacturer_id:{type:'string'},mpn:{type:'string'},footprintPath:{type:'string'},allowedExtraPads:{type:'array',items:{type:'string'}},extraPadReason:{type:'string'}},required:['references']}},
-   },required:['action','schematicPath']},
-   output:{schema:{type:'object',additionalProperties:true},render:renderMapping},
-   async execute(args,exec){
-    const a=args as {action:string;schematicPath:string;projectDir?:string;targetPath?:string;assignments?:FootprintAssignment[]};
-    if(!a||typeof a.schematicPath!=='string'||!['list','check_mapping','check','import'].includes(a.action))throw new Error('Use list, check_mapping, check or import with schematicPath');
-    const agent=exec.agent,cwd=agent?.session.header.cwd;if(!agent||!cwd)throw new Error('A session workspace is required');
-    if(a.action==='list')return inspectModuleFootprints(a.schematicPath,undefined,cwd,ctx.fs,exec.signal);
-    if(typeof a.projectDir!=='string'||!a.projectDir.trim())throw new Error('projectDir required for check/import');
-    if(a.action==='check'||a.action==='check_mapping')return inspectModuleFootprints(a.schematicPath,a.projectDir,cwd,ctx.fs,exec.signal,a.action==='check_mapping',config.maxModelBytes);
-    if(!Array.isArray(a.assignments)||!a.assignments.length||a.assignments.length>200)throw new Error('Import requires 1–200 explicit assignments');
-    return localizeFootprints({...a,projectDir:a.projectDir,assignments:a.assignments},cwd,config,ctx.fs,ctx.sandboxPolicy.resolve({session:agent.session}),exec.signal);
-   },
-   presentCall:args=>({card:'generic',title:'Localize module footprints',kind:(args as {action?:string})?.action==='import'?'edit':'read',rawInput:args}),
-  };
-  return [modelsTool, importTool, datasheetTool, componentTool,moduleFootprints]
+  return [modelsTool, datasheetTool, componentTool]
 }

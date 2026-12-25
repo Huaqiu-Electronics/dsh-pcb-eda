@@ -42,12 +42,12 @@ async function requireCurrentProject(hqEdge: HqEdge, exec: ToolRunContext): Prom
 export function adaptTool(tool: ToolDefinition, hqEdge: HqEdge | (() => HqEdge | undefined)): ToolDefinition {
   return {
     ...tool,
-    description: 'Save reference files in the active HQ Edge KiCad workspace. Leaves the design unchanged. Connectivity and BOM are unverified.',
+    description: 'Save a reference schematic and assets in the workspace. No design changes.',
     parameters: {
       ...tool.parameters,
       properties: {
         moduleId: { type: 'string', description: 'ID from module search.' },
-        targetDir: { type: 'string', description: 'Existing project subdirectory.' },
+        targetDir: { type: 'string', description: 'Existing workspace directory.' },
       },
     },
     output: {
@@ -73,10 +73,9 @@ export function adaptTool(tool: ToolDefinition, hqEdge: HqEdge | (() => HqEdge |
     },
     async execute(args, exec) {
       const host = typeof hqEdge === 'function' ? hqEdge() : hqEdge
-      if (!host) throw new Error('Open KiCad with HQ Edge before downloading a schematic module')
-      const projectId = await requireCurrentProject(host, exec)
+      const projectId = host ? await requireCurrentProject(host, exec) : undefined
       const changed = new AbortController()
-      const unsubscribe = host.project.onChanged((project) => {
+      const unsubscribe = host?.project.onChanged((project) => {
         if (project?.projectId !== projectId) {
           changed.abort(new Error('Active KiCad project changed during download'))
         }
@@ -94,9 +93,9 @@ export function adaptTool(tool: ToolDefinition, hqEdge: HqEdge | (() => HqEdge |
           footprints: result.footprints,
         }
       } finally {
-        unsubscribe()
+        unsubscribe?.()
       }
     },
-    presentCall: args => ({ card: 'generic', title: 'Download schematic for KiCad project', kind: 'edit', rawInput: args }),
+    presentCall: args => ({ card: 'generic', title: 'Download reference schematic', kind: 'edit', rawInput: args }),
   }
 }

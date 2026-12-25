@@ -1,4 +1,0 @@
-- insert:
-    - id: dsh-kicad-schematic-drawing
-      name: '@huaqiu/dsh-kicad-schematic-drawing'
-      inject: ['skills']

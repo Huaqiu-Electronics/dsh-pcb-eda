@@ -13,7 +13,7 @@ export interface ModelOptions extends SourceOptions {
 }
 
 /** Limits required when fetching one already-selected upstream model. */
-export type ModelFetchOptions = Pick<ModelOptions, 'requestTimeoutMs' | 'maxModelBytes'>
+export type ModelFetchOptions = ModelOptions
 
 export interface SymbolPin {
   unit: string
@@ -92,10 +92,16 @@ export async function fetchModelText(
   signal: AbortSignal,
   fetcher: typeof fetch,
 ): Promise<string> {
+  signal.throwIfAborted()
+  const cache = options.cache?.files
+  const hit = cache?.get(url.href)
   const response = await fetcher(url, {
+    ...(hit ? { headers: { 'If-None-Match': hit.etag } } : {}),
     redirect: 'error',
     signal: AbortSignal.any([signal, AbortSignal.timeout(options.requestTimeoutMs)]),
   })
+  if (hit && response.status === 304) return hit.text
+  cache?.delete(url.href)
   if (!response.ok) throw new Error(`Huaqiu ${type} file: HTTP ${response.status}`)
   const length = Number(response.headers.get('content-length'))
   if (Number.isFinite(length) && length > options.maxModelBytes) {
@@ -126,7 +132,12 @@ export async function fetchModelText(
     bytes.set(chunk, offset)
     offset += chunk.byteLength
   }
-  return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  const etag = response.headers.get('etag')
+  if (etag?.startsWith('"') && size <= 1_000_000 && !/no-store/i.test(response.headers.get('cache-control') ?? '')) {
+    cache?.set(url.href, { text, etag })
+  }
+  return text
 }
 
 export function collectPins(symbol: schematicProto.I_LibSymbol): SymbolPin[] {
@@ -157,8 +168,9 @@ export async function fetchSymbolSource(
   options: ModelFetchOptions,
   signal: AbortSignal,
   fetcher: typeof fetch = fetch,
+  knownUrl?: URL,
 ): Promise<{ text: string; sourceUrl: string; symbol: schematicProto.I_LibSymbol }> {
-  const { symbol: url } = await getModelUrls(mfgId, mpn, options, signal, fetcher)
+  const url = knownUrl ?? (await getModelUrls(mfgId, mpn, options, signal, fetcher)).symbol
   if (url === null) throw new Error(`Huaqiu symbol is missing for ${mfgId}:${mpn}`)
   const text = await fetchModelText(url, 'symbol', options, signal, fetcher)
   if (!/^\s*\(kicad_symbol_lib(?=\s|\()/.test(text)) {

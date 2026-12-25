@@ -17,27 +17,11 @@ export async function importComponent(mfgId: string, mpn: string, projectDir: st
   if (!fs.contains(workspace, project) || (await fs.stat(project, signal))?.type !== 'directory' || !isAbsolute(project.displayPath)) {
     throw new Error('projectDir must be an existing directory inside the current session workspace')
   }
-  // Invocation-local metadata snapshot. Do not clone/cache streamed model files:
-  // an unread tee branch would interfere with bounded readers and cancellation.
-  const responses = new Map<string, Promise<Response>>()
-  const cachedFetch: typeof fetch = async (input, init) => {
-    if (!String(input).endsWith('/productDetail')) return fetcher(input, init)
-    const key = `${String(input)}:${init?.method ?? 'GET'}:${String(init?.body ?? '')}`
-    let pending = responses.get(key)
-    if (!pending) {
-      pending = fetcher(input, init).then(response => {
-        if (!response.ok) responses.delete(key)
-        return response
-      }).catch(error => { responses.delete(key); throw error })
-      responses.set(key, pending)
-    }
-    return (await pending).clone()
-  }
-  const urls = await getModelUrls(mfgId, mpn, options, signal, cachedFetch)
+  const urls = await getModelUrls(mfgId, mpn, options, signal, fetcher)
   if (!urls.symbol || !urls.footprint) throw new Error('COMPONENT_MODELS_REQUIRED: both symbol and footprint URLs are required')
   const [source, rawFootprint] = await Promise.all([
-    fetchSymbolSource(mfgId, mpn, options, signal, cachedFetch),
-    fetchModelText(urls.footprint, 'footprint', options, signal, cachedFetch),
+    fetchSymbolSource(mfgId, mpn, options, signal, fetcher, urls.symbol),
+    fetchModelText(urls.footprint, 'footprint', options, signal, fetcher),
   ])
   const form = parse(rawFootprint)
   if (form.head !== 'footprint') throw new Error('Downloaded footprint is not a KiCad footprint')
@@ -82,7 +66,7 @@ export async function importComponent(mfgId: string, mpn: string, projectDir: st
   // not a filesystem transaction; report partial paths for recovery on any later failure.
   let symbol: Awaited<ReturnType<typeof importSymbol>>
   try {
-    symbol = await importSymbol(mfgId, mpn, projectDir, workspaceRoot, options, fs, policy, signal, cachedFetch, source)
+    symbol = await importSymbol(mfgId, mpn, projectDir, workspaceRoot, options, fs, policy, signal, fetcher, source)
     signal.throwIfAborted()
     if (!info) await fs.writeText(footprint, footprintText, { kind: 'createIfAbsent' }, signal, policy)
     if (nextTable !== null) await fs.writeText(table, nextTable, tableInfo

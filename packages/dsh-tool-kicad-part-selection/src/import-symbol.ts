@@ -3,7 +3,8 @@
 import { createHash } from 'node:crypto'
 import { isAbsolute, join } from 'node:path'
 import type { FileSystem } from '@deepseek-ai/dsh-fs'
-import { fetchSymbolSource, inspectBuilderCompatibility, type BuilderCompatibility, type ModelFetchOptions } from './models.ts'
+import { SchematicParser } from 'kicad-sexpr-parser'
+import { collectPins, type SymbolPin, fetchSymbolSource, inspectBuilderCompatibility, type BuilderCompatibility, type ModelFetchOptions } from './models.ts'
 import { normalizeCommonUnits } from './symbol-units.ts'
 
 export type ProjectFileSystem = Pick<FileSystem, 'resolve' | 'contains' | 'stat' | 'readText' | 'writeText'>
@@ -17,6 +18,7 @@ export interface ImportedSymbol {
   sourceUrl: string
   sha256: string
   pinCount: number
+  pins: SymbolPin[]
   symbolTextRepaired: boolean
   builderCompatibility: BuilderCompatibility
   library: 'created' | 'existing'
@@ -155,6 +157,9 @@ export async function importSymbol(
   const rawText = source.text.endsWith('\n') ? source.text : `${source.text}\n`
   const balancedText = balancedSymbolText(rawText, `${mfgId}:${mpn}`)
   const normalizedText = normalizeCommonUnits(balancedText)
+  const pins = collectPins(normalizedText === balancedText
+    ? source.symbol
+    : new SchematicParser().parseLibSymbols(normalizedText)[0]!)
   const symbolTextRepaired = balancedText !== rawText
   const libraryInfo = await fs.stat(library, signal)
   if (libraryInfo !== undefined && (libraryInfo.type !== 'file' || await fs.readText(library, signal) !== normalizedText)) {
@@ -179,8 +184,6 @@ export async function importSymbol(
       throw new Error(`Symbol library ${library.displayPath} may be unregistered; sym-lib-table update failed`, { cause: error })
     }
   }
-  const pins = (symbol: typeof source.symbol): number => (symbol.pins?.length ?? 0)
-    + (symbol.children ?? []).reduce((count, child) => count + pins(child), 0)
   return {
     part: `${mfgId}:${mpn}`,
     libId: `${nickname}:${source.symbol.name}`,
@@ -188,7 +191,8 @@ export async function importSymbol(
     tablePath: table.displayPath,
     sourceUrl: source.sourceUrl,
     sha256: createHash('sha256').update(normalizedText).digest('hex'),
-    pinCount: pins(source.symbol),
+    pinCount: pins.length,
+    pins,
     library: libraryInfo === undefined ? 'created' : 'existing',
     table: tableOperation,
     symbolTextRepaired,

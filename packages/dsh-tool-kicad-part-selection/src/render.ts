@@ -4,12 +4,11 @@ import type { DatasheetResult } from './datasheet.ts'
 import type { BuilderCompatibility, ModelSummary } from './models.ts'
 import type { importSymbol } from './import-symbol.ts'
 import type { importComponent } from './import-component.ts'
-import type { inspectModuleFootprints, localizeFootprints } from './module-footprints.ts'
 
-function view<T>(summarize: (value: T) => unknown): ToolOutputDefinition['render'] {
+function view<T>(summarize: (value: T, query?: string) => unknown): ToolOutputDefinition['render'] {
   return (args, value) => [{
     type: 'text',
-    text: JSON.stringify((args as { full?: boolean })?.full ? value : summarize(value as T)),
+    text: JSON.stringify((args as { full?: boolean })?.full ? value : summarize(value as T, (args as { query?: string })?.query?.trim())),
   }]
 }
 
@@ -31,7 +30,22 @@ export const renderModels = view<ModelSummary>(({ symbol, footprint, ...result }
 }))
 
 /** Keep all section titles, source links and upstream truncation separate from excerpting. */
-export const renderDatasheet = view<DatasheetResult>(result => {
+export const renderDatasheet = view<DatasheetResult>((result, query) => {
+  if (query && result.status === 'found') {
+    const needle = query.toLowerCase()
+    const matches = result.sections.flatMap(section => {
+      const index = section.text.toLowerCase().indexOf(needle)
+      if (index < 0 && !section.title.toLowerCase().includes(needle)) return []
+      const start = Math.max(0, index - 160)
+      const end = start + 500
+      const text = (start ? '…' : '') + section.text.slice(start, end) + (section.text.length > end ? '…' : '')
+      return [{ ...section, text }]
+    })
+    return {
+      ...result, sections: matches.slice(0, 3), matchedSections: matches.length, excerptOnly: true,
+      nextAction: matches.length ? 'Use full=true for context.' : 'No literal match in extracted text. Try another phrase or full=true.',
+    }
+  }
   const budget = 1800
   const sizes = result.sections.map(s => Array.from(s.text).length).sort((a, b) => a - b)
   if (sizes.reduce((sum, size) => sum + size, 0) <= budget) return result
@@ -57,26 +71,18 @@ type Imported = Awaited<ReturnType<typeof importSymbol | typeof importComponent>
 
 export const renderImport = view<Imported>(result => {
   const { part, libId, libraryPath, tablePath, library, table, pinCount, symbolTextRepaired } = result
-  const symbol = {
-    part, libId, libraryPath, tablePath, library, table, pinCount, symbolTextRepaired,
+  const compact = !symbolTextRepaired && result.builderCompatibility.status === 'ready'
+    && !result.builderCompatibility.normalization && result.builderCompatibility.availableUnits.length === 1 && result.builderCompatibility.availableUnits[0] === 1
+  const symbol = compact ? { part, libId, libraryPath, pinCount, pins: result.pins, library, table } : {
+    part, libId, libraryPath, tablePath, library, table, pinCount, pins: result.pins, symbolTextRepaired,
     builderCompatibility: units(result.builderCompatibility),
   }
   if (!('footprintId' in result)) return symbol
   const { footprintId, footprintPath, footprintTablePath, footprintLibrary, footprintTable, padCount } = result
   const { pinPadMatch, electricalCompatibility, packageDimensions } = result.validation
+  if (compact) return { ...symbol, footprintId, footprintPath, footprintLibrary, footprintTable, padCount, validation: { pinPadMatch } }
   return {
     ...symbol, footprintId, footprintPath, footprintTablePath, footprintLibrary, footprintTable, padCount,
     validation: { pinPadMatch, electricalCompatibility, packageDimensions },
   }
-})
-
-type Mapping = Awaited<ReturnType<typeof inspectModuleFootprints | typeof localizeFootprints>>
-
-export const renderMapping = view<Mapping>(result => {
-  // The list action provides pin evidence. Audits only need unresolved references and causes.
-  if ('parts' in result) return result
-  const audit = 'validation' in result ? result.validation : result
-  if (!('unresolved' in audit) || !audit.unresolved.length) return result
-  const unresolved = audit.unresolved.map(({ reference, footprintId, reason }) => ({ reference, footprintId, reason }))
-  return 'validation' in result ? { ...result, validation: { ...audit, unresolved } } : { ...result, unresolved }
 })

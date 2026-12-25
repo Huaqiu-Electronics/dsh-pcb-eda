@@ -1,8 +1,8 @@
 {
-  "name": "@huaqiu/dsh-kicad-schematic-drawing",
+  "name": "@huaqiu/dsh-kicad-schematic-generation",
   "private": true,
   "version": "0.8.12",
-  "description": "DSH skill for arranging and wiring KiCad schematics from established connections.",
+  "description": "Prepare BOM and netlist inputs and delegate KiCad schematic layout and wiring.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -25,7 +25,7 @@
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-transform-types --test test/plugin.test.ts",
+    "test": "node --experimental-transform-types --test test/plugin.test.ts test/delegate.test.ts",
     "prepack": "pnpm build"
   }
 }

@@ -5,6 +5,9 @@ import { join,basename,dirname } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
+import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import { Config } from '../src/config.ts'
+import { createKicadLibraryTools } from '../src/tools.ts'
 import { importComponent } from '../src/import-component.ts'
 import { partIdentity } from '../src/identity.ts'
 
@@ -17,7 +20,7 @@ const footprint = `(footprint "Demo_Package" (version 20240108) (generator pcbne
  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))`
 const options = { requestTimeoutMs: 1000, maxModelBytes: 10000 }
 
-async function fixture(fn: (root: string, run: (fp?: string, missing?: boolean) => ReturnType<typeof importComponent>) => Promise<void>, symbolSource = symbol) {
+async function fixture(fn: (root: string, run: (fp?: string, missing?: boolean) => ReturnType<typeof importComponent>, ctx: Context) => Promise<void>, symbolSource = symbol) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-component-'))
   const ctx = new Context()
   await ctx.plugin(LocalFileSystem, { cwd: root })
@@ -31,7 +34,7 @@ async function fixture(fn: (root: string, run: (fp?: string, missing?: boolean) 
         : new Response(String(url).endsWith('.kicad_sym') ? symbolSource : fp)) as typeof fetch
       return importComponent('7189', 'Demo', root, root, options, ctx.fs, undefined, new AbortController().signal, fetcher)
     }
-    await fn(root, run)
+    await fn(root, run, ctx)
   } finally { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) }
 }
 
@@ -112,4 +115,80 @@ test('footprint directory junction outside project is rejected before writes', a
     assert.deepEqual(await readdir(outside), [])
     assert.deepEqual(await readdir(root), ['libraries'])
   } finally { await rm(outside, { recursive: true, force: true }) }
+}))
+
+test('merged import dispatches both modes and validates results against the public schema', async t => fixture(async (root, _run, ctx) => {
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: URL | RequestInfo) => {
+    const path = String(url)
+    requests.push(path)
+    if (path.endsWith('/productDetail')) return Response.json({ code: 200000, result: { mpn: 'Demo', cadUrlList: [
+      { type: 'symbol', fileUrl: 'https://example.test/Demo.kicad_sym' },
+      { type: 'footprint', fileUrl: 'https://example.test/Demo.kicad_mod' },
+    ] } })
+    if (path.endsWith('.kicad_sym')) return new Response(symbol)
+    if (path.endsWith('.kicad_mod')) return new Response(footprint)
+    throw new Error('Unexpected request')
+  })
+  ctx.provide('sandboxPolicy', { resolve: () => undefined } as never)
+  const tool = createKicadLibraryTools(ctx, Config({})).find(t => t.name === 'import_kicad_component')!
+  const exec = { agent: { session: { header: { cwd: root } } }, signal: new AbortController().signal }
+  const run = async (mode?: string) => {
+    const args = { manufacturer_id: '7189', mpn: 'Demo', ...(mode === undefined ? {} : { mode }) }
+    const result = await tool.execute(args, exec as never)
+    assert.deepEqual(validateJsonSchemaValue(tool.output.schema, result), [])
+    const [block] = tool.output.render(args, JSON.parse(JSON.stringify(result)))
+    assert.ok(block?.type === 'text')
+    return JSON.parse(block.text)
+  }
+  await assert.rejects(run('unknown'), /mode/)
+  assert.equal(requests.length, 0)
+  const only = await run('symbol')
+  assert.ok(only.libId)
+  assert.match(only.libraryPath, /\.kicad_sym$/)
+  assert.deepEqual(only.pins, [{ unit: 'Demo_1_1', number: '1', name: 'IN', type: 'input' }])
+  assert.equal(only.pinCount, only.pins.length)
+  assert.equal(only.footprintId, undefined)
+  assert.ok(!requests.some(path => path.endsWith('.kicad_mod')))
+  assert.deepEqual(await readdir(join(root, 'libraries')), ['symbols'])
+  assert.ok(!(await readdir(root)).includes('fp-lib-table'))
+  const pair = await run()
+  assert.equal(pair.libId, only.libId)
+  assert.equal(pair.libraryPath, only.libraryPath)
+  assert.deepEqual(pair.pins, only.pins)
+  assert.equal(pair.validation.pinPadMatch, 'number_sets_match')
+  assert.ok(pair.footprintId)
+  assert.equal((await run('component')).footprintLibrary, 'existing')
+}))
+
+test('inspection shares URLs with import and revalidates model files', async t => fixture(async (root, _run, ctx) => {
+  let details = 0, checks = 0
+  t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    if (String(url).endsWith('/productDetail')) {
+      details++
+      return Response.json({code: 200000, result: {mpn: 'Demo', cadUrlList: [
+        { type: 'symbol', fileUrl: 'https://example.test/x.kicad_sym' },
+        { type: 'footprint', fileUrl: 'https://example.test/x.kicad_mod' },
+      ]}})
+    }
+    const isSymbol = String(url).endsWith('.kicad_sym')
+    if (new Headers(init.headers).get('if-none-match') === '"v1"') {
+      checks++
+      return isSymbol ? new Response(null, {status: 304})
+        : new Response(footprint.replace('Demo_Package', 'New_Package'), {headers: {etag: '"v2"'}})
+    }
+    return new Response(isSymbol ? symbol : footprint, {headers: {etag: '"v1"'}})
+  })
+  ctx.provide('sandboxPolicy', { resolve: () => undefined } as never)
+  const tools = createKicadLibraryTools(ctx, Config({}))
+  const exec = { agent: { session: { header: { cwd: root } } }, signal: new AbortController().signal }
+  const args = { manufacturer_id: '7189', mpn: 'Demo' }
+  await tools[0]!.execute(args, exec as never)
+  const result = await tools[2]!.execute(args, exec as never) as {footprintId: string}
+  assert.match(result.footprintId, /New_Package/)
+  assert.equal(details, 1)
+  assert.equal(checks, 2)
+  await tools[0]!.execute(args, { ...exec, agent: { session: {} } } as never)
+  assert.equal(details, 2)
+  assert.equal(checks, 2)
 }))

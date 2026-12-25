@@ -61,7 +61,7 @@ test('import views keep file identities, repair flags, write states and validati
     library: 'existing', table: 'updated', pinCount: 1, symbolTextRepaired: true,
     builderCompatibility: { status: 'unsupported_units', availableUnits: [], nextAction: 'Check units' },
   }
-  assert.deepEqual(display('import_kicad_symbol', { ...symbol, sha256: 'hash', sourceUrl: 'url' }), symbol)
+  assert.deepEqual(display('import_kicad_component', { ...symbol, sha256: 'hash', sourceUrl: 'url' }), symbol)
   const pair = {
     ...symbol, footprintId: 'Lib:Y', footprintPath: 'Y.kicad_mod', footprintTablePath: 'fp-lib-table',
     footprintLibrary: 'created', footprintTable: 'updated', padCount: 1,
@@ -70,12 +70,22 @@ test('import views keep file identities, repair flags, write states and validati
   assert.deepEqual(display('import_kicad_component', {
     ...pair, validation: { ...pair.validation, pinNumbers: ['1'], padNumbers: ['1'] },
   }), pair)
-  const missing = { reference: 'U1', footprintId: 'Lib:Y', reason: 'missing library' }
-  const prepared = { stage: 'prepared', sourceUpdated: false, mappingPath: 'map.json', validation: {
-    status: 'unresolved', unresolved: [{ ...missing, pinNumbers: ['1'] }],
-  } }
-  assert.deepEqual(display('localize_kicad_module_footprints', prepared), {
-    ...prepared, validation: { status: 'unresolved', unresolved: [missing] },
-  })
   for (const tool of tools) assert.ok(tool.description.length <= 210)
+})
+
+test('datasheet phrase search finds late text, reports misses and preserves full results', () => {
+  const tool = tools.find(t => t.name === 'get_kicad_datasheet')!
+  const result = { part: '1:X', status: 'found', source: 'pdf', truncated: true, datasheetUrl: 'https://example.test',
+    sections: [{ title: 'Specs', contentType: 1, text: 'x'.repeat(4000) + 'Input Voltage 5V', imageUrls: [] }] }
+  function read(args: object) {
+    const [out] = tool.output.render(args, JSON.parse(JSON.stringify(result)))
+    assert.ok(out?.type === 'text')
+    return JSON.parse(out.text)
+  }
+  const found = read({ query: 'input voltage' })
+  assert.match(found.sections[0].text, /5V/)
+  assert.ok(found.sections[0].text.length < 510)
+  assert.equal(found.truncated, true)
+  assert.equal(read({ query: 'missing' }).matchedSections, 0)
+  assert.deepEqual(read({ query: 'missing', full: true }), result)
 })

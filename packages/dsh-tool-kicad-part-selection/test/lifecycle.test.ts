@@ -25,7 +25,7 @@ test('mounting and unloading owns only the kicad-part-selection tools and skill'
     for (let i = 0; i < 2; i++) {
       const mount = ctx.plugin(plugin)
       await mount
-      assert.equal(tools.size, 5)
+      assert.equal(tools.size, 3)
       assert.equal(providers.size, 1)
       const [provider] = providers
       assert.ok(provider)
@@ -35,6 +35,7 @@ test('mounting and unloading owns only the kicad-part-selection tools and skill'
       assert.equal(entry.name, 'kicad-part-selection')
       const guide = await provider.get(entry, {})
       assert.ok(guide && guide.content.length <= 1000)
+      assert.doesNotMatch(guide.content, /import_kicad_symbol|localize_kicad_module_footprints/)
       for (const name of tools) assert.ok(guide.content.includes(name), name)
       await mount.dispose()
       assert.equal(tools.size, 0)
