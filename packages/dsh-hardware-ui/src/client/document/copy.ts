@@ -85,6 +85,16 @@ export const DOCUMENT_COPY = {
     launched: (app: string, name: string): string => translateCopy('document.actions.launched', { app, name }),
     failed: (app: string, detail: string): string => translateCopy('document.actions.failed', { app, detail }),
   },
+  /** Document-header DFM check action: export Gerbers, then open a DFM tab. */
+  dfmCheck: {
+    get label(): string { return translateCopy('document.actions.dfmCheck') },
+    title: (name: string): string => translateCopy('document.actions.dfmCheckTitle', { name }),
+    get busy(): string { return translateCopy('document.actions.dfmCheckBusy') },
+    get done(): string { return translateCopy('document.actions.dfmCheckDone') },
+    failed: (detail: string): string => translateCopy('document.actions.dfmCheckFailed', { detail }),
+    get unsupported(): string { return translateCopy('document.actions.dfmCheckUnsupported') },
+    get kicadCliMissing(): string { return translateCopy('document.actions.dfmCheckKicadCliMissing') },
+  },
   /** Child-sheet disclosure under a schematic. */
   sheets: {
     title: (count: number): string => translateCopy('document.sheets.title', { count }),

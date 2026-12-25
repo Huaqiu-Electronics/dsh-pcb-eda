@@ -201,3 +201,31 @@ export interface DocumentActionOwner {
   /** Absolute path of the previewed file in the Host's filesystem. */
   readonly absolutePath: string
 }
+
+/**
+ * Multi-instance tab kind for a DFM check opened from a `.kicad_pcb` document.
+ *
+ * Shared by the document-header action (which opens the tab) and the engineering
+ * workbench (which registers the tab type and its body/title seats), so the two
+ * halves of the product cannot drift on the kind string.
+ */
+export const DFM_CHECK_TAB_KIND = 'huaqiu-engineering-workbench-dfm-check'
+
+/**
+ * Navigation params carried from the document action to its DFM check tab.
+ *
+ * The action performs the single `kicad-cli` Gerber export and hands ownership
+ * of the dataset to the tab, which adopts it instead of exporting a second time.
+ */
+export interface DfmCheckTabParams {
+  /** Absolute path of the board that was exported. */
+  readonly path: string
+  /** The export source; always `kicad` for a `.kicad_pcb` document action. */
+  readonly source: 'kicad'
+  /** Id of the exported dataset, used to release it when the tab closes. */
+  readonly datasetId: string
+  /** Directory holding the exported Gerber files, handed to HQDFM. */
+  readonly gerberDirectory: string
+  /** Revision that distinguishes repeated checks of the same board. */
+  readonly navigationRevision: number
+}
