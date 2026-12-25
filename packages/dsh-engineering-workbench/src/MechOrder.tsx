@@ -261,6 +261,12 @@ export function MechOrder(props: MechOrderProps) {
     return models.filter(model => wanted.has(model.path))
   }, [models, selectedPaths])
   const selectedKey = selectedModels.map(model => model.path).join('\u0000')
+  const eligibleModels = useMemo(
+    () => models.filter(model => mechFileGate(mode, model.name).ok),
+    [models, mode],
+  )
+  const allEligibleSelected = eligibleModels.length > 0
+    && eligibleModels.every(model => selectedPaths.includes(model.path))
 
   const invalidModel = selectedModels.find(model => !mechFileGate(mode, model.name).ok)
   const invalidGate = invalidModel === undefined ? undefined : mechFileGate(mode, invalidModel.name)
@@ -546,6 +552,23 @@ export function MechOrder(props: MechOrderProps) {
     }
   }
 
+  function toggleAllModels(): void {
+    if (eligibleModels.length === 0) return
+    if (allEligibleSelected) {
+      setSelectedPaths([])
+      return
+    }
+    const paths = eligibleModels.map(model => model.path)
+    setSelectedPaths(paths)
+    setQuantities(previous => {
+      const next = { ...previous }
+      for (const modelPath of paths) {
+        if (next[modelPath] === undefined) next[modelPath] = '1'
+      }
+      return next
+    })
+  }
+
   async function submit(): Promise<void> {
     if (selection === undefined || submitting) return
     setSubmitting(true)
@@ -603,7 +626,14 @@ export function MechOrder(props: MechOrderProps) {
           </p>}
 
           {models.length > 0 && <div className="ew-mech-order-file-picker">
-            <span className="ew-mech-order-label">{t('mechOrder.selectModels')}</span>
+            <div className="ew-mech-order-file-picker-head">
+              <span className="ew-mech-order-label">{t('mechOrder.selectModels')}</span>
+              <button type="button" className="ew-mech-order-file-toggle"
+                disabled={eligibleModels.length === 0}
+                onClick={toggleAllModels}>
+                {allEligibleSelected ? t('mechOrder.uncheckAll') : t('mechOrder.checkAll')}
+              </button>
+            </div>
             <div className="ew-mech-order-file-list">
               {models.map(model => {
                 const checked = selectedPaths.includes(model.path)

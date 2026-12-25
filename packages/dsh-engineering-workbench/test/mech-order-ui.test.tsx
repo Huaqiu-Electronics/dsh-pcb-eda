@@ -240,6 +240,7 @@ describe('3D printing / CNC order configurator', () => {
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: 'cnc', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={vi.fn()} />)
 
     expect((await screen.findByRole('alert')).textContent).toContain('CNC 机加工仅支持 .step 或 .stp 模型')
+    expect(screen.getByRole('button', { name: '全选' }).hasAttribute('disabled')).toBe(true)
     expect(mocks.prepareMechOrderModel).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '切换到 3D 打印' }))
     await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1))
@@ -292,8 +293,26 @@ describe('3D printing / CNC order configurator', () => {
     expect((bracketCheckbox as HTMLInputElement).checked).toBe(false)
     expect(screen.queryByRole('checkbox', { name: 'notes.txt' })).toBeNull()
 
-    fireEvent.click(bracketCheckbox)
-    await waitFor(() => expect((bracketCheckbox as HTMLInputElement).checked).toBe(true))
+    const checkAll = screen.getByRole('button', { name: '全选' })
+    fireEvent.click(checkAll)
+    await waitFor(() => {
+      expect((partCheckbox as HTMLInputElement).checked).toBe(true)
+      expect((bracketCheckbox as HTMLInputElement).checked).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: '取消全选' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }))
+    await waitFor(() => {
+      expect((partCheckbox as HTMLInputElement).checked).toBe(false)
+      expect((bracketCheckbox as HTMLInputElement).checked).toBe(false)
+    })
+    expect(screen.getByRole('button', { name: '全选' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: '全选' }))
+    await waitFor(() => {
+      expect((partCheckbox as HTMLInputElement).checked).toBe(true)
+      expect((bracketCheckbox as HTMLInputElement).checked).toBe(true)
+    })
     const summary = screen.getByTestId('mech-order-summary')
     await waitFor(() => {
       expect(summary.textContent).toContain('part.stl × 1')
