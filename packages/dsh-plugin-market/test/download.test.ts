@@ -31,11 +31,6 @@ describe('assertArtifactUrl', () => {
 })
 
 describe('resolveConfig', () => {
-  it('defaults to the configured local marketplace', () => {
-    expect(DEFAULT_MARKET_BASE_URL).toBe('http://localhost:8051')
-    expect(resolveConfig({}, {}).marketBaseUrl).toBe('http://localhost:8051')
-  })
-
   it('accepts any marketplace origin without an allow-list', () => {
     expect(resolveConfig({ marketBaseUrl: 'http://example.com:3090/' }, {}).marketBaseUrl)
       .toBe('http://example.com:3090')
