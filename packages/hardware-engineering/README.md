@@ -21,8 +21,8 @@ the active project and a matching model revision. Close the focused view
 to resume the standard viewer.
 
 This integration uses local workspace dependencies. The workflow, generation
-and review packages are private. A registry-only deployment needs a distribution
-plan for those dependencies before publishing the bundle.
+and review packages are published to npm and listed as standalone plugins in
+the release catalog.
 
 Two bundled plugins are maintained outside this repository and consumed from
 the registry at exact versions:

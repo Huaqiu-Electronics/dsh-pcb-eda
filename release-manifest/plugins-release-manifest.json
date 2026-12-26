@@ -98,6 +98,23 @@
         "多选状态同步修复"
       ]
     },
+    "@huaqiu/dsh-hardware-design-workflow": {
+      "version": "0.9.1",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "硬件设计流程",
+      "description": "从需求、选型到原理图、PCB 与打样的硬件设计流程指导",
+      "sizeBytes": 3539,
+      "changes": [
+        "新增独立硬件设计流程技能",
+        "支持与原理图生成插件配套使用"
+      ]
+    },
     "@huaqiu/dsh-hqsch": {
       "version": "0.9.1",
       "hosts": [
@@ -146,6 +163,57 @@
         "提升 KiCad 启动期桥接稳定性"
       ]
     },
+    "@huaqiu/dsh-kicad-erc": {
+      "version": "0.9.1",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "KiCad 原理图检查",
+      "description": "基于 KiCad 网表的电路规则检查、手册核对与审查发布",
+      "sizeBytes": 857773,
+      "changes": [
+        "新增本地 KiCad ERC 审查工具与技能",
+        "支持在工程工作台审查页定位发现项"
+      ]
+    },
+    "@huaqiu/dsh-kicad-pcb-review": {
+      "version": "0.9.1",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "KiCad PCB 审查",
+      "description": "只读 KiCad PCB 设计审查，检查布局、布线与制造风险",
+      "sizeBytes": 40616,
+      "changes": [
+        "新增 KiCad PCB 审查工具与技能",
+        "支持在工程工作台高亮审查发现项"
+      ]
+    },
+    "@huaqiu/dsh-kicad-schematic-generation": {
+      "version": "0.9.1",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "KiCad 原理图生成",
+      "description": "准备 BOM 与网表输入，委派 KiCad 原理图布局和连线",
+      "sizeBytes": 15809,
+      "changes": [
+        "新增委托式子代理原理图生成流程",
+        "支持从 BOM、网表和符号准备输入"
+      ]
+    },
     "@huaqiu/dsh-pcb-initial-placement": {
       "version": "0.9.1",
       "hosts": [
@@ -160,6 +228,22 @@
       "sizeBytes": 66118,
       "changes": [
         "从 KiCad 集成插件中拆分，可独立安装"
+      ]
+    },
+    "@huaqiu/dsh-tool-eda-module-search": {
+      "version": "0.9.1",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "电路模块搜索",
+      "description": "按功能、分类或关键词查找电路模块，并下载 KiCad 参考文件",
+      "sizeBytes": 26097,
+      "changes": [
+        "支持电路模块检索与 KiCad 参考工程下载"
       ]
     },
     "@huaqiu/dsh-tool-freerouting": {
