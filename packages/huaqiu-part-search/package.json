@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/part-search",
-  "version": "0.8.28",
+  "version": "0.9.1",
   "description": "Huaqiu Part Search — single source-of-truth client + domain service for the Huaqiu part-search public API (kiapi.eda.cn), including EDA model downloads by huaqiu_pn.",
   "license": "Apache-2.0",
   "author": "Huaqiu",

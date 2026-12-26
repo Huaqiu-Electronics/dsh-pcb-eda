@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-kicad-review-core",
-  "version": "0.8.28",
+  "version": "0.9.1",
   "description": "Shared KiCad review runtime, result types and browser helpers for schematic and PCB review plugins.",
   "license": "MIT",
   "type": "module",

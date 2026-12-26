@@ -1,19 +1,29 @@
 {
   "name": "@huaqiu/dsh-kicad-schematic-generation",
-  "version": "0.8.28",
+  "version": "0.9.1",
   "description": "Prepare BOM and netlist inputs and delegate KiCad schematic layout and wiring.",
   "license": "MIT",
   "type": "module",
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.mts",
   "exports": {
-    ".": { "types": "./lib/index.d.mts", "default": "./lib/index.mjs" },
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
-  "files": ["lib", "skills", "cordis.patch.yml", "README.md"],
+  "files": [
+    "lib",
+    "skills",
+    "cordis.patch.yml",
+    "README.md"
+  ],
   "dsh": {
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2"

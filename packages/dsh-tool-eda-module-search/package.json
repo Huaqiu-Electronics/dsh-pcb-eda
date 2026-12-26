@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-tool-eda-module-search",
-  "version": "0.8.28",
+  "version": "0.9.1",
   "description": "电路模块检索与 KiCad 参考工程下载",
   "license": "MIT",
   "type": "module",
