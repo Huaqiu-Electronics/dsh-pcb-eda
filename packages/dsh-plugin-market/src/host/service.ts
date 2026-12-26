@@ -481,7 +481,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         const local = locals.get(`${entry.type}:${entry.name}`)
         const installedVersion = local?.version ?? null
         const compatible = isCompatible(entry, constraintOptions)
-        let state = installStateOf(installedVersion, { latestVersion: entry.latestVersion, compatible })
+        let state = installStateOf(installedVersion, { latestVersion: entry.latestVersion ?? undefined, compatible })
         if (query.compatibleOnly === true && !compatible) state = 'incompatible'
         const eligibility = local?.eligibility ?? null
         items.push({
@@ -512,7 +512,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       return {
         ...detail,
         installedVersion,
-        installState: installStateOf(installedVersion, { latestVersion: detail.latestVersion, compatible }),
+        installState: installStateOf(installedVersion, { latestVersion: detail.latestVersion ?? undefined, compatible }),
         eligibility,
         submission: activeSubmissionOf(record),
         ...(compatibilityError === undefined ? {} : { compatibilityError }),

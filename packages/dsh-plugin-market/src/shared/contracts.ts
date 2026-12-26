@@ -56,7 +56,7 @@ export interface MarketArtifactSummary {
   readonly licenseName?: string | null
   readonly iconUrl: string | null
   readonly publisher: MarketPublisher
-  readonly latestVersion: Version
+  readonly latestVersion: Version | null
   readonly compatibility: MarketCompatibility
   readonly updatedAt: string
 }
@@ -86,9 +86,6 @@ export interface MarketArtifactDetail extends MarketArtifactSummary {
 }
 
 export interface MarketVersionList {
-  readonly id: string
-  readonly type: ArtifactType
-  readonly name: string
   readonly items: readonly MarketVersionSummary[]
 }
 
@@ -203,9 +200,7 @@ export interface MarketAvailableUpdate {
   readonly compatibility: MarketCompatibility
 }
 
-export interface MarketCheckUpdatesResult {
-  readonly updates: readonly MarketAvailableUpdate[]
-}
+export type MarketLatestVersion = Omit<MarketAvailableUpdate, 'installedVersion'>
 
 // ── Host-local wire ──────────────────────────────────────────────────────────
 

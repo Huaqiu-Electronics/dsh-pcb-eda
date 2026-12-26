@@ -427,6 +427,12 @@ export function createShareService(options: ShareServiceOptions): ShareService {
     }
 
     const upload = await client.uploadArtifact({
+      type: input.type,
+      name: input.name,
+      version: input.version,
+      sha512: preview.sha512,
+      manifest: prepared.manifest,
+      compatibility: prepared.compatibility,
       bytes: prepared.archive,
       filename: artifactFilename(input.name, input.version),
     })

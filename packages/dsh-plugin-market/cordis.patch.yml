@@ -13,5 +13,4 @@
       # The marketplace base URL is deployment configuration, never a
       # renderer constant. It is left unset here so the environment wins:
       # `HUAQIU_PLUGIN_MARKET_URL`, then the product default
-      # (`https://www.eda.cn`, the production deployment serving
-      # `/api/plugin`). Set `config.marketBaseUrl` to pin another origin.
+      # (`http://www.fdatasheets.com`, serving `/api/v1`). Set `config.marketBaseUrl` to pin another origin.

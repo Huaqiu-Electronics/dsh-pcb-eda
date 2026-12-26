@@ -12,7 +12,7 @@
 export const MARKET_API_PREFIX = '/api/v1'
 
 /** The product default; overridable and documented. */
-export const DEFAULT_MARKET_BASE_URL = 'https://www.eda.cn'
+export const DEFAULT_MARKET_BASE_URL = 'http://www.fdatasheets.com'
 
 export interface RawPluginConfig {
   readonly marketBaseUrl?: string
