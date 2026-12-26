@@ -119,6 +119,13 @@ function keyOf(value: { readonly type: ArtifactType; readonly name: string }): s
   return `${value.type}:${value.name}`
 }
 
+/**
+ * Statuses the My Submissions filter offers. `under_review` stays accepted by
+ * the contract and renders as a badge, but no backend path produces it, so it
+ * is not offered as a filter column.
+ */
+type SubmissionStatusFilter = 'all' | Exclude<MarketSubmissionStatus, 'under_review'>
+
 function submissionStatusLabel(status: MarketSubmissionStatus, copy: MarketCopy): string {
   switch (status) {
     case 'submitted':
@@ -711,7 +718,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [submissionsAuth, setSubmissionsAuth] = useState(false)
   const [submissionsSearchInput, setSubmissionsSearchInput] = useState('')
   const [submissionsType, setSubmissionsType] = useState<'all' | ArtifactType>('all')
-  const [submissionsStatus, setSubmissionsStatus] = useState<'all' | MarketSubmissionStatus>('all')
+  const [submissionsStatus, setSubmissionsStatus] = useState<SubmissionStatusFilter>('all')
   const [expandedSubmissionKey, setExpandedSubmissionKey] = useState<string | null>(null)
   const [retryId, setRetryId] = useState<string | null>(null)
   const [discardId, setDiscardId] = useState<string | null>(null)
@@ -2180,17 +2187,16 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   }, [submissions])
 
   const submissionStatusCounts = useMemo(() => {
-    const counts: Record<'all' | MarketSubmissionStatus, number> = {
+    const counts: Record<SubmissionStatusFilter, number> = {
       all: 0,
       submitted: 0,
-      under_review: 0,
       approved: 0,
       rejected: 0,
       withdrawn: 0,
     }
     for (const group of submissionGroups) {
       counts.all += 1
-      counts[group.latest.status] += 1
+      if (group.latest.status !== 'under_review') counts[group.latest.status] += 1
     }
     return counts
   }, [submissionGroups])
@@ -2358,10 +2364,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   }
 
   const submissionsFiltered = submissionsSearchInput.trim() !== '' || submissionsType !== 'all' || submissionsStatus !== 'all'
-  const statusFilterOptions: readonly ('all' | MarketSubmissionStatus)[] = [
+  const statusFilterOptions: readonly SubmissionStatusFilter[] = [
     'all',
     'submitted',
-    'under_review',
     'approved',
     'rejected',
     'withdrawn',

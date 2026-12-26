@@ -1211,6 +1211,9 @@ describe('My Submissions tab', () => {
     expect(pill('approved')?.textContent?.replace(/\s/g, '')).toBe('已通过1')
     expect(pill('withdrawn')?.textContent?.replace(/\s/g, '')).toBe('已撤回1')
     expect(pill('rejected')?.textContent?.replace(/\s/g, '')).toBe('已驳回0')
+    expect(pill('submitted')?.textContent?.replace(/\s/g, '')).toBe('已提交0')
+    expect(pill('under_review')).toBeUndefined()
+    expect(pills).toHaveLength(5)
 
     let cards = [...page.container.querySelectorAll<HTMLElement>('.hqpm-sub:not(.hqpm-sub--pending)')]
     expect(cards).toHaveLength(2)
