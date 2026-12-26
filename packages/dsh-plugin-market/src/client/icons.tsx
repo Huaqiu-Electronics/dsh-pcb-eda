@@ -285,3 +285,51 @@ export function ChevronDownIcon(props: IconProps) {
     </Glyph>
   )
 }
+
+export function FilterIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 4h18l-7 8v6l-4 2v-8L3 4z" />
+    </Glyph>
+  )
+}
+
+export function GridIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </Glyph>
+  )
+}
+
+export function ListIcon(props: IconProps) {
+  return (
+    <Glyph {...props}>
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <path d="M3 6h.01M3 12h.01M3 18h.01" />
+    </Glyph>
+  )
+}
+
+export function DotsVerticalIcon(props: IconProps) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      width={props.size ?? 16}
+      height={props.size ?? 16}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      stroke="none"
+      aria-hidden="true"
+      focusable="false"
+      className={props.className}
+    >
+      <circle cx="12" cy="5" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="12" cy="19" r="1.75" />
+    </svg>
+  )
+}

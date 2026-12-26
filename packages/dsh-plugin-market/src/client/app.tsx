@@ -68,8 +68,12 @@ import {
   ClockIcon,
   CopyIcon,
   DownloadIcon,
+  DotsVerticalIcon,
   FileTextIcon,
+  FilterIcon,
+  GridIcon,
   InfoIcon,
+  ListIcon,
   PackageIcon,
   PlusIcon,
   RefreshIcon,
@@ -619,9 +623,49 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [installedSubTab, setInstalledSubTab] = useState<ArtifactType>('plugin')
   const [installedSearch, setInstalledSearch] = useState('')
   const [installedSource, setInstalledSource] = useState<'all' | 'market' | 'local' | 'official'>('all')
+  const [installedSourceOpen, setInstalledSourceOpen] = useState(false)
+  const [installedView, setInstalledView] = useState<'grid' | 'list'>('grid')
+  const [installedMenuKey, setInstalledMenuKey] = useState<string | null>(null)
+  const [installedDetailKey, setInstalledDetailKey] = useState<string | null>(null)
   const [updatingAll, setUpdatingAll] = useState(false)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [updateResults, setUpdateResults] = useState<Record<string, { readonly ok: boolean; readonly message: string }>>({})
+
+  // Dismiss the source dropdown / card overflow menu on outside click or Escape.
+  useEffect(() => {
+    if (!installedSourceOpen && installedMenuKey === null) return
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Element | null
+      if (target === null || typeof target.closest !== 'function') return
+      if (installedSourceOpen && target.closest('[data-hqpm-source-menu]') === null) {
+        setInstalledSourceOpen(false)
+      }
+      if (installedMenuKey !== null && target.closest('[data-hqpm-card-menu]') === null) {
+        setInstalledMenuKey(null)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setInstalledSourceOpen(false)
+      setInstalledMenuKey(null)
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [installedSourceOpen, installedMenuKey])
+
+  // Escape closes the installed details drawer.
+  useEffect(() => {
+    if (installedDetailKey === null) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setInstalledDetailKey(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [installedDetailKey])
 
   // ── Share ─────────────────────────────────────────────────────────────────
   const [shareVersion, setShareVersion] = useState(0)
@@ -1348,8 +1392,6 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   // ── Render: Installed ─────────────────────────────────────────────────────
   const installedPlugins = useMemo(() => (installed ?? []).filter((item) => item.type === 'plugin'), [installed])
   const installedSkills = useMemo(() => (installed ?? []).filter((item) => item.type === 'skill'), [installed])
-  const pluginUpdatesCount = useMemo(() => installedPlugins.filter((item) => item.updateAvailable).length, [installedPlugins])
-  const skillUpdatesCount = useMemo(() => installedSkills.filter((item) => item.updateAvailable).length, [installedSkills])
 
   const filteredInstalled = useMemo(() => {
     const base = installedSubTab === 'plugin' ? installedPlugins : installedSkills
@@ -1367,34 +1409,98 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     })
   }, [installedSubTab, installedPlugins, installedSkills, installedSearch, installedSource])
 
-  const installedTab = (
-    <div className="hqpm-tabbody">
-      <div className="hqpm-trackbar">
-        <div className="hqpm-trackbar__info">
-          <InfoIcon size={15} />
-          <span>
-            {formatCopy(copy.trackInfo, {
-              time: lastCheckedAt === null ? copy.neverChecked : formatDateTime(lastCheckedAt, language),
-            })}
-          </span>
-        </div>
-        {availableUpdates > 0
-          ? (
-            <button
-              type="button"
-              className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
-              disabled={updatingAll}
-              onClick={() => { void handleUpdateAll() }}
-            >
-              <ArrowUpCircleIcon size={14} />
-              {updatingAll ? copy.updatingAll : formatCopy(copy.updateAll, { count: String(availableUpdates) })}
-            </button>
-          )
-          : null}
-      </div>
+  const installedSourceOptions: readonly {
+    readonly value: 'all' | 'market' | 'local' | 'official'
+    readonly label: string
+  }[] = [
+    { value: 'all', label: copy.installedSourceAll },
+    { value: 'market', label: copy.installedSourceMarket },
+    { value: 'local', label: copy.installedSourceLocal },
+    { value: 'official', label: copy.installedSourceOfficial },
+  ]
+  const installedSourceLabel = installedSourceOptions.find((option) => option.value === installedSource)?.label
+    ?? copy.installedSourceAll
+  const installedFiltered = installedSearch.trim() !== '' || installedSource !== 'all'
 
-      <div className="hqpm-installed-toolbar">
-        <div className="hqpm-segmented hqpm-installed-subtabs" role="tablist" aria-label={copy.tabInstalled}>
+  const installedSourceText = (item: InstalledItem): string => (
+    item.type === 'skill' && item.skillSource !== undefined
+      ? skillScopeLabel(item.skillSource, copy)
+      : sourceKindLabel(item.sourceKind, copy)
+  )
+  const installedDescriptionText = (item: InstalledItem): string => {
+    const text = item.description?.trim() ?? ''
+    return text === '' ? copy.installedNoDescription : text
+  }
+  const openInstalledDetail = (key: string) => {
+    setInstalledMenuKey(null)
+    setInstalledDetailKey(key)
+  }
+  const installedUpdateResult = (key: string) => {
+    const result = updateResults[key]
+    if (result === undefined) return null
+    return (
+      <p className={`hqpm-installed__result${result.ok ? ' hqpm-installed__result--ok' : ' hqpm-installed__result--error'}`} role="status">
+        {result.ok ? <CheckCircleIcon size={13} /> : <AlertCircleIcon size={13} />}
+        <span>{result.message}</span>
+      </p>
+    )
+  }
+  const installedBadges = (item: InstalledItem) => (
+    <>
+      {item.version === null
+        ? null
+        : <span className="hqpm-installed__ver hqpm-mono">v{item.version}</span>}
+      {item.official === true
+        ? <span className="hqpm-tag hqpm-tag--bundled">{copy.sourceOfficial}</span>
+        : null}
+      {item.submission === null
+        ? null
+        : (
+          <span className={`hqpm-status hqpm-status--${item.submission.status}`}>
+            {submissionStatusLabel(item.submission.status, copy)}
+          </span>
+        )}
+    </>
+  )
+  const installedSwitch = (
+    item: InstalledItem,
+    busyRemove: boolean,
+    busyUpdate: boolean,
+    busyToggle: boolean,
+  ) => {
+    if (item.type !== 'plugin') return null
+    return (
+      <span className="hqpm-installed__switch">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={item.enabled}
+          aria-label={formatCopy(copy.toggleEnableAria, { name: item.displayName })}
+          title={item.readOnlyReason}
+          className="hqpm-switch hqpm-switch--sm"
+          disabled={busyToggle || busyRemove || busyUpdate || item.readOnlyReason !== undefined}
+          onClick={(event) => {
+            event.stopPropagation()
+            void toggleEnabled(item)
+          }}
+        >
+          <span className="hqpm-switch__knob" />
+        </button>
+      </span>
+    )
+  }
+  const installedEmptyText = installedFiltered
+    ? formatCopy(copy.installedEmptyMatchTab, {
+      kind: installedSubTab === 'plugin' ? copy.filterPlugins : copy.filterSkills,
+    })
+    : installedSubTab === 'plugin'
+      ? copy.installedEmptyPlugins
+      : copy.installedEmptySkills
+
+  const installedTab = (
+    <div className="hqpm-tabbody hqpm-installed-tab">
+      <div className="hqpm-inst-toolbar">
+        <div className="hqpm-inst-seg" role="tablist" aria-label={copy.tabInstalled}>
           <button
             type="button"
             role="tab"
@@ -1402,11 +1508,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             className={`hqpm-segment${installedSubTab === 'plugin' ? ' hqpm-segment--active' : ''}`}
             onClick={() => setInstalledSubTab('plugin')}
           >
-            <PackageIcon size={13} />
-            <span>{formatCopy(copy.installedTabPlugins, { count: String(installedPlugins.length) })}</span>
-            {pluginUpdatesCount > 0
-              ? <span className="hqpm-tab__upd hqpm-tab__upd--inline">{pluginUpdatesCount}</span>
-              : null}
+            <PackageIcon size={14} />
+            <span>{copy.installedPluginsLabel}</span>
+            <span className="hqpm-inst-count">{installedPlugins.length}</span>
           </button>
           <button
             type="button"
@@ -1415,37 +1519,97 @@ export function MarketPage(props: MarketPageProps): ReactElement {
             className={`hqpm-segment${installedSubTab === 'skill' ? ' hqpm-segment--active' : ''}`}
             onClick={() => setInstalledSubTab('skill')}
           >
-            <SparklesIcon size={13} />
-            <span>{formatCopy(copy.installedTabSkills, { count: String(installedSkills.length) })}</span>
-            {skillUpdatesCount > 0
-              ? <span className="hqpm-tab__upd hqpm-tab__upd--inline">{skillUpdatesCount}</span>
-              : null}
+            <SparklesIcon size={14} />
+            <span>{copy.installedSkillsLabel}</span>
+            <span className="hqpm-inst-count">{installedSkills.length}</span>
           </button>
         </div>
 
-        <div className="hqpm-installed-controls">
-          <label className="hqpm-search hqpm-installed-search">
-            <SearchIcon size={14} className="hqpm-search__icon" />
+        <div className="hqpm-inst-toolbar__right">
+          <div className="hqpm-inst-search">
+            <SearchIcon size={14} className="hqpm-inst-search__icon" />
             <input
               type="search"
-              className="hqpm-input"
+              className="hqpm-inst-search__input"
               value={installedSearch}
               placeholder={copy.installedFilterPlaceholder}
               aria-label={copy.installedFilterPlaceholder}
               onChange={(event) => setInstalledSearch(event.target.value)}
             />
-          </label>
-          <select
-            className="hqpm-select hqpm-select--inline"
-            aria-label={copy.installedSourceAll}
-            value={installedSource}
-            onChange={(event) => setInstalledSource(event.target.value as 'all' | 'market' | 'local' | 'official')}
-          >
-            <option value="all">{copy.installedSourceAll}</option>
-            <option value="market">{copy.installedSourceMarket}</option>
-            <option value="local">{copy.installedSourceLocal}</option>
-            <option value="official">{copy.installedSourceOfficial}</option>
-          </select>
+            {installedSearch === ''
+              ? null
+              : (
+                <button
+                  type="button"
+                  className="hqpm-inst-search__clear"
+                  aria-label={copy.installedClearSearch}
+                  onClick={() => setInstalledSearch('')}
+                >
+                  <XIcon size={13} />
+                </button>
+              )}
+          </div>
+
+          <div className="hqpm-inst-source" data-hqpm-source-menu>
+            <button
+              type="button"
+              className="hqpm-inst-source__btn"
+              aria-haspopup="listbox"
+              aria-expanded={installedSourceOpen}
+              aria-label={copy.installedSourceFilter}
+              onClick={() => setInstalledSourceOpen((open) => !open)}
+            >
+              <FilterIcon size={14} />
+              <span>{installedSourceLabel}</span>
+              <ChevronDownIcon size={14} className="hqpm-inst-source__chev" />
+            </button>
+            {installedSourceOpen
+              ? (
+                <div className="hqpm-imenu hqpm-inst-source__menu" role="listbox" aria-label={copy.installedSourceFilter}>
+                  {installedSourceOptions.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="option"
+                      aria-selected={installedSource === option.value}
+                      className={`hqpm-imenu__item${installedSource === option.value ? ' hqpm-imenu__item--selected' : ''}`}
+                      data-source={option.value}
+                      onClick={() => {
+                        setInstalledSource(option.value)
+                        setInstalledSourceOpen(false)
+                      }}
+                    >
+                      <span>{option.label}</span>
+                      {installedSource === option.value ? <CheckIcon size={14} /> : null}
+                    </button>
+                  ))}
+                </div>
+              )
+              : null}
+          </div>
+
+          <div className="hqpm-inst-view" role="group" aria-label={copy.installedViewLabel}>
+            <button
+              type="button"
+              className={`hqpm-inst-view__btn${installedView === 'grid' ? ' hqpm-inst-view__btn--active' : ''}`}
+              aria-pressed={installedView === 'grid'}
+              aria-label={copy.installedViewGrid}
+              title={copy.installedViewGrid}
+              onClick={() => setInstalledView('grid')}
+            >
+              <GridIcon size={15} />
+            </button>
+            <button
+              type="button"
+              className={`hqpm-inst-view__btn${installedView === 'list' ? ' hqpm-inst-view__btn--active' : ''}`}
+              aria-pressed={installedView === 'list'}
+              aria-label={copy.installedViewList}
+              title={copy.installedViewList}
+              onClick={() => setInstalledView('list')}
+            >
+              <ListIcon size={15} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1455,92 +1619,206 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         ? <p className="hqpm-empty">{copy.installedLoading}</p>
         : filteredInstalled.length === 0
           ? (
-            <p className="hqpm-empty">
-              {installedSearch.trim() !== '' || installedSource !== 'all'
-                ? formatCopy(copy.installedEmptyMatchTab, {
-                  kind: installedSubTab === 'plugin' ? copy.filterPlugins : copy.filterSkills,
-                })
-                : installedSubTab === 'plugin'
-                  ? copy.installedEmptyPlugins
-                  : copy.installedEmptySkills}
-            </p>
+            <div className="hqpm-empty hqpm-iempty">
+              <span className="hqpm-iempty__icon" aria-hidden="true"><SearchIcon size={20} /></span>
+              <p className="hqpm-iempty__title">{installedEmptyText}</p>
+              {installedFiltered
+                ? (
+                  <button
+                    type="button"
+                    className="hqpm-btn hqpm-btn--outline hqpm-btn--sm"
+                    onClick={() => {
+                      setInstalledSearch('')
+                      setInstalledSource('all')
+                    }}
+                  >
+                    {copy.installedResetFilters}
+                  </button>
+                )
+                : null}
+            </div>
           )
-          : (
-            <div className="hqpm-grid hqpm-grid--installed">
-              {filteredInstalled.map((item) => {
-                const key = keyOf(item)
-                const result = updateResults[key]
-                const busyUpdate = updatingKey === key || updatingAll
-                const busyRemove = removingKey === key
-                const busyToggle = togglingKey === key
-                const isPlugin = item.type === 'plugin'
-                const sourceText = item.type === 'skill' && item.skillSource !== undefined
-                  ? skillScopeLabel(item.skillSource, copy)
-                  : sourceKindLabel(item.sourceKind, copy)
-                return (
-                  <article className="hqpm-card hqpm-card--installed" key={key}>
-                    <span className="hqpm-card__top">
-                      <TypeIcon type={item.type} />
-                      <span className="hqpm-card__heading">
-                        <span className="hqpm-installed__title">
-                          {item.artifactId === undefined
-                            ? <span className="hqpm-installed__name">{item.displayName}</span>
-                            : (
-                              <button
-                                type="button"
-                                className="hqpm-installed__name hqpm-installed__name--link"
-                                onClick={() => openDetail(item.artifactId as string)}
+          : installedView === 'grid'
+            ? (
+              <div className="hqpm-inst-grid">
+                {filteredInstalled.map((item) => {
+                  const key = keyOf(item)
+                  const busyUpdate = updatingKey === key || updatingAll
+                  const busyRemove = removingKey === key
+                  const busyToggle = togglingKey === key
+                  const menuOpen = installedMenuKey === key
+                  return (
+                    <article
+                      className="hqpm-icard"
+                      key={key}
+                      onClick={() => openInstalledDetail(key)}
+                    >
+                      <div className="hqpm-icard__head">
+                        <TypeIcon type={item.type} />
+                        <span className="hqpm-icard__titles">
+                          <button
+                            type="button"
+                            className="hqpm-icard__name"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              openInstalledDetail(key)
+                            }}
+                          >
+                            {item.displayName}
+                          </button>
+                          <span className="hqpm-icard__meta">
+                            {installedSourceText(item)}
+                            {item.installedAt === undefined
+                              ? null
+                              : <> · {formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}</>}
+                          </span>
+                        </span>
+                        <span className="hqpm-icard__menu" data-hqpm-card-menu>
+                          <button
+                            type="button"
+                            className="hqpm-icon-btn hqpm-icard__more"
+                            aria-label={copy.installedMoreActions}
+                            aria-haspopup="menu"
+                            aria-expanded={menuOpen}
+                            title={copy.installedMoreActions}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setInstalledMenuKey(menuOpen ? null : key)
+                            }}
+                          >
+                            <DotsVerticalIcon size={16} />
+                          </button>
+                          {menuOpen
+                            ? (
+                              <div
+                                className="hqpm-imenu hqpm-icard__menu-panel"
+                                role="menu"
+                                aria-label={copy.installedMoreActions}
+                                onClick={(event) => event.stopPropagation()}
                               >
-                                {item.displayName}
-                              </button>
-                            )}
-                          {item.version === null
-                            ? null
-                            : <span className="hqpm-tag hqpm-tag--mono">v{item.version}</span>}
-                          {item.official === true
-                            ? <span className="hqpm-tag hqpm-tag--bundled">{copy.sourceOfficial}</span>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="hqpm-imenu__item"
+                                  onClick={() => openInstalledDetail(key)}
+                                >
+                                  {copy.installedMenuDetails}
+                                </button>
+                                <button
+                                  type="button"
+                                  role="menuitem"
+                                  className="hqpm-imenu__item"
+                                  disabled={checkingUpdates}
+                                  onClick={() => {
+                                    setInstalledMenuKey(null)
+                                    void handleCheckUpdates()
+                                  }}
+                                >
+                                  {copy.installedMenuCheckUpdate}
+                                </button>
+                                {item.removable
+                                  ? (
+                                    <>
+                                      <div className="hqpm-imenu__sep" />
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        className="hqpm-imenu__item hqpm-imenu__item--danger"
+                                        disabled={busyRemove || busyUpdate || busyToggle}
+                                        onClick={() => {
+                                          setInstalledMenuKey(null)
+                                          setConfirmRemove(item)
+                                        }}
+                                      >
+                                        {removingKey === key ? copy.removingItem : copy.removeArtifact}
+                                      </button>
+                                    </>
+                                  )
+                                  : null}
+                              </div>
+                            )
                             : null}
                         </span>
-                        <span className="hqpm-card__by">
-                          {item.installedAt === undefined
-                            ? null
-                            : <>{formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}{' · '}</>}
-                          {sourceText}
-                        </span>
-                      </span>
-                    </span>
-                    {item.description === undefined || item.description === null || item.description.trim() === ''
-                      ? null
-                      : <p className="hqpm-installed__desc">{item.description}</p>}
-                    <span className="hqpm-installed__badges">
+                      </div>
+                      <p className="hqpm-icard__desc">{installedDescriptionText(item)}</p>
+                      {installedUpdateResult(key)}
                       {item.updateAvailable && item.latestVersion !== null
-                        ? <span className="hqpm-chip hqpm-chip--accent">{formatCopy(copy.latestVersionLabel, { version: item.latestVersion })}</span>
+                        ? (
+                          <div className="hqpm-icard__update">
+                            <button
+                              type="button"
+                              className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
+                              disabled={busyUpdate || busyRemove || busyToggle}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void updateOne(item)
+                              }}
+                            >
+                              <ArrowUpCircleIcon size={13} />
+                              {updatingKey === key
+                                ? copy.updatingItem
+                                : formatCopy(copy.updateTo, { version: item.latestVersion })}
+                            </button>
+                          </div>
+                        )
                         : null}
-                      {item.submission === null
-                        ? null
-                        : (
-                          <span className={`hqpm-status hqpm-status--${item.submission.status}`}>
-                            {submissionStatusLabel(item.submission.status, copy)}
-                          </span>
-                        )}
-                    </span>
-                    {result === undefined
-                      ? null
-                      : (
-                        <p className={`hqpm-installed__result${result.ok ? ' hqpm-installed__result--ok' : ' hqpm-installed__result--error'}`} role="status">
-                          {result.ok ? <CheckCircleIcon size={13} /> : <AlertCircleIcon size={13} />}
-                          <span>{result.message}</span>
-                        </p>
-                      )}
-                    <div className="hqpm-card__footer">
-                      <span className="hqpm-installed__footer-left">
+                      <div className="hqpm-icard__foot">
+                        <span className="hqpm-icard__tags">{installedBadges(item)}</span>
+                        <span className="hqpm-icard__actions">
+                          {installedSwitch(item, busyRemove, busyUpdate, busyToggle)}
+                        </span>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+            )
+            : (
+              <div className="hqpm-ilist" role="list">
+                {filteredInstalled.map((item) => {
+                  const key = keyOf(item)
+                  const busyUpdate = updatingKey === key || updatingAll
+                  const busyRemove = removingKey === key
+                  const busyToggle = togglingKey === key
+                  return (
+                    <div
+                      className="hqpm-ilist__row"
+                      role="listitem"
+                      key={key}
+                      onClick={() => openInstalledDetail(key)}
+                    >
+                      <div className="hqpm-ilist__main">
+                        <TypeIcon type={item.type} size="sm" />
+                        <div className="hqpm-ilist__text">
+                          <div className="hqpm-ilist__title-row">
+                            <button
+                              type="button"
+                              className="hqpm-ilist__name"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                openInstalledDetail(key)
+                              }}
+                            >
+                              {item.displayName}
+                            </button>
+                            {installedBadges(item)}
+                          </div>
+                          <p className="hqpm-ilist__desc">{installedDescriptionText(item)}</p>
+                          {installedUpdateResult(key)}
+                        </div>
+                      </div>
+                      <div className="hqpm-ilist__right">
+                        <span className="hqpm-ilist__source">{installedSourceText(item)}</span>
                         {item.updateAvailable && item.latestVersion !== null
                           ? (
                             <button
                               type="button"
                               className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
                               disabled={busyUpdate || busyRemove || busyToggle}
-                              onClick={() => { void updateOne(item) }}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void updateOne(item)
+                              }}
                             >
                               <ArrowUpCircleIcon size={13} />
                               {updatingKey === key
@@ -1548,51 +1826,31 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                                 : formatCopy(copy.updateTo, { version: item.latestVersion })}
                             </button>
                           )
-                          : item.managed === true
-                            ? <span className="hqpm-upToDate"><CheckIcon size={13} />{copy.upToDate}</span>
-                            : item.official === true
-                              ? <span className="hqpm-installed__official">{copy.sourceBundled}</span>
-                              : null}
-                      </span>
-                      <span className="hqpm-installed__footer-right">
-                        {isPlugin
-                          ? (
-                            <span className="hqpm-installed__switch">
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={item.enabled}
-                                aria-label={formatCopy(copy.toggleEnableAria, { name: item.displayName })}
-                                title={item.readOnlyReason}
-                                className="hqpm-switch hqpm-switch--sm"
-                                disabled={busyToggle || busyRemove || busyUpdate || item.readOnlyReason !== undefined}
-                                onClick={() => { void toggleEnabled(item) }}
-                              >
-                                <span className="hqpm-switch__knob" />
-                              </button>
-                            </span>
-                          )
                           : null}
+                        {installedSwitch(item, busyRemove, busyUpdate, busyToggle)}
                         {item.removable
                           ? (
                             <button
                               type="button"
-                              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
+                              className="hqpm-icon-btn hqpm-ilist__remove"
+                              aria-label={copy.removeArtifact}
+                              title={copy.removeArtifact}
                               disabled={busyRemove || busyUpdate || busyToggle}
-                              onClick={() => setConfirmRemove(item)}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setConfirmRemove(item)
+                              }}
                             >
-                              <TrashIcon size={13} />
-                              {removingKey === key ? copy.removingItem : copy.removeArtifact}
+                              <TrashIcon size={15} />
                             </button>
                           )
                           : null}
-                      </span>
+                      </div>
                     </div>
-                  </article>
-                )
-              })}
-            </div>
-          )}
+                  )
+                })}
+              </div>
+            )}
     </div>
   )
 
@@ -2771,6 +3029,151 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       </div>
     )
 
+  // ── Render: Installed details drawer ──────────────────────────────────────
+  const installedDetail = installedDetailKey === null
+    ? null
+    : (installed ?? []).find((item) => keyOf(item) === installedDetailKey) ?? null
+
+  const installedDetailDrawer = installedDetail === null
+    ? null
+    : (() => {
+      const item = installedDetail
+      const key = keyOf(item)
+      const result = updateResults[key]
+      const busyUpdate = updatingKey === key || updatingAll
+      const busyRemove = removingKey === key
+      const busyToggle = togglingKey === key
+      return (
+        <div
+          className="hqpm-scrim hqpm-scrim--drawer"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setInstalledDetailKey(null)
+          }}
+        >
+          <aside className="hqpm-drawer" role="dialog" aria-modal="true" aria-label={item.displayName}>
+            <div className="hqpm-drawer__head">
+              <TypeIcon type={item.type} />
+              <div className="hqpm-drawer__titles">
+                <h2 className="hqpm-drawer__title">{item.displayName}</h2>
+                <p className="hqpm-drawer__sub hqpm-mono">{item.name}</p>
+              </div>
+              <button
+                type="button"
+                className="hqpm-icon-btn"
+                aria-label={copy.close}
+                onClick={() => setInstalledDetailKey(null)}
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="hqpm-drawer__body">
+              <div className="hqpm-drawer__badges">
+                <span className="hqpm-tag hqpm-tag--category">{typeLabel(item.type, copy)}</span>
+                {item.version === null
+                  ? null
+                  : <span className="hqpm-installed__ver hqpm-mono">v{item.version}</span>}
+                {item.official === true
+                  ? <span className="hqpm-tag hqpm-tag--bundled">{copy.sourceOfficial}</span>
+                  : null}
+                {item.submission === null
+                  ? null
+                  : (
+                    <span className={`hqpm-status hqpm-status--${item.submission.status}`}>
+                      {submissionStatusLabel(item.submission.status, copy)}
+                    </span>
+                  )}
+                {item.updateAvailable && item.latestVersion !== null
+                  ? (
+                    <span className="hqpm-chip hqpm-chip--accent">
+                      {formatCopy(copy.latestVersionLabel, { version: item.latestVersion })}
+                    </span>
+                  )
+                  : item.managed === true
+                    ? <span className="hqpm-drawer__ok"><CheckIcon size={12} />{copy.upToDate}</span>
+                    : null}
+              </div>
+              <section className="hqpm-drawer__section">
+                <h3 className="hqpm-drawer__label">{copy.installedDrawerDescription}</h3>
+                <p className="hqpm-drawer__desc">{installedDescriptionText(item)}</p>
+              </section>
+              <dl className="hqpm-drawer__facts">
+                <div>
+                  <dt>{copy.installedDrawerVersion}</dt>
+                  <dd className="hqpm-mono">{item.version === null ? '—' : `v${item.version}`}</dd>
+                </div>
+                <div>
+                  <dt>{copy.installedDrawerSource}</dt>
+                  <dd>{installedSourceText(item)}</dd>
+                </div>
+                <div>
+                  <dt>{copy.installedDrawerInstalled}</dt>
+                  <dd>{item.installedAt === undefined ? '—' : formatDate(item.installedAt, language)}</dd>
+                </div>
+                {item.type === 'plugin'
+                  ? (
+                    <div>
+                      <dt>{copy.installedDrawerEnabled}</dt>
+                      <dd>{item.enabled ? copy.enabledLabel : copy.disabledLabel}</dd>
+                    </div>
+                  )
+                  : null}
+              </dl>
+              {result === undefined
+                ? null
+                : (
+                  <p className={`hqpm-installed__result${result.ok ? ' hqpm-installed__result--ok' : ' hqpm-installed__result--error'}`} role="status">
+                    {result.ok ? <CheckCircleIcon size={13} /> : <AlertCircleIcon size={13} />}
+                    <span>{result.message}</span>
+                  </p>
+                )}
+            </div>
+            <div className="hqpm-drawer__foot">
+              {item.removable
+                ? (
+                  <button
+                    type="button"
+                    className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-btn--danger"
+                    disabled={busyRemove || busyUpdate || busyToggle}
+                    onClick={() => {
+                      setInstalledDetailKey(null)
+                      setConfirmRemove(item)
+                    }}
+                  >
+                    <TrashIcon size={14} />
+                    {removingKey === key ? copy.removingItem : copy.removeArtifact}
+                  </button>
+                )
+                : <span />}
+              <span className="hqpm-drawer__foot-right">
+                {item.updateAvailable && item.latestVersion !== null
+                  ? (
+                    <button
+                      type="button"
+                      className="hqpm-btn hqpm-btn--outline hqpm-btn--accent hqpm-btn--sm"
+                      disabled={busyUpdate || busyRemove || busyToggle}
+                      onClick={() => { void updateOne(item) }}
+                    >
+                      <ArrowUpCircleIcon size={13} />
+                      {updatingKey === key
+                        ? copy.updatingItem
+                        : formatCopy(copy.updateTo, { version: item.latestVersion })}
+                    </button>
+                  )
+                  : null}
+                <button
+                  type="button"
+                  className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                  onClick={() => setInstalledDetailKey(null)}
+                >
+                  {copy.installedDrawerDone}
+                </button>
+              </span>
+            </div>
+          </aside>
+        </div>
+      )
+    })()
+
   // ── Render: Confirm submit dialog ─────────────────────────────────────────
   const confirmDialog = confirming && selected !== null && preview !== null
     ? (
@@ -2892,15 +3295,38 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           {tabButton('share', copy.tabShare)}
           {tabButton('submissions', copy.tabSubmissions)}
         </div>
-        <button
-          type="button"
-          className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-check-updates"
-          disabled={checkingUpdates}
-          onClick={() => { void handleCheckUpdates() }}
-        >
-          <RefreshIcon size={14} className={checkingUpdates ? 'hqpm-spin' : undefined} />
-          {checkingUpdates ? copy.checkingUpdates : copy.checkUpdates}
-        </button>
+        <div className="hqpm-tabbar__actions">
+          <span className={`hqpm-last-checked${lastCheckedAt === null ? '' : ' hqpm-last-checked--ok'}`}>
+            <span className="hqpm-last-checked__dot" aria-hidden="true" />
+            <span>
+              {formatCopy(copy.trackInfo, {
+                time: lastCheckedAt === null ? copy.neverChecked : formatDateTime(lastCheckedAt, language),
+              })}
+            </span>
+          </span>
+          {availableUpdates > 0
+            ? (
+              <button
+                type="button"
+                className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                disabled={updatingAll}
+                onClick={() => { void handleUpdateAll() }}
+              >
+                <ArrowUpCircleIcon size={14} />
+                {updatingAll ? copy.updatingAll : formatCopy(copy.updateAll, { count: String(availableUpdates) })}
+              </button>
+            )
+            : null}
+          <button
+            type="button"
+            className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-check-updates"
+            disabled={checkingUpdates}
+            onClick={() => { void handleCheckUpdates() }}
+          >
+            <RefreshIcon size={14} className={checkingUpdates ? 'hqpm-spin' : undefined} />
+            {checkingUpdates ? copy.checkingUpdates : copy.checkUpdates}
+          </button>
+        </div>
       </div>
       </header>
 
@@ -2918,6 +3344,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       </div>
 
       {detailModal}
+      {installedDetailDrawer}
       {confirmRemoveDialog}
       {confirmDialog}
 

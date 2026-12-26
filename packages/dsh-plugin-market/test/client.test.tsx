@@ -650,28 +650,34 @@ describe('Installed tab', () => {
     await act(async () => { tabByText(page.container, '已安装')?.click() })
     await flush(30)
 
-    expect(page.container.querySelector('.hqpm-trackbar')?.textContent).toContain('最近检查：')
+    expect(page.container.querySelector('.hqpm-last-checked')?.textContent).toContain('最近检查：')
     expect(buttonByText(page.container, '全部更新 (1)')).toBeDefined()
 
     // Defaults to the Plugins sub-tab (1 plugin).
-    let cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    let cards = [...page.container.querySelectorAll('.hqpm-icard')]
     expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('Fixture Plugin')
     expect(cards[0]?.textContent).toContain('v1.0.0')
-    expect(cards[0]?.textContent).toContain('最新 v1.1.0')
     expect(cards[0]?.querySelector('.hqpm-status')?.textContent).toBe('审核中')
     expect(cards[0]?.textContent).toContain('更新至 v1.1.0')
-    expect(cards[0]?.textContent).toContain('移除')
+    expect(cards[0]?.textContent).not.toContain('移除')
+
+    // Remove lives behind the subtle overflow menu instead of a red button.
+    await act(async () => { cards[0]?.querySelector<HTMLButtonElement>('.hqpm-icard__more')?.click() })
+    const menuItems = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-icard__menu-panel .hqpm-imenu__item')]
+      .map((button) => button.textContent)
+    expect(menuItems).toEqual(['查看详情', '检查更新', '移除'])
+    await act(async () => { cards[0]?.querySelector<HTMLButtonElement>('.hqpm-icard__more')?.click() })
 
     // Switch to Skills sub-tab (1 skill).
-    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await act(async () => { tabByText(page.container, '技能')?.click() })
     await flush(20)
-    cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    cards = [...page.container.querySelectorAll('.hqpm-icard')]
     expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('Demo Skill')
 
     // Switch back to Plugins and run the single-artifact update.
-    await act(async () => { tabByText(page.container, '插件 (1)')?.click() })
+    await act(async () => { tabByText(page.container, '插件')?.click() })
     await flush(20)
     await act(async () => { buttonByText(page.container, '更新至 v1.1.0')?.click() })
     await flush(30)
@@ -733,16 +739,14 @@ describe('Installed tab', () => {
     expect(ok?.textContent).toContain('已更新 @fixture/plugin 至 v1.1.0')
 
     // Switch to Skills sub-tab to check the failed skill update and remove it with confirmation.
-    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await act(async () => { tabByText(page.container, '技能')?.click() })
     await flush(20)
     const bad = page.container.querySelector('.hqpm-installed__result--error')
     expect(bad?.textContent).toContain('demo-skill 更新失败')
     expect(bad?.textContent).toContain('插件包校验失败')
 
-    const removeButtons = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-card--installed button')]
-      .filter((button) => button.textContent?.trim() === '移除')
-    expect(removeButtons).toHaveLength(1)
-    await act(async () => { removeButtons[0]?.click() })
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-icard__more')?.click() })
+    await act(async () => { buttonByText(page.container, '移除')?.click() })
     expect(page.container.querySelector('.hqpm-confirm')?.textContent).toContain('确认卸载 Demo Skill')
     await act(async () => { buttonByText(page.container, '确认卸载')?.click() })
     await flush(30)
@@ -785,23 +789,112 @@ describe('Installed tab', () => {
     await act(async () => { tabByText(page.container, '已安装')?.click() })
     await flush(30)
 
-    let cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    let cards = [...page.container.querySelectorAll('.hqpm-icard')]
     expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('dsh-plugin-whale-pet')
     expect(cards[0]?.textContent).toContain('v0.2.9')
     expect(cards[0]?.textContent).toContain('注册表')
     expect(cards[0]?.textContent).not.toContain('安装于')
-    expect(page.container.querySelectorAll('.hqpm-card--installed .hqpm-btn--danger')).toHaveLength(0)
+    expect(cards[0]?.querySelectorAll('.hqpm-btn--danger')).toHaveLength(0)
 
-    await act(async () => { tabByText(page.container, '技能 (1)')?.click() })
+    await act(async () => { tabByText(page.container, '技能')?.click() })
     await flush(20)
-    cards = [...page.container.querySelectorAll('.hqpm-card--installed')]
+    cards = [...page.container.querySelectorAll('.hqpm-icard')]
     expect(cards).toHaveLength(1)
     expect(cards[0]?.textContent).toContain('find-skills')
     expect(cards[0]?.textContent).toContain('本地')
     expect(cards[0]?.textContent).not.toContain('vnull')
     expect(cards[0]?.textContent).not.toContain('vundefined')
-    expect(page.container.querySelectorAll('.hqpm-card--installed .hqpm-btn--danger')).toHaveLength(0)
+    expect(cards[0]?.querySelectorAll('.hqpm-btn--danger')).toHaveLength(0)
+    await act(async () => { cards[0]?.querySelector<HTMLButtonElement>('.hqpm-icard__more')?.click() })
+    const menuLabels = [...page.container.querySelectorAll('.hqpm-icard__menu-panel .hqpm-imenu__item')]
+      .map((button) => button.textContent)
+    expect(menuLabels).toEqual(['查看详情', '检查更新'])
+    await page.unmount()
+  })
+
+  it('filters by source, toggles grid/list view and opens the details drawer', async () => {
+    const page = await mountPage({
+      'GET /installed': () => ({
+        items: [
+          installedItem({
+            name: '@fixture/plugin',
+            displayName: 'Fixture Plugin',
+            description: 'managed plugin description',
+            sourceKind: 'market',
+            managed: true,
+          }),
+          installedItem({
+            name: 'local-skill',
+            displayName: 'Local Skill',
+            type: 'skill',
+            version: '0.3.0',
+            description: 'local skill description',
+            sourceKind: 'local',
+            skillSource: 'user-dsh',
+            removable: false,
+            managed: false,
+          }),
+        ],
+      }),
+      'POST /enable': () => ({
+        name: '@fixture/plugin',
+        enabled: false,
+        application: 'applied',
+        restartRequired: false,
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+
+    // The toolbar is one row: segmented control, search, custom source dropdown, view switcher.
+    expect(page.container.querySelector('.hqpm-inst-toolbar .hqpm-inst-seg')).not.toBeNull()
+    expect(page.container.querySelector('.hqpm-inst-toolbar .hqpm-inst-search__input')).not.toBeNull()
+    expect(page.container.querySelector('.hqpm-inst-toolbar .hqpm-inst-source__btn')?.textContent).toContain('全部来源')
+    expect(page.container.querySelector('.hqpm-inst-toolbar .hqpm-inst-view')).not.toBeNull()
+    expect(page.container.querySelectorAll('.hqpm-icard')).toHaveLength(1)
+
+    // Custom source dropdown filters client-side.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-inst-source__btn')?.click() })
+    const options = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-inst-source__menu .hqpm-imenu__item')]
+    expect(options.map((option) => option.textContent)).toEqual(['全部来源', '插件市场', '本地', '官方内置'])
+    await act(async () => { options.find((option) => option.dataset.source === 'local')?.click() })
+    expect(page.container.querySelector('.hqpm-icard')).toBeNull()
+    expect(page.container.querySelector('.hqpm-iempty')?.textContent).toContain('没有符合筛选条件的插件')
+    await act(async () => { buttonByText(page.container, '重置筛选')?.click() })
+    expect(page.container.querySelectorAll('.hqpm-icard')).toHaveLength(1)
+
+    // Toggle enable/disable from the card switch.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-icard .hqpm-switch')?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/enable')).toEqual({ name: '@fixture/plugin', enabled: false })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('Fixture Plugin 已禁用')
+
+    // Switch to list view and open the details drawer from a row.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[aria-label="列表视图"]')?.click() })
+    expect(page.container.querySelectorAll('.hqpm-ilist__row')).toHaveLength(1)
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-ilist__name')?.click() })
+    const drawer = page.container.querySelector('.hqpm-drawer')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.textContent).toContain('Fixture Plugin')
+    expect(drawer?.textContent).toContain('v1.0.0')
+    expect(drawer?.textContent).toContain('managed plugin description')
+    expect(drawer?.querySelector('.hqpm-drawer__facts')?.textContent).toContain('版本')
+    expect(drawer?.querySelector('.hqpm-drawer__facts')?.textContent).toContain('安装时间')
+
+    // Escape closes the drawer.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    })
+    expect(page.container.querySelector('.hqpm-drawer')).toBeNull()
+
+    // Clicking a card opens the drawer too; Done closes it.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('[aria-label="网格视图"]')?.click() })
+    await act(async () => { page.container.querySelector<HTMLElement>('.hqpm-icard')?.click() })
+    expect(page.container.querySelector('.hqpm-drawer')).not.toBeNull()
+    await act(async () => { buttonByText(page.container, '完成')?.click() })
+    expect(page.container.querySelector('.hqpm-drawer')).toBeNull()
     await page.unmount()
   })
 })
@@ -1336,7 +1429,7 @@ describe('host message i18n', () => {
 
     await act(async () => { tabByText(page.container, '已安装')?.click() })
     await flush(30)
-    expect(page.container.querySelector('.hqpm-card--installed')?.textContent).toContain('开发目录')
+    expect(page.container.querySelector('.hqpm-icard')?.textContent).toContain('开发目录')
     await page.unmount()
   })
 

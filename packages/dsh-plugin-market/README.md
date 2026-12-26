@@ -47,8 +47,13 @@ The page lives in DSH's native slots rather than in an overlay:
   artifacts the marketplace installed itself — installed version, install time,
   latest version/Update, Remove and pending submission; unmanaged local plugins
   and skills stay visible without those actions. Skills with no declared
-  version show no version tag, and the panel shows last
-  reconciliation/check time and **Update All**.
+  version show no version tag. A single-row toolbar holds the Plugins/Skills
+  segmented control, search, a custom source dropdown, and a Grid/List view
+  switcher; grid cards use an overflow menu plus an enable/disable switch, and
+  clicking a card opens a slide-over details drawer. Remove always goes through
+  a confirmation modal. "Last checked" sits inline next to Check updates and
+  Update All rather than in a banner, and the panel shows last
+  reconciliation/check time.
 - **Share Artifact** lists local share candidates, prefills metadata, validates
   versions, collects category, license, release notes and optional metadata, and
   renders a live ZIP tree preview including the injected `huaqiu-market.json`.
