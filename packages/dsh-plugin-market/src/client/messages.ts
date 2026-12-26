@@ -97,6 +97,15 @@ const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
 
   local_state_unsupported_schema: 'errorLocalStateUnsupported',
   local_state_io: 'errorLocalStateIo',
+
+  'unknown-plugin': 'pluginReasonUnknown',
+  'management-required': 'pluginReasonManagementRequired',
+  unaddressable: 'pluginReasonUnaddressable',
+  'unresolved-ownership': 'pluginReasonUnresolvedOwnership',
+  'invalid-operation': 'pluginReasonInvalidOperation',
+  'operation-error': 'pluginReasonFailed',
+  'bundle-disabled': 'pluginReasonBundleDisabled',
+  unavailable: 'pluginReasonUnavailable',
 })
 
 /** Localized sentence for a Host code, falling back to its original text. */

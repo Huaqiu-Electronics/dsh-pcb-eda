@@ -94,6 +94,12 @@ function stubService(overrides: Partial<PluginMarketService> = {}): PluginMarket
     },
     metadata: async (id, version) => ({ ...METADATA, id, version }),
     installed: async () => [],
+    installedBundles: async () => [],
+    setPluginEnabled: async (pluginId, enabled) => ({
+      pluginId,
+      enabled,
+      applied: true,
+    }),
     install: async (input) => ({
       type: input.type,
       id: input.artifactId,
@@ -239,6 +245,51 @@ describe('routing', () => {
     const badEnable = await call(stubService(), 'POST', '/enable', { name: '@fixture/plugin' })
     expect(badEnable.status).toBe(400)
     expect(badEnable.body).toMatchObject({ error: { code: 'invalid_input', params: { field: 'enabled' } } })
+  })
+
+  it('routes the hierarchical bundle inventory and plugin-level enablement', async () => {
+    const inventory = await call(stubService({
+      installedBundles: async () => [{
+        name: '@huaqiu/hardware-engineering',
+        official: true,
+        enabled: true,
+        plugins: [{
+          id: 'include:hw-a',
+          name: '@huaqiu/hw-a',
+          enabled: false,
+          capabilities: { enable: true, disable: true },
+        }],
+      }],
+    }), 'GET', '/installed/bundles')
+    expect(inventory.status).toBe(200)
+    expect(inventory.body).toMatchObject({
+      items: [{
+        name: '@huaqiu/hardware-engineering',
+        plugins: [{ id: 'include:hw-a', enabled: false }],
+      }],
+    })
+
+    const seen: unknown[] = []
+    const toggled = await call(stubService({
+      setPluginEnabled: async (pluginId, enabled) => {
+        seen.push([pluginId, enabled])
+        return { pluginId, enabled, applied: true, restartRequired: true }
+      },
+    }), 'POST', '/plugins/enable', { pluginId: 'include:hw-a', enabled: true })
+    expect(toggled.status).toBe(200)
+    expect(toggled.body).toEqual({ pluginId: 'include:hw-a', enabled: true, applied: true, restartRequired: true })
+    expect(seen).toEqual([['include:hw-a', true]])
+
+    const missingEnabled = await call(stubService(), 'POST', '/plugins/enable', { pluginId: 'include:hw-a' })
+    expect(missingEnabled.status).toBe(400)
+    expect(missingEnabled.body).toMatchObject({ error: { code: 'invalid_input', params: { field: 'enabled' } } })
+
+    const missingId = await call(stubService(), 'POST', '/plugins/enable', { enabled: true })
+    expect(missingId.status).toBe(400)
+    expect(missingId.body).toMatchObject({ error: { code: 'invalid_input', params: { field: 'pluginId' } } })
+
+    expect((await call(stubService(), 'POST', '/installed/bundles', {})).status).toBe(405)
+    expect((await call(stubService(), 'GET', '/plugins/enable')).status).toBe(405)
   })
 
   it('routes share candidates, preview and submit', async () => {

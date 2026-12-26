@@ -260,6 +260,60 @@ export interface InstalledItem {
   readonly latestVersion: Version | null
   readonly updateAvailable: boolean
   readonly submission: MarketSubmission | null
+  /** Runtime plugin entries for a plugin bundle; absent for skills and legacy records. */
+  readonly plugins?: readonly InstalledBundlePlugin[]
+}
+
+// ── Normalized installed bundle inventory ───────────────────────────────────
+
+export interface InstalledBundlePluginCapabilities {
+  readonly enable: boolean
+  readonly disable: boolean
+}
+
+/** One runtime plugin entry contained in an installed bundle. */
+export interface InstalledBundlePlugin {
+  /** Stable native runtime entry identity used by plugin-level management operations. */
+  readonly id: string
+  readonly name: string
+  readonly displayName?: string
+  readonly description?: string
+  readonly enabled: boolean
+  readonly capabilities: InstalledBundlePluginCapabilities
+  readonly readOnlyReason?: string
+  readonly fiberPhase?: string | null
+  readonly diagnostic?: string
+}
+
+/** One installed bundle with its nested runtime plugin inventory. */
+export interface InstalledBundle {
+  readonly name: string
+  readonly displayName?: string
+  readonly description?: string
+  readonly version?: Version
+  readonly official?: boolean
+  readonly enabled: boolean
+  readonly managed?: boolean
+  readonly installedAt?: string
+  readonly artifactId?: string
+  readonly latestVersion?: Version | null
+  readonly updateAvailable?: boolean
+  readonly submission?: MarketSubmission | null
+  readonly readOnlyReason?: string
+  readonly removable?: boolean
+  readonly sourceKind?: BundleSourceKind
+  readonly plugins: readonly InstalledBundlePlugin[]
+}
+
+/** Outcome of enabling or disabling one runtime plugin entry. */
+export interface PluginManagementResult {
+  readonly pluginId: string
+  readonly enabled: boolean
+  readonly applied: boolean
+  readonly restartRequired?: boolean
+  readonly overridden?: boolean
+  readonly reason?: string
+  readonly diagnostic?: string
 }
 
 export interface DiscoverItem extends MarketArtifactSummary {

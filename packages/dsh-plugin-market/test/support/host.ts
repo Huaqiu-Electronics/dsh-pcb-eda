@@ -8,7 +8,12 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { BundleInfoLike, ChangeResultLike, PluginManagerPort } from '../../src/host/install-service'
+import type {
+  BundleInfoLike,
+  ChangeResultLike,
+  PluginInfoLike,
+  PluginManagerPort,
+} from '../../src/host/install-service'
 import { createInstalledStore, type InstalledStore } from '../../src/host/installed-store'
 import { createPendingStore, type PendingStore } from '../../src/host/pending'
 import { pluginHome, type PluginHome } from '../../src/host/store'
@@ -36,9 +41,28 @@ export async function createTestHome(): Promise<TestHome> {
 
 export interface FakeManager extends PluginManagerPort {
   readonly installed: Map<string, BundleInfoLike>
+  readonly plugins: Map<string, PluginInfoLike>
   readonly calls: string[]
   failInstall(message: string | null): void
   failEnable(message: string | null): void
+  failPluginEnable(message: string | null): void
+  /** Force the next row-level change outcome (overridden, restart-required, …). */
+  setPluginEnableResult(result: ChangeResultLike | null): void
+}
+
+/** One runtime plugin entry as the fake manager lists it. */
+export function pluginInfoOf(
+  entryId: string,
+  moduleName: string,
+  extra: Partial<PluginInfoLike> = {},
+): PluginInfoLike {
+  return {
+    entryId,
+    moduleName,
+    enabled: true,
+    patchId: entryId.replace(/^include:/, ''),
+    ...extra,
+  }
 }
 
 function bundleOf(name: string, version: string, extra: Partial<BundleInfoLike> = {}): BundleInfoLike {
@@ -61,14 +85,21 @@ function bundleOf(name: string, version: string, extra: Partial<BundleInfoLike> 
  * about: a local-path install reads the package's own version, registers the
  * bundle and selects it.
  */
-export function fakePluginManager(initial: readonly BundleInfoLike[] = []): FakeManager {
+export function fakePluginManager(
+  initial: readonly BundleInfoLike[] = [],
+  initialPlugins: readonly PluginInfoLike[] = [],
+): FakeManager {
   const installed = new Map(initial.map((bundle) => [bundle.name, bundle]))
+  const plugins = new Map(initialPlugins.map((plugin) => [plugin.entryId, plugin]))
   const calls: string[] = []
   let installFailure: string | null = null
   let enableFailure: string | null = null
+  let pluginEnableFailure: string | null = null
+  let pluginEnableResult: ChangeResultLike | null = null
 
   return {
     installed,
+    plugins,
     calls,
     failInstall(message) {
       installFailure = message
@@ -76,9 +107,41 @@ export function fakePluginManager(initial: readonly BundleInfoLike[] = []): Fake
     failEnable(message) {
       enableFailure = message
     },
+    failPluginEnable(message) {
+      pluginEnableFailure = message
+    },
+    setPluginEnableResult(result) {
+      pluginEnableResult = result
+    },
 
     async listBundles() {
-      return [...installed.values()]
+      // A disabled bundle's rows are declared but not live: like the native
+      // manager, their entry ids disappear until the bundle is enabled again.
+      return [...installed.values()].map((bundle) => bundle.enabled
+        ? bundle
+        : {
+            ...bundle,
+            rows: (bundle.rows as readonly Record<string, unknown>[]).map((row) => ({ ...row, entryId: undefined })),
+          })
+    },
+
+    async listPlugins() {
+      return [...plugins.values()]
+    },
+
+    async setPluginEnabled(entryId, enabled): Promise<ChangeResultLike> {
+      calls.push(`plugin-enable:${entryId}:${enabled}`)
+      if (pluginEnableFailure !== null) {
+        return { changed: false, application: 'failed', error: { code: 'operation-error', diagnostic: pluginEnableFailure } }
+      }
+      if (pluginEnableResult !== null) return pluginEnableResult
+      const current = plugins.get(entryId)
+      if (current === undefined) return { changed: false, application: 'failed', error: { code: 'unknown-plugin' } }
+      if (current.readOnlyReason !== undefined) {
+        return { changed: false, application: 'failed', error: { code: current.readOnlyReason } }
+      }
+      plugins.set(entryId, { ...current, enabled })
+      return { changed: true, application: 'applied' }
     },
 
     async installBundle(spec, options): Promise<ChangeResultLike> {

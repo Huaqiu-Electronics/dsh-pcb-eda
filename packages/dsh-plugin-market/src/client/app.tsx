@@ -36,6 +36,7 @@ import type {
   ArtifactType,
   DiscoverItem,
   DiscoverResult,
+  InstalledBundlePlugin,
   InstalledItem,
   InstallResult,
   MarketCategory,
@@ -121,6 +122,17 @@ const LICENSE_OPTIONS = [
 
 function keyOf(value: { readonly type: ArtifactType; readonly name: string }): string {
   return `${value.type}:${value.name}`
+}
+
+function bundleChildrenOf(item: InstalledItem): readonly InstalledBundlePlugin[] {
+  return item.type === 'plugin' && item.plugins !== undefined ? item.plugins : []
+}
+
+/** A bundle with independently manageable children opens the secondary plugin view. */
+function isPluginBundle(item: InstalledItem): boolean {
+  if (item.type !== 'plugin') return false
+  const children = bundleChildrenOf(item)
+  return children.length > 1 || (children.length === 1 && children[0]?.name !== item.name)
 }
 
 /**
@@ -627,6 +639,10 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const [installedView, setInstalledView] = useState<'grid' | 'list'>('grid')
   const [installedMenuKey, setInstalledMenuKey] = useState<string | null>(null)
   const [installedDetailKey, setInstalledDetailKey] = useState<string | null>(null)
+  const [bundleDetailName, setBundleDetailName] = useState<string | null>(null)
+  const [bundlePluginDetailId, setBundlePluginDetailId] = useState<string | null>(null)
+  const [childTogglingId, setChildTogglingId] = useState<string | null>(null)
+  const [childFailure, setChildFailure] = useState<string | null>(null)
   const [updatingAll, setUpdatingAll] = useState(false)
   const [checkingUpdates, setCheckingUpdates] = useState(false)
   const [updateResults, setUpdateResults] = useState<Record<string, { readonly ok: boolean; readonly message: string }>>({})
@@ -938,7 +954,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   }, [copy, reloadCatalogAndInstalled, showNotice])
 
   const toggleEnabled = useCallback(async (item: InstalledItem) => {
-    if (item.type !== 'plugin') return
+    if (item.type !== 'plugin' || item.readOnlyReason !== undefined) return
     const key = keyOf(item)
     const next = !item.enabled
     setTogglingKey(key)
@@ -954,6 +970,35 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       setFailure(errorText(error, copy))
     } finally {
       setTogglingKey(null)
+    }
+  }, [copy, reloadCatalogAndInstalled, showNotice])
+
+  const toggleBundlePlugin = useCallback(async (plugin: InstalledBundlePlugin) => {
+    const next = !plugin.enabled
+    const allowed = plugin.enabled ? plugin.capabilities.disable : plugin.capabilities.enable
+    if (!allowed) return
+    setChildTogglingId(plugin.id)
+    setChildFailure(null)
+    const name = plugin.displayName === undefined || plugin.displayName === '' ? plugin.name : plugin.displayName
+    try {
+      const result = await api.setPluginEnabled(plugin.id, next)
+      if (!result.applied) {
+        const base = messageText(result.reason, copy.pluginReasonFailed, copy)
+        const reason = result.diagnostic === undefined ? base : `${base} (${result.diagnostic})`
+        setChildFailure(formatCopy(copy.pluginToggleFailed, { name, reason }))
+      } else if (result.overridden === true) {
+        const base = formatCopy(result.enabled ? copy.enabledToast : copy.disabledToast, { name })
+        showNotice(`${base} · ${copy.pluginOverridden}`)
+      } else {
+        const base = formatCopy(result.enabled ? copy.enabledToast : copy.disabledToast, { name })
+        showNotice(result.restartRequired === true ? `${base} · ${copy.dangerRestart}` : base)
+      }
+      reloadCatalogAndInstalled()
+      void refreshAfterMutation()
+    } catch (error) {
+      setChildFailure(errorText(error, copy))
+    } finally {
+      setChildTogglingId(null)
     }
   }, [copy, reloadCatalogAndInstalled, showNotice])
 
@@ -974,6 +1019,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       })
       reloadCatalogAndInstalled()
       void refreshAfterMutation()
+      if (bundleDetailName === item.name) setBundleDetailName(null)
       if (detail !== null && detail.type === item.type && detail.name === item.name) {
         setDetailVersion((value) => value + 1)
       }
@@ -982,7 +1028,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     } finally {
       setRemovingKey(null)
     }
-  }, [copy, detail, reloadCatalogAndInstalled, showNotice])
+  }, [bundleDetailName, copy, detail, reloadCatalogAndInstalled, showNotice])
 
   const handleUpdateAll = useCallback(async () => {
     if (updatingAll) return
@@ -1405,6 +1451,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         item.name.toLowerCase().includes(needle)
         || item.displayName.toLowerCase().includes(needle)
         || (item.description ?? '').toLowerCase().includes(needle)
+        || bundleChildrenOf(item).some((child) =>
+          child.name.toLowerCase().includes(needle)
+          || (child.displayName ?? '').toLowerCase().includes(needle))
       )
     })
   }, [installedSubTab, installedPlugins, installedSkills, installedSearch, installedSource])
@@ -1422,6 +1471,15 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     ?? copy.installedSourceAll
   const installedFiltered = installedSearch.trim() !== '' || installedSource !== 'all'
 
+  const bundleSummaryText = (item: InstalledItem): string | null => {
+    if (!isPluginBundle(item)) return null
+    const children = bundleChildrenOf(item)
+    return formatCopy(copy.bundlePluginSummary, {
+      count: String(children.length),
+      enabled: String(children.filter((child) => child.enabled).length),
+      total: String(children.length),
+    })
+  }
   const installedSourceText = (item: InstalledItem): string => (
     item.type === 'skill' && item.skillSource !== undefined
       ? skillScopeLabel(item.skillSource, copy)
@@ -1434,6 +1492,17 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   const openInstalledDetail = (key: string) => {
     setInstalledMenuKey(null)
     setInstalledDetailKey(key)
+  }
+  const openInstalledEntry = (item: InstalledItem) => {
+    setInstalledMenuKey(null)
+    if (isPluginBundle(item)) {
+      setChildFailure(null)
+      setBundlePluginDetailId(null)
+      setInstalledDetailKey(null)
+      setBundleDetailName(item.name)
+      return
+    }
+    setInstalledDetailKey(keyOf(item))
   }
   const installedUpdateResult = (key: string) => {
     const result = updateResults[key]
@@ -1462,6 +1531,10 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         )}
     </>
   )
+  const installedCanToggle = (item: InstalledItem): boolean => item.readOnlyReason === undefined
+  const installedCanUpdate = (item: InstalledItem): item is InstalledItem & { readonly latestVersion: string } =>
+    item.updateAvailable && item.latestVersion !== null
+  const installedCanUninstall = (item: InstalledItem): boolean => item.removable
   const installedSwitch = (
     item: InstalledItem,
     busyRemove: boolean,
@@ -1478,7 +1551,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
           aria-label={formatCopy(copy.toggleEnableAria, { name: item.displayName })}
           title={item.readOnlyReason}
           className="hqpm-switch hqpm-switch--sm"
-          disabled={busyToggle || busyRemove || busyUpdate || item.readOnlyReason !== undefined}
+          disabled={busyToggle || busyRemove || busyUpdate || !installedCanToggle(item)}
           onClick={(event) => {
             event.stopPropagation()
             void toggleEnabled(item)
@@ -1497,7 +1570,111 @@ export function MarketPage(props: MarketPageProps): ReactElement {
       ? copy.installedEmptyPlugins
       : copy.installedEmptySkills
 
-  const installedTab = (
+  const bundleDetailItem = bundleDetailName === null
+    ? null
+    : installedPlugins.find((item) => item.name === bundleDetailName) ?? null
+  const bundleDetailView = bundleDetailItem !== null && isPluginBundle(bundleDetailItem)
+    ? (() => {
+      const item = bundleDetailItem
+      const children = bundleChildrenOf(item)
+      const summary = bundleSummaryText(item)
+      return (
+        <div className="hqpm-tabbody hqpm-installed-tab hqpm-bundle-detail">
+          <div className="hqpm-bundle-detail__bar">
+            <button
+              type="button"
+              className="hqpm-btn hqpm-btn--ghost hqpm-btn--sm hqpm-bundle-detail__back"
+              onClick={() => {
+                setBundleDetailName(null)
+                setBundlePluginDetailId(null)
+                setChildFailure(null)
+              }}
+            >
+              <ChevronLeftIcon size={14} />
+              <span>{copy.installedBack}</span>
+            </button>
+          </div>
+          <div className="hqpm-bundle-detail__head">
+            <div className="hqpm-bundle-detail__titles">
+              <h2 className="hqpm-bundle-detail__title">{item.displayName}</h2>
+              <p className="hqpm-bundle-detail__sub hqpm-mono">{item.name}</p>
+            </div>
+            <div className="hqpm-bundle-detail__badges">
+              {installedBadges(item)}
+              {summary === null
+                ? null
+                : <span className="hqpm-chip">{summary}</span>}
+              <span className={`hqpm-status ${item.enabled ? 'hqpm-status--approved' : 'hqpm-status--withdrawn'}`}>
+                {item.enabled ? copy.enabledLabel : copy.disabledLabel}
+              </span>
+            </div>
+            <p className="hqpm-bundle-detail__desc">{installedDescriptionText(item)}</p>
+            {item.enabled
+              ? null
+              : <p className="hqpm-bundle-detail__notice" role="status">{copy.bundleDisabledNotice}</p>}
+          </div>
+          {childFailure === null
+            ? null
+            : <InlineAlert tone="error">{childFailure}</InlineAlert>}
+          <div className="hqpm-bundle-plugins" role="list" aria-label={formatCopy(copy.bundlePluginsAria, { name: item.displayName })}>
+            {children.map((child) => {
+              const childName = child.displayName === undefined || child.displayName === ''
+                ? child.name
+                : child.displayName
+              const canToggleChild = child.enabled ? child.capabilities.disable : child.capabilities.enable
+              return (
+                <div
+                  className="hqpm-bundle-plugin hqpm-bundle-plugin--clickable"
+                  role="listitem"
+                  key={child.id}
+                  onClick={() => setBundlePluginDetailId(child.id)}
+                >
+                  <div className="hqpm-bundle-plugin__main">
+                    <div className="hqpm-bundle-plugin__title-row">
+                      <span className="hqpm-bundle-plugin__name">{childName}</span>
+                      <span className="hqpm-bundle-plugin__id hqpm-mono">{child.name}</span>
+                      <span className="hqpm-tag">{child.enabled ? copy.enabledLabel : copy.disabledLabel}</span>
+                    </div>
+                    {child.description === undefined
+                      ? null
+                      : <p className="hqpm-bundle-plugin__desc">{child.description}</p>}
+                    {child.readOnlyReason === undefined
+                      ? null
+                      : (
+                        <p className="hqpm-bundle-plugin__reason">
+                          {messageText(child.readOnlyReason, copy.pluginReasonProtected, copy)}
+                        </p>
+                      )}
+                    {child.diagnostic === undefined
+                      ? null
+                      : <p className="hqpm-bundle-plugin__warning" role="status">{child.diagnostic}</p>}
+                  </div>
+                  <div className="hqpm-bundle-plugin__actions" onClick={(event) => event.stopPropagation()}>
+                    <span className="hqpm-installed__switch">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={child.enabled}
+                        aria-label={formatCopy(copy.toggleEnableAria, { name: childName })}
+                        title={child.readOnlyReason}
+                        className="hqpm-switch hqpm-switch--sm"
+                        disabled={childTogglingId !== null || !canToggleChild}
+                        onClick={() => { void toggleBundlePlugin(child) }}
+                      >
+                        <span className="hqpm-switch__knob" />
+                      </button>
+                    </span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )
+    })()
+    : null
+
+  const installedTab = bundleDetailView !== null ? bundleDetailView : (
     <div className="hqpm-tabbody hqpm-installed-tab">
       <div className="hqpm-inst-toolbar">
         <div className="hqpm-inst-seg" role="tablist" aria-label={copy.tabInstalled}>
@@ -1651,7 +1828,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                     <article
                       className="hqpm-icard"
                       key={key}
-                      onClick={() => openInstalledDetail(key)}
+                      onClick={() => openInstalledEntry(item)}
                     >
                       <div className="hqpm-icard__head">
                         <TypeIcon type={item.type} />
@@ -1661,13 +1838,14 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                             className="hqpm-icard__name"
                             onClick={(event) => {
                               event.stopPropagation()
-                              openInstalledDetail(key)
+                              openInstalledEntry(item)
                             }}
                           >
                             {item.displayName}
                           </button>
                           <span className="hqpm-icard__meta">
                             {installedSourceText(item)}
+                            {bundleSummaryText(item) === null ? null : <> · {bundleSummaryText(item)}</>}
                             {item.installedAt === undefined
                               ? null
                               : <> · {formatCopy(copy.installedAt, { date: formatDate(item.installedAt, language) })}</>}
@@ -1700,7 +1878,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                                   type="button"
                                   role="menuitem"
                                   className="hqpm-imenu__item"
-                                  onClick={() => openInstalledDetail(key)}
+                                  onClick={() => openInstalledEntry(item)}
                                 >
                                   {copy.installedMenuDetails}
                                 </button>
@@ -1716,7 +1894,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                                 >
                                   {copy.installedMenuCheckUpdate}
                                 </button>
-                                {item.removable
+                                {installedCanUninstall(item)
                                   ? (
                                     <>
                                       <div className="hqpm-imenu__sep" />
@@ -1742,7 +1920,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                       </div>
                       <p className="hqpm-icard__desc">{installedDescriptionText(item)}</p>
                       {installedUpdateResult(key)}
-                      {item.updateAvailable && item.latestVersion !== null
+                      {installedCanUpdate(item)
                         ? (
                           <div className="hqpm-icard__update">
                             <button
@@ -1785,7 +1963,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                       className="hqpm-ilist__row"
                       role="listitem"
                       key={key}
-                      onClick={() => openInstalledDetail(key)}
+                      onClick={() => openInstalledEntry(item)}
                     >
                       <div className="hqpm-ilist__main">
                         <TypeIcon type={item.type} size="sm" />
@@ -1796,7 +1974,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                               className="hqpm-ilist__name"
                               onClick={(event) => {
                                 event.stopPropagation()
-                                openInstalledDetail(key)
+                                openInstalledEntry(item)
                               }}
                             >
                               {item.displayName}
@@ -1804,12 +1982,15 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                             {installedBadges(item)}
                           </div>
                           <p className="hqpm-ilist__desc">{installedDescriptionText(item)}</p>
+                          {bundleSummaryText(item) === null
+                            ? null
+                            : <span className="hqpm-ilist__source">{bundleSummaryText(item)}</span>}
                           {installedUpdateResult(key)}
                         </div>
                       </div>
                       <div className="hqpm-ilist__right">
                         <span className="hqpm-ilist__source">{installedSourceText(item)}</span>
-                        {item.updateAvailable && item.latestVersion !== null
+                        {installedCanUpdate(item)
                           ? (
                             <button
                               type="button"
@@ -1828,7 +2009,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                           )
                           : null}
                         {installedSwitch(item, busyRemove, busyUpdate, busyToggle)}
-                        {item.removable
+                        {installedCanUninstall(item)
                           ? (
                             <button
                               type="button"
@@ -3030,9 +3211,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     )
 
   // ── Render: Installed details drawer ──────────────────────────────────────
-  const installedDetail = installedDetailKey === null
+  const installedDetail: InstalledItem | null = installedDetailKey === null
     ? null
-    : (installed ?? []).find((item) => keyOf(item) === installedDetailKey) ?? null
+    : [...installedPlugins, ...installedSkills].find((item) => keyOf(item) === installedDetailKey) ?? null
 
   const installedDetailDrawer = installedDetail === null
     ? null
@@ -3082,7 +3263,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                       {submissionStatusLabel(item.submission.status, copy)}
                     </span>
                   )}
-                {item.updateAvailable && item.latestVersion !== null
+                {installedCanUpdate(item)
                   ? (
                     <span className="hqpm-chip hqpm-chip--accent">
                       {formatCopy(copy.latestVersionLabel, { version: item.latestVersion })}
@@ -3128,7 +3309,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                 )}
             </div>
             <div className="hqpm-drawer__foot">
-              {item.removable
+              {installedCanUninstall(item)
                 ? (
                   <button
                     type="button"
@@ -3145,7 +3326,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                 )
                 : <span />}
               <span className="hqpm-drawer__foot-right">
-                {item.updateAvailable && item.latestVersion !== null
+                {installedCanUpdate(item)
                   ? (
                     <button
                       type="button"
@@ -3164,6 +3345,105 @@ export function MarketPage(props: MarketPageProps): ReactElement {
                   type="button"
                   className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
                   onClick={() => setInstalledDetailKey(null)}
+                >
+                  {copy.installedDrawerDone}
+                </button>
+              </span>
+            </div>
+          </aside>
+        </div>
+      )
+    })()
+
+  // ── Render: Bundle plugin details drawer ──────────────────────────────────
+  const bundleDetailChild = bundleDetailItem !== null && bundlePluginDetailId !== null
+    ? bundleChildrenOf(bundleDetailItem).find((child) => child.id === bundlePluginDetailId) ?? null
+    : null
+  const bundlePluginDetailDrawer = bundleDetailChild === null || bundleDetailItem === null
+    ? null
+    : (() => {
+      const child = bundleDetailChild
+      const bundle = bundleDetailItem
+      const name = child.displayName === undefined || child.displayName === '' ? child.name : child.displayName
+      return (
+        <div
+          className="hqpm-scrim hqpm-scrim--drawer"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setBundlePluginDetailId(null)
+          }}
+        >
+          <aside className="hqpm-drawer" role="dialog" aria-modal="true" aria-label={name}>
+            <div className="hqpm-drawer__head">
+              <TypeIcon type="plugin" />
+              <div className="hqpm-drawer__titles">
+                <h2 className="hqpm-drawer__title">{name}</h2>
+                <p className="hqpm-drawer__sub hqpm-mono">{child.name}</p>
+              </div>
+              <button
+                type="button"
+                className="hqpm-icon-btn"
+                aria-label={copy.close}
+                onClick={() => setBundlePluginDetailId(null)}
+              >
+                <XIcon size={16} />
+              </button>
+            </div>
+            <div className="hqpm-drawer__body">
+              <div className="hqpm-drawer__badges">
+                <span className="hqpm-tag hqpm-tag--category">{typeLabel('plugin', copy)}</span>
+                {bundle.official === true
+                  ? <span className="hqpm-tag hqpm-tag--bundled">{copy.sourceOfficial}</span>
+                  : null}
+                <span className={`hqpm-status ${child.enabled ? 'hqpm-status--approved' : 'hqpm-status--withdrawn'}`}>
+                  {child.enabled ? copy.enabledLabel : copy.disabledLabel}
+                </span>
+              </div>
+              <section className="hqpm-drawer__section">
+                <h3 className="hqpm-drawer__label">{copy.installedDrawerDescription}</h3>
+                <p className="hqpm-drawer__desc">
+                  {child.description === undefined || child.description.trim() === ''
+                    ? copy.installedNoDescription
+                    : child.description}
+                </p>
+              </section>
+              <dl className="hqpm-drawer__facts">
+                <div>
+                  <dt>{copy.installedDrawerBundle}</dt>
+                  <dd>{bundle.displayName}</dd>
+                </div>
+                <div>
+                  <dt>{copy.installedDrawerVersion}</dt>
+                  <dd className="hqpm-mono">{bundle.version === null ? '—' : `v${bundle.version}`}</dd>
+                </div>
+                <div>
+                  <dt>{copy.installedDrawerEnabled}</dt>
+                  <dd>{child.enabled ? copy.enabledLabel : copy.disabledLabel}</dd>
+                </div>
+                {child.readOnlyReason === undefined
+                  ? null
+                  : (
+                    <div>
+                      <dt>{copy.installedDrawerReadOnly}</dt>
+                      <dd>{messageText(child.readOnlyReason, copy.pluginReasonProtected, copy)}</dd>
+                    </div>
+                  )}
+              </dl>
+              {child.diagnostic === undefined
+                ? null
+                : (
+                  <section className="hqpm-drawer__section">
+                    <h3 className="hqpm-drawer__label">{copy.installedDrawerDiagnostic}</h3>
+                    <p className="hqpm-drawer__desc">{child.diagnostic}</p>
+                  </section>
+                )}
+            </div>
+            <div className="hqpm-drawer__foot">
+              <span />
+              <span className="hqpm-drawer__foot-right">
+                <button
+                  type="button"
+                  className="hqpm-btn hqpm-btn--primary hqpm-btn--sm"
+                  onClick={() => setBundlePluginDetailId(null)}
                 >
                   {copy.installedDrawerDone}
                 </button>
@@ -3345,6 +3625,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
 
       {detailModal}
       {installedDetailDrawer}
+      {bundlePluginDetailDrawer}
       {confirmRemoveDialog}
       {confirmDialog}
 

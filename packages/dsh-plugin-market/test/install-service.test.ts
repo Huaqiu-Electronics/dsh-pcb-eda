@@ -13,7 +13,7 @@ import {
 import { readSkillMarker } from '../src/host/skill'
 import { hasVersion, skillsRoot } from '../src/host/store'
 import type { ArtifactType, MarketInstallationMetadata } from '../src/shared/contracts'
-import { createTestHome, fakeFetch, fakePluginManager, type TestHome } from './support/host'
+import { createTestHome, fakeFetch, fakePluginManager, pluginInfoOf, type TestHome } from './support/host'
 import { pluginArtifact, rawZip, sha512Hex } from './support/zip'
 
 let home: TestHome
@@ -324,6 +324,15 @@ describe('install plugin', () => {
     expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(false)
 
     await expect(installer.remove('plugin', '@fixture/plugin')).rejects.toMatchObject({ stage: 'remove' })
+  })
+
+  it('refuses to remove a bundle-contained plugin entry as a standalone package', async () => {
+    const manager = fakePluginManager([], [
+      pluginInfoOf('include:hw-a', '@huaqiu/hw-a'),
+    ])
+    const installer = installerFor(metadataFor(pluginArtifact({ name: '@huaqiu/hw-a', version: '1.0.0' })), manager, fakeFetch({}))
+    await expect(installer.remove('plugin', 'include:hw-a')).rejects.toMatchObject({ stage: 'remove' })
+    expect(manager.calls.some((call) => call.startsWith('remove:'))).toBe(false)
   })
 })
 

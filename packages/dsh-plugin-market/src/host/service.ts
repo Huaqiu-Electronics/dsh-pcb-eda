@@ -24,6 +24,8 @@ import type {
   DiscoverItem,
   DiscoverResult,
   InstallResult,
+  InstalledBundle,
+  InstalledBundlePlugin,
   InstalledItem,
   MarketArtifactDetail,
   MarketAvailableUpdate,
@@ -33,6 +35,7 @@ import type {
   MarketSubmission,
   MarketSubmissionStatus,
   MySubmissionsResult,
+  PluginManagementResult,
   RemoveResult,
   ShareCandidatesResult,
   SharePreview,
@@ -122,6 +125,10 @@ export interface PluginMarketService {
   /** Installation metadata for one version; used before an install commits. */
   metadata(artifactId: string, version: Version): Promise<MarketInstallationMetadata>
   installed(): Promise<readonly InstalledItem[]>
+  /** Hierarchical installed inventory: bundles with their contained runtime plugins. */
+  installedBundles(): Promise<readonly InstalledBundle[]>
+  /** Enable or disable one bundle-contained runtime plugin entry. */
+  setPluginEnabled(pluginId: string, enabled: boolean): Promise<PluginManagementResult>
   install(input: InstallInput): Promise<InstallResult>
   update(type: ArtifactType, name: string): Promise<UpdateArtifactResult>
   updateAll(): Promise<UpdateBatchResult>
@@ -290,6 +297,13 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
     } catch {
       plugins = []
     }
+    let bundleInventory: readonly InstalledBundle[] = []
+    try {
+      bundleInventory = await lifecycle.listInstalledBundles()
+    } catch {
+      bundleInventory = []
+    }
+    const childrenByBundle = new Map(bundleInventory.map((bundle) => [bundle.name, bundle.plugins]))
     for (const plugin of plugins) {
       const key = `plugin:${plugin.name}`
       if (seen.has(key)) continue
@@ -299,6 +313,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       const record = await pending.latest('plugin', plugin.name).catch(() => null)
       const version = plugin.version ?? managed?.version ?? null
       const official = plugin.official || HIDDEN_BUNDLES.has(plugin.name) || (isHuaqiuBuiltin(plugin.name) && managed === undefined)
+      const children = childrenByBundle.get(plugin.name)
       items.push({
         type: 'plugin',
         name: plugin.name,
@@ -317,6 +332,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         latestVersion: managed === undefined ? version : update?.latestVersion ?? managed.version,
         updateAvailable: managed !== undefined && update !== undefined && update.latestVersion !== managed.version,
         submission: activeSubmissionOf(record),
+        ...(children === undefined ? {} : { plugins: children }),
       })
     }
 
@@ -531,6 +547,89 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
         // The local inventory still answers from DSH's own state.
       }
       return buildInventory(availableUpdates)
+    },
+
+    async installedBundles() {
+      let availableUpdates = updates.state().updates
+      try {
+        availableUpdates = (await updates.sync()).updates
+      } catch {
+        // The runtime inventory still answers from DSH's own state.
+      }
+      const bundles = await lifecycle.listInstalledBundles()
+      const managedEntries = await installed.list()
+      const managedByKey = new Map(
+        managedEntries.filter((entry) => entry.type === 'plugin').map((entry) => [entry.name, entry]),
+      )
+      const updatesByKey = new Map(
+        availableUpdates.filter((update) => update.type === 'plugin').map((update) => [update.name, update]),
+      )
+      const result: InstalledBundle[] = []
+      for (const bundle of bundles) {
+        const managed = managedByKey.get(bundle.name)
+        const update = updatesByKey.get(bundle.name)
+        const record = await pending.latest('plugin', bundle.name).catch(() => null)
+        const version = bundle.version ?? managed?.version
+        result.push({
+          ...bundle,
+          ...(managed === undefined
+            ? { managed: bundle.managed ?? false }
+            : {
+                managed: true,
+                installedAt: managed.installedAt,
+                ...(managed.artifactId === undefined ? {} : { artifactId: managed.artifactId }),
+              }),
+          ...(version === undefined ? {} : { version }),
+          latestVersion: managed === undefined ? version ?? null : update?.latestVersion ?? managed.version,
+          updateAvailable: managed !== undefined && update !== undefined && update.latestVersion !== managed.version,
+          submission: activeSubmissionOf(record),
+        })
+      }
+      return result
+    },
+
+    async setPluginEnabled(pluginId, enabled) {
+      if (typeof pluginId !== 'string' || pluginId.trim() === '') {
+        throw new ServiceError('invalid_input', 'pluginId is required', { field: 'pluginId' })
+      }
+      if (typeof enabled !== 'boolean') {
+        throw new ServiceError('invalid_input', 'enabled must be a boolean', { field: 'enabled' })
+      }
+      const id = pluginId.trim()
+      const change = await lifecycle.setPluginEnabled(id, enabled)
+      let after: readonly InstalledBundle[] = []
+      try {
+        after = await lifecycle.listInstalledBundles()
+      } catch {
+        after = []
+      }
+      let entry: InstalledBundlePlugin | undefined
+      for (const bundle of after) {
+        const found = bundle.plugins.find((plugin) => plugin.id === id)
+        if (found !== undefined) {
+          entry = found
+          break
+        }
+      }
+      const succeeded = change.application === 'applied'
+        || change.application === 'restart-required'
+        || change.application === 'overridden'
+      const result: PluginManagementResult = {
+        pluginId: id,
+        enabled: entry?.enabled ?? change.enabled ?? false,
+        applied: succeeded,
+        ...(change.application === 'restart-required' ? { restartRequired: true } : {}),
+        ...(change.application === 'overridden' ? { overridden: true } : {}),
+        ...(!succeeded
+          ? {
+              reason: change.error?.code ?? change.error?.diagnostic ?? change.application,
+              ...(change.error?.diagnostic === undefined ? {} : { diagnostic: change.error.diagnostic }),
+            }
+          : entry === undefined
+            ? { reason: 'stale-inventory' }
+            : {}),
+      }
+      return result
     },
 
     async install(input) {

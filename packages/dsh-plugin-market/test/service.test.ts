@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AddPluginPort } from '../src/host/add-service'
 import type { AuthBridge } from '../src/host/auth'
 import { ServiceError } from '../src/host/errors'
-import { InstallError, type BundleInfoLike, type InstallService } from '../src/host/install-service'
+import { InstallError, type BundleInfoLike, type InstallService, type PluginInfoLike } from '../src/host/install-service'
 import type { InstalledStore } from '../src/host/installed-store'
 import { createLifecycle, type Lifecycle } from '../src/host/lifecycle'
 import { MarketError, type MarketplaceClient } from '../src/host/marketplace-client'
@@ -25,7 +25,7 @@ import type {
   SharePreview,
   SubmissionResult,
 } from '../src/shared/contracts'
-import { createTestHome, fakePluginManager, type TestHome } from './support/host'
+import { createTestHome, fakePluginManager, pluginInfoOf, type TestHome } from './support/host'
 
 const SHA = 'a'.repeat(128)
 const NOW = '2026-01-02T03:04:05.000Z'
@@ -203,6 +203,7 @@ function metadataOf(over: Partial<MarketInstallationMetadata> = {}): MarketInsta
 interface HarnessOptions {
   readonly installed?: readonly InstalledArtifact[]
   readonly bundles?: readonly BundleInfoLike[]
+  readonly plugins?: readonly PluginInfoLike[]
   readonly skills?: readonly SkillEntry[]
   readonly pending?: readonly PendingRecord[]
   readonly dshVersion?: string | null
@@ -218,7 +219,7 @@ async function harness(options: HarnessOptions = {}) {
   }
   for (const record of options.pending ?? []) await home.pending.save(record)
 
-  const manager = fakePluginManager(options.bundles ?? [])
+  const manager = fakePluginManager(options.bundles ?? [], options.plugins ?? [])
 
   const client = {
     listCategories: vi.fn<MarketplaceClient['listCategories']>(async () => ({ items: [] })),
@@ -274,6 +275,11 @@ async function harness(options: HarnessOptions = {}) {
     bundles: vi.fn<Lifecycle['bundles']>(() => readLifecycle.bundles()),
     setEnabled: vi.fn<Lifecycle['setEnabled']>((name, enabled) => readLifecycle.setEnabled(name, enabled)),
     uninstall: vi.fn<Lifecycle['uninstall']>((name) => readLifecycle.uninstall(name)),
+    listInstalledBundles: vi.fn<Lifecycle['listInstalledBundles']>(() => readLifecycle.listInstalledBundles()),
+    listBundlePlugins: vi.fn<Lifecycle['listBundlePlugins']>((bundleName) =>
+      readLifecycle.listBundlePlugins(bundleName)),
+    setPluginEnabled: vi.fn<Lifecycle['setPluginEnabled']>((pluginId, enabled) =>
+      readLifecycle.setPluginEnabled(pluginId, enabled)),
   }
 
   const reconciler = {
@@ -707,6 +713,8 @@ describe('installed', () => {
     const items = await h.service.installed()
     expect(items.map((item) => `${item.type}:${item.name}`)).toEqual([
       'plugin:@fixture/linked',
+      'plugin:@huaqiu/dsh-engineering-workbench',
+      'plugin:@huaqiu/hardware-engineering',
       'plugin:dsh-plugin-whale-pet',
       'skill:bundled-skill',
       'skill:find-skills',
@@ -723,7 +731,7 @@ describe('installed', () => {
     expect(items[0]).not.toHaveProperty('installedAt')
     expect(items[0]).not.toHaveProperty('artifactId')
 
-    expect(items[1]).toMatchObject({
+    expect(items[3]).toMatchObject({
       name: 'dsh-plugin-whale-pet',
       version: '0.2.9',
       enabled: true,
@@ -733,8 +741,19 @@ describe('installed', () => {
       updateAvailable: false,
       eligibility: { eligible: true, kind: 'registry' },
     })
+    expect(items[1]).toMatchObject({
+      name: '@huaqiu/dsh-engineering-workbench',
+      official: true,
+      sourceKind: 'link',
+    })
+    expect(items[2]).toMatchObject({
+      name: '@huaqiu/hardware-engineering',
+      official: true,
+      removable: false,
+      sourceKind: 'bundled',
+    })
 
-    expect(items[3]).toMatchObject({
+    expect(items[5]).toMatchObject({
       name: 'find-skills',
       version: null,
       sourceKind: 'local',
@@ -743,27 +762,27 @@ describe('installed', () => {
       updateAvailable: false,
       eligibility: { eligible: true, kind: 'local' },
     })
-    expect(items[3]).not.toHaveProperty('installedAt')
+    expect(items[5]).not.toHaveProperty('installedAt')
 
-    expect(items[2]).toMatchObject({
+    expect(items[4]).toMatchObject({
       sourceKind: 'bundled',
       removable: false,
       official: true,
       eligibility: { eligible: false, reasonCode: 'share.bundled' },
     })
-    expect(items[4]).toMatchObject({
+    expect(items[6]).toMatchObject({
       sourceKind: 'local',
       removable: false,
       eligibility: { eligible: false, reasonCode: 'share.unknown' },
     })
-    expect(items[5]).toMatchObject({
+    expect(items[7]).toMatchObject({
       sourceKind: 'project',
       removable: true,
       eligibility: { eligible: true, kind: 'project', reasonCode: 'share.registry' },
     })
   })
 
-  it('keeps a marketplace-managed Huaqiu plugin visible while filtering builtin Huaqiu bundles', async () => {
+  it('keeps marketplace-managed and official Huaqiu bundles visible with consistent tagging', async () => {
     const h = await harness({
       installed: [artifact({ name: '@huaqiu/gerber-exporter', artifactId: 'art_gerber' })],
       bundles: [
@@ -784,13 +803,19 @@ describe('installed', () => {
       ],
     })
     const items = await h.service.installed()
-    expect(items).toHaveLength(1)
+    expect(items).toHaveLength(2)
     expect(items[0]).toMatchObject({
       name: '@huaqiu/gerber-exporter',
       sourceKind: 'market',
       removable: true,
       artifactId: 'art_gerber',
       eligibility: { eligible: false, kind: 'market', reasonCode: 'share.marketInstalled' },
+    })
+    expect(items[1]).toMatchObject({
+      name: '@huaqiu/hardware-engineering',
+      official: true,
+      removable: false,
+      sourceKind: 'bundled',
     })
   })
 })
@@ -1327,5 +1352,232 @@ describe('add plugin', () => {
 
     await expect(h.service.addRegistries()).resolves.toEqual({ defaultUrl: null, urls: [] })
     expect(h.add.registries).toHaveBeenCalledTimes(1)
+  })
+})
+
+// ── Bundle-contained plugin management ──────────────────────────────────────
+describe('hierarchical bundle inventory and plugin-level enablement', () => {
+  const row = (rowId: string, moduleName: string, entryId: string, meta?: Record<string, unknown>) => ({
+    rowId, moduleName, entryId, ...(meta === undefined ? {} : { meta }),
+  })
+  const hardware = () => bundle({
+    name: '@huaqiu/hardware-engineering',
+    official: false,
+    availability: 'installation',
+    installed: true,
+    enabled: true,
+    removable: false,
+    version: '0.4.0',
+    rows: [
+      row('pcb', '@huaqiu/hardware-pcb', 'include:hardware-pcb', {
+        title: { zh: 'PCB 工作台', en: 'PCB Workbench' },
+        description: { zh: '硬件工作台' },
+      }),
+      row('market', '@huaqiu/dsh-plugin-market', 'include:hardware-market'),
+    ],
+  })
+  const fixture = () => bundle({
+    name: '@fixture/plugin',
+    official: false,
+    rows: [row('plugin', '@fixture/plugin', 'include:fixture-plugin')],
+  })
+  const plugins = () => [
+    pluginInfoOf('include:hardware-pcb', '@huaqiu/hardware-pcb', { enabled: false }),
+    pluginInfoOf('include:hardware-market', '@huaqiu/dsh-plugin-market'),
+    pluginInfoOf('include:fixture-plugin', '@fixture/plugin'),
+  ]
+
+  it('keeps one top-level record per bundle with nested children and official metadata', async () => {
+    const h = await harness({ bundles: [hardware(), fixture()], plugins: plugins() })
+    const bundles = await h.service.installedBundles()
+
+    expect(bundles.map((item) => item.name)).toEqual(['@fixture/plugin', '@huaqiu/hardware-engineering'])
+    const hw = bundles.find((item) => item.name === '@huaqiu/hardware-engineering')
+    expect(hw).toMatchObject({ official: true, enabled: true, version: '0.4.0' })
+    expect(hw?.plugins.map((plugin) => plugin.id)).toEqual(['include:hardware-pcb', 'include:hardware-market'])
+    expect(hw?.plugins[0]).toMatchObject({
+      name: '@huaqiu/hardware-pcb',
+      displayName: 'PCB Workbench',
+      description: '硬件工作台',
+      enabled: false,
+      capabilities: { enable: true, disable: true },
+    })
+    expect(hw?.plugins[0]?.readOnlyReason).toBeUndefined()
+    expect(hw?.plugins[1]).toMatchObject({
+      readOnlyReason: 'management-required',
+      capabilities: { enable: false, disable: false },
+    })
+
+    // `/installed` carries the same nested children on the bundle item, no flat duplicates.
+    const installed = await h.service.installed()
+    const installedPlugins = installed.filter((item) => item.type === 'plugin')
+    expect(installedPlugins.map((item) => item.name)).toEqual(['@fixture/plugin', '@huaqiu/hardware-engineering'])
+    expect(installedPlugins.find((item) => item.name === '@huaqiu/hardware-engineering')?.plugins).toHaveLength(2)
+  })
+
+  it('enables and disables a child without touching its bundle or siblings', async () => {
+    const h = await harness({ bundles: [hardware(), fixture()], plugins: plugins() })
+    const enabled = await h.service.setPluginEnabled('include:hardware-pcb', true)
+    expect(enabled).toEqual({ pluginId: 'include:hardware-pcb', enabled: true, applied: true })
+    expect(h.manager.plugins.get('include:hardware-pcb')?.enabled).toBe(true)
+    expect(h.manager.installed.get('@huaqiu/hardware-engineering')?.enabled).toBe(true)
+    expect(h.manager.calls).toContain('plugin-enable:include:hardware-pcb:true')
+    expect(h.manager.calls.some((call) => call.startsWith('enable:'))).toBe(false)
+
+    const disabled = await h.service.setPluginEnabled('include:hardware-pcb', false)
+    expect(disabled).toEqual({ pluginId: 'include:hardware-pcb', enabled: false, applied: true })
+    expect(h.manager.plugins.get('include:hardware-pcb')?.enabled).toBe(false)
+    expect(h.manager.installed.get('@huaqiu/hardware-engineering')?.enabled).toBe(true)
+
+    // Siblings and the parent bundle stay untouched, and the profile records stay native.
+    expect(h.manager.plugins.get('include:hardware-market')?.enabled).toBe(true)
+    expect(await h.home.installed.list()).toEqual([])
+  })
+
+  it('reports native failures, overrides and restart requirements truthfully', async () => {
+    const h = await harness({ bundles: [hardware(), fixture()], plugins: plugins() })
+    h.manager.failPluginEnable('profile write failed')
+    await expect(h.service.setPluginEnabled('include:hardware-pcb', true)).resolves.toMatchObject({
+      pluginId: 'include:hardware-pcb',
+      enabled: false,
+      applied: false,
+      reason: 'operation-error',
+      diagnostic: 'profile write failed',
+    })
+    expect(h.manager.plugins.get('include:hardware-pcb')?.enabled).toBe(false)
+
+    h.manager.failPluginEnable(null)
+    h.manager.setPluginEnableResult({ changed: true, application: 'restart-required' })
+    await expect(h.service.setPluginEnabled('include:hardware-pcb', true)).resolves.toEqual({
+      pluginId: 'include:hardware-pcb',
+      enabled: false,
+      applied: true,
+      restartRequired: true,
+    })
+
+    h.manager.setPluginEnableResult({ changed: true, application: 'overridden' })
+    await expect(h.service.setPluginEnabled('include:hardware-pcb', true)).resolves.toEqual({
+      pluginId: 'include:hardware-pcb',
+      enabled: false,
+      applied: true,
+      overridden: true,
+    })
+  })
+
+  it('rejects unknown, protected and standalone plugin ids', async () => {
+    const h = await harness({ bundles: [hardware(), fixture()], plugins: plugins() })
+
+    await expect(h.service.setPluginEnabled('missing-entry', true)).resolves.toMatchObject({
+      pluginId: 'missing-entry',
+      applied: false,
+      reason: 'unknown-plugin',
+    })
+    await expect(h.service.setPluginEnabled('include:hardware-market', false)).resolves.toMatchObject({
+      pluginId: 'include:hardware-market',
+      enabled: true,
+      applied: false,
+      reason: 'management-required',
+    })
+    await expect(h.service.setPluginEnabled('include:fixture-plugin', false)).resolves.toMatchObject({
+      pluginId: 'include:fixture-plugin',
+      enabled: true,
+      applied: false,
+      reason: 'invalid-operation',
+    })
+    expect(h.manager.calls.filter((call) => call.startsWith('plugin-enable:'))).toEqual([])
+    await expect(h.service.setPluginEnabled('   ', true)).rejects.toMatchObject({ code: 'invalid_input' })
+    await expect(h.service.setPluginEnabled('include:hardware-pcb', 'yes' as unknown as boolean))
+      .rejects.toMatchObject({ code: 'invalid_input' })
+  })
+
+  it('keeps children visible while disabled and preserves their configuration on re-enable', async () => {
+    const h = await harness({ bundles: [hardware(), fixture()], plugins: plugins() })
+    await expect(h.service.setEnabled('@huaqiu/hardware-engineering', false)).resolves.toMatchObject({
+      application: 'applied',
+    })
+    const disabled = (await h.service.installedBundles())
+      .find((item) => item.name === '@huaqiu/hardware-engineering')
+    expect(disabled?.enabled).toBe(false)
+    expect(disabled?.plugins).toHaveLength(2)
+    expect(disabled?.plugins.every((plugin) =>
+      !plugin.enabled && !plugin.capabilities.enable && !plugin.capabilities.disable)).toBe(true)
+
+    await h.service.setEnabled('@huaqiu/hardware-engineering', true)
+    const restored = (await h.service.installedBundles())
+      .find((item) => item.name === '@huaqiu/hardware-engineering')
+    expect(restored?.plugins.map((plugin) => [plugin.id, plugin.enabled])).toEqual([
+      ['include:hardware-pcb', false],
+      ['include:hardware-market', true],
+    ])
+  })
+
+  it('reports native read-only reasons and leaves bundle children uninstallable', async () => {
+    const h = await harness({
+      bundles: [bundle({
+        name: '@huaqiu/hardware-engineering',
+        availability: 'installation',
+        installed: true,
+        enabled: true,
+        rows: [row('locked', '@huaqiu/hardware-locked', 'include:hardware-locked')],
+      })],
+      plugins: [pluginInfoOf('include:hardware-locked', '@huaqiu/hardware-locked', {
+        readOnlyReason: 'unaddressable',
+        patchId: undefined,
+      })],
+    })
+    const hw = (await h.service.installedBundles()).find((item) => item.name === '@huaqiu/hardware-engineering')
+    expect(hw?.plugins[0]).toMatchObject({
+      readOnlyReason: 'unaddressable',
+      capabilities: { enable: false, disable: false },
+    })
+    await expect(h.service.setPluginEnabled('include:hardware-locked', true)).resolves.toMatchObject({
+      applied: false,
+      reason: 'unaddressable',
+    })
+    // Bundle-contained plugins have no standalone package lifecycle operations.
+    await expect(h.service.update('plugin', 'include:hardware-locked')).rejects.toMatchObject({ code: 'not_installed' })
+    expect(h.manager.calls.some((call) => call.startsWith('remove:'))).toBe(false)
+  })
+
+  it('handles arbitrary third-party bundles generically and hides DSH builtin rows', async () => {
+    const thirdParty = bundle({
+      name: 'acme-tools',
+      official: false,
+      availability: 'profile',
+      rows: [
+        row('acme-a', '@acme/tool-a', 'include:acme-a'),
+        row('acme-b', '@acme/tool-b', 'include:acme-b'),
+      ],
+    })
+    const base = bundle({
+      name: '@deepseek-ai/dsh-base',
+      availability: 'installation',
+      installed: true,
+      enabled: true,
+      rows: [row('base-core', '@deepseek-ai/dsh-core', 'include:base-core')],
+    })
+    const h = await harness({
+      bundles: [thirdParty, base, hardware()],
+      plugins: [
+        pluginInfoOf('include:acme-a', '@acme/tool-a', { enabled: false }),
+        pluginInfoOf('include:acme-b', '@acme/tool-b'),
+        pluginInfoOf('include:base-core', '@deepseek-ai/dsh-core'),
+        pluginInfoOf('include:hardware-pcb', '@huaqiu/hardware-pcb'),
+        pluginInfoOf('include:hardware-market', '@huaqiu/dsh-plugin-market'),
+      ],
+    })
+    const bundles = await h.service.installedBundles()
+    const acme = bundles.find((item) => item.name === 'acme-tools')
+    expect(acme?.official).toBe(false)
+    expect(acme?.plugins.map((plugin) => plugin.id)).toEqual(['include:acme-a', 'include:acme-b'])
+    expect(acme?.plugins.every((plugin) => plugin.capabilities.enable && plugin.capabilities.disable)).toBe(true)
+    expect(bundles.some((item) => item.name === '@deepseek-ai/dsh-base')).toBe(false)
+
+    await expect(h.service.setPluginEnabled('include:acme-a', true)).resolves.toEqual({
+      pluginId: 'include:acme-a',
+      enabled: true,
+      applied: true,
+    })
+    expect(h.manager.installed.get('acme-tools')?.enabled).toBe(true)
   })
 })

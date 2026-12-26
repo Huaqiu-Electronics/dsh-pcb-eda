@@ -35,7 +35,7 @@ import type {
 import { ServiceError } from './errors'
 import { evaluateShareEligibility, skillEligibility } from './eligibility'
 import type { InstalledStore } from './installed-store'
-import type { InstalledPlugin, Lifecycle } from './lifecycle'
+import type { InstalledPackage, Lifecycle } from './lifecycle'
 import { descriptionOf, displayNameOf } from './lifecycle'
 import { MarketError, type MarketplaceClient } from './marketplace-client'
 import type { PackageService } from './package-service'
@@ -194,7 +194,7 @@ export function createShareService(options: ShareServiceOptions): ShareService {
     }
 
     // ── Local plugins known to DSH ───────────────────────────────────────────
-    let localPlugins: readonly InstalledPlugin[] = []
+    let localPlugins: readonly InstalledPackage[] = []
     try {
       localPlugins = await lifecycle.list()
     } catch {

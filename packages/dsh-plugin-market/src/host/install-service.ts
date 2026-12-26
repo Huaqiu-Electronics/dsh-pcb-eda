@@ -100,6 +100,24 @@ export interface BundleInfoLike {
   readonly error?: { readonly code: string }
 }
 
+export interface PluginMetaLike {
+  readonly title?: string | Readonly<Record<string, string>>
+  readonly description?: string | Readonly<Record<string, string>>
+}
+
+/** One runtime plugin entry as the native plugin manager lists it. */
+export interface PluginInfoLike {
+  /** Stable native Loader entry identity. */
+  readonly entryId: string
+  readonly moduleName: string
+  readonly enabled: boolean
+  readonly patchId?: string
+  readonly readOnlyReason?: string
+  readonly fiberPhase?: string | null
+  readonly diagnostic?: string
+  readonly meta?: PluginMetaLike
+}
+
 export interface PluginManagerPort {
   listBundles(): Promise<readonly BundleInfoLike[]>
   installBundle(
@@ -113,6 +131,8 @@ export interface PluginManagerPort {
   ): Promise<ChangeResultLike>
   removeBundle(name: string): Promise<ChangeResultLike>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResultLike>
+  listPlugins(): Promise<readonly PluginInfoLike[]>
+  setPluginEnabled(entryId: string, enabled: boolean): Promise<ChangeResultLike>
 }
 
 export interface InstallServiceOptions {

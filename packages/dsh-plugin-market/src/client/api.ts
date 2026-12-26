@@ -17,6 +17,7 @@ import type {
   EnableResult,
   ErrorBody,
   InstallResult,
+  InstalledBundle,
   InstalledItem,
   MarketCategoryList,
   MarketInstallationMetadata,
@@ -24,6 +25,7 @@ import type {
   MarketSubmission,
   MarketSubmissionStatus,
   MySubmissionsResult,
+  PluginManagementResult,
   RemoveResult,
   ShareCandidatesResult,
   SharePreview,
@@ -158,6 +160,11 @@ export const api = {
     return body.items
   },
 
+  async installedBundles(): Promise<InstalledBundle[]> {
+    const body = await request<{ items: InstalledBundle[] }>('/installed/bundles')
+    return body.items
+  },
+
   detail: (id: string) => request<ArtifactDetailView>(`/artifacts/${encodeURIComponent(id)}`),
 
   metadata: (id: string, version: Version) =>
@@ -215,4 +222,7 @@ export const api = {
 
   setEnabled: (name: string, enabled: boolean) =>
     post<EnableResult>('/enable', { name, enabled }),
+
+  setPluginEnabled: (pluginId: string, enabled: boolean) =>
+    post<PluginManagementResult>('/plugins/enable', { pluginId, enabled }),
 }

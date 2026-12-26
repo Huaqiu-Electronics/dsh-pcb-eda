@@ -37,7 +37,7 @@ import { pathToFileURL } from 'node:url'
 import type { HuaqiuAuthServiceLike } from './host/auth'
 import { createAuthBridge, tokenResolverOf, userResolverOf } from './host/auth'
 import { resolveConfig, type RawPluginConfig } from './host/config'
-import type { BundleInfoLike, ChangeResultLike, PluginManagerPort } from './host/install-service'
+import type { BundleInfoLike, ChangeResultLike, PluginInfoLike, PluginManagerPort } from './host/install-service'
 import {
   managementFailureResult,
   toAddInspection,
@@ -83,7 +83,7 @@ export const name = '@huaqiu/dsh-plugin-market'
 export const inject = ['webServer'] as const
 
 /** The `pluginManager` methods this plugin drives. */
-interface PluginManagerLike extends PluginManagerPort {
+interface PluginManagerLike {
   listBundles(): Promise<readonly BundleInfoLike[]>
   installBundle(
     spec: string,
@@ -96,6 +96,9 @@ interface PluginManagerLike extends PluginManagerPort {
   ): Promise<ChangeResultLike>
   removeBundle(name: string): Promise<ChangeResultLike>
   setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResultLike>
+  /** Native DSH plugin managers offer row-level inventory and enablement. */
+  listPlugins?(): Promise<readonly PluginInfoLike[]>
+  setPluginEnabled?(entryId: string, enabled: boolean): Promise<ChangeResultLike>
   /** Native DSH plugin managers offer spec inspection and registry discovery. */
   inspect?(spec: string, options?: { readonly registry?: string | null }): Promise<RawInspection>
   registries?(): Promise<RawRegistries>
@@ -220,6 +223,26 @@ export function apply(ctx: Context, rawConfig?: unknown): () => void {
     installBundle: async (spec, options) => manager().installBundle(spec, options),
     removeBundle: async (name) => manager().removeBundle(name),
     setBundleEnabled: async (name, enabled) => manager().setBundleEnabled(name, enabled),
+    listPlugins: async () => {
+      const current = manager()
+      if (typeof current.listPlugins !== 'function') {
+        throw new ServiceError(
+          'manager_unavailable',
+          'this DSH build cannot list individual plugins, so bundle-contained plugins cannot be managed here',
+        )
+      }
+      return current.listPlugins()
+    },
+    setPluginEnabled: async (entryId, enabled) => {
+      const current = manager()
+      if (typeof current.setPluginEnabled !== 'function') {
+        throw new ServiceError(
+          'manager_unavailable',
+          'this DSH build cannot enable individual plugins, so bundle-contained plugins cannot be managed here',
+        )
+      }
+      return current.setPluginEnabled(entryId, enabled)
+    },
   }
 
   /**

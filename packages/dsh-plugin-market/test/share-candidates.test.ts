@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BundleInfoLike } from '../src/host/install-service'
-import type { InstalledPlugin } from '../src/host/lifecycle'
+import type { InstalledPackage } from '../src/host/lifecycle'
 import type { MarketplaceClient } from '../src/host/marketplace-client'
 import type { PreparedShare } from '../src/host/package-service'
 import { createPendingStore } from '../src/host/pending'
@@ -49,7 +49,7 @@ function skillEntry(overrides: Partial<SkillEntry>): SkillEntry {
   }
 }
 
-function plugin(overrides: Partial<InstalledPlugin> = {}): InstalledPlugin {
+function plugin(overrides: Partial<InstalledPackage> = {}): InstalledPackage {
   return {
     name: 'dsh-plugin-whale-pet',
     displayName: 'Whale Pet',
@@ -99,7 +99,7 @@ function previewOf(type: 'plugin' | 'skill', name: string, version: string): Sha
 async function makeService(options: {
   readonly installed?: readonly InstalledArtifact[]
   readonly bundles?: readonly BundleInfoLike[]
-  readonly localPlugins?: readonly InstalledPlugin[]
+  readonly localPlugins?: readonly InstalledPackage[]
   readonly skills?: readonly SkillEntry[]
   readonly previewFactory?: (type: 'plugin' | 'skill', name: string, version: string) => SharePreview
 }) {

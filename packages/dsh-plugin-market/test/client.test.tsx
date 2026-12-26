@@ -899,6 +899,331 @@ describe('Installed tab', () => {
   })
 })
 
+describe('Bundle detail view in Installed', () => {
+  const bundleChildren = () => [
+    {
+      id: 'include:hardware-pcb',
+      name: '@huaqiu/hardware-pcb',
+      displayName: 'PCB 工作台',
+      description: '硬件工作台',
+      enabled: false,
+      capabilities: { enable: true, disable: true },
+    },
+    {
+      id: 'include:hardware-schematic',
+      name: '@huaqiu/hardware-schematic',
+      displayName: '原理图',
+      enabled: true,
+      capabilities: { enable: true, disable: true },
+    },
+    {
+      id: 'include:hardware-market',
+      name: '@huaqiu/dsh-plugin-market',
+      displayName: '插件市场管理',
+      enabled: true,
+      capabilities: { enable: false, disable: false },
+      readOnlyReason: 'management-required',
+    },
+  ]
+  const installedWithBundle = () => ({
+    items: [
+      installedItem({
+        name: '@fixture/plugin',
+        displayName: 'Fixture Plugin',
+        sourceKind: 'market',
+        managed: true,
+        official: true,
+        removable: true,
+        plugins: [{
+          id: 'include:fixture-plugin',
+          name: '@fixture/plugin',
+          enabled: true,
+          capabilities: { enable: true, disable: true },
+        }],
+      }),
+      installedItem({
+        name: '@huaqiu/hardware-engineering',
+        displayName: '硬件工程套件',
+        version: '0.4.0',
+        description: '硬件工程能力',
+        sourceKind: 'bundled',
+        official: true,
+        managed: false,
+        removable: false,
+        eligibility: { eligible: false, kind: 'bundled' },
+        plugins: bundleChildren(),
+      }),
+    ],
+  })
+
+  it('shows one card per bundle and opens its secondary plugin list on selection', async () => {
+    const page = await mountPage({
+      'GET /installed': installedWithBundle,
+      'POST /plugins/enable': (body) => ({
+        pluginId: (body as { pluginId: string }).pluginId,
+        enabled: true,
+        applied: true,
+      }),
+      'POST /enable': (body) => ({
+        name: (body as { name: string }).name,
+        enabled: false,
+        application: 'applied',
+        restartRequired: false,
+      }),
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+
+    // One top-level card per installed package/bundle, never one per child plugin.
+    const cards = [...page.container.querySelectorAll('.hqpm-icard')]
+    expect(cards).toHaveLength(2)
+    expect(page.container.textContent).not.toContain('PCB 工作台')
+    const bundleCard = cards.find((card) => card.textContent?.includes('硬件工程套件'))
+    expect(bundleCard?.textContent).toContain('官方')
+    expect(bundleCard?.textContent).toContain('v0.4.0')
+    expect(bundleCard?.textContent).toContain('3 个插件 · 2/3 已启用')
+
+    // Selecting the bundle opens the secondary plugin view.
+    await act(async () => { bundleCard?.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click() })
+    await flush(20)
+    const detail = page.container.querySelector('.hqpm-bundle-detail')
+    expect(detail).not.toBeNull()
+    expect(page.container.querySelectorAll('.hqpm-bundle-plugin')).toHaveLength(3)
+    expect(detail?.textContent).toContain('硬件工程套件')
+    expect(detail?.textContent).toContain('PCB 工作台')
+    expect(detail?.textContent).toContain('硬件工作台')
+    expect(detail?.textContent).toContain('3 个插件 · 2/3 已启用')
+
+    const pcbRow = [...page.container.querySelectorAll('.hqpm-bundle-plugin')]
+      .find((row) => row.textContent?.includes('PCB 工作台'))
+    const pcbSwitch = pcbRow?.querySelector<HTMLButtonElement>('.hqpm-switch')
+    expect(pcbSwitch?.getAttribute('aria-checked')).toBe('false')
+    expect(pcbSwitch?.disabled).toBe(false)
+    await act(async () => { pcbSwitch?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/plugins/enable')).toEqual({ pluginId: 'include:hardware-pcb', enabled: true })
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('PCB 工作台 已启用')
+
+    // Protected entries stay visible with a disabled switch and reason.
+    const marketRow = [...page.container.querySelectorAll('.hqpm-bundle-plugin')]
+      .find((row) => row.textContent?.includes('插件市场管理'))
+    const marketSwitch = marketRow?.querySelector<HTMLButtonElement>('.hqpm-switch')
+    expect(marketSwitch?.disabled).toBe(true)
+    expect(marketSwitch?.title).toBe('management-required')
+    expect(marketRow?.textContent).toContain('不能停用')
+
+    // Back returns to the top-level list; standalone plugins keep their existing behavior.
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-bundle-detail__back')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-bundle-detail')).toBeNull()
+    const freshCards = [...page.container.querySelectorAll('.hqpm-icard')]
+    expect(freshCards).toHaveLength(2)
+
+    // Bundle-level actions stay on the top-level bundle card.
+    const bundleSwitch = freshCards
+      .find((card) => card.textContent?.includes('硬件工程套件'))
+      ?.querySelector<HTMLButtonElement>('.hqpm-switch')
+    await act(async () => { bundleSwitch?.click() })
+    await flush(30)
+    expect(page.bodyOf('POST', '/enable')).toEqual({ name: '@huaqiu/hardware-engineering', enabled: false })
+
+    // Standalone plugins keep the existing card, toggle endpoint and details drawer.
+    const fixtureCard = [...page.container.querySelectorAll('.hqpm-icard')]
+      .find((card) => card.textContent?.includes('Fixture Plugin'))
+    await act(async () => { fixtureCard?.querySelector<HTMLButtonElement>('.hqpm-switch')?.click() })
+    await flush(30)
+    const enableBodies = page.calls
+      .filter((call) => call.method === 'POST' && call.path === '/enable')
+      .map((call) => call.body)
+    expect(enableBodies.at(-1)).toEqual({ name: '@fixture/plugin', enabled: false })
+    const fixtureAfter = [...page.container.querySelectorAll('.hqpm-icard')]
+      .find((card) => card.textContent?.includes('Fixture Plugin'))
+    await act(async () => { fixtureAfter?.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-bundle-detail')).toBeNull()
+    expect(page.container.querySelector('.hqpm-drawer')).not.toBeNull()
+    await page.unmount()
+  })
+
+  it('surfaces overridden, restart-required and refused child toggles', async () => {
+    let result: Record<string, unknown> = {
+      pluginId: 'include:hardware-pcb',
+      enabled: false,
+      applied: true,
+      overridden: true,
+    }
+    const page = await mountPage({
+      'GET /installed': installedWithBundle,
+      'POST /plugins/enable': () => result,
+    })
+
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    await act(async () => {
+      [...page.container.querySelectorAll('.hqpm-icard')]
+        .find((card) => card.textContent?.includes('硬件工程套件'))
+        ?.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click()
+    })
+    await flush(20)
+
+    const pcbSwitch = () => [...page.container.querySelectorAll('.hqpm-bundle-plugin')]
+      .find((row) => row.textContent?.includes('PCB 工作台'))
+      ?.querySelector<HTMLButtonElement>('.hqpm-switch')
+    await act(async () => { pcbSwitch()?.click() })
+    await flush(30)
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('运行时仍保持原状态')
+
+    result = { pluginId: 'include:hardware-pcb', enabled: false, applied: true, restartRequired: true }
+    await act(async () => { pcbSwitch()?.click() })
+    await flush(30)
+    expect(page.container.querySelector('.hqpm-toast')?.textContent).toContain('需要重启 DSH')
+
+    result = { pluginId: 'include:hardware-pcb', enabled: false, applied: false, reason: 'management-required' }
+    await act(async () => { pcbSwitch()?.click() })
+    await flush(30)
+    const failure = page.container.querySelector('.hqpm-alert--error')
+    expect(failure?.textContent).toContain('无法切换 PCB 工作台')
+    expect(failure?.textContent).toContain('不能停用')
+    await page.unmount()
+  })
+
+  it('opens a contained plugin in the details drawer on click, without opening it from the switch', async () => {
+    const page = await mountPage({
+      'GET /installed': installedWithBundle,
+      'POST /plugins/enable': (body) => ({
+        pluginId: (body as { pluginId: string }).pluginId,
+        enabled: true,
+        applied: true,
+      }),
+    })
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    await act(async () => {
+      [...page.container.querySelectorAll('.hqpm-icard')]
+        .find((card) => card.textContent?.includes('硬件工程套件'))
+        ?.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click()
+    })
+    await flush(20)
+
+    const childRow = (text: string) => [...page.container.querySelectorAll('.hqpm-bundle-plugin')]
+      .find((row) => row.textContent?.includes(text))
+
+    // Clicking the plugin row opens the right-side details drawer.
+    await act(async () => { childRow('PCB 工作台')?.querySelector<HTMLElement>('.hqpm-bundle-plugin__main')?.click() })
+    await flush(20)
+    const drawer = page.container.querySelector('.hqpm-drawer')
+    expect(drawer).not.toBeNull()
+    expect(drawer?.textContent).toContain('PCB 工作台')
+    expect(drawer?.textContent).toContain('@huaqiu/hardware-pcb')
+    expect(drawer?.textContent).toContain('硬件工作台')
+    expect(drawer?.textContent).toContain('所属组合包')
+    expect(drawer?.textContent).toContain('硬件工程套件')
+    expect(drawer?.textContent).toContain('v0.4.0')
+    expect(drawer?.textContent).toContain('官方')
+    expect(drawer?.textContent).toContain('已禁用')
+
+    await act(async () => { drawer?.querySelector<HTMLButtonElement>('.hqpm-drawer__foot .hqpm-btn--primary')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-drawer')).toBeNull()
+    expect(page.container.querySelector('.hqpm-bundle-detail')).not.toBeNull()
+
+    // Protected plugins show their read-only reason in the drawer.
+    await act(async () => { childRow('插件市场管理')?.querySelector<HTMLElement>('.hqpm-bundle-plugin__main')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-drawer')?.textContent).toContain('不能停用')
+    await act(async () => { page.container.querySelector<HTMLButtonElement>('.hqpm-drawer .hqpm-icon-btn')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-drawer')).toBeNull()
+
+    // Toggling via the switch must not open the details drawer.
+    await act(async () => { childRow('PCB 工作台')?.querySelector<HTMLButtonElement>('.hqpm-switch')?.click() })
+    await flush(30)
+    expect(page.container.querySelector('.hqpm-drawer')).toBeNull()
+    expect(page.bodyOf('POST', '/plugins/enable')).toEqual({ pluginId: 'include:hardware-pcb', enabled: true })
+    await page.unmount()
+  })
+
+  it('opens the same detail view for an arbitrary third-party bundle', async () => {
+    const page = await mountPage({
+      'GET /installed': () => ({
+        items: [installedItem({
+          name: 'acme-tools',
+          displayName: 'Acme Tools',
+          version: '1.2.0',
+          sourceKind: 'local',
+          official: false,
+          managed: false,
+          removable: true,
+          eligibility: { eligible: true, kind: 'local' },
+          plugins: [
+            {
+              id: 'include:acme-a',
+              name: '@acme/tool-a',
+              displayName: 'Tool A',
+              enabled: false,
+              capabilities: { enable: true, disable: true },
+            },
+            {
+              id: 'include:acme-b',
+              name: '@acme/tool-b',
+              displayName: 'Tool B',
+              enabled: true,
+              capabilities: { enable: true, disable: true },
+            },
+          ],
+        })],
+      }),
+    })
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    const card = page.container.querySelector('.hqpm-icard')
+    expect(card?.textContent).toContain('Acme Tools')
+    expect(card?.textContent).toContain('2 个插件 · 1/2 已启用')
+    await act(async () => { card?.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click() })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-bundle-detail')?.textContent).toContain('Acme Tools')
+    expect(page.container.querySelectorAll('.hqpm-bundle-plugin')).toHaveLength(2)
+    expect(page.container.querySelector('.hqpm-bundle-detail')?.textContent).toContain('Tool A')
+    expect(page.container.querySelector('.hqpm-bundle-detail')?.textContent).toContain('Tool B')
+    await page.unmount()
+  })
+
+  it('shows children as read-only while the bundle is disabled', async () => {
+    const disabledBundle = () => ({
+      items: [installedItem({
+        name: '@huaqiu/hardware-engineering',
+        displayName: '硬件工程套件',
+        version: '0.4.0',
+        sourceKind: 'bundled',
+        official: true,
+        managed: false,
+        removable: false,
+        enabled: false,
+        eligibility: { eligible: false, kind: 'bundled' },
+        plugins: bundleChildren().map((child) => ({
+          ...child,
+          enabled: false,
+          capabilities: { enable: false, disable: false },
+          readOnlyReason: 'bundle-disabled',
+        })),
+      })],
+    })
+    const page = await mountPage({ 'GET /installed': disabledBundle })
+    await act(async () => { tabByText(page.container, '已安装')?.click() })
+    await flush(30)
+    await act(async () => {
+      page.container.querySelector<HTMLButtonElement>('.hqpm-icard__name')?.click()
+    })
+    await flush(20)
+    expect(page.container.querySelector('.hqpm-bundle-detail')?.textContent).toContain('组合包已停用')
+    const switches = [...page.container.querySelectorAll<HTMLButtonElement>('.hqpm-bundle-plugin .hqpm-switch')]
+    expect(switches).toHaveLength(3)
+    expect(switches.every((button) => button.disabled)).toBe(true)
+    await page.unmount()
+  })
+})
+
 describe('Detail modal', () => {
   it('selects versions, installs, downloads and closes on Escape', async () => {
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)

@@ -12,6 +12,7 @@
  * GET  /artifacts/<id>
  * GET  /artifacts/<id>/versions/<version>      installation metadata
  * GET  /installed
+ * GET  /installed/bundles
  * POST /install            { type, artifactId, version }
  * POST /update             { type, name }
  * POST /update-all
@@ -28,6 +29,7 @@
  * POST /add/inspect        { spec, registry? }
  * POST /add/install        { spec, registry?, enable?, approvedBuilds? }
  * POST /enable             { name, enabled }
+ * POST /plugins/enable     { pluginId, enabled }
  * ```
  *
  * @module @huaqiu/dsh-plugin-market/host/routes
@@ -274,6 +276,7 @@ const KNOWN_HEADS = new Set([
   'discover',
   'artifacts',
   'installed',
+  'plugins',
   'install',
   'update',
   'update-all',
@@ -354,6 +357,11 @@ export function createMarketHandler(
       if (head === 'installed' && segments.length === 1) {
         if (method !== 'GET') return methodNotAllowed(res, req.method, path.raw)
         return sendJson(res, 200, { items: await service.installed() })
+      }
+
+      if (head === 'installed' && segments.length === 2 && segments[1] === 'bundles') {
+        if (method !== 'GET') return methodNotAllowed(res, req.method, path.raw)
+        return sendJson(res, 200, { items: await service.installedBundles() })
       }
 
       if (head === 'install' && segments.length === 1) {
@@ -493,6 +501,17 @@ export function createMarketHandler(
         const enabled = bool(body.enabled, 'enabled')
         if (enabled === undefined) throw new ServiceError('invalid_input', 'enabled is required', { field: 'enabled' })
         return sendJson(res, 200, await service.setEnabled(text(body.name, 'name') as string, enabled))
+      }
+
+      if (head === 'plugins' && segments.length === 2 && segments[1] === 'enable') {
+        if (method !== 'POST') return methodNotAllowed(res, req.method, path.raw)
+        const body = await readJsonBody(req)
+        const enabled = bool(body.enabled, 'enabled')
+        if (enabled === undefined) throw new ServiceError('invalid_input', 'enabled is required', { field: 'enabled' })
+        return sendJson(res, 200, await service.setPluginEnabled(
+          text(body.pluginId, 'pluginId') as string,
+          enabled,
+        ))
       }
 
       if (head === 'add' && segments.length === 2) {
