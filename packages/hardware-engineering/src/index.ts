@@ -65,13 +65,11 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
   Object.freeze({ id: 'hardware-artifacts', name: '@huaqiu/hardware-artifacts', inject: ['webServer', 'systemPrompt'], provides: ['hardwareArtifacts'], role: 'provider' }),
 
   Object.freeze({ id: 'huaqiu-dsh-kicad', name: '@huaqiu/dsh-kicad', inject: ['skills', 'tools'], provides: [], role: 'capability' }),
-  Object.freeze({
-    id: 'dsh-tool-kicad-schematic-gen',
-    name: '@huaqiu/dsh-tool-kicad-schematic-gen',
-    inject: ['tools', 'fs', 'sandboxPolicy', 'skills', 'webServer'],
-    provides: [],
-    role: 'capability',
-  }),
+  Object.freeze({ id: 'dsh-hardware-design-workflow', name: '@huaqiu/dsh-hardware-design-workflow', inject: ['skills'], provides: [], role: 'capability' }),
+  Object.freeze({ id: 'dsh-tool-eda-module-search', name: '@huaqiu/dsh-tool-eda-module-search', inject: ['tools', 'fs', 'sandboxPolicy', 'skills'], provides: [], role: 'capability' }),
+  Object.freeze({ id: 'dsh-kicad-schematic-generation', name: '@huaqiu/dsh-kicad-schematic-generation', inject: ['skills'], provides: [], role: 'capability' }),
+  Object.freeze({ id: 'huaqiu-dsh-kicad-erc', name: '@huaqiu/dsh-kicad-erc', inject: ['tools', 'skills', 'fs', 'sandboxPolicy'], provides: [], role: 'capability' }),
+  Object.freeze({ id: 'huaqiu-dsh-kicad-pcb-review', name: '@huaqiu/dsh-kicad-pcb-review', inject: ['tools', 'skills', 'fs', 'sandboxPolicy'], provides: [], role: 'capability' }),
   Object.freeze({ id: 'huaqiu-tool-part-search', name: '@huaqiu/dsh-tool-part-search', inject: ['tools'], provides: [], role: 'capability' }),
   Object.freeze({
     id: 'huaqiu-tool-symbol-footprint',

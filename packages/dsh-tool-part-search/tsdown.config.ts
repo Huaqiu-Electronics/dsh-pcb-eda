@@ -1,10 +1,12 @@
 import { defineConfig } from 'tsdown'
 
 export default defineConfig({
-  entry: ['./src/index.ts'],
-  format: ['esm'],
-  dts: true,
-  // Phase 0: no client bundle yet. Externalization policy for @huaqiu/dsh-*
-  // peers and bundled libraries is decided in Phase 3/4 (see spec §9).
-  outDir: 'lib',
+  entry: { index: './src/index.ts' },
+  format: ['esm'], platform: 'node', target: 'node22',
+  outDir: 'lib', fixedExtension: true, clean: true,
+  dts: true, tsconfig: 'tsconfig.build.json',
+  deps: {
+    alwaysBundle: ['fflate', '@deepseek-ai/schemastery', '@huaqiu/kicad-plugin-utils'],
+    neverBundle: ['kicad-sexpr-parser'],
+  },
 })

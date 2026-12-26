@@ -72,7 +72,6 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-huaqiu-about',
   '@huaqiu/dsh-kicad',
   '@huaqiu/dsh-pcb-initial-placement',
-  '@huaqiu/dsh-tool-kicad-schematic-gen',
   '@huaqiu/dsh-tool-part-search',
   '@huaqiu/dsh-tool-plugin-update',
   '@huaqiu/dsh-tool-quote',
@@ -115,6 +114,8 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  * `unclassifiedDshPlugins()` quiet.
  */
 export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
+  // Bundled design capabilities.
+  '@huaqiu/dsh-tool-eda-module-search',
   '@huaqiu/hardware-engineering',
   '@huaqiu/hardware-artifacts',
   '@huaqiu/dsh-hardware-ui',

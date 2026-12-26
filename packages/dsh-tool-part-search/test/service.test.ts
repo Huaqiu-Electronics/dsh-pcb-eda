@@ -11,11 +11,10 @@ function stubFetch(envelope: Record<string, unknown>) {
 }
 
 describe('createPartSearch service adapter', () => {
-  it('returns a service exposing the four normalized operations', () => {
+  it('returns a service exposing the three normalized operations', () => {
     const service = createPartSearch({ fetch: stubFetch({ code: 200000 }).fn })
     expect(typeof service.searchParts).toBe('function')
     expect(typeof service.getPart).toBe('function')
-    expect(typeof service.getEdaModels).toBe('function')
     expect(typeof service.getSupplyChain).toBe('function')
   })
 

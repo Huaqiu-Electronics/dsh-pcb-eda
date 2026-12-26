@@ -27,7 +27,7 @@ const stopLocale = observeHostLocale((next) => { lang = next; /* announce */ })
 const dispose = mountSidebarEntry({
   rowAttribute: 'data-hqcg-schematic-entry',
   rowSelector: '[data-hqcg-schematic-entry]',
-  plugin: 'huaqiu-schematic-gen',
+  plugin: 'example-schematic-entry',
   icon: '<svg …/>',
   css: { entry: '…', entryIcon: '…', entryLabel: '…' },
   label: () => (lang === 'en' ? 'Schematic Gen' : '原理图生成'),

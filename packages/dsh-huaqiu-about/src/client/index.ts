@@ -25,8 +25,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 /**
  * Minimal structural client context (the DSH client runtime provides these
  * faces). Declared structurally, never imported, so the package stays
- * independently installable — the same pattern as
- * `@huaqiu/dsh-tool-kicad-schematic-gen`.
+ * independently installable.
  */
 export interface ClientContext {
   slots?: {

@@ -8,9 +8,11 @@ describe('@huaqiu/dsh-tool-part-search plugin', () => {
     expect(typeof apply).toBe('function')
   })
 
-  it('registers the four part-search tools via ctx.tools.register', () => {
+  it('registers five read-only tools via ctx.tools.register', () => {
     const registered: unknown[] = []
     const ctx = {
+      inject() {},
+      effect: (register: () => unknown) => register(),
       tools: {
         register: (def: unknown) => {
           registered.push(def)
@@ -19,13 +21,14 @@ describe('@huaqiu/dsh-tool-part-search plugin', () => {
       },
     }
     const dispose = apply(ctx as never)
-    expect(registered).toHaveLength(4)
+    expect(registered).toHaveLength(5)
     const names = registered.map((t) => (t as { name: string }).name)
     expect(names).toEqual([
       'search_hqsch_parts',
       'get_hqsch_part',
-      'get_hqsch_part_models',
       'get_hqsch_supply_chain',
+      'get_kicad_component_models',
+      'get_kicad_datasheet',
     ])
     // disposer is a function (tool unregistration path)
     expect(typeof dispose).toBe('function')

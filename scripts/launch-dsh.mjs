@@ -23,14 +23,17 @@ import { accessSync, readFileSync } from 'node:fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { workspaceDshPlugins, pluginEntryInjects } from './utils/packages.mjs';
+import { discoverPackages, pluginEntryInjects } from './utils/packages.mjs';
 
 const PORT = 3080;
 const PROFILE = 'web';
 
 // Not a plugin at all — a host package bundled with HQ Edge rather than
 // registered into a DSH profile.
-const NOT_A_PLUGIN = new Set(['@huaqiu/dsh-eda-host']);
+// Mount each local plugin once, including private review plugins. Do not also
+// mount their composition bundle.
+const NOT_A_PLUGIN = new Set(['@huaqiu/dsh-eda-host', '@huaqiu/hardware-engineering']);
+const workspaceDshPlugins = () => discoverPackages().filter(p => p.manifest.dsh != null);
 
 // Real plugins whose entry `inject` waits on `hqEdge`, a service only the
 // edge-bridge provides and only inside an HQ Edge runtime. Registering them in

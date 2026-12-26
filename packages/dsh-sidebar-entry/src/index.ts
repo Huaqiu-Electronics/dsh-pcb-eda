@@ -16,8 +16,7 @@
  *
  * The row is plain DOM (no React tree) so it can never disturb the shell's
  * reconciliation. What the row DOES on click is entirely the caller's: open a
- * `shell.overlay` workspace (component-gen) or act on the DSH composer
- * (kicad-schematic-gen).
+ * `shell.overlay` workspace (component-gen) or act on the DSH composer.
  *
  * @module @huaqiu/dsh-sidebar-entry
  */

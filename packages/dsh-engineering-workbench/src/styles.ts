@@ -221,4 +221,5 @@ ${bomStyles}
 .ew-mech-order-success{color:color-mix(in srgb,#1e6a3b 78%,var(--dsw-alias-label-primary,#0f1115))}
 .ew-mech-order-error{color:#b42318}
 @container(max-width:580px){.ew-mech-order-body{grid-template-columns:1fr}.ew-mech-order-geometry{grid-template-columns:repeat(3,minmax(0,1fr))}.ew-mech-order-grid{grid-template-columns:1fr}}
+.ew .ecad-pcb-review-marker{position:absolute;left:0;top:0;width:20px;height:20px;border:2px solid red;border-radius:50%;background:white;color:black;text-align:center;line-height:20px;}
 `

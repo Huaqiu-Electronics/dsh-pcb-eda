@@ -7,7 +7,7 @@
  * only:
  *
  *   - owns the client lifecycle (one shared service instance per plugin),
- *   - narrows the surface to what the four tools call,
+ *   - narrows the surface to what the three tools call,
  *   - stays DSH-free (no cordis imports) so it is trivially unit-testable.
  *
  * The upstream base URL is intentionally NOT configurable here: the library
@@ -19,7 +19,6 @@
 
 import {
   createPartSearchService,
-  type EdaModels,
   type Part,
   type PartIdentifier,
   type PartSearchClientOptions,
@@ -29,13 +28,12 @@ import {
 } from '@huaqiu/part-search'
 
 /**
- * The operations the four DSH tools need. Declared as a structural interface so
+ * The operations the three DSH tools need. Declared as a structural interface so
  * tests can inject a stub without touching the network.
  */
 export interface PartSearchServiceLike {
   searchParts(options: SearchPartsOptions): Promise<PartSearchPage>
   getPart(input: PartIdentifier, language?: string): Promise<Part>
-  getEdaModels(input: PartIdentifier, language?: string): Promise<EdaModels>
   getSupplyChain(parts: readonly PartIdentifier[]): Promise<SupplyOffer[]>
 }
 
@@ -43,7 +41,7 @@ export interface PartSearchServiceLike {
 export type PartSearchServiceOptions = PartSearchClientOptions
 
 /**
- * Create the Huaqiu part-search service used by all four tools.
+ * Create the Huaqiu part-search service used by all three tools.
  *
  * @param options - optional client options (language / timeout / fetch / logger).
  *   Omitted in production so the library defaults apply (global fetch, 15s

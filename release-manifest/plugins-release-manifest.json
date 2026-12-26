@@ -178,22 +178,6 @@
         "修复了一些问题"
       ]
     },
-    "@huaqiu/dsh-tool-kicad-schematic-gen": {
-      "version": "0.8.28",
-      "hosts": [
-        "all"
-      ],
-      "requiresHqEdge": false,
-      "minHqEdge": null,
-      "maxHqEdge": null,
-      "minDsh": null,
-      "displayName": "原理图生成",
-      "description": "由网表自动生成 KiCad 原理图",
-      "sizeBytes": 398740,
-      "changes": [
-        "生成速度提升"
-      ]
-    },
     "@huaqiu/dsh-tool-part-search": {
       "version": "0.8.28",
       "hosts": [

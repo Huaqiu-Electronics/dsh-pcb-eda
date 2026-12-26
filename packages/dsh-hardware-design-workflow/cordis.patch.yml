@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-hardware-design-workflow
+      name: '@huaqiu/dsh-hardware-design-workflow'
+      inject: ['skills']

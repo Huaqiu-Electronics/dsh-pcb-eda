@@ -47,6 +47,8 @@ export const DEFAULT_REGISTRY = 'https://registry.npmjs.org'
 export const DEFAULT_MIRROR = 'https://registry.npmmirror.com'
 export const DEFAULT_JSDELIVR = 'https://cdn.jsdelivr.net/npm'
 export const DEFAULT_FASTLY_JSDELIVR = 'https://fastly.jsdelivr.net/npm'
+// The previous published catalog can still include the retired generator.
+const retiredGenerator = '@huaqiu/dsh-tool-kicad-schematic-gen'
 export const CATALOG_FILE = 'plugins-release-manifest.json'
 export const EDGE_HEADLESS_FILE = 'edge-headless-release-manifest.json'
 export const CANONICAL_FILES = [CATALOG_FILE, EDGE_HEADLESS_FILE]
@@ -385,11 +387,13 @@ export function buildCandidateCatalog({
   const catalog = structuredClone(previous)
   catalog.manifestPackageVersion = manifestVersion
   catalog.plugins = catalog.plugins && typeof catalog.plugins === 'object' ? catalog.plugins : {}
+  delete catalog.plugins[retiredGenerator]
   catalog.release = catalog.release && typeof catalog.release === 'object' ? catalog.release : {}
   catalog.release.publishedAt = publishedAt
 
   const names = [...Object.keys(candidates), ...Object.keys(standaloneVersions)]
   for (const name of names) {
+    if (name === retiredGenerator) throw new Error('Cannot release the retired schematic generator')
     const candidateVersion = candidates[name]
     const standaloneVersion = standaloneVersions[name]
     const version = candidateVersion ?? standaloneVersion
@@ -508,7 +512,7 @@ export function readCandidatesFile(file, into) {
  */
 export function standaloneNames(previous) {
   const local = new Set(discoverPackages().map((p) => p.name))
-  return Object.keys(previous?.plugins ?? {}).filter((name) => !local.has(name))
+  return Object.keys(previous?.plugins ?? {}).filter((name) => name !== retiredGenerator && !local.has(name))
 }
 
 export async function run(argv = process.argv.slice(2), deps = {}) {

@@ -26,6 +26,15 @@ import {
   verifyArtifact,
 } from '../release-manifest.mjs'
 
+it('does not rediscover the retired schematic generator as an external plugin', () => {
+  const retired = '@huaqiu/dsh-tool-kicad-schematic-gen'
+  const previous = { plugins: { [retired]: { version: '0.8.28' }, external: { version: '1.0.0' } } }
+  assert.deepEqual(standaloneNames(previous), ['external'])
+  const catalog = buildCandidateCatalog({ previous, manifestVersion: '1.0.0' })
+  assert.deepEqual(Object.keys(catalog.plugins), ['external'])
+  assert.throws(() => buildCandidateCatalog({ previous, manifestVersion: '1.0.0', candidates: { [retired]: '1.0.0' } }), /retired/)
+})
+
 /** Fetch stub keyed by URL substring. */
 const fetchFrom = (routes) => async (url) => {
   const key = Object.keys(routes).find((k) => String(url).includes(k))

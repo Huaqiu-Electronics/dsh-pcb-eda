@@ -46,6 +46,9 @@ const SELECTION_BUNDLE = '@huaqiu/dsh-tool-ecad-selection'
 const OFFICIAL_BUNDLES = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
 /** Package directories whose `lib/` this loop rebuilds by default. */
 const PRODUCT_PACKAGES = [
+  'dsh-plugin-log', 'dsh-kicad', 'dsh-tool-part-search', 'kicad-plugin-utils',
+  'dsh-hardware-design-workflow', 'dsh-kicad-schematic-generation',
+  'dsh-tool-eda-module-search',
   'hardware-artifacts',
   'dsh-hardware-ui',
   'dsh-plugin-market',
@@ -63,7 +66,10 @@ const PRODUCT_PACKAGES = [
  * profile dependency. A dependency is not a bundle row, so this adds no
  * duplicate entry ids.
  */
-const PRODUCT_PLUGIN_LINKS = ['dsh-engineering-workbench', 'dsh-plugin-market']
+const PRODUCT_PLUGIN_LINKS = [
+  'dsh-engineering-workbench', 'dsh-plugin-market', 'dsh-kicad-schematic-review', 'dsh-kicad-pcb-review',
+]
+const pluginName = dir => JSON.parse(readFileSync(path.join(REPO_ROOT, 'packages', dir, 'package.json'), 'utf8')).name
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url))
 const REPO_ROOT = path.resolve(SCRIPT_DIR, '..')
@@ -241,7 +247,7 @@ function selectProductBundle(dir, selectionDir) {
   }
 
   const dependencies = { ...(manifest.dependencies ?? {}) }
-  const kept = new Set([...localBundles.keys(), ...PRODUCT_PLUGIN_LINKS.map(name => `@huaqiu/${name}`)])
+  const kept = new Set([...localBundles.keys(), ...PRODUCT_PLUGIN_LINKS.map(pluginName)])
   for (const name of Object.keys(dependencies)) {
     if (name.startsWith('@huaqiu/') && !kept.has(name)) {
       delete dependencies[name]
@@ -252,7 +258,7 @@ function selectProductBundle(dir, selectionDir) {
     dependencies[name] = `link:${directory}`
   }
   for (const name of PRODUCT_PLUGIN_LINKS) {
-    dependencies[`@huaqiu/${name}`] = `link:${path.join(REPO_ROOT, 'packages', name)}`
+    dependencies[pluginName(name)] = `link:${path.join(REPO_ROOT, 'packages', name)}`
   }
 
   const previous = manifest.dsh?.profile?.bundles ?? []

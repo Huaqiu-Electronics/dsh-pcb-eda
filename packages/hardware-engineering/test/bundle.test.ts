@@ -116,6 +116,16 @@ describe('bundle identity', () => {
 })
 
 describe('patch ↔ ledger', () => {
+  it('mounts the split workflow and both reviews without the legacy generator', () => {
+    const names = mounted.map(row => row.name)
+    expect(names).not.toContain('@huaqiu/dsh-tool-kicad-schematic-gen')
+    expect(names).toEqual(expect.arrayContaining([
+      '@huaqiu/dsh-hardware-design-workflow', '@huaqiu/dsh-kicad-schematic-generation',
+      '@huaqiu/dsh-tool-eda-module-search', '@huaqiu/dsh-tool-part-search',
+      '@huaqiu/dsh-kicad-erc', '@huaqiu/dsh-kicad-pcb-review',
+    ]))
+  })
+
   it('mounts exactly the ledger rows, in the same order', () => {
     expect(mounted.map((row) => ({ id: row.id, name: row.name, inject: [...row.inject] })))
       .toEqual(HARDWARE_ENGINEERING_PLUGINS.map((plugin) => ({ id: plugin.id, name: plugin.name, inject: [...plugin.inject] })))

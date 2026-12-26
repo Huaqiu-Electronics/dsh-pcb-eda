@@ -1,3 +1,4 @@
+import { ReviewCanvas, type ReviewRequest } from './ReviewCanvas'
 import { EcadViewer } from '@huaqiu/ecad-renderer'
 import type { CrossProbeMediator } from '@huaqiu/ecad-renderer'
 import type { HierarchyNode, EcadCanvasKind } from '@huaqiu/ecad-renderer'
@@ -5,6 +6,8 @@ import type { ProjectModel } from './adapters/project-model'
 import { canonicalPath } from './paths'
 
 export interface EcadWorkspaceProps {
+  focus?: ReviewRequest | undefined
+  dismissFocus?: () => void
   model?: ProjectModel
   hierarchy: HierarchyNode[]
   crossProbe?: CrossProbeMediator | undefined
@@ -15,9 +18,13 @@ export interface EcadWorkspaceProps {
 }
 
 /** Adapt product data; the renderer owns the complete viewer and its UI. */
-export function EcadWorkspace({ model, loading, error, kind, path, hierarchy, crossProbe }: EcadWorkspaceProps) {
+export function EcadWorkspace({ focus, dismissFocus, model, loading, error, kind, path, hierarchy, crossProbe }: EcadWorkspaceProps) {
   const data = kind === 'schematic' ? model?.schematics.get(path) : model?.pcbs.get(path)
   const failure = model?.failures.find(entry => canonicalPath(entry.path) === canonicalPath(path))
+  if (focus && model && data && !loading && !error && !failure) {
+    return <ReviewCanvas key={focus.requestId} request={focus} model={model} hierarchy={hierarchy}
+      kind={kind} path={path} crossProbe={crossProbe} dismissFocus={dismissFocus} />
+  }
   return <EcadViewer kind={kind} data={data} filePath={path} hierarchy={hierarchy}
     schematics={model?.schematics} crossProbe={crossProbe} loading={loading} error={error ?? failure?.message} />
 }

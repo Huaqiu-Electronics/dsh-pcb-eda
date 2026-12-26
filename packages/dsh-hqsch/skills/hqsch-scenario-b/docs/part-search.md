@@ -54,7 +54,7 @@ Do **not** use this skill for:
 
 - Placing a part you already fully identified onto the canvas — use
   [`placement-place-kicad-symbol`](../placement/place-kicad-symbol/SKILL.md)
-  after `get_hqsch_part_models` returns symbol/footprint URLs (maps to
+  with compatible HQSCH placement resources (maps to
   `SCH_PlaceKicadSymbolFromResource`). Fall back to
   [`placement-place-part-from-library`](../placement/place-part-from-library/SKILL.md)
   only when online search has no suitable match.
@@ -67,7 +67,7 @@ Do **not** use this skill for:
 ## The Semantic Workflow
 
 Part search is a **progressive retrieval** capability. Never call
-`get_hqsch_part` or `get_hqsch_part_models` with a keyword you invented —
+`get_hqsch_part` with a keyword you invented —
 always start from `search_hqsch_parts` and drill down using the
 `manufacturerId` + `mpn` pair the search returns.
 
@@ -81,7 +81,7 @@ always start from `search_hqsch_parts` and drill down using the
   2. get_hqsch_part              → full detail (attributes, datasheets, tags)
          │  confirm it fits
          ▼
-  3. get_hqsch_part_models       → EDA model metadata (symbol/footprint/3D URLs)
+  3. Retain huaqiu_pn for KiCad imports when available
          │  optional, for procurement
          ▼
   4. get_hqsch_supply_chain      → stock / MOQ / lead time / price breaks
@@ -95,9 +95,7 @@ always start from `search_hqsch_parts` and drill down using the
 - `get_hqsch_part` requires the *exact* `(manufacturerId, mpn)` pair that
   `search` returned — partial identifiers are rejected. It returns the full
   detail blob and is cached for ~10 minutes.
-- `get_hqsch_part_models` returns *only* the EDA model URLs — call it when
-  you already know the part and just need to know which models exist and
-  where to fetch them. Cached ~10 minutes.
+- For KiCad, pass the returned `huaqiu_pn` to `import_kicad_component` when available.
 - `get_hqsch_supply_chain` returns volatile stock/price data — call it last,
   only when procurement or availability gating is actually needed. Cached
   ~1 minute.
@@ -109,19 +107,12 @@ them through `search`.
 
 ## Available Tools
 
-This skill is exposed to agents as four DSH tools registered by the
-`@huaqiu/dsh-tool-part-search` plugin. Each tool calls HQ Edge's internal
-`/api/hqsch/parts/*` API — **agents never contact the upstream Huaqiu host
-directly.** The underlying implementation lives in
-[`@huaqiu/huaqiu-client`](https://www.npmjs.com/package/@huaqiu/huaqiu-client)
-under the `parts` namespace (built on the reusable `@huaqiu/part-search`
-package), and HQ Edge is the single owner of the Huaqiu integration.
+The three catalog tools and KiCad imports are provided by `@huaqiu/dsh-tool-part-search`.
 
 | Tool | Operation | Progressive step | Detail |
 | --- | --- | --- | --- |
 | [`search_hqsch_parts`](references/search.md) | search | 1 — discover candidates | Keyword → paginated candidate list with model-availability flags |
 | [`get_hqsch_part`](references/part-detail.md) | detail | 2 — inspect a candidate | Full part detail by `(manufacturerId, mpn)` |
-| [`get_hqsch_part_models`](references/eda-models.md) | models | 3 — verify EDA coverage | Symbol / footprint / 3D / simulation URLs only |
 | [`get_hqsch_supply_chain`](references/supply-chain.md) | supply-chain | 4 — procurement | Stock / MOQ / lead time / price breaks (batched) |
 
 Full parameter tables, response shapes, and worked examples for each tool
@@ -193,12 +184,7 @@ Step 2 — inspect the chosen candidate
   })
   → confirms core/clk/flash/USB attributes, links the datasheet
 
-Step 3 — fetch model URLs (for the placement step later)
-  get_hqsch_part_models({
-    "manufacturer_id": "7189",
-    "mpn": "STM32F103C8T6"
-  })
-  → returns symbol URL, footprint URL, 3D URL
+Step 3 — retain the returned huaqiu_pn for KiCad model imports.
 
 Step 4 — (optional, procurement) check availability
   get_hqsch_supply_chain({
@@ -207,27 +193,8 @@ Step 4 — (optional, procurement) check availability
   → stock / MOQ / price breaks
 ```
 
-Once step 3 returns model URLs, hand off to
-[`placement-place-kicad-symbol`](../placement/place-kicad-symbol/SKILL.md)
-(`PlaceKicadSymbol` → `SCH_PlaceKicadSymbolFromResource`) to drop the symbol on
-the canvas. Part search's job ends at returning the model metadata; only fall
-back to [`placement-place-part-from-library`](../placement/place-part-from-library/SKILL.md)
-when online search finds no usable candidate.
-
-## Underlying Implementation
-
-| Layer | Owner | Responsibility |
-| --- | --- | --- |
-| This skill (`skills/eda/part-search`) | AI Systems Team | Agent knowledge: when/how to search, workflow, query strategy |
-| `@huaqiu/huaqiu-client` (`.parts` namespace) | Huaqiu AI Platform | Thin executable client boundary for HQ EDA / HQSCH |
-| `@huaqiu/part-search` (this skill's runtime impl) | Huaqiu AI Platform | Raw Huaqiu HTTP client + normalized domain models + zod schemas |
-| HQ Edge `/api/hqsch/parts/*` | HQ Edge Server | HTTP API with caching, validation, error envelope — consumed by HQSCH and the DSH plugin |
-| `@huaqiu/dsh-tool-part-search` | HQ Edge Server | DSH adapter: registers the four agent tools, calls HQ Edge only |
-
-Agents and skills must address part search **only** through the four tools
-above. They must not attempt to call `@huaqiu/huaqiu-client` directly from
-skill text, and the DSH plugin must not contact the upstream Huaqiu host —
-HQ Edge is the single integration owner.
+For HQSCH canvas placement, use the placement skill and its supported
+resources. KiCad project imports produce local files, not placement URLs.
 
 ## Related Skills
 
@@ -240,5 +207,4 @@ HQ Edge is the single integration owner.
 
 - [Search reference](references/search.md) — `search_hqsch_parts` parameters, response, examples.
 - [Part detail reference](references/part-detail.md) — `get_hqsch_part`.
-- [EDA models reference](references/eda-models.md) — `get_hqsch_part_models`.
 - [Supply chain reference](references/supply-chain.md) — `get_hqsch_supply_chain`.

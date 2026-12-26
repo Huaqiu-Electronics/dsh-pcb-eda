@@ -1,7 +1,21 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test"],
+  "include": [
+    "src",
+    "test",
+    "kicad-test"
+  ],
   "compilerOptions": {
-    "types": ["node", "vitest/globals"]
+    "target": "ES2024",
+    "lib": [
+      "ES2024",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node",
+      "vitest/globals"
+    ]
   }
 }

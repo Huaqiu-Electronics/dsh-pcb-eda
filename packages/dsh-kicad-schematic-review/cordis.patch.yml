@@ -1,0 +1,4 @@
+- insert:
+    - id: huaqiu-dsh-kicad-erc
+      name: '@huaqiu/dsh-kicad-erc'
+      inject: ['tools', 'skills', 'fs', 'sandboxPolicy']

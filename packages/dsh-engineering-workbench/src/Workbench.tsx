@@ -8,6 +8,8 @@ import { browseProject, loadProjectContext, locateProject, projectContextWarning
 import type { ProjectContextView } from './context/contract'
 import { basenameOf } from './context/paths'
 import { ProjectField } from './ProjectSwitcher'
+import type { SchematicFocus } from './ecad/review-focus'
+import type { PcbFocus } from './ecad/pcb-review-focus'
 import { EcadWorkspace } from './ecad/EcadWorkspace'
 import { useReviewProbe } from './ecad/useReviewProbe'
 import { useProjectModel } from './ecad/useProjectModel'
@@ -23,7 +25,7 @@ const MANUFACTURING_TAB_KEY: Record<ManufacturingTab, CopyKey> = {
   BOM: 'common.bom', Gerber: 'common.gerber', '坐标文件': 'common.placementFile',
 }
 const drawingNames = {pcb:'common.pcb', schematic:'workbench.schematic'} as const
-export interface Nav {view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool}
+export interface Nav {schematicFocus?:SchematicFocus;pcbFocus?:PcbFocus;view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool}
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
   draft:(session:string,text:string)=>void
@@ -168,6 +170,7 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
   const [visited,setVisited]=useState<Partial<Record<Kind,boolean>>>({})
   const [closed,setClosed]=useState({pcb:false, schematic:false})
   const [records,setRecords]=useState<string[]>([])
+  const [focus,setFocus]=useState<Nav>()
   const seen=useRef('')
   const board=boards.find(f=>f.path===boardPath)
   const sheet=sheets.find(f=>f.path===sheetPath)
@@ -190,6 +193,7 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
     if(!request?.requestId || seen.current===request.requestId)return
     seen.current=request.requestId
     const next = {project:project.path,board:boardPath,sheet:sheetPath,reference,kind}
+    setFocus(view==='review' && (request.schematicFocus || request.pcbFocus) ? request : undefined)
     setAwaiting3d(false)
     if(request.path){
       const targets=[...boards,...sheets].filter(f=>matches(f.path,request.path!))
@@ -246,6 +250,7 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
     setClosed(prev=>({...prev,[value]:false}))
   }
   const selectFile=(type:Kind,path:string)=>{
+    setFocus(undefined)
     setClosed(prev=>({...prev,[type]:false}))
     if(type==='pcb'){setBoard(path);setReference('')}else setSheet(path)
     setKind(type);setMessage('');remember(type==='pcb'?{board:path,reference:'',kind:type}:{sheet:path,kind:type})
@@ -285,6 +290,8 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
         return <section className="ew-pane" hidden={!visible} key={type}>
           {view==='review'&&<small>{t(type==='pcb'?'common.pcb':'workbench.schematic')}</small>}
           <EcadWorkspace key={reviewPairKey ?? file.path} model={ecadModel} loading={ecad.loading} error={ecad.error}
+            focus={focus?.path && matches(file.path,focus.path) ? focus : undefined}
+            dismissFocus={()=>setFocus(undefined)}
             hierarchy={hierarchy} crossProbe={crossProbe} kind={type} path={file.path}/>
         </section>
       })}</div>

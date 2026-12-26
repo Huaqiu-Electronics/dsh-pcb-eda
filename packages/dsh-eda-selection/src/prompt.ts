@@ -2,8 +2,7 @@
  * The `eda:selection` system-prompt section.
  *
  * Split out from `src/index.ts` so the text builder is unit-testable without a
- * cordis context, a bridge, or a prompt registry — the same call
- * `@huaqiu/dsh-tool-kicad-schematic-gen` makes for its system-prompt section.
+ * cordis context, a bridge, or a prompt registry.
  *
  * @module
  */
@@ -16,11 +15,8 @@ export const EDA_SELECTION_SECTION = 'eda:selection'
  * Centrally allocated placement: 590, between DSH's `PLAN_POLICY` (500) and
  * `TEAM_POLICY` (600).
  *
- * That is where the sibling Huaqiu tool-policy sections
- * sit (the retired `huaqiu:schematic-gen` has moved to the bundled
- * `kicad-schematic-design` skill), so both Huaqiu policy blocks are
- * adjacent and both precede the tool-list sections (`TOOL_*` at 1000+) they
- * refer to. `ctx.systemPrompt.getSectionOrder()` only resolves DSH's own named
+ * This precedes the tool-list sections (`TOOL_*` at 1000+).
+ * `ctx.systemPrompt.getSectionOrder()` only resolves DSH's own named
  * positions, so the number is pinned here and asserted by a test.
  */
 export const EDA_SELECTION_SECTION_ORDER = 590

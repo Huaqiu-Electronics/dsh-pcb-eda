@@ -1,32 +1,13 @@
-/**
- * Huaqiu EDA Part Search DSH tool plugin (node half) — `@huaqiu/dsh-tool-part-search`.
- *
- * Exposes the Huaqiu public part-search capability as four agent-visible tools:
- *
- *   search_hqsch_parts        → PartSearchService.searchParts
- *   get_hqsch_part            → PartSearchService.getPart
- *   get_hqsch_part_models     → PartSearchService.getEdaModels
- *   get_hqsch_supply_chain    → PartSearchService.getSupplyChain
- *
- * ── Architectural boundary (migration plan §1/§8/§20) ───────────────────────
- * Phase 1 makes this the first published DSH plugin and the smallest vertical
- * slice: package.json → cordis.patch.yml → plugin loading → ctx.tools →
- * defineTool → npm publish → stock DSH install → tool invocation. The Huaqiu
- * integration is owned exactly once by the `@huaqiu/part-search` library; this
- * plugin calls that library directly (no HQ Edge, no HTTP proxy, no
- * `@hqedge/*` dependency).
- *
- * ── Why no client half ───────────────────────────────────────────────────────
- * Part search is a node-only capability: it returns JSON, never renders UI.
- * `inject = ['tools']` resolves the DSH node tool registry.
- *
- * @module @huaqiu/dsh-tool-part-search
- */
+/** Shared catalog, datasheet and KiCad library tools. */
+import { registerSkill } from '@huaqiu/kicad-plugin-utils'
+import { Config, validateConfig } from './kicad/config.ts'
+import { createKicadLibraryTools } from './kicad/tools.ts'
+export { Config }
 
 import type { Context } from '@deepseek-ai/cordis'
 import { getLogger, type PluginLogger } from '@huaqiu/dsh-plugin-log'
-import { createPartSearch } from './service.js'
-import { createPartSearchTools } from './tools.js'
+import { createPartSearch } from './service.ts'
+import { createPartSearchTools } from './tools.ts'
 
 /** Plugin id — matches package.json. */
 export const name = '@huaqiu/dsh-tool-part-search'
@@ -47,25 +28,24 @@ function log(): PluginLogger {
   return _log
 }
 
-/**
- * Host plugin body — register the four agent-visible part-search tools.
- *
- * A single shared `PartSearchService` instance is created per plugin so every
- * tool reuses the same client (and test/stub injection point).
- *
- * @param ctx - real cordis context (node side).
- * @returns disposer — unregisters all four tools on plugin dispose. No
- *   duplicate tools can survive a reload.
- */
-export function apply(ctx: Context): () => void {
+export function apply(ctx: Context, input: Partial<Config> = {}): () => void {
   if (!ctx.tools || typeof ctx.tools.register !== 'function') {
     throw new Error('@huaqiu/dsh-tool-part-search requires the DSH `tools` service (ctx.tools.register).')
   }
+  const config = Config(input)
+  validateConfig(config)
+  const catalog = createPartSearchTools(createPartSearch())
+  const { readOnly, createImport } = createKicadLibraryTools(config)
+  const disposers = [...catalog, ...readOnly].map(tool => ctx.effect(() => ctx.tools.register(tool)))
 
-  const service = createPartSearch()
-  const disposers = createPartSearchTools(service).map((tool) => ctx.tools.register(tool))
-
-  log().info('registered agent tools', { tools: disposers.length })
+  // Keep catalog access independent of optional host services and their startup order.
+  ctx.inject(['fs', 'sandboxPolicy'], scoped => {
+    scoped.effect(() => scoped.tools.register(createImport(scoped)))
+  })
+  ctx.inject(['skills'], scoped => {
+    registerSkill(scoped, 'kicad-part-selection', new URL('../skills/kicad-part-selection/SKILL.md', import.meta.url))
+  })
+  log().info('registered read-only agent tools', { tools: disposers.length })
 
   return function dispose() {
     for (const disposeTool of disposers) {

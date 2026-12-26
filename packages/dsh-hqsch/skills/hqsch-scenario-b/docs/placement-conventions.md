@@ -81,7 +81,7 @@ Do **not** hand-craft engine-internal JSON for `PlacePart` / `PlaceSymbol`.
 | Priority | Step | RPC / API | Notes |
 | --- | --- | --- | --- |
 | **1 (preferred)** | Search | `client.parts.searchParts` / DSH `search_hqsch_parts` | Pick candidate with `hasSymbol` + `hasFootprint`. |
-| **2** | Models | `client.parts.getEdaModels` / DSH `get_hqsch_part_models` | Get symbol / footprint download URLs. |
+| **2** | Models | `client.parts.getEdaModels` | Get symbol / footprint download URLs. |
 | **3** | Place | `PlaceKicadSymbol` | Maps to SDK `SCH_PlaceKicadSymbolFromResource` — engine downloads `.kicad_sym`, converts, places. |
 | Fallback | List | `ListPartLibraries` | Only when online search has no suitable part. |
 | Fallback | Place | `PlacePartFromLibrary` | Local/builtin `.HQSchLib` part. |

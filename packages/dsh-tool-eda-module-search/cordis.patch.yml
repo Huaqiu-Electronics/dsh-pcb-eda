@@ -1,0 +1,4 @@
+- insert:
+    - id: dsh-tool-eda-module-search
+      name: '@huaqiu/dsh-tool-eda-module-search'
+      inject: ['tools', 'fs', 'sandboxPolicy', 'skills']

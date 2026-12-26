@@ -133,7 +133,10 @@ const BOARD_IGNORED_GROUPS: ReadonlySet<string> = new Set(['embedded_files'])
 /** `.kicad_pcb` 文本 → proto */
 export function parseBoardText(text: string): boardProto.I_KicadPCB {
   const trimmed = dropIgnoredGroups(text, BOARD_IGNORED_GROUPS)
-  return quietDiagnostics(() => new BoardParser().parse(trimmed))
+  // The parser drops unquoted numeric pad names on legacy boards. Skip strings.
+  const normalized = trimmed.replace(/"(?:[^"\\]|\\.)*"|\(pad\s+(\d+)(?=\s)/g,
+    (token, number) => number === undefined ? token : `(pad "${number}"`)
+  return quietDiagnostics(() => new BoardParser().parse(normalized))
 }
 
 /** `.kicad_sch` 文本 → proto。原理图没有大载荷，只是同样要挡掉日志放大 */

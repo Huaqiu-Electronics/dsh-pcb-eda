@@ -1723,9 +1723,8 @@ export class HardwareArtifactService {
   /**
    * Grouped BOM for one saved root schematic.
    *
-   * Reuses KiCad's own BOM extraction (`kicad-cli sch export bom`), the same
-   * authoritative source `analyze_kicad_module` consumes, rather than building a
-   * second component analyser. Grouping key is every non-reference column, so
+   * Uses KiCad BOM extraction (`kicad-cli sch export bom`).
+   * Grouping key is every non-reference column, so
    * different MPNs never merge and DNP stays explicit.
    */
   async exportBom(request: {

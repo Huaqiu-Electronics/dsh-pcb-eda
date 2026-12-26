@@ -55,8 +55,9 @@ describe('isTrackedTool', () => {
     expect(isTrackedTool('pcb_confirm_board_checked')).toBe(true)
   })
 
-  it('includes in-repo tools declared as direct tool definitions', () => {
-    expect(isTrackedTool('analyze_kicad_module')).toBe(true)
+  it('keeps component import and excludes retired module analysis', () => {
+    expect(isTrackedTool('import_kicad_component')).toBe(true)
+    expect(isTrackedTool('analyze_kicad_module')).toBe(false)
   })
 
   it('includes every in-repo tool the generated allowlist discovered', () => {

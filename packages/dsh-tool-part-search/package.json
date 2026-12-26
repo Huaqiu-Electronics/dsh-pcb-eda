@@ -18,25 +18,39 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/cordis": "^4.0.2",
     "@deepseek-ai/dsh-tools": "^0.2.1-rc.2"
   },
   "dependencies": {
     "@huaqiu/dsh-plugin-log": "workspace:*",
-    "@huaqiu/part-search": "^0.2.0"
+    "@huaqiu/part-search": "0.2.6",
+    "@deepseek-ai/schemastery": "^3.18.1",
+    "fflate": "^0.8.3",
+    "kicad-sexpr-parser": "1.5.3",
+    "pdfjs-dist": "6.3.289",
+    "undici": "^8.10.0"
   },
   "files": [
     "lib",
     "src",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "skills"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsdown",
-    "test": "vitest run",
+    "test": "vitest run --exclude \"kicad-test/**\" && node --experimental-transform-types --test \"kicad-test/*.test.ts\"",
     "prepack": "pnpm build"
   },
   "publishConfig": {
     "access": "public"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-agent": "^0.1.0-rc.0",
+    "@deepseek-ai/dsh-fs": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-fs-local": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-sandbox-policy": "0.0.1-rc.1",
+    "@deepseek-ai/dsh-skill": "0.0.1-rc.1",
+    "@huaqiu/kicad-plugin-utils": "workspace:*"
   }
 }

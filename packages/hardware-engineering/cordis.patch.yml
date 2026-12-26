@@ -69,9 +69,25 @@
       name: '@huaqiu/dsh-kicad'
       inject: ['skills', 'tools']
 
-    - id: dsh-tool-kicad-schematic-gen
-      name: '@huaqiu/dsh-tool-kicad-schematic-gen'
-      inject: ['tools', 'fs', 'sandboxPolicy', 'skills', 'webServer']
+    - id: dsh-hardware-design-workflow
+      name: '@huaqiu/dsh-hardware-design-workflow'
+      inject: ['skills']
+
+    - id: dsh-tool-eda-module-search
+      name: '@huaqiu/dsh-tool-eda-module-search'
+      inject: ['tools', 'fs', 'sandboxPolicy', 'skills']
+
+    - id: dsh-kicad-schematic-generation
+      name: '@huaqiu/dsh-kicad-schematic-generation'
+      inject: ['skills']
+
+    - id: huaqiu-dsh-kicad-erc
+      name: '@huaqiu/dsh-kicad-erc'
+      inject: ['tools', 'skills', 'fs', 'sandboxPolicy']
+
+    - id: huaqiu-dsh-kicad-pcb-review
+      name: '@huaqiu/dsh-kicad-pcb-review'
+      inject: ['tools', 'skills', 'fs', 'sandboxPolicy']
 
     - id: huaqiu-tool-part-search
       name: '@huaqiu/dsh-tool-part-search'
