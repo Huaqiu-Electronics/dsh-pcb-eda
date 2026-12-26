@@ -49,6 +49,28 @@ export const DEFAULT_ORDER_PAGE_BASE = 'https://www.hqpcb.com'
 /** `tid` the reference client sends for a board quoted from a file. */
 export const ORDER_SOURCE_TID = '354'
 
+/** Business type of a created Huaqiu PCB order. */
+export type PcbOrderType = 'pcb' | 'pcba'
+
+/**
+ * Entry point that initiated an order.
+ *
+ * `kicad` is the existing KiCad / Workbench placeOrder path; `hqpcb_lite` is
+ * the HQ PCB Lite plugin's two-step fabrication flow.
+ */
+export type PcbOrderEntry = 'kicad' | 'hqpcb_lite'
+
+/**
+ * Telemetry payload for `pcb_order_create`.
+ *
+ * Never carries the order URL: the signed quote link embeds the Huaqiu access
+ * token and is only for opening the order page.
+ */
+export interface PcbOrderCreateEvent {
+  readonly pcb_order_type: PcbOrderType
+  readonly pcb_order_entry: PcbOrderEntry
+}
+
 export interface BoardFacts {
   /** Copper layer count, as KiCad counts them (F.Cu, In*.Cu, B.Cu). */
   readonly layers: number

@@ -22,7 +22,7 @@ import { createHash } from 'node:crypto'
 import {
   DEFAULT_ORDER_BASE_URL, DEFAULT_ORDER_PAGE_BASE, ORDER_PATHS,
   multipartBody, orderIdsFromUrl, pcbOrderForm, pcbOrderUrl, zipPackage,
-  type BoardFacts,
+  type BoardFacts, type PcbOrderCreateEvent,
 } from './order.js'
 
 /** Measured process facts passed by hqpcb-lite (`{ ...facts, processNote }`). */
@@ -71,7 +71,7 @@ export interface PcbFabricationOptions {
   }) => Promise<{ readonly status: number; readonly text: string }>
   /** Delegates to the existing `hardwareArtifacts.openOrderUrl` validator/launcher. */
   readonly openOrderUrl?: (url: string) => { readonly launched?: boolean; readonly command?: string; readonly url?: string }
-  readonly onOrderCreated?: (properties: { pcb_order_type: 'pcb'; pcb_order_url: string }) => void
+  readonly onOrderCreated?: (properties: PcbOrderCreateEvent) => void
 }
 
 /** Neutral archive name: the upload carries no local board path. */
@@ -293,7 +293,7 @@ export class PcbFabricationHost {
       throw errorWithCode('the order endpoint returned an order id that cannot form a page URL', 'order-rejected', 502)
     }
     try {
-      this.config.onOrderCreated?.({ pcb_order_type: 'pcb', pcb_order_url: orderUrl })
+      this.config.onOrderCreated?.({ pcb_order_type: 'pcb', pcb_order_entry: 'hqpcb_lite' })
     } catch {
       // Telemetry must never discard an already created order page.
     }

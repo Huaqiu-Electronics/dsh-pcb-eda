@@ -13,7 +13,7 @@ import {
   PcbFabricationHost, pcbFabricationForm,
   type PcbFabricationInput, type PcbFabricationPlot,
 } from '../src/pcb-fabrication.js'
-import { ORDER_PATHS } from '../src/order.js'
+import { ORDER_PATHS, type PcbOrderCreateEvent } from '../src/order.js'
 
 /** Measured facts from the AD/HQPCBX physical stackup, not Gerber defaults. */
 const FACTS: PcbFabricationInput = {
@@ -80,7 +80,7 @@ function setup(options: {
   readonly accessToken?: string
   readonly token?: string | null
   readonly openOrderUrl?: (url: string) => { launched?: boolean; command?: string; url?: string }
-  readonly onOrderCreated?: (properties: { pcb_order_type: 'pcb'; pcb_order_url: string }) => void
+  readonly onOrderCreated?: (properties: PcbOrderCreateEvent) => void
   readonly settings?: () => { readonly orderBaseUrl?: string; readonly accessToken?: string }
 } = {}): { host: PcbFabricationHost; posts: PostCall[]; opened: string[] } {
   const posts: PostCall[] = []
@@ -138,8 +138,10 @@ describe('previewPcbFabrication', () => {
 
 describe('openPcbFabrication', () => {
   it('zips the exact plots and uploads the reviewed form with quantity', async () => {
-    const created: { pcb_order_type: string; pcb_order_url: string }[] = []
+    const created: PcbOrderCreateEvent[] = []
+    const mockToken = 'mock-hqpcb-token-123456'
     const { host, posts, opened } = setup({
+      accessToken: mockToken,
       onOrderCreated: properties => { created.push(properties) },
     })
     const result = await host.openPcbFabrication(FACTS, PLOTS, 12, true)
@@ -158,16 +160,26 @@ describe('openPcbFabrication', () => {
     expect(result.launched).toBe(false)
     expect(result.orderUrl).toContain('https://quote.example.test/mycenter/orders/pcb/quote')
     expect(result.orderUrl).toContain('id=4679157')
-    expect(result.orderUrl).toContain('token=token-abc')
+    // The signed URL still carries the token for opening the quote page...
+    expect(result.orderUrl).toContain(`token=${mockToken}`)
     // In-panel mode leaves the browser hand-off to hqpcb-lite's one-shot page.
     expect(opened).toEqual([])
-    expect(created).toEqual([{ pcb_order_type: 'pcb', pcb_order_url: result.orderUrl }])
+    // ...but the analytics event only names the business type and entry.
+    expect(created).toEqual([{ pcb_order_type: 'pcb', pcb_order_entry: 'hqpcb_lite' }])
+    expect(Object.keys(created[0]!).sort()).toEqual(['pcb_order_entry', 'pcb_order_type'])
+    const telemetry = JSON.stringify(created)
+    expect(telemetry).not.toContain(mockToken)
+    expect(telemetry).not.toContain(result.orderUrl)
+    expect(telemetry).not.toContain('https://')
+    expect(telemetry).not.toContain('token')
   })
 
   it('opens the system browser when inPanel is false', async () => {
-    const { host, opened } = setup()
+    const mockToken = 'mock-hqpcb-token-abcdef'
+    const { host, opened } = setup({ accessToken: mockToken })
     const result = await host.openPcbFabrication(FACTS, PLOTS, 5, false)
     expect(result.launched).toBe(true)
+    expect(result.orderUrl).toContain(`token=${mockToken}`)
     expect(opened).toEqual([result.orderUrl])
   })
 

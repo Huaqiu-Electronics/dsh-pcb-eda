@@ -6,7 +6,7 @@
  * the point is which services are touched and what is registered, both of which
  * are observable without a Cordis runtime.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { apply } from '../src/index.js'
 import { hardwareToolNames } from '../src/tools.js'
 
@@ -25,6 +25,9 @@ function mount(options: {
   profile?: string
   /** Capture the agent-prompt blocks this plugin contributes. */
   prompt?: boolean
+  /** Capture `pcb_order_create` events sent to the analytics service. */
+  analytics?: { track(event: string, properties?: Record<string, unknown>): void }
+  config?: NonNullable<Parameters<typeof apply>[1]>
 } = {}): StubHost {
   const registered: string[] = []
   const provided: string[] = []
@@ -32,6 +35,7 @@ function mount(options: {
   const prompts: (() => string)[] = []
   const services: Record<string, unknown> = {}
   if (options.profile !== undefined) services.profileContext = { name: options.profile }
+  if (options.analytics !== undefined) services.huaqiuAnalytics = options.analytics
   if (options.prompt === true) {
     services.systemPrompt = {
       context: (entry: { text: string | (() => string) }) => {
@@ -67,7 +71,7 @@ function mount(options: {
     // The prompt seat is a ctx property, not a `get()` service.
     ...(options.prompt === true ? { systemPrompt: services.systemPrompt } : {}),
   }
-  apply(ctx as unknown as Parameters<typeof apply>[0], {})
+  apply(ctx as unknown as Parameters<typeof apply>[0], options.config ?? {})
   return { registered, provided, effects, prompts, providedServices: services }
 }
 
@@ -95,6 +99,53 @@ describe('profile wiring', () => {
     const host = mount({ webServer: true })
     expect(host.registered).toEqual(hardwareToolNames())
     expect(host.effects).toContain('hardware-artifacts: local read/launch routes')
+  })
+
+  it('sends only business type and entry to pcb_order_create, never the signed URL', async () => {
+    const tracked: { event: string; properties?: Record<string, unknown> }[] = []
+    const mockToken = 'mock-plugin-wiring-token-42'
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ url: 'https://api.example.test/quote?id=4679157&guid=19c1' }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )))
+    try {
+      const host = mount({
+        analytics: {
+          track: (event, properties) => {
+            tracked.push({ event, ...(properties === undefined ? {} : { properties }) })
+          },
+        },
+        config: { accessToken: mockToken },
+      })
+      const artifacts = host.providedServices.hardwareArtifacts as {
+        openPcbFabrication: (
+          input: { layers: number; widthMm: number; heightMm: number; thicknessMm: number },
+          plots: readonly { name: string; data: Uint8Array }[],
+          quantity: number,
+          inPanel: boolean,
+        ) => Promise<{ launched: boolean; orderUrl: string }>
+      }
+      const result = await artifacts.openPcbFabrication(
+        { layers: 2, widthMm: 50, heightMm: 40, thicknessMm: 1.6 },
+        [{ name: 'CopperTop.GTL', data: Buffer.from('G04 top copper*\n') }],
+        5,
+        true,
+      )
+      // The returned URL stays signed for the quote page hand-off...
+      expect(result.orderUrl).toContain(`token=${mockToken}`)
+      // ...but the event forwarded to analytics has neither URL nor token.
+      expect(tracked).toEqual([{
+        event: 'pcb_order_create',
+        properties: { pcb_order_type: 'pcb', pcb_order_entry: 'hqpcb_lite' },
+      }])
+      const sent = JSON.stringify(tracked)
+      expect(sent).not.toContain(mockToken)
+      expect(sent).not.toContain(result.orderUrl)
+      expect(sent).not.toContain('https://')
+      expect(sent).not.toContain('token')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

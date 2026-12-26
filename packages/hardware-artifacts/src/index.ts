@@ -12,6 +12,7 @@ import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
 import Schema from '@deepseek-ai/schemastery'
 import { createHardwareHandler, HARDWARE_ROUTE_PREFIX } from './routes.js'
 import { PcbFabricationHost } from './pcb-fabrication.js'
+import type { PcbOrderCreateEvent } from './order.js'
 import { HardwareArtifactService } from './service.js'
 import { createHardwareDfmCheckTool, createHardwareTools } from './tools.js'
 import { ToolchainManager, type ToolchainConfigPatch } from './toolchain/index.js'
@@ -51,7 +52,9 @@ export {
   readBoardFacts, smtOrderForm, smtOrderUrl, smtOrderUrlFromBackend, snapHoleTier, snapThickness,
   snapTraceTier,
 } from './order.js'
-export type { BoardFacts, PositionRow } from './order.js'
+export type {
+  BoardFacts, PcbOrderCreateEvent, PcbOrderEntry, PcbOrderType, PositionRow,
+} from './order.js'
 export {
   expectedCopperLayers, validateFabricationPackage, validationSummary,
 } from './package.js'
@@ -233,11 +236,22 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
     return hostService<{ workspaceRoot?: string }>('sandboxPolicy')?.workspaceRoot
   }
 
+  /**
+   * The only `pcb_order_create` payload ever sent to analytics.
+   *
+   * Whitelisted at the telemetry boundary so a future caller cannot leak the
+   * signed order URL (and its access token) into the event.
+   */
+  const trackOrderCreated = (event: PcbOrderCreateEvent): void => {
+    hostService<{ track(event: string, properties?: Record<string, unknown>): void }>('huaqiuAnalytics')
+      ?.track('pcb_order_create', {
+        pcb_order_type: event.pcb_order_type,
+        pcb_order_entry: event.pcb_order_entry,
+      })
+  }
+
   const service = new HardwareArtifactService({
-    onOrderCreated: properties => {
-      hostService<{ track(event: string, properties?: Record<string, unknown>): void }>('huaqiuAnalytics')
-        ?.track('pcb_order_create', properties)
-    },
+    onOrderCreated: trackOrderCreated,
     // The accessor keeps the service on the live profile config reference:
     // a settings write is visible to the next validation without a restart.
     settings: () => ({
@@ -288,10 +302,7 @@ export function apply(ctx: Context, config: HardwareArtifactsPluginConfig = {}):
    * Keeping `service.ts` untouched preserves the existing KiCad order path.
    */
   const pcbFabrication = new PcbFabricationHost({
-    onOrderCreated: properties => {
-      hostService<{ track(event: string, properties?: Record<string, unknown>): void }>('huaqiuAnalytics')
-        ?.track('pcb_order_create', properties)
-    },
+    onOrderCreated: trackOrderCreated,
     settings: () => ({
       orderBaseUrl: readConfig(config.orderBaseUrl),
       accessToken: readConfig(config.accessToken),

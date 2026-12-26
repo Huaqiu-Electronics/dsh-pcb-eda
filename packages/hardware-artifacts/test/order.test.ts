@@ -15,6 +15,7 @@ import {
   orderBomCsv, orderBomRows, orderIdsFromUrl, parsePositions,
   pcbOrderForm, pcbOrderUrl, positionsCsv, readBoardFacts, smtOrderForm, smtOrderUrl,
   smtOrderUrlFromBackend, snapHoleTier, snapThickness, snapTraceTier,
+  type PcbOrderCreateEvent,
 } from '../src/order.js'
 
 /** A shape taken from a real Huaqiu login token (uuid + machine suffix). */
@@ -232,6 +233,7 @@ function serviceWithFakeCli(options: {
   capture?: Captured[]
   baseUrl?: string
   opened?: string[]
+  orders?: PcbOrderCreateEvent[]
 } = {}): { service: HardwareArtifactService; calls: string[][] } {
   const app = join(root, 'KiCad.app')
   const cli = write('KiCad.app/Contents/MacOS/kicad-cli', '')
@@ -244,6 +246,7 @@ function serviceWithFakeCli(options: {
     ...(options.token === undefined ? {} : { accessToken: options.token }),
     ...(options.session === undefined ? {} : { authToken: options.session }),
     ...(options.baseUrl === undefined ? {} : { orderBaseUrl: options.baseUrl }),
+    onOrderCreated: event => { options.orders?.push(event) },
     // A test must never start a real browser: the opener and the process
     // launcher are both fakes, and the URL is recorded instead.
     openExternal: (url) => {
@@ -423,6 +426,41 @@ describe('order submission', () => {
     const form = JSON.parse(parse?.[1] ?? '{}') as { pcb_order?: { blayer?: string }, smt_order?: { number?: string } }
     expect(form.pcb_order?.blayer).toBe('2')
     expect(form.smt_order?.number).toBe('10')
+  })
+
+  it('reports only business type and entry to analytics, never the signed URL', async () => {
+    const { board, schematic } = project()
+    const mockToken = 'mock-kicad-order-token-987654'
+    const orders: PcbOrderCreateEvent[] = []
+    const { service } = serviceWithFakeCli({
+      orders,
+      token: mockToken,
+      respond: url => url.includes('/pcba/')
+        ? { result: { url: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=1309829474627354699' } }
+        : { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=42&guid=ab' },
+    })
+
+    const pcb = await service.placeOrder({ kind: 'pcb', boardPath: board, schematicPath: schematic })
+    const smt = await service.placeOrder({
+      kind: 'smt', boardPath: board, schematicPath: schematic, assembly: PREPARED,
+    })
+
+    // The signed page URLs still carry the token for the opener...
+    expect(pcb.orderUrl).toContain(`token=${mockToken}`)
+    expect(smt.orderUrl).toContain(`token=${mockToken}`)
+    // ...while the telemetry says only which business and entry created them.
+    expect(orders).toEqual([
+      { pcb_order_type: 'pcb', pcb_order_entry: 'kicad' },
+      { pcb_order_type: 'pcba', pcb_order_entry: 'kicad' },
+    ])
+    for (const event of orders) {
+      expect(Object.keys(event).sort()).toEqual(['pcb_order_entry', 'pcb_order_type'])
+    }
+    const telemetry = JSON.stringify(orders)
+    expect(telemetry).not.toContain(mockToken)
+    expect(telemetry).not.toContain('https://')
+    expect(telemetry).not.toContain('pcb_order_url')
+    expect(telemetry).not.toContain('token')
   })
 
   it('opens the OS browser only when a caller explicitly asks for it', async () => {
