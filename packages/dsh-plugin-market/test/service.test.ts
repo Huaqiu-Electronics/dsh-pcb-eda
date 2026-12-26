@@ -234,7 +234,6 @@ async function harness(options: HarnessOptions = {}) {
     createArtifactSubmission: vi.fn<MarketplaceClient['createArtifactSubmission']>(async () => {
       throw new MarketError('rejected', 'refused')
     }),
-    submitArtifactVersion: vi.fn<MarketplaceClient['submitArtifactVersion']>(),
     resubmitSubmission: vi.fn<MarketplaceClient['resubmitSubmission']>(async () => {
       throw new MarketError('rejected', 'refused')
     }),
@@ -982,13 +981,35 @@ describe('checkUpdates', () => {
     const result = await h.service.checkUpdates()
     expect(h.client.checkUpdates).toHaveBeenCalledTimes(1)
     expect(h.client.checkUpdates).toHaveBeenCalledWith([
-      { type: 'plugin', name: '@fixture/plugin', version: '1.0.0' },
+      'art_1',
     ])
     expect(result).toEqual({ count: 1, lastCheckedAt: CLOCK, updates: [update()] })
 
     const status = await h.service.status()
     expect(status).toMatchObject({ lastCheckedAt: CLOCK, availableUpdates: 1 })
   })
+
+  it('filters out the latest version when it equals the locally installed version', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update({ latestVersion: '1.0.0' })])
+    expect((await h.service.checkUpdates()).updates).toEqual([])
+  })
+
+  it('compares with the local version and keeps a different version even when its number is lower', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update({ installedVersion: 'ignored', latestVersion: '0.9.0' })])
+    expect((await h.service.checkUpdates()).updates).toEqual([
+      update({ installedVersion: '1.0.0', latestVersion: '0.9.0' }),
+    ])
+  })
+
+  it('skips installed entries without a marketplace id', async () => {
+    const h = await harness({ installed: [artifact({ artifactId: undefined })], bundles: [bundle()] })
+    const result = await h.service.checkUpdates()
+    expect(result.count).toBe(0)
+    expect(h.client.checkUpdates).not.toHaveBeenCalled()
+  })
+
 })
 
 // ── Share delegation ────────────────────────────────────────────────────────

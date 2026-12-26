@@ -89,7 +89,7 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 
 | key | default | meaning |
 | --- | --- | --- |
-| `marketBaseUrl` | `https://www.eda.cn` | the marketplace origin; the v2 API lives under `{origin}/api/v1` |
+| `marketBaseUrl` | `http://www.fdatasheets.com` | the chiplet-rest origin; the API lives under `{origin}/api/v1` |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted (100 MB) |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |
@@ -240,9 +240,10 @@ for recovery and writes repaired manifests atomically. It runs on workspace
 load, Installed tab load, explicit update checks and after install, update and
 removal.
 
-`checkUpdates()` reconciles, sends only `{ type, name, version }` for each
-installed entry, updates shared Host state and returns the count and last-check
-time. `updateAll()` runs independent per-artifact updates and never aborts the
+`checkUpdates()` reconciles, sends the marketplace ID list for installed entries
+with an ID, and compares the returned latest versions with local versions. Entries
+without an ID are skipped. It updates shared Host state and returns the count and
+last-check time. `updateAll()` runs independent per-artifact updates and never aborts the
 batch because one fails. There are no background update timers.
 
 ## Share workflow
@@ -335,3 +336,21 @@ Point the row at a local marketplace with `HUAQIU_PLUGIN_MARKET_URL=http://127.0
 while `huaqiu-plugin-market` runs `pnpm dev`. The marketplace may serve
 artifacts from any URL it names, including `http` on loopback or a bare IP;
 the operator decides which deployment and artifact host to use.
+
+## chiplet-rest user API integration
+
+The Host uses the single `marketBaseUrl` configuration in `src/host/config.ts`.
+Row configuration overrides `HUAQIU_PLUGIN_MARKET_URL`, which overrides the local
+default `http://www.fdatasheets.com`. Browser routes continue to use the same-origin
+Host API; artifact downloads use the URL returned by the backend.
+
+The marketplace client maps local `page`/`q` to backend `pageNum`/`keyword` and
+maps `Page.data/pageNum/pages` back to the UI's `items/page/totalPages`.
+Categories, owned artifacts, versions and update checks return raw arrays.
+Category `code` remains the UI category ID; flat `publisherId`/`publisherName`
+become the existing UI publisher object. A missing latest version stays null.
+Uploads send `file`, `type`, `name`, `version`, `sha512`, `manifest` and
+`compatibility` as multipart fields. Initial releases and additional versions
+both use `POST /artifacts`; resubmissions send `uploadId` and optional
+`releaseNotes` as query parameters. HTTP 200 `code/message` failures are handled
+before success decoding. Admin backend integration is outside this change.

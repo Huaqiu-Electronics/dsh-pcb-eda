@@ -21,14 +21,15 @@ const summaryWire = {
   categoryId: 'pcb',
   license: 'MIT',
   iconUrl: null,
-  publisher: { id: 'u1', name: 'Publisher' },
+  publisherId: 'u1',
+  publisherName: 'Publisher',
   latestVersion: '1.0.0',
   compatibility: { dsh: '>=0.8.0' },
   updatedAt: T0_ISO,
 }
 
 const artifactListBody = (items: unknown[] = [summaryWire], extra: Record<string, unknown> = {}) =>
-  JSON.stringify({ items, page: 1, pageSize: 24, total: items.length, totalPages: 1, ...extra })
+  JSON.stringify({ data: items, pageNum: 1, pageSize: 24, total: items.length, pages: 1, ...extra })
 
 const submissionWire = {
   id: 'sub_201',
@@ -63,7 +64,7 @@ function client(table: Record<string, { status?: number; body?: string }>, token
 
 describe('wire protocol', () => {
   it('calls the /api/v1 prefix and maps the query names the API expects', async () => {
-    const url = `${api}/artifacts?page=2&pageSize=24&type=plugin&category=pcb&q=led&sort=name&dsh=1.2.0&manager=1.0.0`
+    const url = `${api}/artifacts?pageNum=2&pageSize=24&type=plugin&category=pcb&keyword=led&sort=name`
     const table = { [url]: { body: artifactListBody() } }
     const page = await client(table).listArtifacts({
       page: 2,
@@ -95,14 +96,14 @@ describe('wire protocol', () => {
   })
 
   it('reads pagination from the top level', async () => {
-    const body = JSON.stringify({ items: [], page: 1, pageSize: 10, total: 0, totalPages: 0 })
-    const page = await client({ [`${api}/artifacts?page=1&pageSize=10`]: { body } })
+    const body = JSON.stringify({ data: [], pageNum: 1, pageSize: 10, total: 0, pages: 0 })
+    const page = await client({ [`${api}/artifacts?pageNum=1&pageSize=10`]: { body } })
       .listArtifacts({ page: 1, pageSize: 10 })
     expect(page).toEqual({ items: [], page: 1, pageSize: 10, total: 0, totalPages: 0 })
   })
 
   it('rejects a response that drifted from the contract', async () => {
-    const body = artifactListBody([{ ...summaryWire, publisher: undefined }])
+    const body = artifactListBody([{ ...summaryWire, publisherId: undefined }])
     await expect(client({ [`${api}/artifacts`]: { body } }).listArtifacts())
       .rejects.toMatchObject({ kind: 'contract' })
   })
@@ -316,34 +317,19 @@ describe('authentication', () => {
     expect(body).not.toHaveProperty('artifactSize')
   })
 
-  it('submits a new version under the artifact and resubmits under the submission', async () => {
-    const requests: { url: string; body: unknown }[] = []
+  it('resubmits with ordinary request parameters', async () => {
+    let url = ''
+    let body: unknown
     const recording = (async (raw: string | URL | Request, init?: RequestInit) => {
-      requests.push({
-        url: typeof raw === 'string' ? raw : raw instanceof URL ? raw.toString() : raw.url,
-        body: init?.body === undefined ? null : JSON.parse(String(init.body)),
-      })
+      url = String(raw); body = init?.body
       return new Response(JSON.stringify(submissionWire), { status: 200 })
-    }) as unknown as typeof fetch
-    const authClient = createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: recording, token: async () => 'sekret' })
-
-    const version = await authClient.submitArtifactVersion('art_1', {
-      uploadId: 'up_102',
-      version: '1.1.0',
-      releaseNotes: 'second',
-    })
-    expect(requests[0]).toEqual({
-      url: `${api}/artifacts/art_1/versions`,
-      body: { uploadId: 'up_102', version: '1.1.0', releaseNotes: 'second' },
-    })
-    expect(version.id).toBe('sub_201')
-
-    const resubmitted = await authClient.resubmitSubmission('sub_201', { uploadId: 'up_103' })
-    expect(requests[1]).toEqual({
-      url: `${api}/submissions/sub_201/resubmit`,
-      body: { uploadId: 'up_103' },
-    })
-    expect(resubmitted).toMatchObject({ id: 'sub_201', uploadId: 'up_101', status: 'submitted' })
+    }) as typeof fetch
+    const authClient = createMarketplaceClient({ baseUrl, fetchImpl: recording, token: async () => 'sekret' })
+    await authClient.resubmitSubmission('sub_201', { uploadId: 'up_103', releaseNotes: ' fix ' })
+    expect(url).toBe(`${api}/submissions/sub_201/resubmit?uploadId=up_103&releaseNotes=+fix+`)
+    expect(body).toBeUndefined()
+    await authClient.resubmitSubmission('sub_201', { uploadId: 'up_103', releaseNotes: '' })
+    expect(url).toBe(`${api}/submissions/sub_201/resubmit?uploadId=up_103&releaseNotes=`)
   })
 
   it('uploads the archive as multipart field `file` with the token, and lets fetch set the boundary', async () => {
@@ -367,11 +353,15 @@ describe('authentication', () => {
     const authClient = createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: recording, token: async () => 'sekret' })
 
     const bytes = new Uint8Array([1, 2, 3])
-    const upload = await authClient.uploadArtifact({ bytes, filename: 'fixture-plugin-1.0.0.zip' })
+    const upload = await authClient.uploadArtifact({ bytes, filename: 'fixture-plugin-1.0.0.zip', type: 'plugin', name: '@fixture/plugin', version: '1.0.0', sha512: SHA, manifest: { name: '@fixture/plugin' }, compatibility: {} })
     expect(calls[0]?.url).toBe(`${api}/uploads`)
     expect(calls[0]?.headers['x-token']).toBe('sekret')
     expect(calls[0]?.headers['content-type']).toBeUndefined()
     const part = calls[0]?.body.get('file') as File
+    expect(calls[0]?.body.get('type')).toBe('plugin')
+    expect(calls[0]?.body.get('sha512')).toBe(SHA)
+    expect(calls[0]?.body.get('manifest')).toBe(JSON.stringify({ name: '@fixture/plugin' }))
+    expect(calls[0]?.body.get('compatibility')).toBe('{}')
     expect(part.name).toBe('fixture-plugin-1.0.0.zip')
     expect(new Uint8Array(await part.arrayBuffer())).toEqual(bytes)
     expect(upload).toEqual({
@@ -417,18 +407,10 @@ describe('installation metadata', () => {
 })
 
 describe('version list', () => {
-  it('reads the published versions from items', async () => {
-    const body = JSON.stringify({
-      id: 'art_1',
-      type: 'plugin',
-      name: '@fixture/plugin',
-      items: [{ version: '1.0.0', releaseNotes: null, compatibility: {}, publishedAt: T0_ISO, size: 10 }],
-    })
+  it('reads the published versions array', async () => {
+    const body = JSON.stringify([{ version: '1.0.0', releaseNotes: null, compatibility: {}, publishedAt: T0_ISO, size: 10 }])
     const versions = await client({ [`${api}/artifacts/art_1/versions`]: { body } }).listVersions('art_1')
     expect(versions).toEqual({
-      id: 'art_1',
-      type: 'plugin',
-      name: '@fixture/plugin',
       items: [{ version: '1.0.0', releaseNotes: null, compatibility: {}, publishedAt: T0_ISO, size: 10 }],
     })
   })
@@ -441,38 +423,35 @@ describe('checkUpdates', () => {
     const recording = (async (raw: string | URL | Request, init?: RequestInit) => {
       url = typeof raw === 'string' ? raw : raw instanceof URL ? raw.toString() : raw.url
       body = JSON.parse(String(init?.body))
-      return new Response(JSON.stringify({
-        updates: [{
+      return new Response(JSON.stringify([{
           id: 'art_1',
           type: 'plugin',
           name: '@fixture/plugin',
-          installedVersion: '0.9.0',
           latestVersion: '1.0.0',
           releaseNotes: 'notes',
           publishedAt: T0_ISO,
           artifact,
           compatibility: {},
-        }],
-      }), { status: 200 })
+        }]), { status: 200 })
     }) as unknown as typeof fetch
     const updates = await createMarketplaceClient({ baseUrl, timeoutMs: 100, fetchImpl: recording })
-      .checkUpdates([{ type: 'plugin', name: '@fixture/plugin', version: '0.9.0' }])
+      .checkUpdates(['art_1'])
     expect(url).toBe(`${api}/artifacts/check-updates`)
-    expect(body).toEqual({ artifacts: [{ type: 'plugin', name: '@fixture/plugin', version: '0.9.0' }] })
+    expect(body).toEqual(['art_1'])
     expect(updates).toHaveLength(1)
-    expect(updates[0]).toMatchObject({ id: 'art_1', installedVersion: '0.9.0', latestVersion: '1.0.0' })
+    expect(updates[0]).toMatchObject({ id: 'art_1', latestVersion: '1.0.0' })
   })
 })
 
 describe('listMySubmissions', () => {
   it('lists the signed-in user’s submissions with query filters', async () => {
-    const url = `${api}/me/submissions?page=1&pageSize=10&status=under_review&q=fixture&type=plugin`
+    const url = `${api}/me/submissions?pageNum=1&pageSize=10&status=under_review&keyword=fixture&type=plugin`
     const body = JSON.stringify({
-      items: [{ ...submissionWire, status: 'under_review' }],
-      page: 1,
+      data: [{ ...submissionWire, status: 'under_review' }],
+      pageNum: 1,
       pageSize: 10,
       total: 1,
-      totalPages: 1,
+      pages: 1,
     })
     const submissions = await client({ [url]: { body } }, async () => 'sekret')
       .listMySubmissions({ page: 1, pageSize: 10, status: 'under_review', q: 'fixture', type: 'plugin' })
@@ -490,13 +469,33 @@ describe('listMySubmissions', () => {
 
   it('refuses an unknown submission status as a contract failure', async () => {
     const body = JSON.stringify({
-      items: [{ ...submissionWire, status: 'PENDING' }],
-      page: 1,
+      data: [{ ...submissionWire, status: 'PENDING' }],
+      pageNum: 1,
       pageSize: 10,
       total: 1,
-      totalPages: 1,
+      pages: 1,
     })
     await expect(client({ [`${api}/me/submissions`]: { body } }, async () => 'sekret')
       .listMySubmissions()).rejects.toMatchObject({ kind: 'contract' })
+  })
+})
+
+describe('chiplet responses', () => {
+  it('preserves a null latest version in metadata update responses', async () => {
+    const body = JSON.stringify({ ...summaryWire, latestVersion: null, createdAt: T0_ISO, versions: [] })
+    expect((await client({ [`${api}/artifacts/art_1`]: { body } }, async () => 'token').updateArtifactMetadata('art_1', {})).latestVersion).toBeNull()
+  })
+
+  it('uses category codes for UI category IDs', async () => {
+    const body = JSON.stringify([{ id: 2, code: 'pcb', name: 'PCB', sortOrder: 0, enabled: true }])
+    expect((await client({ [`${api}/categories`]: { body } }).listCategories()).items[0]?.id).toBe('pcb')
+  })
+  it('reads owned artifact arrays', async () => {
+    const body = JSON.stringify([{ ...summaryWire, latestVersion: null, createdAt: T0_ISO, status: 'active' }])
+    expect((await client({ [`${api}/me/artifacts`]: { body } }, async () => 'token').listMyArtifacts()).items[0]?.latestVersion).toBeNull()
+  })
+  it('recognizes HTTP 200 business errors', async () => {
+    const body = JSON.stringify({ code: 500000, message: 'server unavailable', result: null })
+    await expect(client({ [`${api}/artifacts`]: { body } }).listArtifacts()).rejects.toMatchObject({ kind: 'server', code: '500000', detail: 'server unavailable' })
   })
 })

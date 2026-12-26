@@ -154,7 +154,7 @@ export function createUpdateService(options: UpdateServiceOptions): UpdateServic
 
   async function checkUpdates(): Promise<UpdateCheckResult> {
     const result = await reconcileAndEntries()
-    const entries = result.entries
+    const entries = result.entries.filter((entry) => entry.artifactId !== undefined)
     const checkedAt = clock().toISOString()
     if (entries.length === 0) {
       updates = []
@@ -165,17 +165,12 @@ export function createUpdateService(options: UpdateServiceOptions): UpdateServic
     }
     try {
       const found = await client.checkUpdates(
-        entries.map((entry) => ({ type: entry.type, name: entry.name, version: entry.version })),
+        entries.map((entry) => entry.artifactId!),
       )
-      const versions = new Map(entries.map((entry) => [keyOf(entry.type, entry.name), entry.version]))
-      const seen = new Set<string>()
-      updates = found.filter((update) => {
-        const key = keyOf(update.type, update.name)
-        if (seen.has(key)) return false
-        if (versions.get(key) !== update.installedVersion) return false
-        seen.add(key)
-        return true
-      })
+      const versions = new Map(entries.map((entry) => [entry.artifactId, entry.version]))
+      updates = found
+        .filter((update) => versions.get(update.id) !== update.latestVersion)
+        .map((update) => ({ ...update, installedVersion: versions.get(update.id)! }))
       lastCheckedAt = checkedAt
       warning = undefined
       warningCode = undefined

@@ -334,6 +334,10 @@ describe('share preview and submit', () => {
     expect(result.uploaded).toBe(true)
     expect(result.submission).toMatchObject({ id: 'sub_1', status: 'submitted', name: 'find-skills' })
     expect(h.client.uploadArtifact).toHaveBeenCalledTimes(1)
+    expect(h.client.uploadArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'skill', name: 'find-skills', version: '0.1.0', sha512: SHA,
+      manifest: { name: 'find-skills', version: '0.1.0' }, compatibility: {},
+    }))
     expect(h.client.createArtifactSubmission).toHaveBeenCalledWith(expect.objectContaining({
       uploadId: 'up_1',
       type: 'skill',

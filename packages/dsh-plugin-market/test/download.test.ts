@@ -31,9 +31,9 @@ describe('assertArtifactUrl', () => {
 })
 
 describe('resolveConfig', () => {
-  it('defaults to the production marketplace over HTTPS', () => {
-    expect(DEFAULT_MARKET_BASE_URL).toBe('https://www.eda.cn')
-    expect(resolveConfig({}, {}).marketBaseUrl).toBe('https://www.eda.cn')
+  it('defaults to the configured local marketplace', () => {
+    expect(DEFAULT_MARKET_BASE_URL).toBe('http://localhost:8051')
+    expect(resolveConfig({}, {}).marketBaseUrl).toBe('http://localhost:8051')
   })
 
   it('accepts any marketplace origin without an allow-list', () => {

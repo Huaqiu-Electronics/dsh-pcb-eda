@@ -3,7 +3,7 @@
  *
  * Every response the Host accepts from `{marketBaseUrl}/api/v1` passes through
  * one of these decoders first. The marketplace answers plain JSON on success and
- * `{ error: { code, message, details? } }` on failure; a proxy HTML page or a
+ * `{ code, message, result }` on failure; a proxy HTML page or a
  * shape change fails at this boundary, never inside the installer.
  *
  * Hand-written on purpose: this package ships inside DSH, and a decoder that
@@ -18,10 +18,9 @@ import type {
   MarketArtifactDetail,
   MarketArtifactList,
   MarketArtifactSummary,
-  MarketAvailableUpdate,
+  MarketLatestVersion,
   MarketCategory,
   MarketCategoryList,
-  MarketCheckUpdatesResult,
   MarketCompatibility,
   MarketInstallationMetadata,
   MarketOwnedArtifact,
@@ -122,11 +121,6 @@ function compatibility(value: unknown, path: string): MarketCompatibility {
   return { ...(dsh === undefined ? {} : { dsh }), ...(minManagerVersion === undefined ? {} : { minManagerVersion }) }
 }
 
-function publisher(value: unknown, path: string): MarketArtifactSummary['publisher'] {
-  const source = record(value, path)
-  return { id: text(source.id, `${path}.id`), name: text(source.name, `${path}.name`) }
-}
-
 function artifactBytes(value: unknown, path: string): MarketArtifactBytes {
   const source = record(value, path)
   const url = text(source.url, `${path}.url`)
@@ -159,8 +153,11 @@ function artifactSummary(value: unknown, path: string): MarketArtifactSummary {
     license: text(source.license, `${path}.license`),
     ...(licenseName === undefined ? {} : { licenseName }),
     iconUrl: nullableText(source.iconUrl, `${path}.iconUrl`),
-    publisher: publisher(source.publisher, `${path}.publisher`),
-    latestVersion: text(source.latestVersion, `${path}.latestVersion`),
+    publisher: {
+      id: text(source.publisherId, `${path}.publisherId`),
+      name: nullableText(source.publisherName, `${path}.publisherName`) ?? '',
+    },
+    latestVersion: nullableText(source.latestVersion, `${path}.latestVersion`),
     compatibility: compatibility(source.compatibility, `${path}.compatibility`),
     updatedAt: timestamp(source.updatedAt, `${path}.updatedAt`),
   }
@@ -186,19 +183,18 @@ function page<T>(source: Record<string, unknown>, path: string, items: T[]): {
 } {
   return {
     items,
-    page: nonNegativeInteger(source.page, `${path}.page`),
+    page: nonNegativeInteger(source.pageNum, `${path}.pageNum`),
     pageSize: nonNegativeInteger(source.pageSize, `${path}.pageSize`),
     total: nonNegativeInteger(source.total, `${path}.total`),
-    totalPages: nonNegativeInteger(source.totalPages, `${path}.totalPages`),
+    totalPages: nonNegativeInteger(source.pages, `${path}.pages`),
   }
 }
 
 export function decodeCategoryList(value: unknown): MarketCategoryList {
-  const source = record(value, 'categoryList')
-  const items = list(source.items, 'categoryList.items', (entry, path): MarketCategory => {
+  const items = list(value, 'categoryList', (entry, path): MarketCategory => {
     const item = record(entry, path)
     return {
-      id: text(item.id, `${path}.id`),
+      id: text(item.code, `${path}.code`),
       name: text(item.name, `${path}.name`),
       description: nullableText(item.description, `${path}.description`),
       sortOrder: integer(item.sortOrder, `${path}.sortOrder`),
@@ -210,7 +206,7 @@ export function decodeCategoryList(value: unknown): MarketCategoryList {
 
 export function decodeArtifactList(value: unknown): MarketArtifactList {
   const source = record(value, 'artifactList')
-  return page(source, 'artifactList', list(source.items, 'artifactList.items', artifactSummary))
+  return page(source, 'artifactList', list(source.data, 'artifactList.data', artifactSummary))
 }
 
 export function decodeArtifactDetail(value: unknown): MarketArtifactDetail {
@@ -227,13 +223,7 @@ export function decodeArtifactDetail(value: unknown): MarketArtifactDetail {
 }
 
 export function decodeVersionList(value: unknown): MarketVersionList {
-  const source = record(value, 'versionList')
-  return {
-    id: nonEmpty(source.id, 'versionList.id'),
-    type: artifactType(source.type, 'versionList.type'),
-    name: text(source.name, 'versionList.name'),
-    items: list(source.items, 'versionList.items', versionSummary),
-  }
+  return { items: list(value, 'versionList', versionSummary) }
 }
 
 export function decodeInstallationMetadata(value: unknown): MarketInstallationMetadata {
@@ -319,12 +309,11 @@ export function decodeSubmission(value: unknown): MarketSubmission {
 
 export function decodeSubmissionList(value: unknown): MarketSubmissionList {
   const source = record(value, 'submissionList')
-  return page(source, 'submissionList', list(source.items, 'submissionList.items', decodeSubmission))
+  return page(source, 'submissionList', list(source.data, 'submissionList.data', decodeSubmission))
 }
 
 export function decodeOwnedArtifactList(value: unknown): MarketOwnedArtifactList {
-  const source = record(value, 'ownedArtifactList')
-  const items = list(source.items, 'ownedArtifactList.items', (entry, path): MarketOwnedArtifact => {
+  const items = list(value, 'ownedArtifactList', (entry, path): MarketOwnedArtifact => {
     const item = record(entry, path)
     return {
       id: nonEmpty(item.id, `${path}.id`),
@@ -346,15 +335,13 @@ export function decodeOwnedArtifactList(value: unknown): MarketOwnedArtifactList
   return { items }
 }
 
-export function decodeCheckUpdates(value: unknown): MarketCheckUpdatesResult {
-  const source = record(value, 'checkUpdates')
-  const updates = list(source.updates, 'checkUpdates.updates', (entry, path): MarketAvailableUpdate => {
+export function decodeCheckUpdates(value: unknown): readonly MarketLatestVersion[] {
+  return list(value, 'checkUpdates', (entry, path): MarketLatestVersion => {
     const item = record(entry, path)
     return {
       id: nonEmpty(item.id, `${path}.id`),
       type: artifactType(item.type, `${path}.type`),
       name: text(item.name, `${path}.name`),
-      installedVersion: text(item.installedVersion, `${path}.installedVersion`),
       latestVersion: text(item.latestVersion, `${path}.latestVersion`),
       releaseNotes: nullableText(item.releaseNotes, `${path}.releaseNotes`),
       publishedAt: timestamp(item.publishedAt, `${path}.publishedAt`),
@@ -362,7 +349,6 @@ export function decodeCheckUpdates(value: unknown): MarketCheckUpdatesResult {
       compatibility: compatibility(item.compatibility, `${path}.compatibility`),
     }
   })
-  return { updates }
 }
 
 /** A parsed backend failure body. */
@@ -379,6 +365,9 @@ export interface ApiFailure {
 export function decodeApiFailure(value: unknown): ApiFailure | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const source = value as Record<string, unknown>
+  if (typeof source.code === 'number' && typeof source.message === 'string') {
+    return { code: String(source.code), message: source.message }
+  }
   const nested = source.error
   if (typeof nested !== 'object' || nested === null || Array.isArray(nested)) return null
   const error = nested as Record<string, unknown>
