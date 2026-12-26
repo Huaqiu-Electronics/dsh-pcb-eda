@@ -1,0 +1,42 @@
+{
+  "name": "@huaqiu/dsh-kicad-review-core",
+  "version": "0.8.28",
+  "description": "Shared KiCad review runtime, result types and browser helpers for schematic and PCB review plugins.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./lib/index.mjs",
+  "types": "./lib/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.mts",
+      "default": "./lib/index.mjs"
+    },
+    "./client": {
+      "types": "./lib/client.d.mts",
+      "default": "./lib/client.mjs"
+    },
+    "./package.json": "./package.json",
+    "./kicad-parse": {
+      "types": "./lib/kicad-parse.d.mts",
+      "default": "./lib/kicad-parse.mjs"
+    }
+  },
+  "files": [
+    "lib",
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsdown",
+    "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@huaqiu/kicad-sexpr-parser": "^0.1.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2"
+  }
+}

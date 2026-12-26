@@ -1,7 +1,6 @@
 {
   "name": "@huaqiu/dsh-kicad-pcb-review",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.8.28",
   "description": "Read-only KiCad PCB design review for DeepSeek Harness.",
   "type": "module",
   "main": "./lib/index.mjs",
@@ -29,5 +28,8 @@
     "test": "vitest run",
     "build": "tsdown && tsdown --config tsdown.client.config.ts",
     "prepack": "pnpm build"
+  },
+  "dependencies": {
+    "@huaqiu/dsh-kicad-review-core": "workspace:*"
   }
 }

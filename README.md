@@ -369,25 +369,36 @@ repository/Codex skills.
 
 ## Releasing to npm
 
-Every package under `packages/` is released **as one unit** — versions move in
-lockstep because the tool packages peer-depend on auth/artifacts. New packages are
-discovered automatically; whether a package is user-visible in the release catalog
-is a separate, explicit allowlist (`CATALOG_PLUGIN_NAMES` in
-`scripts/utils/packages.mjs`). Publishing follows the community DSH-plugin patterns
-(see `/Users/admin/code/dsh-plugin`): a Git tag `vX.Y.Z` triggers the release
-pipeline, and the tag must equal every `package.json` version.
+Every Huaqiu-owned package under `packages/` shares one repository release
+version — public and private/internal workspace packages alike (including
+private plugins and internal libraries), plus the root marker and the
+`release-manifest` package and catalog stamps. New packages are discovered
+automatically and must not drift to an independent version. **Versioning is
+repository-wide; publication stays selective**: only packages explicitly
+classified as publishable (`publishablePackages()` — non-private packages)
+enter npm publication, while private packages keep their shared version without
+being published. Whether a package is user-visible in the release catalog is a
+separate, explicit allowlist (`CATALOG_PLUGIN_NAMES` in
+`scripts/utils/packages.mjs`). Publishing follows the community DSH-plugin
+patterns (see `/Users/admin/code/dsh-plugin`): a Git tag `vX.Y.Z` triggers the
+release pipeline, and the tag must equal every workspace package version.
 
 ### 1. Bump
 
 ```bash
-node scripts/bump.mjs patch          # or minor|major, or an explicit 0.7.14
+node scripts/bump.mjs --check              # validate alignment only; no writes
+node scripts/bump.mjs patch --dry-run      # preview the plan; no writes/lockfile
+node scripts/bump.mjs patch                # or minor|major, or an explicit 0.7.14
 ```
 
-The bump is always applied — there is no dry-run mode.
+`--check` exits non-zero if any workspace package, root manifest, release-manifest
+package, or catalog version stamp disagrees with the shared version. `--dry-run`
+prints the exact plan without mutating files or refreshing the lockfile.
 
-`bump.mjs` keeps the root marker and every package on one version and rewrites the
-hardcoded in-workspace peer references (`^0.0.0` → `^<new>`). It can force-resync an
-out-of-sync workspace by passing an explicit version.
+`bump.mjs` keeps the root marker and **every** workspace package (private ones
+included) on one version and rewrites the hardcoded in-workspace peer references
+(`^0.0.0` → `^<new>`). It can force-resync an out-of-sync workspace by passing an
+explicit version. Publishing eligibility is unaffected by version alignment.
 
 ### 2. Commit + tag
 

@@ -212,6 +212,9 @@ importers:
 
   packages/dsh-engineering-workbench:
     dependencies:
+      '@huaqiu/dsh-kicad-review-core':
+        specifier: workspace:*
+        version: link:../dsh-kicad-review-core
       '@huaqiu/dsh-plugin-utils':
         specifier: workspace:*
         version: link:../dsh-plugin-utils
@@ -398,9 +401,22 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: ^0.2.1-rc.2
         version: 0.2.1-rc.2(53871834bb50b7f532ec7289e680bbda)
+      '@huaqiu/dsh-kicad-review-core':
+        specifier: workspace:*
+        version: link:../dsh-kicad-review-core
       react:
         specifier: ^18
         version: 18.3.1
+
+  packages/dsh-kicad-review-core:
+    dependencies:
+      '@huaqiu/kicad-sexpr-parser':
+        specifier: ^0.1.5
+        version: 0.1.5
+    devDependencies:
+      '@deepseek-ai/dsh-tools':
+        specifier: ^0.2.1-rc.2
+        version: 0.2.1-rc.2(53871834bb50b7f532ec7289e680bbda)
 
   packages/dsh-kicad-schematic-generation:
     dependencies:
@@ -420,9 +436,12 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: ^0.2.1-rc.2
         version: 0.2.1-rc.2(53871834bb50b7f532ec7289e680bbda)
+      '@huaqiu/dsh-kicad-review-core':
+        specifier: workspace:*
+        version: link:../dsh-kicad-review-core
       '@huaqiu/part-search':
-        specifier: 0.2.6
-        version: 0.2.6
+        specifier: workspace:*
+        version: link:../huaqiu-part-search
       react:
         specifier: ^18
         version: 18.3.1
@@ -549,8 +568,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-plugin-log
       '@huaqiu/part-search':
-        specifier: 0.2.6
-        version: 0.2.6
+        specifier: workspace:*
+        version: link:../huaqiu-part-search
       fflate:
         specifier: ^0.8.3
         version: 0.8.3
@@ -819,6 +838,12 @@ importers:
       '@huaqiu/hardware-artifacts':
         specifier: workspace:*
         version: link:../hardware-artifacts
+
+  packages/huaqiu-part-search:
+    dependencies:
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
 
   packages/kicad-plugin-utils:
     dependencies:
@@ -1391,10 +1416,6 @@ packages:
 
   '@huaqiu/kicad-sexpr-parser@0.1.5':
     resolution: {integrity: sha512-DG/ZEF6myL34P+mNyhyUQLS+kPw+hLzPHgjHWJzmu6eTD7I8OhLtuLW9r47FaWSWRF9+ieUn8CxQFNipOe9HWg==}
-
-  '@huaqiu/part-search@0.2.6':
-    resolution: {integrity: sha512-U0eqm8MsuaWK+4J8qjgwj3jNWt5JoXX2o9r6Drl721mx4iVl+Loc5xfDjKb8L7PeLxwXVFUfLkH+WhZnt6gV9Q==}
-    engines: {node: '>=18.0.0'}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -4181,8 +4202,6 @@ snapshots:
       polygon-clipping: 0.15.7
 
   '@huaqiu/kicad-sexpr-parser@0.1.5': {}
-
-  '@huaqiu/part-search@0.2.6': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 

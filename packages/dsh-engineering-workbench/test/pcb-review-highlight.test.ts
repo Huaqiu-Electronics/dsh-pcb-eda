@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
 import { createPcbReviewHighlighter, type HighlightViewer } from '../src/ecad/pcb-review-highlight'
-import { parseBoardText } from '../src/ecad/kicad-parse'
+import { parseBoardText } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
 
 it('paints exact targets, resolves legacy track timestamps and restores the original renderer', () => {
   const board = parseBoardText('(kicad_pcb (version 20240108) (generator pcbnew))')

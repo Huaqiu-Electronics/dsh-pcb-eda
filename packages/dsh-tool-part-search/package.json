@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@huaqiu/dsh-plugin-log": "workspace:*",
-    "@huaqiu/part-search": "0.2.6",
+    "@huaqiu/part-search": "workspace:*",
     "@deepseek-ai/schemastery": "^3.18.1",
     "fflate": "^0.8.3",
     "kicad-sexpr-parser": "1.5.3",

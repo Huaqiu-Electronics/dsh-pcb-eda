@@ -2,8 +2,8 @@
 /**
  * Release version validation for the Huaqiu DSH package set.
  *
- * Every publishable package under `packages/` must share the requested
- * version, and the Git tag (`vX.Y.Z`) must match it. The private root
+ * Every workspace package under `packages/` (private/internal included) must
+ * share the requested version, and the Git tag (`vX.Y.Z`) must match it. The private root
  * package.json is a release marker too — mismatches are warned, not fatal, so
  * a stray root edit never blocks a release. The package set is discovered from
  * `packages/*`, so new packages are checked automatically.
@@ -15,7 +15,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { publishablePackages, repoRoot, rootManifestPath } from './utils/packages.mjs'
+import { discoverPackages, repoRoot, rootManifestPath } from './utils/packages.mjs'
 
 const argv = process.argv.slice(2)
 const requested = argv.find((a) => !a.startsWith('-'))
@@ -32,9 +32,9 @@ if (!/^\d+\.\d+\.\d+/.test(requested)) {
   process.exit(1)
 }
 
-const pkgs = publishablePackages()
+const pkgs = discoverPackages()
 if (pkgs.length === 0) {
-  console.error('FATAL: no publishable packages discovered under packages/')
+  console.error('FATAL: no workspace packages discovered under packages/')
   process.exit(1)
 }
 
@@ -51,7 +51,7 @@ if (tagArg) {
   console.log(`check-release-version: tag ${actual} matches version ${requested}`)
 }
 
-// Publishable packages must agree exactly.
+// Every workspace package (private/internal included) must agree exactly.
 for (const pkg of pkgs) {
   if (pkg.version !== requested) {
     console.error(`FATAL: ${pkg.name} is v${pkg.version}, expected v${requested}`)

@@ -18,6 +18,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
+  discoverPackages,
   publishablePackages,
   dshPlugins,
   pluginEntryInjects,
@@ -58,6 +59,13 @@ if (requireClean) {
   }
 }
 
+// Explicit directory → package-name exceptions for packages whose npm identity
+// predates the workspace directory convention.
+const PACKAGE_NAME_ALIASES = {
+  'dsh-kicad-schematic-review': '@huaqiu/dsh-kicad-erc',
+  'huaqiu-part-search': '@huaqiu/part-search',
+}
+
 // 2. Per-package integrity (discovered set).
 const pkgs = publishablePackages()
 if (pkgs.length === 0) {
@@ -69,8 +77,9 @@ for (const pkg of pkgs) {
   const { rel, dir, name, version, manifest } = pkg
   const pj = join(dir, 'package.json')
 
-  if (name !== `@huaqiu/${rel}`) {
-    fail(`${rel}: name must be "@huaqiu/${rel}" (got "${name}")`)
+  const expectedName = PACKAGE_NAME_ALIASES[rel] ?? `@huaqiu/${rel}`
+  if (name !== expectedName) {
+    fail(`${rel}: name must be "${expectedName}" (got "${name}")`)
   }
   if (typeof version !== 'string' || !/^\d+\.\d+\.\d+/.test(version)) {
     fail(`${rel}: invalid version ${version}`)
@@ -153,7 +162,7 @@ try {
   fail(`release-manifest/package.json is missing or invalid: ${String(e?.message || e)}`)
 }
 if (canonicalPackage && pkgs.length > 0) {
-  const workspaceVersions = new Set(pkgs.map((p) => p.version))
+  const workspaceVersions = new Set(discoverPackages().map((p) => p.version))
   if (workspaceVersions.size === 1) {
     const workspaceVersion = [...workspaceVersions][0]
     if (canonicalPackage.version !== workspaceVersion) {

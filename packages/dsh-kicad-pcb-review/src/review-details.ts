@@ -1,6 +1,35 @@
-import { loadArtifactSource } from '../../dsh-hardware-ui/src/client/transport.js'
 import { inspectBoard, layoutTargets, nativeFindings } from './board.js'
 import type { PcbFinding, PcbReview } from './result.js'
+
+interface ArtifactSource {
+  readonly path: string
+  readonly kind: 'schematic' | 'pcb'
+  readonly revision: string
+  readonly bytes: number
+  readonly mtimeMs?: number
+  readonly text: string
+}
+
+/** Saved text of one authorized .kicad_pcb via the hardware-artifacts host route. */
+async function loadArtifactSource(artifactPath: string, options: {
+  readonly signal?: AbortSignal
+  readonly expectedRevision?: string
+  readonly session?: string
+  readonly cwd?: string
+} = {}): Promise<ArtifactSource> {
+  const params = new URLSearchParams({ path: artifactPath })
+  if (options.expectedRevision !== undefined && options.expectedRevision !== '') params.set('revision', options.expectedRevision)
+  if (options.session !== undefined && options.session !== '') params.set('session', options.session)
+  if (options.cwd !== undefined && options.cwd !== '') params.set('cwd', options.cwd)
+  const response = await fetch(`/api/v1/hardware/source?${params.toString()}`,
+    options.signal === undefined ? {} : { signal: options.signal })
+  const body = await response.json().catch(() => undefined) as
+    { ok?: boolean; error?: { code?: string; message?: string }; [key: string]: unknown } | undefined
+  if (!response.ok || body?.ok === false) {
+    throw new Error(body?.error?.message ?? `HTTP ${response.status}`)
+  }
+  return body as unknown as ArtifactSource
+}
 
 export interface ReviewFiles {
   readBytes(session: string, path: string, options: Record<string, never>, signal: AbortSignal): Promise<

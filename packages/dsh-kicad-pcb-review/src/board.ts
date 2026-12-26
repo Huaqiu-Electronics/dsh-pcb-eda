@@ -1,6 +1,5 @@
-import { parseBoardText, parseSchematicText } from '../../dsh-engineering-workbench/src/ecad/kicad-parse.js'
-import { pcbObjectId as boardObjectId } from '../../dsh-engineering-workbench/src/ecad/pcb-object-id.js'
-import type { ReviewLocation } from '../../dsh-kicad-schematic-review/src/review-result.js'
+import { pcbObjectId as boardObjectId, parseBoardText, parseSchematicText } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
+import type { ReviewLocation } from '@huaqiu/dsh-kicad-review-core'
 import type { BoardLocation, PcbFinding } from './result.js'
 
 type Point = Pick<BoardLocation, 'x' | 'y'>

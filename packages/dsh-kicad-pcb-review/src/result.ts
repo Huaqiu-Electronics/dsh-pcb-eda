@@ -1,4 +1,4 @@
-import type { ReviewLocation } from '../../dsh-kicad-schematic-review/src/review-result.js'
+import type { ReviewLocation } from '@huaqiu/dsh-kicad-review-core'
 
 export const PUBLISH_TOOL = 'kicad_pcb_publish_review'
 

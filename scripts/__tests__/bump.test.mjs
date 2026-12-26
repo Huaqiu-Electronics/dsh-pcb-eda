@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyManifestVersionStamp, applyReleaseManifestBump } from '../bump.mjs'
+import { applyManifestVersionStamp, applyReleaseManifestBump, validateVersionEntries } from '../bump.mjs'
 
 test('bump aligns the canonical plugin catalog with the lockstep workspace version', () => {
   const catalog = {
@@ -49,4 +49,29 @@ test('bump stamps the edge-headless catalog without changing its releases', () =
   assert.equal(catalog.manifestPackageVersion, '0.6.30')
   assert.deepEqual(catalog.releases, [{ version: '0.3.10' }])
   assert.deepEqual(changes, { manifestPackageVersion: ['1.0.0', '0.6.30'] })
+})
+
+test('version validation accepts a fully aligned workspace including private packages', () => {
+  const result = validateVersionEntries([
+    { label: 'package.json', version: '0.8.28' },
+    { label: 'packages/public/package.json', version: '0.8.28' },
+    { label: 'packages/private/package.json', version: '0.8.28' },
+    { label: 'release-manifest/package.json', version: '0.8.28' },
+  ])
+  assert.equal(result.ok, true)
+  assert.equal(result.version, '0.8.28')
+  assert.deepEqual(result.issues, [])
+})
+
+test('version validation reports any drifted workspace package or manifest stamp', () => {
+  const result = validateVersionEntries([
+    { label: 'package.json', version: '0.8.28' },
+    { label: 'packages/public/package.json', version: '0.8.28' },
+    { label: 'packages/private/package.json', version: '0.8.12' },
+    { label: 'plugins-release-manifest.json#manifestPackageVersion', version: '0.8.27' },
+  ])
+  assert.equal(result.ok, false)
+  assert.equal(result.issues.length, 2)
+  assert.match(result.issues.join('\n'), /packages\/private.*0\.8\.12/)
+  assert.match(result.issues.join('\n'), /manifestPackageVersion.*0\.8\.27/)
 })

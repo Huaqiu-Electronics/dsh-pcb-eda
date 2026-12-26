@@ -17,6 +17,7 @@ const symbol = `(kicad_symbol_lib (version 20211014) (generator kicad_symbol_edi
  (symbol "Demo" (property "Reference" "U" (at 0 0 0) (effects (font (size 1.27 1.27))))
  (symbol "Demo_1_1" (pin input line (at 0 0 0) (length 2.54)
  (name "IN" (effects (font (size 1.27 1.27)))) (number "1" (effects (font (size 1.27 1.27))))))))`
+const symbolPower = symbol.replace('(property "Reference" "U" (at 0 0 0) (effects (font (size 1.27 1.27))))', '(property "Reference" "U" (at 0 0 0) (effects (font (size 1.27 1.27))))\n (property "huaqiu_pn" "G123" (at 0 0 0) (effects (font (size 1.27 1.27))))')
 const footprint = `(footprint "Demo_Package" (version 20240108) (generator pcbnew) (layer "F.Cu")
  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))`
 const options = { requestTimeoutMs: 1000, maxModelBytes: 10000 }
@@ -138,7 +139,7 @@ test('merged import dispatches both modes and validates results against the publ
   assert.match(only.libraryPath, /\.kicad_sym$/)
   assert.deepEqual(only.pins, [{ unit: 'Demo_1_1', number: '1', name: 'IN', type: 'input' }])
   assert.equal(only.huaqiu_pn, 'G123')
-  assert.match(only.warnings[0], /MISSING_STEP/)
+  assert.deepEqual(only.warnings, [])
   assert.equal(only.pinCount, only.pins.length)
   assert.equal(only.footprintId, undefined)
   assert.ok(!requests.some(path => path.endsWith('.kicad_mod')))
@@ -186,10 +187,10 @@ test('STEP is written unchanged and linked locally with its transform preserved'
   await assert.rejects(run(), /STEP already exists/)
 }))
 
-test('a missing STEP is reported without leaving broken references', async () => fixture(async (_, run) => {
+test('a missing STEP is a normal import without warnings or broken references', async () => fixture(async (_, run) => {
   const result = await run(footprint.slice(0, -1) + ' (model "remote.step"))')
   assert.equal(result.hasStep, false)
-  assert.match(result.warnings[0]!, /MISSING_STEP/)
+  assert.deepEqual(result.warnings, [])
   assert.doesNotMatch(await readFile(result.footprintPath, 'utf8'), /remote.step/)
 }))
 
@@ -197,3 +198,23 @@ test('rejects a conflicting catalog number before writing libraries', async () =
   await assert.rejects(run(), /huaqiu_pn mismatch/)
   assert.deepEqual(await readdir(root), [])
 }, symbol.replace('(property "Reference" "U"', '(property "huaqiu_pn" "G999"')))
+
+test('missing symbol huaqiu_pn is added once and preserves unrelated properties', async () => fixture(async (root, run) => {
+  const result = await run()
+  const text = await readFile(result.libraryPath, 'utf8')
+  assert.equal((text.match(/"huaqiu_pn"/g) ?? []).length, 1)
+  assert.match(text, /\(property "huaqiu_pn" "G123"/)
+  assert.match(text, /\(property "Reference" "U"/)
+  assert.equal((text.match(/\(symbol "Demo_1_1"/g) ?? []).length, 1)
+  assert.equal(result.huaqiu_pn, 'G123')
+}))
+
+test('correct symbol huaqiu_pn is preserved unchanged', async () => fixture(async (root, run) => {
+  const result = await run()
+  assert.equal(await readFile(result.libraryPath, 'utf8'), symbolPower + '\n')
+}, symbolPower))
+
+test('duplicate symbol huaqiu_pn is rejected before any write', async () => fixture(async (root, run) => {
+  await assert.rejects(run(), /huaqiu_pn mismatch/)
+  assert.deepEqual(await readdir(root), [])
+}, symbolPower.replace('(property "huaqiu_pn" "G123"', '(property "huaqiu_pn" "G123" (at 0 0 0)) (property "huaqiu_pn" "G123"')))

@@ -5,7 +5,7 @@ import { Workspace } from '../src/Workbench'
 import { loadProjectContext } from '../src/context/transport'
 import type { ProjectModel } from '../src/ecad/adapters/project-model'
 import type { EcadWorkspaceProps } from '../src/ecad/EcadWorkspace'
-import { parseBoardText, parseSchematicText } from '../src/ecad/kicad-parse'
+import { parseBoardText, parseSchematicText } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
 import { useProjectModel } from '../src/ecad/useProjectModel'
 
 const factory = vi.hoisted(() => vi.fn(() => ({ clear: vi.fn(), dispose: vi.fn() })))

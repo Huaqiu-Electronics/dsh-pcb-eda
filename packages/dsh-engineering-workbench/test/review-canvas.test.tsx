@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { EcadWorkspace } from '../src/ecad/EcadWorkspace'
-import { parseSchematicText } from '../src/ecad/kicad-parse'
+import { parseSchematicText } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
 import type { ProjectModel } from '../src/ecad/adapters/project-model'
 
 const viewer = vi.hoisted(() => ({ show_erc: vi.fn() }))

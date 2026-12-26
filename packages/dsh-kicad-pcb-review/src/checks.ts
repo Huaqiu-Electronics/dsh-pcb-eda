@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
-import { runCommand } from '../../dsh-kicad-schematic-review/src/runner.js'
+import { runCommand } from '@huaqiu/dsh-kicad-review-core'
 import type { Coverage, PcbFinding, PcbReview } from './result.js'
 import { areas, states } from './result.js'
 

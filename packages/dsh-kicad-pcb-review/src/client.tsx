@@ -1,7 +1,5 @@
 import { useEffect, useState } from 'react'
-import { openFinding } from '../../dsh-kicad-schematic-review/src/client/index.js'
-import { resultForTurn, type ReviewChat, type ReviewTurn } from '../../dsh-kicad-schematic-review/src/client/turn-review.js'
-import type { ReviewLocation } from '../../dsh-kicad-schematic-review/src/review-result.js'
+import { openFinding, resultForTurn, type ReviewChat, type ReviewLocation, type ReviewTurn } from '@huaqiu/dsh-kicad-review-core/client'
 import { areas, states, PUBLISH_TOOL, type BoardLocation, type PcbReview } from './result.js'
 import { loadReviewDetails, type ReviewFiles } from './review-details.js'
 

@@ -1,5 +1,5 @@
 import type { boardProto } from '@huaqiu/kicad-sexpr-parser'
-import { pcbObjectId } from './pcb-object-id'
+import { pcbObjectId } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
 import { footprintExtent, type Extent } from './footprint-extent'
 import type { PcbReviewPoint } from './pcb-review-focus'
 

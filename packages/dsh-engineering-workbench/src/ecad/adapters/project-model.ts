@@ -21,7 +21,7 @@ import type { boardProto, schematicProto } from '@huaqiu/kicad-sexpr-parser'
 import type { HardwareArtifactInfo, HardwareProjectInfo } from '../../../../dsh-hardware-ui/src/client/model'
 import { FileSource, runLimited, type LoadFailure, type LoadScope } from './file-source'
 import { basename, canonicalPath, dirname, extensionOf, resolvePath } from '../paths'
-import { parseBoardText, parseSchematicText } from '../kicad-parse'
+import { parseBoardText, parseSchematicText } from '@huaqiu/dsh-kicad-review-core/kicad-parse'
 
 export type DocumentKind = 'schematic' | 'pcb'
 

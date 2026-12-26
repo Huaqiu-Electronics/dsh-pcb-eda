@@ -1,7 +1,6 @@
 {
   "name": "@huaqiu/dsh-kicad-schematic-generation",
-  "private": true,
-  "version": "0.8.12",
+  "version": "0.8.28",
   "description": "Prepare BOM and netlist inputs and delegate KiCad schematic layout and wiring.",
   "license": "MIT",
   "type": "module",

@@ -201,7 +201,7 @@ export async function localizeFootprints(input:{schematicPath:string;projectDir:
    else if (await fs.readText(target, signal) !== patched) throw new Error('Target changed during localization')
  }
  await fs.writeText(manifest,JSON.stringify(existing,null,2)+'\n',manifestInfo?{kind:'replaceIfVersion',version:manifestInfo.version}:{kind:'createIfAbsent'},signal,policy);
- const warnings = prepared.filter(item => item.assignment.huaqiu_pn && !item.raw.includes('(model ')).map(item => 'MISSING_STEP: ' + item.identity)
+ const warnings: string[] = []
  return {warnings,stage:output?'applied':'prepared',sourceUpdated:false,mappingPath:manifest.displayPath,mappings:existing.mappings,schematicPath:output,validationScope:'source_with_mapping_applied',validation:await auditFootprints(patched,project.displayPath,fs,signal),nextAction:output
   ? 'Run check on the separate copy. Verify package dimensions and electrical compatibility separately.'
   : 'The source is unchanged. Run check_mapping on the source. To apply mappings, supply a new path for targetPath and verify that copy with check.'};

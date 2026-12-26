@@ -1,7 +1,6 @@
 {
   "name": "@huaqiu/dsh-hardware-design-workflow",
-  "private": true,
-  "version": "0.8.12",
+  "version": "0.8.28",
   "description": "Plan hardware tasks from requirements and documentation to PCB fabrication and sourcing.",
   "license": "MIT",
   "type": "module",

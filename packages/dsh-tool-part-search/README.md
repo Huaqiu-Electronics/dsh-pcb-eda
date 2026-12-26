@@ -25,7 +25,8 @@ Only datasheet queries use manufacturer ID and exact MPN. For models, pass
 the exact `huaqiu_pn` from the catalog to inspect or import. Both tools use
 one POST to `https://www.eda.cn/api/chiplet/products/downloadSymbolAndFootprint`.
 The ZIP must contain a symbol and a footprint. Component imports link the
-optional STEP under `${KIPRJMOD}/models/3d` or report `MISSING_STEP`.
+optional STEP under `${KIPRJMOD}/models/3d`; an archive without STEP is a
+normal import with no additional warning.
 Guarded DSH writes require lossless UTF-8 STEP content.
 Import directly into an existing
 project directory. Model inspection is optional. Both modes preserve

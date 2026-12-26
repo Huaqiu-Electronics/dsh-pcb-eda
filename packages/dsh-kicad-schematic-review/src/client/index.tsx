@@ -1,16 +1,14 @@
 import { useState } from 'react'
+import { openFinding } from '@huaqiu/dsh-kicad-review-core/client'
 import type { ReviewFinding, ReviewLocation, ReviewResult } from '../review-result.js'
 import { reviewStyles } from './review-styles.js'
 import { reviewForTurn, type ReviewChat, type ReviewTurn } from './turn-review.js'
 
-interface Sidebar {
-  mounted?: { getSnapshot(): string | null }
-  openTab(kind: string, options: Record<string, unknown>): void
-}
+export { openFinding }
 
 interface Client {
   effect(callback: () => () => void, label: string): void
-  sidebarRight: Sidebar
+  sidebarRight: { mounted?: { getSnapshot(): string | null }; openTab(kind: string, options: Record<string, unknown>): void }
   slots: {
     inject(name: string, callback: () => () => void): () => void
     register(spec: { name: string; id: string; order: number }, component: unknown): () => void
@@ -31,22 +29,6 @@ type Filter = typeof filters[number]
 const label = (target: { reference: string; pin?: string }) =>
   target.pin === undefined ? target.reference : `${target.reference}.${target.pin}`
 const locationKey = (target: ReviewLocation) => JSON.stringify([target.sheetPath, target.uuid, target.pin])
-
-export function openFinding(sidebar: Sidebar | undefined, sessionId: string | undefined, project: string, target: ReviewLocation) {
-  if (!sessionId || sidebar?.mounted?.getSnapshot() !== sessionId) return false
-  sidebar.openTab('huaqiu-engineering-workbench-review', {
-    revealIfOpened: true,
-    params: {
-      view: 'review', project, path: target.path,
-      reference: target.reference, requestId: globalThis.crypto.randomUUID(),
-      schematicFocus: {
-        sheetPath: target.sheetPath, uuid: target.uuid, revision: target.revision, switchProject: true,
-        ...(target.pin === undefined ? {} : { pin: target.pin }),
-      },
-    },
-  })
-  return true
-}
 
 export function ReviewCard({ review, onLocate }: { review: ReviewResult; onLocate: (target: ReviewLocation) => boolean }) {
   const [filter, setFilter] = useState<Filter>('all')

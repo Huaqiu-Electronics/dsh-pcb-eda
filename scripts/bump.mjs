@@ -15,12 +15,19 @@
  * for versioning/publishing. That does NOT make them end-user plugins: catalog
  * membership is the explicit allowlist in `scripts/utils/packages.mjs`.
  *
+ * Every workspace package participates in the lockstep version — including
+ * private/internal packages — because repository-wide version alignment is a
+ * workspace invariant, not a publishability classification. Publication stays
+ * selective through `publishablePackages()`.
+ *
  * Usage:
  *   node scripts/bump.mjs [major|minor|patch]   # semver bump
  *   node scripts/bump.mjs 0.3.1                 # explicit version
+ *   node scripts/bump.mjs --check               # validate alignment only (no writes)
+ *   node scripts/bump.mjs patch --dry-run       # show the plan (no writes/lockfile)
  *
- * Always applies: prints every change, writes the files, refreshes the
- * lockfile, and prints the git commands for tagging the release.
+ * Without --check/--dry-run: prints every change, writes the files, refreshes
+ * the lockfile, and prints the git commands for tagging the release.
  */
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -100,6 +107,55 @@ export function applyManifestVersionStamp(catalog, manifestVersion) {
   return { manifestPackageVersion: [previous, manifestVersion] }
 }
 
+/**
+ * Validate that every workspace-owned manifest agrees on one release version.
+ * @param {{ label: string, version?: string }[]} entries
+ * @param {string} [expected] version to compare against (defaults to first entry)
+ */
+export function validateVersionEntries(entries, expected = entries[0]?.version) {
+  const issues = []
+  if (!expected) {
+    issues.push('no version found in workspace manifests')
+    return { ok: false, version: expected, issues }
+  }
+  for (const entry of entries) {
+    if (entry.version !== expected) {
+      issues.push(`${entry.label}: v${entry.version ?? '(missing)'} does not match workspace v${expected}`)
+    }
+  }
+  return { ok: issues.length === 0, version: expected, issues }
+}
+
+/** Collect every manifest/stamp that must follow the shared workspace version. */
+export function collectVersionEntries() {
+  const packages = discoverPackages()
+  const canonicalPackage = readJson(RELEASE_MANIFEST_PACKAGE_PATH)
+  const releaseManifest = readJson(RELEASE_MANIFEST_PATH)
+  const edgeHeadlessManifest = readJson(EDGE_HEADLESS_MANIFEST_PATH)
+  const siblingNames = new Set(packages.map((p) => p.name))
+  const entries = [
+    { label: 'package.json', version: readJson(rootManifestPath()).version },
+    ...packages.map((p) => ({ label: `packages/${p.rel}/package.json`, version: p.version })),
+    { label: 'release-manifest/package.json', version: canonicalPackage.version },
+    { label: 'plugins-release-manifest.json#manifestPackageVersion', version: releaseManifest.manifestPackageVersion },
+  ]
+  if (releaseManifest.pluginSetVersion !== undefined) {
+    entries.push({ label: 'plugins-release-manifest.json#pluginSetVersion', version: releaseManifest.pluginSetVersion })
+  }
+  for (const [name, entry] of Object.entries(releaseManifest.plugins ?? {})) {
+    if (!siblingNames.has(name)) continue // standalone catalog plugins track their own repo
+    entries.push({
+      label: `plugins-release-manifest.json#plugins.${name}`,
+      version: typeof entry === 'string' ? entry : entry?.version,
+    })
+  }
+  entries.push({
+    label: 'edge-headless-release-manifest.json#manifestPackageVersion',
+    version: edgeHeadlessManifest.manifestPackageVersion,
+  })
+  return entries
+}
+
 function semverBump(current, kind) {
   const parts = String(current).split('.').map((n) => parseInt(n, 10) || 0)
   if (kind === 'major') { parts[0] += 1; parts[1] = 0; parts[2] = 0 }
@@ -111,15 +167,39 @@ function semverBump(current, kind) {
 
 function main() {
   const argv = process.argv.slice(2)
+  const check = argv.includes('--check')
+  const dryRun = argv.includes('--dry-run')
   const positional = argv.filter((a) => !a.startsWith('-'))
+  if (check) {
+    const entries = collectVersionEntries()
+    const result = validateVersionEntries(entries)
+    if (!result.ok) {
+      console.error('FATAL: workspace version alignment failed:')
+      for (const issue of result.issues) console.error('  - ' + issue)
+      process.exit(1)
+    }
+    console.log(`bump --check: all ${entries.length} version entries aligned at v${result.version}`)
+    return
+  }
+  if (dryRun && positional.length === 0) {
+    const entries = collectVersionEntries()
+    const result = validateVersionEntries(entries)
+    if (!result.ok) {
+      console.error('FATAL: workspace version alignment failed:')
+      for (const issue of result.issues) console.error('  - ' + issue)
+      process.exit(1)
+    }
+    console.log(`bump --dry-run: workspace is aligned at v${result.version}; pass a bump target to preview changes`)
+    return
+  }
   if (positional.length !== 1) {
-    console.error('usage: node scripts/bump.mjs [major|minor|patch|<version>]')
+    console.error('usage: node scripts/bump.mjs [major|minor|patch|<version>] [--check] [--dry-run]')
     process.exit(1)
   }
   const target = positional[0]
 
-  // Discovered package set — every publishable package under packages/.
-  const pkgs = discoverPackages().filter((p) => p.manifest.private !== true)
+  // Discovered package set — every workspace package, private ones included.
+  const pkgs = discoverPackages()
   if (pkgs.length === 0) {
     console.error('FATAL: no packages discovered under packages/')
     process.exit(1)
@@ -199,6 +279,11 @@ function main() {
     }
   }
   console.log('')
+
+  if (dryRun) {
+    console.log('\ndry run: no files written and lockfile not refreshed')
+    return
+  }
 
   for (const { path, data } of manifests) {
     if (data.version) data.version = next

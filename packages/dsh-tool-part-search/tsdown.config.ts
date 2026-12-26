@@ -6,7 +6,7 @@ export default defineConfig({
   outDir: 'lib', fixedExtension: true, clean: true,
   dts: true, tsconfig: 'tsconfig.build.json',
   deps: {
-    alwaysBundle: ['fflate', '@deepseek-ai/schemastery', '@huaqiu/kicad-plugin-utils'],
+    alwaysBundle: ['@deepseek-ai/schemastery', '@huaqiu/kicad-plugin-utils'],
     neverBundle: ['kicad-sexpr-parser'],
   },
 })

@@ -116,6 +116,10 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
 export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   // Bundled design capabilities.
   '@huaqiu/dsh-tool-eda-module-search',
+  '@huaqiu/dsh-hardware-design-workflow',
+  '@huaqiu/dsh-kicad-schematic-generation',
+  '@huaqiu/dsh-kicad-erc',
+  '@huaqiu/dsh-kicad-pcb-review',
   '@huaqiu/hardware-engineering',
   '@huaqiu/hardware-artifacts',
   '@huaqiu/dsh-hardware-ui',

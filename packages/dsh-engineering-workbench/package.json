@@ -57,6 +57,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@huaqiu/dsh-kicad-review-core": "workspace:*",
     "@huaqiu/dsh-plugin-utils": "workspace:*",
     "@huaqiu/hardware-artifacts": "workspace:*",
     "zod": "4.4.3"
