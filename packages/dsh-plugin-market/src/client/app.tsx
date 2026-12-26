@@ -797,9 +797,9 @@ export function MarketPage(props: MarketPageProps): ReactElement {
         if (cancelled) return
         setDetail(result)
         setSelectedVersion((prev) => {
-          if (prev === '') return result.latestVersion
+          if (prev === '') return result.latestVersion ?? ''
           if (prev === result.latestVersion) return prev
-          return result.versions.some((item) => item.version === prev) ? prev : result.latestVersion
+          return result.versions.some((item) => item.version === prev) ? prev : result.latestVersion ?? ''
         })
       })
       .catch((error) => {
@@ -827,6 +827,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
   // ── Actions ───────────────────────────────────────────────────────────────
 
   const installCard = useCallback(async (item: DiscoverItem) => {
+    if (item.latestVersion === null) return
     const key = keyOf(item)
     setInstallingKey(key)
     setFailure(null)
@@ -1145,7 +1146,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
 
   const versionHistory = useMemo<MarketVersionSummary[]>(() => {
     if (detail === null) return []
-    if (sortedVersions.some((item) => item.version === detail.latestVersion)) return sortedVersions
+    if (detail.latestVersion === null || sortedVersions.some((item) => item.version === detail.latestVersion)) return sortedVersions
     return [{
       version: detail.latestVersion,
       releaseNotes: null,
@@ -1172,7 +1173,7 @@ export function MarketPage(props: MarketPageProps): ReactElement {
     } else if (detail.installedVersion === null) {
       detailActionLabel = formatCopy(copy.detailInstall, { version: selectedVersion })
     } else if (selectedVersion === '') {
-      detailActionLabel = formatCopy(copy.detailInstall, { version: detail.latestVersion })
+      detailActionLabel = formatCopy(copy.detailInstall, { version: detail.latestVersion ?? '' })
     } else {
       const comparison = compareVersions(selectedVersion, detail.installedVersion)
       if (comparison > 0) {

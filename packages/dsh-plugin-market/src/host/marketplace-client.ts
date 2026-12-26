@@ -21,7 +21,7 @@ import type {
   ArtifactType,
   MarketArtifactDetail,
   MarketArtifactList,
-  MarketAvailableUpdate,
+  MarketLatestVersion,
   MarketCategoryList,
   MarketInstallationMetadata,
   MarketOwnedArtifactList,
@@ -120,15 +120,6 @@ export interface CreateArtifactSubmissionInput {
   readonly source?: { readonly kind: 'registry' | 'git' | 'local' | 'unknown'; readonly reference?: string }
 }
 
-export interface CreateArtifactVersionInput {
-  readonly uploadId: string
-  readonly version: Version
-  readonly releaseNotes?: string
-  readonly manifest?: Readonly<Record<string, unknown>>
-  readonly compatibility?: { readonly dsh?: string; readonly minManagerVersion?: string }
-  readonly source?: { readonly kind: 'registry' | 'git' | 'local' | 'unknown'; readonly reference?: string }
-}
-
 export interface ResubmitSubmissionInput {
   readonly uploadId: string
   readonly releaseNotes?: string
@@ -153,14 +144,14 @@ export interface PatchArtifactInput {
 }
 
 export interface UploadArtifactInput {
-  readonly bytes: Uint8Array
-  readonly filename: string
-}
-
-export interface CheckUpdatesInput {
   readonly type: ArtifactType
   readonly name: string
   readonly version: Version
+  readonly sha512: string
+  readonly manifest: Readonly<Record<string, unknown>>
+  readonly compatibility: { readonly dsh?: string; readonly minManagerVersion?: string }
+  readonly bytes: Uint8Array
+  readonly filename: string
 }
 
 export interface ReviewReasonInput {
@@ -206,7 +197,6 @@ export interface MarketplaceClient {
 
   uploadArtifact(input: UploadArtifactInput, signal?: AbortSignal): Promise<MarketUpload>
   createArtifactSubmission(input: CreateArtifactSubmissionInput, signal?: AbortSignal): Promise<MarketSubmission>
-  submitArtifactVersion(id: string, input: CreateArtifactVersionInput, signal?: AbortSignal): Promise<MarketSubmission>
   resubmitSubmission(id: string, input: ResubmitSubmissionInput, signal?: AbortSignal): Promise<MarketSubmission>
 
   listMyArtifacts(signal?: AbortSignal): Promise<MarketOwnedArtifactList>
@@ -214,7 +204,7 @@ export interface MarketplaceClient {
   getMySubmission(id: string, signal?: AbortSignal): Promise<MarketSubmission>
   updateArtifactMetadata(id: string, input: PatchArtifactInput, signal?: AbortSignal): Promise<MarketArtifactDetail>
 
-  checkUpdates(artifacts: readonly CheckUpdatesInput[], signal?: AbortSignal): Promise<readonly MarketAvailableUpdate[]>
+  checkUpdates(ids: readonly string[], signal?: AbortSignal): Promise<readonly MarketLatestVersion[]>
 
   listAdminSubmissions(query?: SubmissionListQuery, signal?: AbortSignal): Promise<MarketSubmissionList>
   getAdminSubmission(id: string, signal?: AbortSignal): Promise<MarketSubmission>
@@ -263,7 +253,7 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
     for (const [key, value] of Object.entries(request.query ?? {})) {
       if (value === undefined) continue
       const stringValue = String(value)
-      if (stringValue === '') continue
+      if (stringValue === '' && key !== 'releaseNotes') continue
       url.searchParams.set(key, stringValue)
     }
 
@@ -316,9 +306,9 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
     const text = await response.text().catch(() => '')
     const payload = text === '' ? null : parseJson(text)
 
+    const failure = decodeApiFailure(payload)
+    if (failure !== null) throw failureToMarketError(failure, response.status, options.path)
     if (!response.ok) {
-      const failure = decodeApiFailure(payload)
-      if (failure !== null) throw failureToMarketError(failure, response.status, options.path)
       throw new MarketError(
         response.status === 404 ? 'not-found' : response.status >= 500 ? 'server' : 'rejected',
         `the marketplace answered HTTP ${response.status} for ${options.path}`,
@@ -358,14 +348,12 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
           method: 'GET',
           path: '/artifacts',
           query: {
-            page: query.page,
+            pageNum: query.page,
             pageSize: query.pageSize,
             type: query.type,
             category: query.category,
-            q: query.q,
+            keyword: query.q,
             sort: query.sort,
-            dsh: query.dsh,
-            manager: query.manager,
           },
           ...(signal === undefined ? {} : { signal }),
         },
@@ -409,6 +397,12 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
         new Blob([input.bytes as unknown as BlobPart], { type: 'application/zip' }),
         input.filename,
       )
+      form.append('type', input.type)
+      form.append('name', input.name)
+      form.append('version', input.version)
+      form.append('sha512', input.sha512)
+      form.append('manifest', JSON.stringify(input.manifest))
+      form.append('compatibility', JSON.stringify(input.compatibility))
       return request(
         {
           method: 'POST',
@@ -435,32 +429,12 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
       )
     },
 
-    submitArtifactVersion(id, input, signal) {
-      return request(
-        {
-          method: 'POST',
-          path: `/artifacts/${encodeURIComponent(id)}/versions`,
-          json: {
-            uploadId: input.uploadId,
-            version: input.version,
-            ...(input.releaseNotes === undefined ? {} : { releaseNotes: input.releaseNotes }),
-            ...(input.manifest === undefined ? {} : { manifest: input.manifest }),
-            ...(input.compatibility === undefined ? {} : { compatibility: input.compatibility }),
-            ...(input.source === undefined ? {} : { source: input.source }),
-          },
-          authenticated: true,
-          ...(signal === undefined ? {} : { signal }),
-        },
-        decodeSubmission,
-      )
-    },
-
     resubmitSubmission(id, input, signal) {
       return request(
         {
           method: 'POST',
           path: `/submissions/${encodeURIComponent(id)}/resubmit`,
-          json: {
+          query: {
             uploadId: input.uploadId,
             ...(input.releaseNotes === undefined ? {} : { releaseNotes: input.releaseNotes }),
           },
@@ -484,10 +458,10 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
           method: 'GET',
           path: '/me/submissions',
           query: {
-            page: query.page,
+            pageNum: query.page,
             pageSize: query.pageSize,
             status: query.status,
-            q: query.q,
+            keyword: query.q,
             type: query.type,
           },
           authenticated: true,
@@ -522,22 +496,16 @@ export function createMarketplaceClient(options: MarketplaceClientOptions): Mark
       )
     },
 
-    async checkUpdates(artifacts, signal) {
-      const result = await request(
+    checkUpdates(ids, signal) {
+      return request(
         {
           method: 'POST',
           path: '/artifacts/check-updates',
-          json: {
-            artifacts: artifacts.map((item) => ({ type: item.type, name: item.name, version: item.version })),
-          },
+          json: ids,
           ...(signal === undefined ? {} : { signal }),
         },
-        (value) => {
-          const decoded = decodeCheckUpdates(value)
-          return decoded
-        },
+        decodeCheckUpdates,
       )
-      return result.updates
     },
 
     listAdminSubmissions(query = {}, signal) {
@@ -686,7 +654,7 @@ function failureToMarketError(failure: ApiFailure, status: number, path: string)
     code: failure.code,
     ...(failure.details === undefined ? {} : { details: failure.details }),
   }
-  if (status === 401 || failure.code === 'unauthorized') {
+  if (status === 401 || failure.code === 'unauthorized' || (failure.code === '50000' && failure.message === '用户未登录')) {
     return new MarketError('unauthorized', `sign in to Huaqiu to use ${path}${suffix}`, base)
   }
   if (status === 403 || failure.code === 'forbidden') {
@@ -701,7 +669,7 @@ function failureToMarketError(failure: ApiFailure, status: number, path: string)
   if (status === 409 || failure.code === 'conflict') {
     return new MarketError('conflict', `the marketplace reported a conflict${suffix}`, base)
   }
-  if (status >= 500) {
+  if (status >= 500 || failure.code === '500000') {
     return new MarketError('server', `the marketplace failed with HTTP ${status}${suffix}`, base)
   }
   return new MarketError('rejected', `the marketplace refused the request${suffix}`, base)
