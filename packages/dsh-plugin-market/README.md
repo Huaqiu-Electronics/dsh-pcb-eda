@@ -89,7 +89,7 @@ dsh plugin --profile web remove @huaqiu/dsh-plugin-market
 
 | key | default | meaning |
 | --- | --- | --- |
-| `marketBaseUrl` | `http://localhost:8051` | the chiplet-rest origin; the API lives under `{origin}/api/v1` |
+| `marketBaseUrl` | `http://www.fdatasheets.com` | the chiplet-rest origin; the API lives under `{origin}/api/v1` |
 | `requestTimeoutMs` | `20000` | deadline per marketplace request and per download |
 | `maxArtifactBytes` | `104857600` | largest artifact accepted (100 MB) |
 | `maxArchiveEntries` | `2000` | entry-count ceiling for an archive |
@@ -341,7 +341,7 @@ the operator decides which deployment and artifact host to use.
 
 The Host uses the single `marketBaseUrl` configuration in `src/host/config.ts`.
 Row configuration overrides `HUAQIU_PLUGIN_MARKET_URL`, which overrides the local
-default `http://localhost:8051`. Browser routes continue to use the same-origin
+default `http://www.fdatasheets.com`. Browser routes continue to use the same-origin
 Host API; artifact downloads use the URL returned by the backend.
 
 The marketplace client maps local `page`/`q` to backend `pageNum`/`keyword` and
