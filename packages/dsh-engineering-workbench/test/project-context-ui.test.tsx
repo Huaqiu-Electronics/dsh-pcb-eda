@@ -52,43 +52,46 @@ const folderGlyph = (element: Element | null) =>
   element?.querySelector('svg.ew-browse-icon[aria-hidden=true] path')?.getAttribute('d')
 const FOLDER_PATH = 'M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z'
 
-it('shows a deleted project by name and offers to locate it, never a blank selector', async () => {
+it('falls back to the available projects when the remembered project is missing', async () => {
   vi.mocked(loadProjectContext).mockResolvedValue(view({
     status:'missing', reason:'projectNotFound', source:'session',
     rememberedPath:'/lab/alpha/gone.kicad_pro', projects:[alpha],
   }))
+  vi.mocked(selectProject).mockResolvedValue(view({
+    status:'ready', source:'session', project:alpha, projectPath:alpha.path, projects:[alpha],
+  }))
   render(panel())
-  const name = await screen.findByText('gone')
-  expect(name.getAttribute('title')).toBe('/lab/alpha/gone.kicad_pro')
-  expect(screen.getByRole('button',{name:'定位工程…'})).toBeTruthy()
-  expect(screen.getByRole('button',{name:'刷新'})).toBeTruthy()
-  expect(screen.queryByLabelText('当前工程')).toBeNull()
-  expect(screen.getByRole('status').textContent).toBe('上次使用的工程已不在当前工作区，原路径已保留，请定位或刷新。')
-  // 没有任何工程操作被渲染出来——旧路径不会被执行。
+  expect(await screen.findByRole('status')).toHaveProperty('textContent','请选择要查看的工程。')
+  const picker = screen.getByLabelText('当前工程') as HTMLInputElement
+  expect(picker.value).toBe('')
+  expect(picker.getAttribute('placeholder')).toBe('输入以筛选工程')
   expect(screen.queryAllByTestId('file')).toHaveLength(0)
+  fireEvent.change(picker,{target:{value:'alpha'}})
+  fireEvent.keyDown(picker,{key:'Enter'})
+  expect(await screen.findByTestId('file')).toHaveProperty('textContent','/lab/alpha/a.kicad_pcb')
+  expect(selectProject).toHaveBeenCalledWith('s',alpha.path,'/lab')
 })
 
-it('shows a renamed project as moved, with the same recovery actions', async () => {
+it('treats a moved project like any other unselected project', async () => {
   vi.mocked(loadProjectContext).mockResolvedValue(view({
     status:'moved', reason:'projectMoved', source:'session',
-    rememberedPath:'/lab/alpha/old/main.kicad_pro', projects:[alpha],
+    rememberedPath:'/lab/alpha/old/main.kicad_pro', projects:[alpha,beta],
   }))
   render(panel())
-  expect(await screen.findByRole('status')).toHaveProperty('textContent','上次使用的工程已移动或改名，原路径已保留，请定位或刷新。')
-  expect(screen.getByRole('button',{name:'定位工程…'})).toBeTruthy()
+  expect(await screen.findByRole('status')).toHaveProperty('textContent','请选择要查看的工程。')
+  expect(screen.getByLabelText('当前工程')).toBeTruthy()
+  expect(screen.queryByRole('button',{name:'定位工程…'})).toBeNull()
 })
 
-it('binds a located project and renders it', async () => {
+it('reports no KiCad project when the remembered one vanished and none is available', async () => {
   vi.mocked(loadProjectContext).mockResolvedValue(view({
-    status:'missing', reason:'projectNotFound', source:'session', rememberedPath:'/lab/beta/beta.kicad_pro',
-  }))
-  vi.mocked(locateProject).mockResolvedValue(view({
-    status:'ready', source:'session', project:beta, projectPath:beta.path, projects:[alpha,beta],
+    status:'missing', reason:'projectNotFound', source:'session',
+    rememberedPath:'/lab/alpha/gone.kicad_pro', projects:[],
   }))
   render(panel())
-  fireEvent.click(await screen.findByRole('button',{name:'定位工程…'}))
-  expect(await screen.findByTestId('file')).toHaveProperty('textContent','/lab/beta/b.kicad_pcb')
-  expect(locateProject).toHaveBeenCalledWith('s','/lab')
+  expect(await screen.findByRole('status')).toHaveProperty('textContent','当前工作区没有可用的 KiCad 工程。')
+  expect(screen.getByLabelText('当前工程')).toBeTruthy()
+  expect(screen.queryAllByTestId('file')).toHaveLength(0)
 })
 
 it('explains an empty workspace and an unreadable one differently', async () => {

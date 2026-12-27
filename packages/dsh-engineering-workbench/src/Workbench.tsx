@@ -4,9 +4,8 @@ import type { WorkspaceModels } from './Mechanical'
 import { basename, filesOf, matches, partsOf, type Part } from './files'
 import { messageOf, openArtifact } from '../../dsh-hardware-ui/src/client/transport'
 import type { HardwareProjectInfo } from '../../dsh-hardware-ui/src/client/model'
-import { browseProject, loadProjectContext, locateProject, projectContextWarnings, selectProject } from './context/transport'
+import { browseProject, loadProjectContext, projectContextWarnings, selectProject } from './context/transport'
 import type { ProjectContextView } from './context/contract'
-import { basenameOf } from './context/paths'
 import { ProjectField } from './ProjectSwitcher'
 import type { SchematicFocus } from './ecad/review-focus'
 import type { PcbFocus } from './ecad/pcb-review-focus'
@@ -71,11 +70,10 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,files}:Work
     return ()=>{live=false}
   },[cwd,session,reload])
   const projects=context?.projects??[]
-  // Only a ready context names a project. `missing`/`moved` keep the remembered
-  // path and are never replaced by another project, not even a same-named one.
+  // Only a ready context names a project. A remembered project that vanished
+  // (`missing`/`moved`) is not a special case: the panel falls back to the
+  // ordinary picker over the discovered projects, or reports that none exists.
   const active=context?.status==='ready'?(context.project ?? projects.find(p=>p.path===context.projectPath)):undefined
-  const remembered=context?.rememberedPath??''
-  const lost=context?.status==='missing'||context?.status==='moved'
   const warnings=projectContextWarnings(context)
   /**
    * Change the project through the Host, then reset what belonged to the old one.
@@ -119,15 +117,12 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,files}:Work
     setError('');setRequest(nav)
   },[active,nav,view])
   const status=context?.status
-  const notice=active===undefined?bodyText(status,!!context,error,remembered):undefined
+  const notice=active===undefined?bodyText(status,!!context,error,projects.length>0):undefined
   return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}><style>{styles}</style><header className="ew-head">
-    {lost ? <span data-state={status} title={remembered}>{basenameOf(remembered)||t('workbench.currentProject')}</span>
-      : <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
-        onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
-        onRefresh={()=>setReload(n=>n+1)}
-        onBrowse={()=>{void change(()=>browseProject(session,cwd))}}/>}
-    {lost && <button disabled={busy} onClick={()=>{void change(()=>locateProject(session,cwd))}}>{t('workbench.locateProject')}</button>}
-    {lost && <button onClick={()=>setReload(n=>n+1)}>{t('orders.refresh')}</button>}</header>
+    <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
+      onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
+      onRefresh={()=>setReload(n=>n+1)}
+      onBrowse={()=>{void change(()=>browseProject(session,cwd))}}/></header>
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
     {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft} files={files}/> :
@@ -138,20 +133,15 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,files}:Work
 /**
  * What the panel says when no project is active.
  *
- * Each status names its own cause; only `unavailable` blames the environment,
- * and only `missing`/`moved` mention the path that was kept. `undefined` means
- * the failure is already on screen as an alert.
+ * A non-ready context (including a remembered project that went missing or
+ * moved) falls back to the ordinary picker: available projects are offered for
+ * selection, and a workspace with none says so. `undefined` means the failure
+ * is already on screen as an alert.
  */
-function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,error:string,remembered:string){
+function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,error:string,hasProjects:boolean){
   if(!loaded) return error === '' ? t('workbench.lookingForKicadProjects') : undefined
-  switch(status){
-    case 'missing': return t('workbench.theProjectIsNoLongerInThisWorkspace')
-    case 'moved': return t('workbench.theProjectHasMovedOrBeenRenamed')
-    case 'ambiguous': return t('workbench.selectAProjectToView')
-    case 'unavailable': return t('workbench.theProjectListCouldNotBeRead')
-    case 'none': return t('workbench.noKicadProjectIsAvailable')
-    default: return remembered === '' ? t('workbench.selectAProjectToView') : t('workbench.theProjectIsNoLongerInThisWorkspace')
-  }
+  if(status==='unavailable') return t('workbench.theProjectListCouldNotBeRead')
+  return hasProjects ? t('workbench.selectAProjectToView') : t('workbench.noKicadProjectIsAvailable')
 }
 
 function Project({project,cwd,session,view,selection,request,open,draft,files}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
