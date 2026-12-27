@@ -75,6 +75,11 @@ describe('evaluateShareEligibility', () => {
     const shipped = evaluateShareEligibility(facts({ availability: 'installation', source: '@fixture/plugin@1.0.0' }))
     expect(shipped).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
 
+    // Desktop mode: an installation bundle is not a profile dependency, so DSH
+    // reports `installed: false` and no source spec. It is still bundled.
+    const desktopShipped = evaluateShareEligibility(facts({ availability: 'installation', installed: false }))
+    expect(desktopShipped).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
+
     const official = evaluateShareEligibility(facts({ official: true, managed: true }))
     expect(official).toMatchObject({ eligible: false, kind: 'bundled' })
   })

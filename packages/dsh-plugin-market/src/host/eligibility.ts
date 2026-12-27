@@ -65,10 +65,16 @@ function acceptance(kind: ShareEligibility['kind'], code: string): ShareEligibil
 }
 
 export function evaluateShareEligibility(facts: EligibilityFacts): ShareEligibility {
+  // Installation-supplied bundles are not profile dependencies, so DSH reports
+  // `installed: false` for them in Desktop mode. They are still built into the
+  // installation and must be classified as bundled, not as not-installed/unknown.
+  if (facts.availability === 'installation') {
+    return refusal('bundled', 'share.bundled')
+  }
   if (!facts.installed && facts.managed !== true) {
     return refusal('unknown', 'share.notInstalled')
   }
-  if (facts.official || facts.availability === 'installation') {
+  if (facts.official) {
     return refusal('bundled', 'share.bundled')
   }
   if (facts.managed === true) {

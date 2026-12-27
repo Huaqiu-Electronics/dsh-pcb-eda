@@ -109,6 +109,23 @@ describe('createLifecycle', () => {
     expect((await lifecycle.list()).map((item) => item.name)).toEqual(['@fixture/plugin'])
   })
 
+  it('classifies an installation-shipped bundle as bundled when the profile does not declare it', async () => {
+    // Desktop mode: @huaqiu/hardware-engineering is an installation dependency,
+    // not a profile dependency, so DSH reports installed:false and no source.
+    const manager = fakePluginManager([
+      bundle('@huaqiu/hardware-engineering', { enabled: true, availability: 'installation', installed: false }),
+    ])
+    const lifecycle = createLifecycle({ pluginManager: manager })
+    const listed = await lifecycle.list()
+    expect(listed[0]).toMatchObject({
+      name: '@huaqiu/hardware-engineering',
+      sourceKind: 'bundled',
+      eligibility: { eligible: false, kind: 'bundled', reasonCode: 'share.bundled' },
+    })
+    const bundles = await lifecycle.listInstalledBundles()
+    expect(bundles[0]).toMatchObject({ name: '@huaqiu/hardware-engineering', sourceKind: 'bundled' })
+  })
+
   it('still finds a bundle the profile does not own, so a detail view can explain it', async () => {
     const manager = fakePluginManager([bundle('@deepseek-ai/dsh-experimental-unused')])
     const lifecycle = createLifecycle({ pluginManager: manager })

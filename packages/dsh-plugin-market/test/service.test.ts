@@ -797,7 +797,7 @@ describe('installed', () => {
           name: '@huaqiu/hardware-engineering',
           availability: 'installation',
           enabled: true,
-          installed: true,
+          installed: false,
           removable: false,
         }),
       ],
@@ -816,6 +816,7 @@ describe('installed', () => {
       official: true,
       removable: false,
       sourceKind: 'bundled',
+      eligibility: { eligible: false, kind: 'bundled', reasonCode: 'share.bundled' },
     })
   })
 })
