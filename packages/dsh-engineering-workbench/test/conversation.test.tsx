@@ -33,7 +33,6 @@ it('routes new tool results to their active session and leaves suggestions for t
     sidebarRightTabs: {register: () => () => {}},
     sidebarRight: {mounted:{getSnapshot: () => active, subscribe: () => () => {}}, openTab},
     sessions: {binding: id => ({sessionId:id})},
-    conversation: {input:{requestDraftInitialization: () => 'applied'}},
   })
   const clock = vi.spyOn(Date,'now').mockReturnValue(1000)
   async function result(action: string) {

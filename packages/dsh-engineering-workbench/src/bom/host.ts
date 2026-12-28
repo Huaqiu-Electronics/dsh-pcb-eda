@@ -25,7 +25,7 @@ import type { EdaAdapter } from './adapter'
 import { rebuildGroups, type BomGroup } from './grouping'
 import type { BomActor, BomDocument, CandidateRecord } from './model'
 import { BomError, BOM_OPERATION_KINDS, parseOperations, type BomOperation } from './operations'
-import { OrderBlockedError, type BoardPosition, type OrderSnapshot } from './order'
+import type { BoardPosition, OrderSnapshot } from './order'
 import type { BomPayload } from './payload'
 import { searchCandidates, searchQueryOf } from './search'
 import { ProjectBomStore, projectKeyOf, RevisionConflictError, type ProjectRef, type StorageFacility } from './store'
@@ -345,7 +345,7 @@ async function positionsFor(
   return await adapter.extractPositions(project, board, { ...(signal === undefined ? {} : { signal }) })
 }
 
-/** Validate and freeze the order payload. */
+/** Freeze the order payload. */
 export async function bomPrepareOrder(
   ctx: HostContext,
   options: {
@@ -356,7 +356,7 @@ export async function bomPrepareOrder(
     assemblyQty?: number
     signal?: AbortSignal
   },
-): Promise<{ snapshot: OrderSnapshot; blockers: never[] }> {
+): Promise<{ snapshot: OrderSnapshot }> {
   const project = await resolveProject(ctx, options)
   const store = bomStore(ctx)
   const ref = refOf(project)
@@ -370,7 +370,7 @@ export async function bomPrepareOrder(
     },
     { positions: async request => await positionsFor(ctx, project, request.board, signal) },
   )
-  return { snapshot, blockers: [] }
+  return { snapshot }
 }
 
 /** Submit a prepared snapshot through the existing order flow. */
@@ -389,7 +389,6 @@ export async function bomSubmitOrder(
   const result = await hardware.placeOrder({
     kind: 'smt',
     boardPath,
-    ...(project.schematic === undefined ? {} : { schematicPath: project.schematic.path }),
     quantity: snapshot.assemblyQty,
     // The prepared bytes, not a fresh export: this is the BOM table the human (or
     // the agent) reviewed, in the Workbench's own column set — what HQPCB accepts
@@ -451,7 +450,6 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
         footprint: group.footprint,
         ...(group.mpn === undefined ? {} : { mpn: group.mpn }),
         ...(group.manufacturer === undefined ? {} : { manufacturer: group.manufacturer }),
-        dnp: group.dnp,
         qtyPerAssembly: group.qtyPerAssembly,
         requiredQty: group.demand,
         status: item?.status ?? 'Unquoted',
@@ -509,7 +507,6 @@ export function registerBom(ctx: HostContext & { inject: Function; effect: Funct
           json(status, {
             error: error instanceof Error ? error.message : String(error),
             ...(error instanceof BomError ? { code: error.code } : {}),
-            ...(error instanceof OrderBlockedError ? { blockers: error.blockers } : {}),
             ...(error instanceof RevisionConflictError
               ? {
                 revision: error.current.revision,
@@ -631,14 +628,12 @@ function prefixId(prefix: string): () => string {
 }
 
 function httpStatusOf(error: unknown): number {
-  if (error instanceof OrderBlockedError) return 422
   if (error instanceof RevisionConflictError) return 409
   if (error instanceof BomError) {
     switch (error.code) {
       case 'not-found': return 404
       case 'invalid': return 400
       case 'conflict': return 409
-      case 'blocked': return 422
       case 'unavailable': return 503
       default: return 500
     }
@@ -824,7 +819,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_prepare_order',
-    description: 'Validate the BOM and freeze an immutable PCBA order snapshot from the persisted purchasing decisions. Missing purchase selections do not block: the vendor portal matches or skips those lines, so the snapshot carries the row as the BOM shows it. Returns blockers only for parts with no board position, or the snapshot id and the Workbench BOM CSV that will be uploaded. Pass the snapshot id to bom_submit_order.',
+    description: 'Freeze the current Workbench BOM for PCBA ordering. Huaqiu validates the submitted order. Pass the snapshot id to bom_submit_order.',
     parameters: { type: 'object', additionalProperties: false, properties: {
       assemblyQty: { type: 'number', description: 'Build quantity; sets the BOM assembly quantity.' },
       board: { type: 'string', description: 'Board path, when the project has several.' },
@@ -833,27 +828,20 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
     output: { schema: {}, render: text },
     async execute(args: { assemblyQty?: number; board?: string; project?: string }, exec: unknown) {
       const session = sessionOf(exec)
-      try {
-        const result = await bomPrepareOrder(ctx, {
-          ...(session === undefined ? {} : { session }),
-          ...(args?.project === undefined ? {} : { project: args.project }),
-          ...(args?.assemblyQty === undefined ? {} : { assemblyQty: args.assemblyQty }),
-          ...(args?.board === undefined ? {} : { board: args.board }),
-        })
-        return {
-          ready: true,
-          snapshotId: result.snapshot.snapshotId,
-          documentRevision: result.snapshot.documentRevision,
-          assemblyQty: result.snapshot.assemblyQty,
-          rows: result.snapshot.rows,
-          positions: result.snapshot.positions.length,
-          bomCsv: result.snapshot.bomCsv,
-        }
-      } catch (error) {
-        if (error instanceof OrderBlockedError) {
-          return { ready: false, blockers: error.blockers }
-        }
-        throw error
+      const result = await bomPrepareOrder(ctx, {
+        ...(session === undefined ? {} : { session }),
+        ...(args?.project === undefined ? {} : { project: args.project }),
+        ...(args?.assemblyQty === undefined ? {} : { assemblyQty: args.assemblyQty }),
+        ...(args?.board === undefined ? {} : { board: args.board }),
+      })
+      return {
+        ready: true,
+        snapshotId: result.snapshot.snapshotId,
+        documentRevision: result.snapshot.documentRevision,
+        assemblyQty: result.snapshot.assemblyQty,
+        rows: result.snapshot.rows,
+        positions: result.snapshot.positions.length,
+        bomCsv: result.snapshot.bomCsv,
       }
     },
   }), 'bom prepare order tool')

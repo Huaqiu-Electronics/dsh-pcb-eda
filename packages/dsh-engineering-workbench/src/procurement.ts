@@ -1,12 +1,11 @@
-import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
+import { loadBom } from '../../dsh-hardware-ui/src/client/transport'
 import { cleanCandidate } from './bom/model'
-import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
+import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine, type BomRecord } from './bom-rows'
 import { acceptLanguage, t, translateMessage } from './i18n'
 import type { SavedBom } from './bom-snapshot'
 
 export interface Offer {
   vendor?: string
-  sku?: string
   stock?: number
   moq?: number
   priceBreaks: {breakMin?: number; breakMax?: number | null; prices: {rmb?: number|null; cny?: number|null}}[]
@@ -79,17 +78,16 @@ export function candidatesOf(reply:unknown):Candidate[] {
  * CSV exporter resolve through here so the export carries what the user saw,
  * even while the match is still pending confirmation.
  */
-export function shownMatch(match: Matching | undefined, dnp: boolean, demand: number) {
-  const chosen = dnp ? undefined : match?.selected
-  const options = dnp ? [] : (match?.candidates ?? []).map(part => ({ part, price: bestOffer(part, demand) }))
+export function shownMatch(match: Matching | undefined, demand: number) {
+  const chosen = match?.selected
+  const options = (match?.candidates ?? []).map(part => ({ part, price: bestOffer(part, demand) }))
   const preview = chosen ? undefined
     : options.find(option => option.part === match?.pending) ?? options.find(option => option.price) ?? options[0]
   return { chosen, preview, part: chosen ?? preview?.part }
 }
 export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:number) {
   const demand = new Map<string,{part:Candidate;count:number}>()
-  const included = rows.filter(r => !r.dnp)
-  for (const row of included) {
+  for (const row of rows) {
     const part = matches[rowKey(row)]?.selected
     if (!part) continue
     const id = identity(part)
@@ -97,9 +95,9 @@ export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:num
   }
   const prices = new Map([...demand].map(([id,{part,count}]) => [id,bestOffer(part,count)]))
   const priceFor = (part?:Candidate) => part && prices.get(identity(part))
-  const covered = included.filter(r => priceFor(matches[rowKey(r)]?.selected)).length
+  const covered = rows.filter(r => priceFor(matches[rowKey(r)]?.selected)).length
   const total = [...prices.values()].reduce((sum,price) => sum+(price?.cost ?? 0),0)
-  return {priceFor,covered,lines:included.length,total}
+  return {priceFor,covered,lines:rows.length,total}
 }
 
 class MissingManufacturingRoute extends Error {

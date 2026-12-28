@@ -3,7 +3,6 @@ import type { BomDomain, StorageFacility } from '../src/bom/store'
 import { ProjectBomStore, RevisionConflictError } from '../src/bom/store'
 import type { BomActor } from '../src/bom/model'
 import type { BoardPosition, OrderSnapshot } from '../src/bom/order'
-import { OrderBlockedError } from '../src/bom/order'
 import type { ExtractResult } from '../src/bom/reconcile'
 import { BOM_HEADERS } from '../src/bom-contract'
 
@@ -38,7 +37,7 @@ function storeOn(records = new Map<string, unknown>()) {
   return { store, records, warnings }
 }
 
-function extraction(parts: { designator: string; value: string; dnp?: boolean }[]): ExtractResult {
+function extraction(parts: { designator: string; value: string }[]): ExtractResult {
   return {
     components: parts.map(part => ({
       attributes: {
@@ -47,7 +46,6 @@ function extraction(parts: { designator: string; value: string; dnp?: boolean }[
         footprint: 'R_0603',
         description: '',
         properties: {},
-        dnp: part.dnp ?? false,
         qtyPerAssembly: 1,
       },
     })),
@@ -153,7 +151,7 @@ describe('the BOM store', () => {
 })
 
 describe('order preparation', () => {
-  async function prepared(parts: { designator: string; value: string; dnp?: boolean }[]) {
+  async function prepared(parts: { designator: string; value: string }[]) {
     const started = storeOn()
     const store = started.store
     const document = await store.reconcile(PROJECT, extraction(parts))
@@ -182,22 +180,22 @@ describe('order preparation', () => {
     expect(snapshot.positions).toHaveLength(2)
   })
 
-  it('refuses an order for a part that has no position on the board', async () => {
+  it('keeps parts without a board position for remote validation', async () => {
     const { store } = await prepared([
       { designator: 'R1', value: '10k' },
       { designator: 'R2', value: '22k' },
       { designator: 'C9', value: '100n' },
     ])
-    const failure = store.prepareOrder(PROJECT, {}, deps)
-    await expect(failure).rejects.toBeInstanceOf(OrderBlockedError)
-    const error = await failure.then(
-      () => { throw new Error('the order should have been blocked') },
-      (reason: unknown) => reason as OrderBlockedError,
-    )
-    // Procurement never blocks; a part that cannot be placed still does.
-    expect(error.blockers).toEqual([
-      expect.objectContaining({ code: 'missing-position', designators: ['C9'] }),
-    ])
+    const snapshot = await store.prepareOrder(PROJECT, {}, deps)
+    expect(parseCsv(snapshot.bomCsv).map(row => row.Ref)).toContain('C9')
+    expect(snapshot.positions).toHaveLength(2)
+  })
+
+  it('prepares an empty BOM and position list for remote validation', async () => {
+    const { store } = await prepared([])
+    const snapshot = await store.prepareOrder(PROJECT, {}, { positions: async () => [] })
+    expect(snapshot.rows).toBe(0)
+    expect(snapshot.positions).toEqual([])
   })
 
   it('keeps an unattributable design change as a new part instead of queueing it', async () => {
@@ -215,11 +213,11 @@ describe('order preparation', () => {
     expect(document.components.filter(component => component.archived === true)).toEqual([])
   })
 
-  it('sends the Workbench BOM table itself, DNP rows included', async () => {
+  it('sends the Workbench BOM table itself, all rows included', async () => {
     const { store } = await prepared([
       { designator: 'R1', value: '10k' },
       { designator: 'R2', value: '10k' },
-      { designator: 'D1', value: 'LED', dnp: true },
+      { designator: 'D1', value: 'LED' },
     ])
     await buy(store, 'RC0603-10K')
     const snapshot = await store.prepareOrder(PROJECT, { assemblyQty: 3 }, deps)
@@ -237,22 +235,10 @@ describe('order preparation', () => {
     // The bought resistor carries the purchase, at the build quantity.
     expect([resistors?.PurchasePN, resistors?.Manufacturer, resistors?.RequiredQty, resistors?.ProcurementStatus])
       .toEqual(['RC0603-10K', 'Yageo', '6', 'Matched'])
-    // The DNP part stays in the file as an unquoted row, marked not assembled: the
-    // vendor skips it, and the uploaded table still matches what was reviewed.
     const unplaced = rows.find(row => row.Ref === 'D1')
-    expect([unplaced?.PN, unplaced?.ProcurementStatus]).toEqual(['LED', 'Unquoted'])
-    expect(unplaced?.SearchNotes).not.toBe('')
+    expect([unplaced?.PN, unplaced?.RequiredQty, unplaced?.ProcurementStatus]).toEqual(['LED', '3', 'Matched'])
+    expect(unplaced?.SearchNotes).toBe('')
     expect(snapshot.positions).toHaveLength(2)
-  })
-
-  it('reports placement gaps by designator', async () => {
-    const { store } = await prepared([{ designator: 'R1', value: '10k' }, { designator: 'R2', value: '22k' }])
-    await buy(store, 'RC0603-10K')
-    const partial = { positions: async () => [positions[0] as BoardPosition], board: deps.board }
-    const failure = store.prepareOrder(PROJECT, {}, partial)
-    await expect(failure).rejects.toMatchObject({
-      blockers: [expect.objectContaining({ code: 'missing-position', designators: ['R2'] })],
-    })
   })
 
   it('refuses to submit a snapshot the BOM has moved past', async () => {

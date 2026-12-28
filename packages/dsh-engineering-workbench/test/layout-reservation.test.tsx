@@ -65,7 +65,6 @@ function mountHost(layout: Parameters<typeof apply>[0]['layout'], omitLayout = f
     sidebarRightTabs: { register: () => () => {} },
     sidebarRight: { mounted: { getSnapshot: () => undefined, subscribe: () => () => {} }, openTab: () => {} },
     sessions: { binding: () => ({}) },
-    conversation: { input: { requestDraftInitialization: () => 'applied' } },
     get: (name: string) => name === 'hostShell' ? 'web' : undefined,
     provide: () => {},
   }

@@ -112,7 +112,7 @@ describe('one-click upload', () => {
     expect(orderApi.placeOrder).toHaveBeenCalledTimes(1)
     const [kind, body] = orderApi.placeOrder.mock.calls[0]!
     expect(kind).toBe('pcb')
-    expect(body).toMatchObject({ path: 'C:/w/a.kicad_pcb', schematic: 'C:/w/a.kicad_sch', cwd: 'C:/w', session: 's1', quantity: 20 })
+    expect(body).toMatchObject({ path: 'C:/w/a.kicad_pcb', cwd: 'C:/w', session: 's1', quantity: 20 })
     // The upload is the request; there is no consent flag to send.
     expect(Object.keys(body)).not.toContain('confirm')
     // The backend's URL, shown where the user is working.
@@ -216,10 +216,11 @@ describe('blocked before the click', () => {
     expect(orderApi.placeOrder).not.toHaveBeenCalled()
   })
 
-  it('needs the package: a failed preparation leaves both buttons disabled', async () => {
+  it('allows ordering when the local preview fails', async () => {
     orderApi.prepareFabrication.mockRejectedValue(new Error('kicad-cli exited 1'))
     const panel = await mount(props())
     expect(panel.querySelector('[role=status]')?.textContent).toBe('kicad-cli exited 1')
-    expect(panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcb]')!.disabled).toBe(true)
+    expect(panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcb]')!.disabled).toBe(false)
+    expect(panel.querySelector<HTMLButtonElement>('[data-hardware-order-action=pcba]')!.disabled).toBe(false)
   })
 })

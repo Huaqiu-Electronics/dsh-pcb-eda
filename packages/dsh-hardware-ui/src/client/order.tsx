@@ -31,7 +31,7 @@ export interface OrderPanelProps {
   /**
    * Operation the user already chose (Place Order view).
    *
-   * It places that order as soon as the package and the account are ready,
+   * It places that order as soon as KiCad and the account are ready,
    * because choosing the operation *is* the click there. The card stays visible
    * and its button reads busy while the upload runs.
    */
@@ -147,7 +147,7 @@ function workflowCard(input: {
 }
 
 export function OrderPanel(props: OrderPanelProps): ReactNode {
-  const { boardPath, boardTitle, schematicPath, workspaceRoot, session, configured, focus, assemblyQty } = props
+  const { boardPath, boardTitle, workspaceRoot, session, configured, focus, assemblyQty } = props
   const [config, setConfig] = useState<OrderConfigInfo>()
   const [prepared, setPrepared] = useState<FabricationProjection>()
   const [preparing, setPreparing] = useState(false)
@@ -187,7 +187,6 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
       const result = kind === 'pcb'
         ? await placeOrder('pcb', {
           path: boardPath,
-          ...(schematicPath === undefined ? {} : { schematic: schematicPath }),
           ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
           ...(session === undefined ? {} : { session }),
           quantity,
@@ -210,17 +209,17 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
   }
 
   // A user who picked PCBA in the Place Order view has already made the choice:
-  // the order is placed as soon as the package and the account are ready, with
+  // the order is placed as soon as KiCad and the account are ready, with
   // the same single upload path the card uses. The key keeps a second render
   // (or a requote) from uploading twice for one visit.
   useEffect(() => {
-    if (focus === undefined || prepared === undefined || !live.current) return
+    if (focus === undefined || !configured || !live.current) return
     if (config?.hasToken !== true || placing !== undefined) return
     const key = `${boardPath}:${focus}`
     if (autoPlaced.current === key) return
     autoPlaced.current = key
     void submit(focus)
-  }, [focus, prepared, config, boardPath, placing])
+  }, [focus, configured, config, boardPath, placing])
 
   useEffect(() => {
     loadOrderConfig()
@@ -228,7 +227,7 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
       .catch((error: unknown) => { if (live.current) setMessage(messageOf(error)) })
   }, [])
 
-  // Preparing the package is local: gerbers, drill files and CSVs come from the
+  // Preparing the package is local: gerbers and drill files come from the
   // saved board. Nothing leaves the machine until the user clicks an order card.
   useEffect(() => {
     if (!configured) {
@@ -239,15 +238,15 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     setPreparing(true)
     setMessage(undefined)
     setPlaced(undefined)
-    prepareFabrication(boardPath, schematicPath, workspaceRoot, controller.signal, session)
+    prepareFabrication(boardPath, undefined, workspaceRoot, controller.signal, session)
       .then((value) => { if (!controller.signal.aborted) setPrepared(value) })
       .catch((error: unknown) => {
         if (controller.signal.aborted || isAbortError(error)) return
-        setMessage(messageOf(error))
+        if (!uploading.current && autoPlaced.current === undefined) setMessage(messageOf(error))
       })
       .finally(() => { if (!controller.signal.aborted) setPreparing(false) })
     return () => { controller.abort() }
-  }, [boardPath, schematicPath, workspaceRoot, session, configured])
+  }, [boardPath, workspaceRoot, session, configured])
 
   const facts = prepared?.facts
   const specs = useMemo(() => (facts === undefined ? [] : specRows(facts)), [facts])
@@ -343,14 +342,11 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     onAction: () => { void submit('pcb') },
     busy: placing === 'pcb',
     locked: placing !== undefined && placing !== 'pcb',
-    ...(configured && prepared !== undefined
-      ? tokenReady ? {} : { blocked: COPY.order.signInToOrder }
-      : { blocked: configured ? COPY.order.waitingForPackage : COPY.order.configureToPackage }),
+    ...(!configured
+      ? { blocked: COPY.order.configureToPackage }
+      : tokenReady ? {} : { blocked: COPY.order.signInToOrder }),
   })
 
-  // The PCBA card shows where its parts come from, not a second export's counts:
-  // the BOM is prepared and checked on the click, and any blocker comes back in
-  // `message` with the designators it applies to.
   const smtCard = workflowCard({
     tag: 'PCBA',
     tagColor: C.info,
@@ -364,11 +360,9 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     onAction: () => { void submit('smt') },
     busy: placing === 'smt',
     locked: placing !== undefined && placing !== 'smt',
-    ...(schematicPath === undefined
-      ? { blocked: COPY.order.selectRootSchematic }
-      : tokenReady
-        ? {}
-        : { blocked: COPY.order.signInToOrderSmt }),
+    ...(!configured
+      ? { blocked: COPY.order.configureToPackage }
+      : tokenReady ? {} : { blocked: COPY.order.signInToOrderSmt }),
   })
 
   const agentHint = createElement(

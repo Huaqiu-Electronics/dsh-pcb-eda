@@ -30,7 +30,6 @@ export class BomRequestError extends Error {
   constructor(
     message: string,
     readonly code?: string,
-    readonly blockers?: readonly { code: string; message: string; designators: string[] }[],
     readonly revision?: number,
     readonly payload?: BomPayload,
   ) {
@@ -42,7 +41,6 @@ export class BomRequestError extends Error {
 interface Envelope {
   error?: string
   code?: string
-  blockers?: { code: string; message: string; designators: string[] }[]
   revision?: number
   document?: unknown
   groups?: unknown
@@ -71,7 +69,6 @@ export async function bomRequest<T>(
     throw new BomRequestError(
       envelope.error ?? `The BOM service answered ${String(response.status)}.`,
       envelope.code,
-      envelope.blockers,
       envelope.revision,
       envelope.document === undefined
         ? undefined
@@ -153,7 +150,6 @@ export async function searchBomItem(
   }, signal)
 }
 
-/** Freeze an order snapshot. Throws `BomRequestError` with blockers. */
 export async function prepareBomOrder(
   scope: { session: string; cwd: string; assemblyQty?: number },
   signal: AbortSignal,

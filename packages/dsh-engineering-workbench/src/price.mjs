@@ -19,7 +19,7 @@ export function quoteForm(kind, source, quantity) {
   const sides = new Set(), materials = new Set()
   for (const fp of root.filter(node => Array.isArray(node) && node[0] === 'footprint')) {
     const attr = child(fp, 'attr') || []
-    if (attr.includes('dnp') || attr.includes('exclude_from_pos_files') || attr.includes('board_only')) continue
+    if (attr.includes('exclude_from_pos_files') || attr.includes('board_only')) continue
     const pads = fp.filter(node => Array.isArray(node) && node[0] === 'pad' && node[1] !== '')
     const mounted = pads.filter(p => p[2] === 'smd' || p[2] === 'thru_hole')
     if (!mounted.length) continue

@@ -42,7 +42,7 @@ export type PackageIssueCode =
 
 export interface PackageIssue {
   readonly code: PackageIssueCode
-  /** `error` blocks an order; `warning` is reported and left to the user. */
+  /** Local diagnostic severity. Huaqiu validates the order. */
   readonly severity: 'error' | 'warning'
   readonly message: string
   readonly file?: string

@@ -26,7 +26,7 @@ describe('an operation written from a raw catalogue answer', () => {
         description: null,
         offers: [{
           vendor: null,
-          sku: null,
+          sku: 'S1',
           stock: '150',
           moq: null,
           priceBreaks: [{ breakMin: '1', breakMax: null, prices: { rmb: '0.25', cny: null } }],
@@ -65,7 +65,7 @@ describe('an operation written from a raw catalogue answer', () => {
     const [operation] = parseOperations([{
       kind: 'setPurchase',
       procurementItemId: item,
-      purchase: { mpn: 'CR10K', manufacturer: null, hqpn: null, unitPrice: '0.25', moq: null, currency: null },
+      purchase: { mpn: 'CR10K', supplierPn: 'S1', manufacturer: null, hqpn: null, unitPrice: '0.25', moq: null, currency: null },
     }])
 
     expect(operation).toEqual({

@@ -15,7 +15,7 @@ function component(componentId: string, designator: string, value: string): BomC
   return {
     componentId,
     attributes: {
-      designator, value, footprint: 'R_0603', description: '', properties: {}, dnp: false, qtyPerAssembly: 1,
+      designator, value, footprint: 'R_0603', description: '', properties: {}, qtyPerAssembly: 1,
     },
     source: 'design',
     firstSeenAt: NOW,
@@ -51,18 +51,6 @@ describe('grouping', () => {
     expect(shared?.demand).toBe(10)
   })
 
-  it('gives DNP parts no procurement quantity', () => {
-    const dnp = component('a', 'R1', '10k')
-    dnp.attributes.dnp = true
-    const result = grouped([dnp, component('b', 'R2', '10k')])
-    // Placement status is part of the requirement, so a DNP part is its own line;
-    // it is still shown, and it contributes nothing to what is bought.
-    expect(result.groups).toHaveLength(2)
-    const notPlaced = result.groups.find(group => group.dnp)
-    expect(notPlaced?.demand).toBe(0)
-    expect(result.groups.find(group => !group.dnp)?.demand).toBe(5)
-  })
-
   it('keeps a confirmed purchase on the larger half of a split and re-asks for the other', () => {
     const before = grouped([component('a', 'R1', '10k'), component('b', 'R2', '10k')])
     const bought: ProcurementItem = {
@@ -79,7 +67,7 @@ describe('grouping', () => {
     expect(kept.purchase?.mpn).toBe('RC0603-10K')
     expect(kept.needsConfirmation).toBeUndefined()
     const split = after.procurementItems.find(item => item.procurementItemId !== bought.procurementItemId)
-    // The decision comes along as a suggestion, and the order path will refuse it.
+    // The decision comes along as a suggestion, for the user to review.
     expect(split?.purchase?.mpn).toBe('RC0603-10K')
     expect(split?.needsConfirmation).toBe(true)
   })

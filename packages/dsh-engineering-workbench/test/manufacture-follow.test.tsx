@@ -74,7 +74,6 @@ function renderPanel() {
       session="s1"
       reference="r"
       select={() => {}}
-      ask={() => {}}
     />,
   )
 }

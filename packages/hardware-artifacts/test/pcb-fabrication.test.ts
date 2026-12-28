@@ -197,11 +197,15 @@ describe('openPcbFabrication', () => {
     expect(posts).toEqual([])
   })
 
-  it('validates quantity and plot payload before uploading', async () => {
+  it('forwards order quantities and dimensions for remote validation', async () => {
     const { host, posts } = setup()
-    await expect(host.openPcbFabrication(FACTS, PLOTS, 0, true))
-      .rejects.toThrowError(expect.objectContaining({ code: 'invalid-request', status: 400 }))
-    await expect(host.openPcbFabrication(FACTS, PLOTS, 100_001, true))
+    await host.openPcbFabrication({ ...FACTS, widthMm: 0 }, PLOTS, 100_001, true)
+    expect(posts).toHaveLength(1)
+  })
+
+  it('requires an integer quantity and safe plot payloads', async () => {
+    const { host, posts } = setup()
+    await expect(host.openPcbFabrication(FACTS, PLOTS, 1.5, true))
       .rejects.toThrowError(expect.objectContaining({ code: 'invalid-request', status: 400 }))
     await expect(host.openPcbFabrication(FACTS, [], 5, true))
       .rejects.toThrowError(expect.objectContaining({ code: 'package-invalid', status: 422 }))

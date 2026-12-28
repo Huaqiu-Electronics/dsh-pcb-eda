@@ -36,8 +36,7 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
   existing agent tool calls (`quote_pcb`, `quote_smt`, `place_pcb_order`, and the
   workbench's `bom_prepare_order` → `bom_submit_order` for assembly). A PCB order
   is a gerber upload; a PCBA order is a snapshot of the Workbench BOM document,
-  never a re-export of the schematic. The UI never builds a quote URL or a second
-  backend.
+  with component positions from the board. Huaqiu validates the submitted order.
 
 All host-side work (discovery, hierarchy resolution, authorized reads, GLB
 generation, installation probing, shell-free process creation) is delegated to

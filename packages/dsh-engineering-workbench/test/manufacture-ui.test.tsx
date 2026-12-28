@@ -19,7 +19,7 @@ afterEach(()=>{cleanup();localStorage.clear();openOrderPage.mockReset();vi.unstu
 const NOW='2026-12-01T00:00:00Z'
 const component=(id:string,designator:string,value:string,footprint:string,extra:Partial<BomComponent['attributes']>={}):BomComponent=>({
   componentId:id,
-  attributes:{designator,value,footprint,description:'',properties:{},dnp:false,qtyPerAssembly:1,...extra},
+  attributes:{designator,value,footprint,description:'',properties:{},qtyPerAssembly:1,...extra},
   source:'design',
   firstSeenAt:NOW,
 })
@@ -120,7 +120,7 @@ function documentWith(components:BomComponent[],assemblyQty=5):BomDocument{
   return {...base,assemblyQty,components,revision:3,designUpdatedAt:NOW}
 }
 
-const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn(),ask:vi.fn()}
+const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn()}
 
 it('reads the BOM document, prices a row through the catalogue, and keeps the batch quotes visible',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]))
@@ -285,12 +285,11 @@ it('keeps duplicated file and BOM-source copy out of the PCB and PCBA cells',asy
   expect(screen.getByText('在下方匹配并确认物料后计入 PCBA 报价。')).toBeTruthy()
 })
 
-it('disables direct ordering until the BOM and its batch have been read, and lists PCB facts on hover',async()=>{
+it('allows direct ordering before BOM loading finishes and lists PCB facts on hover',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
   render(<Manufacture {...props} tab="BOM"/>)
-  // First paint: no BOM document yet, so no batch quantity to order at.
-  expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(true)
-  expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(true)
+  expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(false)
+  expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(false)
   await screen.findByText('10k')
   expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(false)
   expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(false)

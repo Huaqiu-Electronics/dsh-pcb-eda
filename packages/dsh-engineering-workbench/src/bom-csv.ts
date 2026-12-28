@@ -1,4 +1,4 @@
-import type { BomRecord as BomRow } from '../../dsh-hardware-ui/src/client/transport'
+import type { BomRecord as BomRow } from './bom-rows'
 
 /** Delimited text reader: quoted fields, doubled quotes, CRLF rows. */
 export function parseCsv(text: string, delimiter: ',' | '\t' = ','): string[][] {
@@ -49,7 +49,7 @@ export function parseCsv(text: string, delimiter: ',' | '\t' = ','): string[][] 
  * Group KiCad's per-reference BOM rows.
  *
  * Identity is every column except the reference and quantity columns, so a
- * different MPN or a DNP flag always produces a separate line; ordering follows
+ * different MPN always produces a separate line; ordering follows
  * the first reference seen, which keeps the table stable between reads.
  *
  * Column names follow `kicad-cli sch export bom`'s default field set, which is
@@ -68,7 +68,7 @@ export function groupBomRows(table: readonly string[][]): BomRow[] {
   const valueIndex = find(/^value$/iu)
   const footprintIndex = find(/^footprint$/iu)
   const dnpIndex = find(/^dnp$/iu)
-  const groups = new Map<string, { references: string[]; fields: Record<string, string>; dnp: boolean }>()
+  const groups = new Map<string, { references: string[]; fields: Record<string, string> }>()
   for (const cells of body) {
     const references = referenceIndex === -1
       ? []
@@ -81,26 +81,22 @@ export function groupBomRows(table: readonly string[][]): BomRow[] {
       const text = (cells[index] ?? '').trim()
       if (text !== '') fields[column] = text
     })
-    const dnpText = dnpIndex === -1 ? '' : (cells[dnpIndex] ?? '').trim()
-    const dnp = /^(1|true|yes|dnp|x)$/iu.test(dnpText)
     const identity = JSON.stringify([
       valueIndex === -1 ? '' : (cells[valueIndex] ?? '').trim(),
       footprintIndex === -1 ? '' : (cells[footprintIndex] ?? '').trim(),
-      dnp,
       Object.fromEntries(Object.entries(fields).sort(([a], [b]) => a.localeCompare(b))),
     ])
-    const group = groups.get(identity) ?? { references: [], fields, dnp }
+    const group = groups.get(identity) ?? { references: [], fields }
     group.references.push(...references)
     groups.set(identity, group)
   }
   return [...groups.entries()].map(([identity, group]) => {
-    const [value, footprint, dnp] = JSON.parse(identity) as [string, string, boolean]
+    const [value, footprint] = JSON.parse(identity) as [string, string]
     return {
       references: group.references,
       quantity: group.references.length,
       value,
       footprint,
-      dnp,
       fields: group.fields,
     } satisfies BomRow
   })

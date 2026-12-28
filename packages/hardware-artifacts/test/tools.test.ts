@@ -277,38 +277,6 @@ describe('hardware_fabricate', () => {
   })
 })
 
-describe('order gate', () => {
-  it('refuses to place an order for a package that failed validation', async () => {
-    const { board } = project()
-    // The install must resolve, so the refusal is the package's, not KiCad's.
-    write('KiCad.app/Contents/MacOS/kicad-cli', '')
-    write('KiCad.app/Contents/MacOS/kicad', '')
-    // A configured token, so the refusal is the package's, not the login's.
-    const withToken = new HardwareArtifactService({
-      kicadRoot: join(root, 'KiCad.app'),
-      probeVersion: () => '10.0.7',
-      cacheRoot: join(root, '.cache-2'),
-      accessToken: 'tok',
-      runCommand: async (_command, args) => {
-        const out = args[args.indexOf('--output') + 1] ?? ''
-        if (args[2] === 'gerbers') {
-          mkdirSync(out, { recursive: true })
-          writeFileSync(join(out, 'main-F_Cu.gbr'), 'G04 plot*\n')
-          writeFileSync(join(out, 'main-B_Cu.gbr'), 'G04 plot*\n')
-        } else if (args[2] === 'drill') writeFileSync(join(out, 'main.drl'), 'M48\n')
-        return { exitCode: 0, stdout: '', stderr: '', timedOut: false }
-      },
-      openExternal: url => ({ command: 'open', args: [url] }),
-      spawnProcess: () => ({ pid: 1 }),
-      postOrder: async () => {
-        throw new Error('an invalid package must not reach the endpoint')
-      },
-    })
-    await expect(withToken.placeOrder({ kind: 'pcb', boardPath: board, launch: false }))
-      .rejects.toMatchObject({ code: 'package-invalid', status: 422 })
-  })
-})
-
 describe('hardware_place_pcb_order', () => {
   it('uploads the package and hands back the order page', async () => {
     const { board } = project()
@@ -379,14 +347,14 @@ describe('hardware_place_pcb_order', () => {
     expect(posted).toEqual([])
   })
 
-  it('refuses a package that failed validation instead of uploading it', async () => {
+  it('uploads the package and returns local diagnostics for remote validation', async () => {
     const { board } = project()
     const posted: string[] = []
     const result = await run(serviceWithFakeCli({ copper: ['F_Cu', 'B_Cu'], token: 'tok', posted }),
       'hardware_place_pcb_order', { path: board, confirm: true })
-    expect(result.ok).toBe(false)
-    expect(result.error).toMatchObject({ code: 'package-invalid', status: 422 })
-    expect(posted).toEqual([])
+    expect(result.ok).toBe(true)
+    expect(result.validation).toMatchObject({ ok: false })
+    expect(posted).toHaveLength(1)
   })
 
   it('orders a board outside the session workspace', async () => {

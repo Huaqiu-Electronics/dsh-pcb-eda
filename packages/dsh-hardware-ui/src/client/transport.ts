@@ -1,5 +1,5 @@
 /** Same-origin calls to the `@huaqiu/hardware-artifacts` Host routes. */
-import { COPY, describeHostError } from './copy.js'
+import { describeHostError } from './copy.js'
 import type {
   DiscoveryInfo, HardwareProjectInfo, InstallationsInfo, NativeApplication,
 } from './model.js'
@@ -345,9 +345,7 @@ export async function placeOrder(
  * re-exported the schematic's BOM at upload time, which meant the parts a person
  * had reviewed in the Workbench were not necessarily the parts that were bought.
  * Now the panel does what the agent tools do: prepare a snapshot of the document,
- * then submit that snapshot. Preparation is where the checks live — parts with no
- * board position come back as `blockers` and nothing is uploaded. Procurement
- * completeness is not a check: the vendor portal matches or skips unmapped lines.
+ * then submit that snapshot for Huaqiu to validate.
  */
 export async function placeSmtOrder(
   requestBody: {
@@ -377,10 +375,7 @@ export async function placeSmtOrder(
 /**
  * The Workbench BOM route.
  *
- * It answers with the same `{ ok, ... }` envelope the rest of this client reads,
- * except on a refusal, where a blocked preparation carries the parts that stopped
- * it. Those become one readable sentence here so no render site has to know the
- * blocker codes.
+ * Failures include a host error code and message.
  */
 async function bomCall<T>(
   operation: string,
@@ -394,22 +389,12 @@ async function bomCall<T>(
     ...(signal === undefined ? {} : { signal }),
   })
   const payload = await response.json().catch(() => undefined) as
-    { readonly blockers?: readonly OrderBlocker[]; readonly error?: string; readonly code?: string } | undefined
+    { readonly error?: string; readonly code?: string } | undefined
   if (!response.ok) {
-    const blockers = payload?.blockers
-    const message = blockers !== undefined && blockers.length > 0
-      ? COPY.order.blockedBy(blockers.map(blocker => COPY.order.blocker(blocker.code, blocker.designators)))
-      : describeHostError(payload?.code, payload?.error ?? `HTTP ${response.status}`)
-    throw Object.assign(new Error(message), { code: payload?.code, blockers })
+    const message = describeHostError(payload?.code, payload?.error ?? `HTTP ${response.status}`)
+    throw Object.assign(new Error(message), { code: payload?.code })
   }
   return payload as T
-}
-
-/** One thing that stopped an assembly order, as the BOM store reports it. */
-interface OrderBlocker {
-  readonly code: string
-  readonly message: string
-  readonly designators: readonly string[]
 }
 
 /** Hand an already-created order page back to the OS default browser. */

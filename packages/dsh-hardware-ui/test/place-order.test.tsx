@@ -45,7 +45,7 @@ const NO_BOARD: HardwareProjectInfo = {
   ...FULL, path: 'C:/w/only-sch/only-sch.kicad_pro', name: 'only-sch', boards: [], defaultBoard: undefined,
 }
 
-/** Board but no schematic: PCBA cannot build its BOM and positions. */
+/** Board without a schematic: PCBA uses the Workbench BOM. */
 const NO_SCHEMATIC: HardwareProjectInfo = {
   path: 'C:/w/board-c/board-c.kicad_pro', name: 'board-c', schematic: undefined, sheets: [],
   boards: [{ id: 'pcb:C:/w/board-c/board-c.kicad_pcb', kind: 'pcb', path: 'C:/w/board-c/board-c.kicad_pcb', title: 'board-c.kicad_pcb' }],
@@ -159,8 +159,6 @@ describe('hand-off to the existing order destination', () => {
     expect(orderProject).toHaveBeenCalledExactlyOnceWith({
       projectPath: FULL.path,
       boardPath: 'C:/w/board-a/board-b.kicad_pcb',
-      // The project's own schematic travels with the order, so PCBA cannot
-      // package a board with a stale project's BOM and positions.
       schematicPath: 'C:/w/board-a/board-a.kicad_sch',
       kind: 'pcb',
     })
@@ -180,7 +178,7 @@ describe('hand-off to the existing order destination', () => {
 })
 
 describe('readiness reasons', () => {
-  it('blocks PCB with no board and PCBA for a missing schematic, each with its reason', async () => {
+  it('requires a board for both orders and allows PCBA without a schematic', async () => {
     const view = await mount(props({ discover: async () => ({ cwd: 'C:/w', projects: [NO_BOARD, NO_SCHEMATIC] }) }))
     const noBoard = view.querySelector(`[data-hardware-place-order-project="${NO_BOARD.path}"]`)!
     expect(noBoard.getAttribute('data-hardware-place-order-pcb')).toBe('blocked')
@@ -190,7 +188,7 @@ describe('readiness reasons', () => {
 
     const noSchematic = view.querySelector(`[data-hardware-place-order-project="${NO_SCHEMATIC.path}"]`)!
     expect(noSchematic.getAttribute('data-hardware-place-order-pcb')).toBe('ready')
-    expect(noSchematic.getAttribute('data-hardware-place-order-pcba')).toBe('blocked')
+    expect(noSchematic.getAttribute('data-hardware-place-order-pcba')).toBe('ready')
     expect(noSchematic.textContent).toContain(COPY.order.placeOrder.noSchematic)
   })
 

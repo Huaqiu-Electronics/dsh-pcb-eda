@@ -50,8 +50,6 @@ export interface DesignAttributes {
   datasheet?: string
   /** Every other design property, verbatim, keyed by the design's own name. */
   properties: Record<string, string>
-  /** Not assembled: visible in the BOM, but contributes no procurement demand. */
-  dnp: boolean
   /** How many of this component one assembly needs. Normally 1. */
   qtyPerAssembly: number
 }
@@ -81,7 +79,6 @@ export interface PurchaseSelection {
   mpn: string
   hqpn?: string
   supplier?: string
-  supplierPn?: string
   unitPrice?: number
   currency?: string
   moq?: number
@@ -108,7 +105,6 @@ export interface CandidateRecord {
 
 export interface CandidateOffer {
   vendor?: string
-  sku?: string
   stock?: number
   moq?: number
   priceBreaks: {
@@ -133,7 +129,7 @@ export interface ProcurementItem {
   purchase: PurchaseSelection | null
   status: ProcurementStatus
   note?: string
-  /** Set when the design changed under a confirmed purchase; ordering must re-confirm. */
+  /** Set when the design changed under a confirmed purchase; the grid asks for confirmation. */
   needsConfirmation?: boolean
   updatedAt: string
   updatedBy?: BomActor
@@ -143,8 +139,7 @@ export interface ProcurementItem {
  * A component change the reconciler could not attribute with confidence.
  *
  * Persisted with the document on purpose: a restart must not make a genuine
- * ambiguity disappear, and ordering a board with one of these unresolved is
- * refused by design.
+ * ambiguity disappear.
  */
 export interface UnresolvedChange {
   /** Stable key of the extracted component within one extraction. */
@@ -210,7 +205,6 @@ const attributesSchema = z.object({
   manufacturer: z.string().max(200).optional(),
   datasheet: z.string().max(2000).optional(),
   properties: z.record(z.string(), z.string()),
-  dnp: z.boolean(),
   qtyPerAssembly: z.number().int().min(1).max(MAX_ASSEMBLY_QTY),
 })
 
@@ -228,7 +222,6 @@ const componentSchema = z.object({
 
 const offerSchema = z.object({
   vendor: z.string().max(200).optional(),
-  sku: z.string().max(200).optional(),
   stock: z.number().finite().optional(),
   moq: z.number().finite().optional(),
   priceBreaks: z.array(z.object({
@@ -257,7 +250,6 @@ const purchaseSchema = z.object({
   mpn: z.string().min(1).max(200),
   hqpn: z.string().max(200).optional(),
   supplier: z.string().max(200).optional(),
-  supplierPn: z.string().max(200).optional(),
   unitPrice: z.number().finite().optional(),
   currency: z.string().max(16).optional(),
   moq: z.number().finite().optional(),
@@ -312,7 +304,6 @@ function cleanOffer(value: unknown): Record<string, unknown> {
   return {
     ...compact([
       ['vendor', textOf(offer.vendor)],
-      ['sku', textOf(offer.sku)],
       ['stock', numberOf(offer.stock)],
       ['moq', numberOf(offer.moq)],
     ]),
@@ -346,7 +337,6 @@ export function cleanPurchase(value: unknown): Record<string, unknown> {
     ['mpn', textOf(purchase.mpn)],
     ['hqpn', textOf(purchase.hqpn)],
     ['supplier', textOf(purchase.supplier)],
-    ['supplierPn', textOf(purchase.supplierPn)],
     ['unitPrice', numberOf(purchase.unitPrice)],
     ['currency', textOf(purchase.currency)],
     ['moq', numberOf(purchase.moq)],
@@ -451,17 +441,15 @@ export function sameDesign(a: DesignAttributes, b: DesignAttributes): boolean {
     && a.description === b.description
     && (a.mpn ?? '') === (b.mpn ?? '')
     && (a.manufacturer ?? '') === (b.manufacturer ?? '')
-    && a.dnp === b.dnp
 }
 
-/** How many of this component one assembly needs, DNP included. */
+/** How many of this component one assembly needs. */
 export function perAssembly(component: BomComponent): number {
   return Math.max(1, component.attributes.qtyPerAssembly)
 }
 
-/** How many of this component a build of `assemblyQty` needs. DNP needs none. */
+/** How many of this component a build of `assemblyQty` needs. */
 export function requiredQty(component: BomComponent, assemblyQty: number): number {
-  if (component.attributes.dnp) return 0
   return perAssembly(component) * Math.max(0, assemblyQty)
 }
 

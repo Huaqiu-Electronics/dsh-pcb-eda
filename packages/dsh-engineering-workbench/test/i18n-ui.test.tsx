@@ -8,7 +8,7 @@ import { basket } from '../src/procurement'
 import { ProcurementStatus } from '../src/bom-contract'
 import type { BomLine } from '../src/bom-rows'
 
-const row: BomLine = { references: ['R1'], value: '10k', quantity: 1, footprint: '0603', dnp: false, fields: {} }
+const row: BomLine = { references: ['R1'], value: '10k', quantity: 1, footprint: '0603', fields: {} }
 const matches = { R1: { candidates: [], selected: {
   mpn: 'PART', manufacturer: 'Maker', manufacturerId: '1',
   offers: [{ stock: 10, priceBreaks: [{ breakMin: 1, prices: { rmb: 1 } }] }],

@@ -219,11 +219,11 @@ export class PcbFabricationHost {
     quantity: number,
     inPanel: boolean,
   ): Promise<PcbFabricationOpenResult> => {
-    if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 100_000) {
+    if (!Number.isSafeInteger(quantity)) {
       throw errorWithCode('invalid PCB order quantity', 'invalid-request', 400)
     }
-    const form = this.previewPcbFabrication(input)
-    const parts = Object.entries({ ...form, bcount: String(quantity) })
+    const form = pcbFabricationForm(input, quantity)
+    const parts = Object.entries(form)
       .map(([name, value]) => ({ name, value }))
     if (plots.length === 0) {
       throw errorWithCode('no fabrication plots were supplied', 'package-invalid', 422)

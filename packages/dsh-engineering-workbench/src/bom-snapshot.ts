@@ -33,13 +33,13 @@ const optionalString=(x:unknown)=>x==null || typeof x==='string'
 function candidate(x:unknown):boolean {
   return object(x) && typeof x.mpn==='string' && typeof x.manufacturerId==='string' && optionalString(x.manufacturer)
     && optionalString(x.package) && optionalString(x.huaqiuPn) && optionalString(x.description) && Array.isArray(x.offers) && x.offers.every(o=>
-      object(o) && optionalString(o.vendor) && optionalString(o.sku) && optionalNumber(o.stock) && optionalNumber(o.moq)
+      object(o) && optionalString(o.vendor) && optionalNumber(o.stock) && optionalNumber(o.moq)
       && Array.isArray(o.priceBreaks) && o.priceBreaks.every(t=>object(t) && optionalNumber(t.breakMin) && optionalNumber(t.breakMax)
         && object(t.prices) && optionalNumber(t.prices.rmb) && optionalNumber(t.prices.cny)))
 }
 function validRow(r:unknown):r is BomLine {
   return object(r) && Array.isArray(r.references) && r.references.every(v=>typeof v==='string') && typeof r.value==='string'
-    && typeof r.footprint==='string' && typeof r.dnp==='boolean' && typeof r.quantity==='number' && Number.isSafeInteger(r.quantity)
+    && typeof r.footprint==='string' && typeof r.quantity==='number' && Number.isSafeInteger(r.quantity)
     && object(r.fields) && Object.values(r.fields).every(v=>typeof v==='string')
 }
 export function validSnapshot(x:unknown):x is BomSnapshot {

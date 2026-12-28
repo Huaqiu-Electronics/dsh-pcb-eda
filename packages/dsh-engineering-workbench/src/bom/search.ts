@@ -63,7 +63,6 @@ export async function searchCandidates(
     mpn?: string
     vendorName?: string
     vendor?: string
-    sku?: string
     stock?: number
     moq?: number
     priceBreaks?: CandidateRecord['offers'][number]['priceBreaks']
@@ -82,7 +81,6 @@ export async function searchCandidates(
         ...(offer.vendorName === undefined && offer.vendor === undefined
           ? {}
           : { vendor: offer.vendorName ?? offer.vendor }),
-        ...(offer.sku === undefined ? {} : { sku: offer.sku }),
         ...(offer.stock === undefined ? {} : { stock: offer.stock }),
         ...(offer.moq === undefined ? {} : { moq: offer.moq }),
         priceBreaks: offer.priceBreaks ?? [],

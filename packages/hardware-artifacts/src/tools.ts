@@ -40,9 +40,7 @@
  * The PCB order tool calls the same `service.placeOrder` the panel's
  * `/hardware/order/*` route calls, so this one package owns both the route and
  * the agent tool for the same action. Creating a purchase is a human decision,
- * so the tool carries the route's own guard — a required `confirm: true` — and
- * the service refuses a package that failed validation before anything is
- * uploaded.
+ * so the tool requires `confirm: true`. Huaqiu validates the order.
  *
  * Every tool answers with one `{ ok, ... }` JSON value. A prepared package that
  * fails validation is still a successful call with `ok: false` and the issues:
@@ -131,8 +129,6 @@ function failure(error: unknown): Json {
     error: {
       code,
       message,
-      // The order path distinguishes a missing login (401) from a package the
-      // service refused (422), and the caller has to act on which it was.
       ...(typeof status === 'number' ? { status } : {}),
     },
   }
@@ -487,9 +483,8 @@ export function createHardwareTools(env: HardwareToolEnv) {
         '`kicad-cli` in the board directory; no PCB editor needs to be open and no HQ Edge service ' +
         'is involved. Returns the board facts read from the file (layers, outline size, thickness, ' +
         'min track/hole, copper weight), the archive manifest, and a `validation` with `ok` plus ' +
-        '`errors`/`warnings`. `ok: false` means the package must not be ordered (for example a ' +
-        'copper layer that was not plotted, or no board outline): report the issues instead of ' +
-        'retrying. Pass `output_dir` when the user wants the files on disk.',
+        'The local diagnostics describe plot issues. Huaqiu validates submitted orders. ' +
+        'Pass `output_dir` when the user wants the files on disk.',
       parameters: {
         path: {
           type: 'string' as const,
@@ -500,8 +495,7 @@ export function createHardwareTools(env: HardwareToolEnv) {
         schematic: {
           type: 'string' as const,
           description:
-            'Root schematic (.kicad_sch) to add assembly inputs (positions + BOM). Required for an ' +
-            'SMT order; omit for fabrication only.',
+            'Optional root schematic (.kicad_sch) for a local positions and BOM export.',
         },
         output_dir: {
           type: 'string' as const,
@@ -545,14 +539,13 @@ export function createHardwareTools(env: HardwareToolEnv) {
     defineTool({
       name: 'hardware_place_pcb_order',
       description:
-        'Place a bare-PCB (fabrication-only) order: fabricate and validate the package from one ' +
+        'Place a bare-PCB (fabrication-only) order: fabricate the package from one ' +
         '.kicad_pcb, upload it to the configured Huaqiu order endpoint, and return the order page ' +
         'URL — the same flow the Hardware panel\'s order action runs, through the same service. ' +
         'Use only when the user has clearly asked to order/prototype this board ("下单", "place ' +
         'order", "打样"): this uploads the board files and creates a real purchase, so `confirm` ' +
         'must be true. Refused before any upload when the user is not signed in to Huaqiu ' +
-        '(error code "unauthorized") or when the package fails validation (error code ' +
-        '"package-invalid"); relay either instead of retrying. The order origin is this plugin\'s ' +
+        '(error code "unauthorized"). Huaqiu validates the submitted order. The order origin is this plugin\'s ' +
         'configured setting (default eda.cn) — there is no region parameter. The PCB order uploads ' +
         'the gerber/drill archive only. Assembly (PCBA) is ordered from the engineering workbench ' +
         'BOM instead: bom_prepare_order then bom_submit_order. ' +

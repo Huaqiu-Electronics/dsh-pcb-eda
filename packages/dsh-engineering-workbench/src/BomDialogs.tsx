@@ -99,7 +99,7 @@ export function AddPartForm({ rows, add, cancel }: {
       setError(t('bom.enterOneUnusedReferenceFor'))
       return
     }
-    add({ ...material, manual: true, references: [reference], quantity, dnp: false })
+    add({ ...material, manual: true, references: [reference], quantity })
   }
 
   return <form className="ew-bom-add" onSubmit={submit} aria-label={t('bom.addPart')}>

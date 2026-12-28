@@ -22,7 +22,7 @@ export type ManufacturingTab = typeof manufacturingTabs[number]
 type OrderKind = 'pcb' | 'smt'
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
-  select:(v:string)=>void; ask:()=>void; openMech?:()=>void
+  select:(v:string)=>void; openMech?:()=>void
   files?:WorkspaceModels; projectName?:string
 }
 const MECH_PART_EXTENSIONS=new Set(['stl','step','stp'])
@@ -62,7 +62,7 @@ const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimu
  * operations an agent uses, so there is no Save button: a change is durable when the
  * operation succeeds, and a change made by the agent appears here on the next read.
  */
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,ask,openMech,files,projectName}:Props) {
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,openMech,files,projectName}:Props) {
   useLocale()
   const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
   const factTipId = useId()
@@ -241,7 +241,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
 
   const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : t('mfg.noQuotedItemsYet')
   const querying = busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
-  const canOrder = Boolean(board) && payload!==undefined && !saving && placingKind===undefined
+  const canOrder = Boolean(board) && !saving && placingKind===undefined
 
   /**
    * Place the order from the panel itself through the same endpoints the Order
@@ -257,7 +257,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     try {
       const placed = kind === 'pcb'
         ? await placeOrder('pcb', { path: board, cwd, session, quantity })
-        : await placeSmtOrder({ board, cwd, session, quantity })
+        : await placeSmtOrder({ board, cwd, session, ...(payload ? { quantity } : {}) })
       setPlacedOrder({ kind, url: placed.orderUrl })
       openOrderPage(placed.orderUrl)
     } catch (error) {
@@ -280,7 +280,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     const targets:{id:string;key:string;refs:string}[] = []
     for (const entry of view.rows) {
       const item = entry.item
-      if (entry.row.dnp || item===undefined) continue
+      if (item===undefined) continue
       if (item.purchase!==null && item.needsConfirmation!==true) continue
       targets.push({id:item.procurementItemId,key:entry.key,refs:referencesLabel(entry.row)})
     }
@@ -307,7 +307,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       description:row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
       ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
       ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
-      dnp:row.dnp,
       qtyPerAssembly:Math.max(1,row.quantity),
     }}])
   }
@@ -420,7 +419,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         nominate={(key,part,results)=>nominate(view?.rows.find(entry=>entry.key===key),part,results)}
         edit={edit}/>
       {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
-        <span>{location || t('mfg.noPositionMatchedOnThe')}</span><button onClick={ask}>{t('mfg.askAssistant')}</button></footer>}
+        <span>{location || t('mfg.noPositionMatchedOnThe')}</span></footer>}
     </>}
   </section>
 }
@@ -434,7 +433,6 @@ function attributesOf(row: BomLine) {
     description: row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
     ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
     ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
-    dnp: row.dnp,
     qtyPerAssembly: Math.max(1,row.quantity),
   }
 }
@@ -448,7 +446,6 @@ function purchaseOf(part: Candidate, entry: BomViewRow) {
     mpn: part.mpn,
     ...(part.huaqiuPn===undefined?{}:{hqpn:part.huaqiuPn}),
     ...(priced?.offer.vendor===undefined?{}:{supplier:priced.offer.vendor}),
-    ...(priced?.offer.sku===undefined?{}:{supplierPn:priced.offer.sku}),
     ...(priced===undefined?{}:{unitPrice:priced.unit,currency:'CNY'}),
     ...(priced?.offer.moq===undefined?{}:{moq:priced.offer.moq}),
     ...(part.package===undefined?{}:{package:part.package}),

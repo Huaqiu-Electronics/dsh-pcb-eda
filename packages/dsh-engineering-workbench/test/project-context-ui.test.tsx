@@ -8,9 +8,20 @@
  */
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { projectMatches } from '../src/ProjectSwitcher'
 import { Workspace } from '../src/Workbench'
 import type { ProjectContextView } from '../src/context/contract'
 import { browseProject, loadProjectContext, locateProject, selectProject } from '../src/context/transport'
+
+it('omits projects in hidden directories even when the host lists them', () => {
+  const projects = [
+    { name: 'main', path: '/lab/main.kicad_pro' },
+    { name: 'copy', path: '/lab/.archive/old/copy.kicad_pro' },
+    { name: 'backup', path: 'C:\\lab\\.backup\\backup.kicad_pro' },
+  ]
+  expect(projectMatches(projects, '')).toEqual([projects[0]])
+  expect(projectMatches(projects, 'backup')).toEqual([])
+})
 
 vi.mock('../src/ecad/EcadWorkspace', () => ({
   EcadWorkspace: ({path}: {path:string}) => <div data-testid="file">{path}</div>,
@@ -45,7 +56,7 @@ function view(overrides:Partial<ProjectContextView>):ProjectContextView {
 }
 
 const panel=(selection:Record<string, unknown> = {}) =>
-  <Workspace cwd="/lab" session="s" view="review" selection={selection} open={vi.fn()} draft={vi.fn()}/>
+  <Workspace cwd="/lab" session="s" view="review" selection={selection} open={vi.fn()}/>
 
 /** The browse glyph is the prototype's folder, hidden from assistive names. */
 const folderGlyph = (element: Element | null) =>

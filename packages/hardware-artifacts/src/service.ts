@@ -8,7 +8,7 @@
  */
 import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -22,7 +22,7 @@ import {
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 import { kicadOpenPocArgs, resolveKicadOpenPocTarget } from './kicad-open-poc.js'
 import type { NativeToolName, NativeToolRegistry, ServerHostContext } from '@huaqiu/dsh-plugin-utils'
-import { validateFabricationPackage, validationSummary, type PackageValidation } from './package.js'
+import { validateFabricationPackage, type PackageValidation } from './package.js'
 import {
   DEFAULT_QUOTE_QUANTITY, parsePcbQuote, parseSmtQuote, pcbQuoteForm, smtQuoteForm,
   QUOTE_PATHS, type PcbQuote, type PcbQuoteOverrides, type SmtQuote, type SmtQuoteOverrides,
@@ -93,11 +93,7 @@ export interface HardwareProject {
   /**
    * Static order readiness, derived from the artifacts the project already has.
    *
-   * Deliberately conservative: PCB needs a saved board; assembly needs a board
-   * *and* the project schematic, because the positions and the BOM are exported
-   * from it. Neither says anything about KiCad being installed or the user being
-   * signed in — those live in the order config, and the panel asks the Host for
-   * them separately rather than guessing here.
+   * Both orders use the board. PCBA uses the Workbench BOM snapshot.
    */
   readonly order: {
     readonly pcb: OrderReadiness
@@ -691,7 +687,7 @@ function orderUrlOf(body: unknown): string | undefined {
   return result === undefined ? undefined : orderUrlOf(result)
 }
 
-function walkFiles(root: string, predicate: (name: string) => boolean): string[] {
+function walkFiles(root: string, predicate: (name: string) => boolean, skipHiddenDirectories = false): string[] {
   const found: string[] = []
   const visit = (dir: string, depth: number): void => {
     if (depth > MAX_DEPTH || !existsSync(dir)) return
@@ -704,7 +700,7 @@ function walkFiles(root: string, predicate: (name: string) => boolean): string[]
     for (const entry of entries) {
       const full = join(dir, entry.name)
       if (entry.isDirectory()) {
-        if (!isExcluded(entry.name)) visit(full, depth + 1)
+        if (!isExcluded(entry.name) && !(skipHiddenDirectories && entry.name.startsWith('.'))) visit(full, depth + 1)
       } else if (entry.isFile() && predicate(entry.name)) {
         found.push(canonical(full))
       }
@@ -1093,7 +1089,7 @@ export class HardwareArtifactService {
     } else if (manifest?.project !== undefined && manifest.project.trim() !== '') {
       projectPaths.add(isAbsolute(manifest.project) ? canonical(manifest.project) : resolve(cwd, manifest.project))
     } else {
-      for (const path of walkFiles(cwd, name => name.toLowerCase().endsWith('.kicad_pro'))) projectPaths.add(path)
+      for (const path of walkFiles(cwd, name => name.toLowerCase().endsWith('.kicad_pro'), true)) projectPaths.add(path)
     }
 
     const projects: HardwareProject[] = [...projectPaths].sort().map(path => this.projectFrom(path, cwd, manifest))
@@ -1204,17 +1200,8 @@ export class HardwareArtifactService {
 
     const sourceSchematic = schematicPath === undefined ? undefined : artifact('schematic', schematicPath, projectPath)
     const sourceBoard = ownershipAmbiguous ? undefined : owned
-    // Order readiness is a statement about the files, not about the toolchain:
-    // a board can be packaged whatever KiCad's state is, and assembly additionally
-    // needs the schematic the positions and BOM are exported from.
-    const order = {
-      pcb: boards.length === 0 ? { ready: false, reason: 'no-board' } : { ready: true },
-      pcba: boards.length === 0
-        ? { ready: false, reason: 'no-board' }
-        : sourceSchematic === undefined
-          ? { ready: false, reason: 'no-schematic' }
-          : { ready: true },
-    } as const
+    const readiness = boards.length === 0 ? { ready: false, reason: 'no-board' } : { ready: true }
+    const order = { pcb: readiness, pcba: readiness }
     return {
       path: projectPath,
       name,
@@ -1875,7 +1862,8 @@ export class HardwareArtifactService {
     if (cached !== undefined) return cached
 
     const directory = join(this.cacheRoot, 'fabrication', createHash('sha256').update(path).digest('hex').slice(0, 16))
-    const work = join(directory, `tmp-${process.pid}-${String(Date.now())}`)
+    mkdirSync(directory, { recursive: true })
+    const work = mkdtempSync(join(directory, 'tmp-'))
     const plots = join(work, 'plots')
     const positionsFile = join(work, 'positions.raw.csv')
     mkdirSync(plots, { recursive: true })
@@ -1903,9 +1891,7 @@ export class HardwareArtifactService {
       const plotted = readExportDirectory(plots, plotNames)
       const archiveData = zipPackage(plotted)
       const facts = readBoardFacts(readFileSync(path, 'utf8'))
-      // Validated here, not at the call sites: the UI, the HTTP route and the
-      // agent tool all consume this one result, so the archive they show and
-      // the package they would upload have to carry the same judgement.
+      // Local diagnostics accompany the package. Huaqiu decides whether to accept the order.
       const validation = validateFabricationPackage(
         plotted.map(file => ({ name: file.name, bytes: file.data.byteLength })),
         facts,
@@ -1919,7 +1905,7 @@ export class HardwareArtifactService {
         const positions = parsePositions(readFileSync(positionsFile, 'utf8'))
         const positionsText = positionsCsv(positions)
         // A prepared BOM wins over a fresh export. This is the whole point of the
-        // Workbench owning the document: the bytes it validated are the bytes that
+        // Workbench owning the document: the bytes it prepared are the bytes that
         // get uploaded, and an export run here could disagree with them.
         let bomText: string
         let bomLineCount: number
@@ -2106,8 +2092,8 @@ export class HardwareArtifactService {
    * The package is normally kept in memory: the order panel shows it, the
    * submit uploads it, and neither needs a file. A caller that has to hand the
    * archive to someone else does — and re-running the plotter for that would
-   * produce a different revision than the one already validated. This writes
-   * exactly the bytes that were validated.
+   * produce a different revision than the one already prepared. This writes
+   * exactly the prepared bytes.
    *
    * Files are overwritten by design: the directory holds derived output, and a
    * rebuild of the same board replaces the previous export rather than
@@ -2163,7 +2149,6 @@ export class HardwareArtifactService {
     const settings = this.orderSettings()
     const bundle = await this.fabricate({
       boardPath: request.boardPath,
-      ...(request.schematicPath === undefined ? {} : { schematicPath: request.schematicPath }),
       ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
       ...(request.signal === undefined ? {} : { signal: request.signal }),
       ...(request.assembly === undefined ? {} : { assembly: request.assembly }),
@@ -2176,16 +2161,6 @@ export class HardwareArtifactService {
         'placing an order requires a signed-in Huaqiu account (or HUAQIU_ACCESS_TOKEN)',
         'unauthorized',
         401,
-      )
-    }
-    // A package that failed validation is refused here rather than at the
-    // backend: an order is a real purchase, and uploading a gerber set missing
-    // a layer produces a real, wrong board. Warnings do not block.
-    if (!bundle.validation.ok) {
-      throw errorWithCode(
-        `the fabrication package cannot be ordered: ${validationSummary(bundle.validation) ?? 'validation failed'}`,
-        'package-invalid',
-        422,
       )
     }
     const facts = bundle.facts
@@ -2201,7 +2176,7 @@ export class HardwareArtifactService {
       files = [{ field: 'file', name: bundle.archive.zipName, type: 'application/zip', data: bundle.archiveData }]
     } else {
       if (bundle.assemblyFiles === undefined) {
-        throw errorWithCode('SMT order placement requires the project root schematic', 'invalid-request', 400)
+        throw errorWithCode('SMT order placement requires the assembly files', 'invalid-request', 400)
       }
       const smt = smtOrderForm(facts, {
         bomFileName: `${packageName(bundle.boardPath)}-bom.csv`,

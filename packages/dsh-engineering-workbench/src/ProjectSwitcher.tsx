@@ -33,10 +33,14 @@ export function projectLabel(project: HardwareProjectInfo): string {
   return `${project.name} · ${project.path}`
 }
 
-/** Filter by name or path; an empty query keeps every project. */
+/** Match visible projects on both Windows and POSIX paths. */
 export function projectMatches(projects: readonly HardwareProjectInfo[], query: string): HardwareProjectInfo[] {
   const term = query.trim().toLowerCase()
-  return term === '' ? [...projects] : projects.filter(project => `${project.name} ${project.path}`.toLowerCase().includes(term))
+  return projects.filter(project => {
+    const directories = project.path.split(/[\\/]/u).slice(0, -1)
+    if (directories.some(name => name.startsWith('.') && name !== '.' && name !== '..')) return false
+    return term === '' || project.name.toLowerCase().includes(term) || project.path.toLowerCase().includes(term)
+  })
 }
 
 interface FieldProps {

@@ -79,18 +79,9 @@ describe('placeSmtOrder', () => {
     expect(sent.some(entry => entry.url.includes('/hardware/order'))).toBe(false)
   })
 
-  it('turns the blockers of a refused preparation into one sentence, and uploads nothing', async () => {
-    const sent = stubHost([{
-      ok: false,
-      payload: {
-        error: 'assembly is not ready to order',
-        code: 'blockers',
-        // The blockers that survive are the ones the vendor cannot work around.
-        blockers: [{ code: 'missing-position', message: 'no position', designators: ['R1', 'R2'] }],
-      },
-    }])
-    await expect(placeSmtOrder({ board: 'C:/w/a.kicad_pcb' })).rejects.toThrow(/R1, R2 — 板上找不到坐标，无法贴装/)
-    // One request only: a refusal at preparation must not reach submit.
+  it('stops on a preparation error before submitting', async () => {
+    const sent = stubHost([{ ok: false, payload: { error: 'BOM unavailable', code: 'unavailable' } }])
+    await expect(placeSmtOrder({ board: 'C:/w/a.kicad_pcb' })).rejects.toMatchObject({ code: 'unavailable' })
     expect(sent).toHaveLength(1)
   })
 })

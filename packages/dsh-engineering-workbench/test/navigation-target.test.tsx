@@ -46,7 +46,7 @@ it('waits for the chosen board when a rail 3D request has no default board', asy
   const project={name:'Robot',path:'/lab/Robot.kicad_pro',boards}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
   const open=vi.fn()
-  render(<Workspace cwd="/lab" session="robot" view="design" selection={{}} open={open} draft={vi.fn()}
+  render(<Workspace cwd="/lab" session="robot" view="design" selection={{}} open={open}
     nav={{view:'design',designTool:'3d',requestId:'open-board'}}/>)
   await screen.findByText('请选择要在 3D 中查看的板文件。')
   expect(open).not.toHaveBeenCalled()
@@ -73,7 +73,7 @@ it('places the direct order at the Workbench BOM assembly quantity instead of na
     archive:{zipName:'main.zip',zipBytes:12,files:[]},
   })
   const open=vi.fn()
-  render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open} draft={vi.fn()}/>)
+  render(<Workspace cwd="/lab" session="s" view="manufacture" selection={{}} open={open}/>)
   const button=await screen.findByRole('button',{name:'下单 PCB'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
@@ -89,7 +89,7 @@ it('opens the schematic first, keeps board 3D navigation and navigates to the re
   const sheet={id:'sch',kind:'schematic',title:'Main',path:'/lab/main.kicad_sch'}
   const project={name:'Main',path:'/lab/main.kicad_pro',boards:[board],rootSheet:sheet}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  const props={view:'design' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
+  const props={view:'design' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn()}
   const app=render(<Workspace {...props}/>)
   await screen.findByText(sheet.path)
   expect(Array.from(app.container.querySelectorAll('.ew-tools button')).slice(0,4).map(el=>el.textContent))
@@ -107,7 +107,7 @@ it('closes individual review drawings, releases both panes, and reopens only an 
   const sheet={id:'sheet',kind:'schematic',title:'A',path:'/lab/A.kicad_sch'}
   const project={name:'A',path:'/lab/A.kicad_pro',boards:[board],rootSheet:sheet}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(project))
-  const props={view:'review' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
+  const props={view:'review' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn()}
   const app=render(<Workspace {...props}/>)
   const pcb=await screen.findByText(board.path)
   const schematic=screen.getByText(sheet.path)
@@ -137,12 +137,14 @@ it('opens the named file and component inside the current project and keeps them
   }
   const beta = project('beta')
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(beta,[project('alpha'),beta]))
-  const props = {view:'review' as const,selection:{},cwd:'/lab',session:'session1',open:vi.fn(),draft:vi.fn()}
+  const props = {view:'review' as const,selection:{},cwd:'/lab',session:'session1',open:vi.fn()}
   const initial = {view:'review' as const, path:'beta/main.kicad_pcb',reference:'U3',requestId:'1'}
   const app = render(<Workspace {...props} nav={initial}/>)
   await waitFor(()=>expect(screen.getAllByTestId('file')).toHaveLength(2))
   expect(screen.getAllByTestId('file').map(el=>el.textContent)).toEqual(['/lab/beta/circuit.kicad_sch','/lab/beta/main.kicad_pcb'])
-  expect((screen.getByLabelText('位号') as HTMLInputElement).value).toBe('U3')
+  expect(props.selection).toMatchObject({ reference: 'U3' })
+  expect(screen.queryByLabelText('位号')).toBeNull()
+  expect(screen.queryByText('询问助手')).toBeNull()
   // 同一工程内的相对文件名没有歧义：工程已经确定，文件只能属于它。
   app.rerender(<Workspace {...props} nav={{view:'review',path:'main.kicad_pcb',requestId:'2'}}/>)
   await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull())
@@ -157,7 +159,7 @@ it('refuses a navigation request that belongs to another project instead of swit
   const alpha={name:'alpha',path:'/lab/alpha/alpha.kicad_pro',boards:[{id:'a',kind:'pcb',title:'a',path:'/lab/alpha/a.kicad_pcb'}]}
   const beta={name:'beta',path:'/lab/beta/beta.kicad_pro',boards:[{id:'b',kind:'pcb',title:'b',path:'/lab/beta/b.kicad_pcb'}]}
   vi.mocked(loadProjectContext).mockResolvedValue(contextOf(alpha,[alpha,beta]))
-  const props={view:'review' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn(),draft:vi.fn()}
+  const props={view:'review' as const,selection:{},cwd:'/lab',session:'s',open:vi.fn()}
   render(<Workspace {...props} nav={{view:'review',project:beta.path,path:beta.boards[0]!.path,requestId:'x'}}/>)
   expect(await screen.findByRole('alert')).toHaveProperty('textContent','该请求属于另一个工程，请先在工程选择器中选择它。')
   // 选择仍停在原来的工程上。

@@ -24,7 +24,6 @@
 | 制造商 | `Manufacturer` | 制造商 |
 | 华秋料号 | `HQPN` | Huaqiu part number，华秋内部料号 |
 | 供应商 | `Supplier` | 供应商 |
-| 供应商料号 | `SupplierPN` | Supplier part number，供应商料号 |
 | 库存 | `StockQty` | Stock quantity，可用库存 |
 | 起订量 | `MOQ` | Minimum order quantity，最小起订量 |
 | 单价（元） | `UnitPriceCNY` | Unit price in CNY，单价（人民币） |
@@ -93,7 +92,7 @@ export enum ProcurementStatus {
 以下为一份已匹配的示例 BOM，使用上述标准表头与枚举值：
 
 ```csv
-Ref,PN,Footprint,MPN,QtyPerAssembly,AssemblyQty,RequiredQty,ProcurementStatus,PurchasePN,Manufacturer,HQPN,Supplier,SupplierPN,StockQty,MOQ,UnitPriceCNY,ConsolidatedQty,ConsolidatedAmountCNY,CandidatePN,QuoteTimestamp,SearchNotes,RequiredDescription,MatchedDescription
+Ref,PN,Footprint,MPN,QtyPerAssembly,AssemblyQty,RequiredQty,ProcurementStatus,PurchasePN,Manufacturer,HQPN,Supplier,StockQty,MOQ,UnitPriceCNY,ConsolidatedQty,ConsolidatedAmountCNY,CandidatePN,QuoteTimestamp,SearchNotes,RequiredDescription,MatchedDescription
 U1,LMV761MA/NOPB,kicad_api_lib:LMV761MA_NOPB,LMV761MA/NOPB,1,5,5,Unquoted,LMV761MA/NOPB,Texas Instruments (TI),G1743131,,,,,,,,,2026-12-11T10:27:07.982Z,,比较器,比较器
 U2,LTC2055IMS8#PBF,kicad_api_lib:LTC2055IMS8#PBF,LTC2055IMS8#PBF,1,5,5,Unquoted,LTC2055IMS8#PBF,Analog Devices,G6567070,,,,,,,,,2026-12-11T10:27:07.982Z,,IC OPAMP ZERO-DRIFT 2 CIRC 8MSOP,IC OPAMP ZERO-DRIFT 2 CIRC 8MSOP
 U3,ESP32-PICO-D4,kicad_api_lib:ESP32-PICO-D4,ESP32-PICO-D4,1,5,5,Matched ,ESP32-PICO-D4,Espressif Systems,G4179848,HQ Chip,2500377613,364,1,24.9969,5,124.9845,,2026-12-11T10:27:07.982Z,,"ESP32 WiFi和蓝牙双模,集成了晶振,flash,滤波电容,RF匹配链路等所有外围器件,不再需要外围元器件即可工作","ESP32 WiFi和蓝牙双模,集成了晶振,flash,滤波电容,RF匹配链路等所有外围器件,不再需要外围元器件即可工作"

@@ -46,7 +46,7 @@ export function DfmCheckTitle({ useTabInfo }: {
   return <>{name === '' ? t('dfm.checkTabTitle') : t('dfm.checkTabLabel', { name })}</>
 }
 
-export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','conversation','remote','remote.workspaceFiles']
+export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
 const RAIL_OWNER='engineering-workbench'
 const RAIL_SIZE=54
@@ -93,7 +93,6 @@ interface Client {
   /** Nested injection; older hosts may lack it, then the seat is installed directly. */
   inject?:(dependencies:readonly string[],callback:(scope:Client)=>void)=>void
   sessions:{binding:(id:string)=>object}
-  conversation:{input:{requestDraftInitialization:(binding:unknown,options:Record<string,string>)=>string}}
 }
 
 export function apply(ctx:Client) {
@@ -108,10 +107,6 @@ export function apply(ctx:Client) {
   const open:Face['open']=(session,kind,params)=>{
     if(ctx.sidebarRight.mounted.getSnapshot()!==session)throw new Error(t('client.openThatSessionFirst'))
     ctx.sidebarRight.openTab(kind,{params,revealIfOpened:true})
-  }
-  const draft:Face['draft']=(session,text)=>{
-    const result=ctx.conversation.input.requestDraftInitialization(ctx.sessions.binding(session),{prompt:text,whenDraftExists:'append'})
-    if(result!=='applied')throw new Error(t('client.theInputIsNotAvailable'))
   }
   /**
    * Runtime cache of what each Session is currently *viewing* — board, sheet,
@@ -186,7 +181,7 @@ export function apply(ctx:Client) {
       inject:() => view==='dfm'?{selectionFor}
         :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open(session,pages.mechOrder.kind,{mode,session,path:model.path,name:model.name})}
         :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
-        :view==='orders'?{}:{open,draft,view,selectionFor,files:ctx.remote?.workspaceFiles},
+        :view==='orders'?{}:{open,view,selectionFor,files:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
   }
   // Each `DFM 检查` click on a `.kicad_pcb` document opens its own tab with the

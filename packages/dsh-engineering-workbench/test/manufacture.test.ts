@@ -7,11 +7,11 @@ const part:Candidate={mpn:'ABC2',manufacturer:'ACME',manufacturerId:'2',offers:[
 }]}
 const row={value:'ABC2',references:['U1'],quantity:2,footprint:'QFN',fields:{},dnp:false}
 describe('manufacturing pricing',()=>{
-  it('prices a shared MPN once across BOM rows, applies MOQ, stock and breaks, and skips DNP',()=>{
+  it('prices a shared MPN once across BOM rows, applies MOQ, stock and breaks, and includes DNP',()=>{
     const rows=[row,{...row,references:['U2']},{...row,references:['U3'],dnp:true}]
     const match=matchRow(row,[part])
-    expect(basket(rows,{U1:match,U2:match},1)).toMatchObject({total:20,covered:2,lines:2})
-    expect(basket(rows,{U1:match,U2:match},6)).toMatchObject({total:24,covered:2})
+    expect(basket(rows,{U1:match,U2:match},1)).toMatchObject({total:20,covered:2,lines:3})
+    expect(basket(rows,{U1:match,U2:match,U3:match},6)).toMatchObject({total:36,covered:3})
     expect(basket(rows,{U1:match,U2:match},13)).toMatchObject({total:0,covered:0})
     expect(matchRow({...row,value:'10k'},[part]).selected).toBeUndefined()
   })
@@ -28,7 +28,7 @@ describe('manufacturing pricing',()=>{
   it('uses the selected board, cm dimensions, assembly sides and physical pads',()=>{
     const source='(kicad_pcb (general (thickness 1.6)) (layers (0 "F.Cu" signal) (31 "B.Cu" signal)) (gr_rect (start 0 0) (end 40 20) (layer "Edge.Cuts")) (footprint "QFN" (layer "F.Cu") (pad "1" smd rect)) (footprint "SO" (layer "B.Cu") (pad "1" smd rect) (pad "2" thru_hole circle)) (footprint "DNP" (attr dnp) (pad "1" smd rect)))'
     expect(quoteForm('pcb',source,8)).toMatchObject({bcount:'8',blength:'2.00',bwidth:'4.00'})
-    expect(quoteForm('smt',source,8)).toMatchObject({number:'8',patch_pad_number:'2',plug_number:'1',bom_material_type_number:'2',single_or_double_technique:'2'})
+    expect(quoteForm('smt',source,8)).toMatchObject({number:'8',patch_pad_number:'3',plug_number:'1',bom_material_type_number:'3',single_or_double_technique:'2'})
     expect(quoteTotal('pcb',{data:{list:{pcb:{plate:25,gch:'10',discountfee:-2}}}})).toBe(33)
     expect(quoteTotal('smt',{suc:true,body:{smt_goods_fee_no_tax:100,smt_goods_fee_tax:13,total:113}})).toBe(113)
     expect(()=>quoteTotal('pcb',{code:400})).toThrow()

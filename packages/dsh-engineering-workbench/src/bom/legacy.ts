@@ -137,7 +137,6 @@ function manualComponentOf(row: SavedLine['row'], createId: () => string): BomCo
         ? {}
         : { manufacturer: fieldOf(row.fields, manufacturerFields) }),
       properties: row.fields,
-      dnp: row.dnp,
       qtyPerAssembly: Math.max(1, row.quantity),
     },
     source: 'manual',
@@ -163,7 +162,6 @@ function candidateRecordOf(candidate: NonNullable<SavedLine['candidates']>[numbe
     ...(candidate.description === undefined ? {} : { description: candidate.description }),
     offers: (candidate.offers ?? []).map(offer => ({
       ...(offer.vendor === undefined ? {} : { vendor: offer.vendor }),
-      ...(offer.sku === undefined ? {} : { sku: offer.sku }),
       ...(offer.stock === undefined ? {} : { stock: offer.stock }),
       ...(offer.moq === undefined ? {} : { moq: offer.moq }),
       priceBreaks: (offer.priceBreaks ?? []).map(tier => ({
@@ -186,7 +184,6 @@ function purchaseOf(candidate: CandidateRecord): PurchaseSelection {
     mpn: candidate.mpn,
     ...(candidate.huaqiuPn === undefined ? {} : { hqpn: candidate.huaqiuPn }),
     ...(offer?.vendor === undefined ? {} : { supplier: offer.vendor }),
-    ...(offer?.sku === undefined ? {} : { supplierPn: offer.sku }),
     ...(price === undefined || price === null ? {} : { unitPrice: price }),
     currency: 'CNY',
     ...(offer?.moq === undefined ? {} : { moq: offer.moq }),

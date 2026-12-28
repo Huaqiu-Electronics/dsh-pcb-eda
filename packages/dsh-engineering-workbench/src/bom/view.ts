@@ -135,7 +135,6 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
       quantity: Math.max(1, group.qtyPerAssembly),
       value: group.value,
       footprint: group.footprint,
-      dnp: group.dnp,
       fields: fieldsOf(group, purchase),
       ...(members.every(component => component.source === 'manual') ? { manual: true as const } : {}),
     }

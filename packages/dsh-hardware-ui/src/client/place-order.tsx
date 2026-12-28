@@ -10,9 +10,8 @@
  * own; `discover()` is the Host's deterministic scan and every row is rendered
  * from its answer.
  *
- * Readiness is shown, not guessed: PCB needs a saved board, PCBA additionally
- * needs the project schematic the positions and BOM are exported from, and both
- * need a configured KiCad and a signed-in account. An unavailable operation keeps
+ * Both orders need a saved board, configured KiCad and a signed-in account.
+ * PCBA uses the Workbench BOM. An unavailable operation keeps
  * its button visible but disabled with the reason next to it.
  */
 import { createElement, useEffect, useState, type CSSProperties, type ReactNode } from 'react'
@@ -135,13 +134,8 @@ export function PlaceOrderBody(props: PlaceOrderProps): ReactNode {
   const scanningNow = scanning
 
   /** Why one operation is unavailable for this row, in priority order. */
-  const blockedReason = (kind: 'pcb' | 'pcba', project: HardwareProjectInfo): string | undefined => {
-    if (kind === 'pcb') {
-      if ((project.boards?.length ?? 0) === 0) return COPY.order.placeOrder.noBoard
-    } else {
-      if ((project.boards?.length ?? 0) === 0) return COPY.order.placeOrder.noBoard
-      if (project.schematic === undefined) return COPY.order.placeOrder.noSchematic
-    }
+  const blockedReason = (project: HardwareProjectInfo): string | undefined => {
+    if ((project.boards?.length ?? 0) === 0) return COPY.order.placeOrder.noBoard
     if (kicadReady === false) return COPY.order.placeOrder.needsKicad
     if (signedIn === false) return COPY.order.placeOrder.needsSignIn
     return undefined
@@ -162,16 +156,15 @@ export function PlaceOrderBody(props: PlaceOrderProps): ReactNode {
   }
 
   const row = (project: HardwareProjectInfo): ReactNode => {
-    const pcbReason = blockedReason('pcb', project)
-    const pcbaReason = blockedReason('pcba', project)
+    const reason = blockedReason(project)
     return createElement(
       'div',
       {
         key: project.path,
         style: cardStyle({ gap: 6, padding: 10 }),
         'data-hardware-place-order-project': project.path,
-        'data-hardware-place-order-pcb': pcbReason === undefined ? 'ready' : 'blocked',
-        'data-hardware-place-order-pcba': pcbaReason === undefined ? 'ready' : 'blocked',
+        'data-hardware-place-order-pcb': reason === undefined ? 'ready' : 'blocked',
+        'data-hardware-place-order-pcba': reason === undefined ? 'ready' : 'blocked',
       },
       createElement(
         'div',
@@ -192,24 +185,24 @@ export function PlaceOrderBody(props: PlaceOrderProps): ReactNode {
           { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
           createElement('button', {
             type: 'button',
-            style: { ...buttonStyle('primary', { padding: '4px 10px', fontSize: 11 }), ...disabled(pcbReason !== undefined || scanningNow) },
-            disabled: pcbReason !== undefined || scanningNow,
+            style: { ...buttonStyle('primary', { padding: '4px 10px', fontSize: 11 }), ...disabled(reason !== undefined || scanningNow) },
+            disabled: reason !== undefined || scanningNow,
             'data-hardware-place-order-action': 'pcb',
             onClick: () => { order('pcb', project) },
           }, COPY.order.placeOrder.pcbAction),
-          ...(pcbReason === undefined ? [] : [createElement('span', { key: 'pcb-why', style: REASON }, pcbReason)]),
+          ...(reason === undefined ? [] : [createElement('span', { key: 'pcb-why', style: REASON }, reason)]),
         ),
         createElement(
           'div',
           { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
           createElement('button', {
             type: 'button',
-            style: { ...buttonStyle('secondary', { padding: '4px 10px', fontSize: 11 }), ...disabled(pcbaReason !== undefined || scanningNow) },
-            disabled: pcbaReason !== undefined || scanningNow,
+            style: { ...buttonStyle('secondary', { padding: '4px 10px', fontSize: 11 }), ...disabled(reason !== undefined || scanningNow) },
+            disabled: reason !== undefined || scanningNow,
             'data-hardware-place-order-action': 'pcba',
             onClick: () => { order('pcba', project) },
           }, COPY.order.placeOrder.pcbaAction),
-          ...(pcbaReason === undefined ? [] : [createElement('span', { key: 'pcba-why', style: REASON }, pcbaReason)]),
+          ...(reason === undefined ? [] : [createElement('span', { key: 'pcba-why', style: REASON }, reason)]),
         ),
       ),
     )

@@ -50,22 +50,6 @@ export interface CopyLocale {
   subscribe?(listener: () => void): () => void
 }
 
-/**
- * One blocker code, spelled; an unknown code falls back to itself.
- *
- * These are the only codes preparation can answer with: the parts that cannot be
- * placed. A missing or unconfirmed purchase is not among them, because the vendor
- * portal matches or skips those lines and refusing here would only strand an order.
- */
-function blockerReason(code: string): string {
-  switch (code) {
-    case 'no-components': return translateCopy('order.blockerNoComponents')
-    case 'missing-position': return translateCopy('order.blockerMissingPosition')
-    case 'no-positions': return translateCopy('order.blockerNoPositions')
-    default: return code
-  }
-}
-
 function interpolate(template: string, params?: Record<string, unknown>): string {
   return template.replace(/\{([A-Za-z][\w.-]*)\}/gu, (match, name: string) => {
     const value = params?.[name]
@@ -256,28 +240,12 @@ export const COPY = {
     get signedIn(): string { return translateCopy('order.signedIn') },
     get signedOut(): string { return translateCopy('order.signedOut') },
 
-    /**
-     * One blocker of an assembly order, phrased for the person looking at it.
-     *
-     * The BOM store reports a stable `code` and the designators it applies to; the
-     * sentence is chosen here, and unknown codes fall back to the code itself so a
-     * newer host cannot render an empty list item.
-     */
-    blocker: (code: string, designators: readonly string[]): string => {
-      const sentence = blockerReason(code)
-      return designators.length === 0 ? sentence : `${designators.join(', ')} — ${sentence}`
-    },
-    /** Every blocker of one refusal in one line. */
-    blockedBy: (lines: readonly string[]): string => translateCopy('order.blockedBy', { lines: lines.join('；') }),
-
     get bomSource(): string { return translateCopy('order.bomSource') },
     get bomSourceValue(): string { return translateCopy('order.bomSourceValue') },
 
     get signInToOrder(): string { return translateCopy('order.signInToOrder') },
     get signInToOrderSmt(): string { return translateCopy('order.signInToOrderSmt') },
-    get waitingForPackage(): string { return translateCopy('order.waitingForPackage') },
     get configureToPackage(): string { return translateCopy('order.configureToPackage') },
-    get selectRootSchematic(): string { return translateCopy('order.selectRootSchematic') },
 
     // Board facts (values keep their units, which are not prose).
     get layers(): string { return translateCopy('order.layers') },

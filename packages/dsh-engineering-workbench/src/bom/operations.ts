@@ -23,7 +23,7 @@ import { rebuildGroups } from './grouping'
 import { candidateIdOf } from './normalize'
 
 /** Why an operation was refused. Mapped to an HTTP status by the host. */
-export type BomErrorCode = 'not-found' | 'invalid' | 'conflict' | 'blocked' | 'unavailable'
+export type BomErrorCode = 'not-found' | 'invalid' | 'conflict' | 'unavailable'
 
 export class BomError extends Error {
   constructor(readonly code: BomErrorCode, message: string) {
@@ -42,7 +42,6 @@ const attributesSchema = z.object({
   manufacturer: z.string().max(200).optional(),
   datasheet: z.string().max(2000).optional(),
   properties: z.record(z.string(), z.string()).optional(),
-  dnp: z.boolean().default(false),
   qtyPerAssembly: z.number().int().min(1).max(MAX_ASSEMBLY_QTY).default(1),
 })
 
@@ -167,7 +166,6 @@ function manualAttributes(input: z.input<typeof attributesSchema>): DesignAttrib
       : { manufacturer: input.manufacturer.trim() }),
     ...(input.datasheet === undefined ? {} : { datasheet: input.datasheet }),
     properties: { ...input.properties },
-    dnp: input.dnp ?? false,
     qtyPerAssembly: input.qtyPerAssembly ?? 1,
   }
 }
@@ -190,8 +188,7 @@ export function applyOperation(
         throw new BomError('invalid', `Nothing to select on ${item.procurementItemId}: purchase.mpn is empty. Send the candidate's MPN, e.g. {"kind":"setPurchase","procurementItemId":"${item.procurementItemId}","purchase":{"mpn":"${item.candidates[0]?.mpn ?? 'LM3153MH-3.3/NOPB'}"}}.`)
       }
       // Choosing a part is a decision, but not yet a confirmation: the badge stays
-      // `PendingConfirmation` until `confirmPurchase`, so an accidental click in
-      // the grid cannot reach an order.
+      // `PendingConfirmation` until `confirmPurchase`.
       return putItem(document, {
         ...item,
         purchase: { ...operation.purchase, mpn },
@@ -500,7 +497,7 @@ function operationProblem(input: unknown, error: z.ZodError): string {
     if (path[1] === 'mpn') {
       return `${at}.purchase has no selectable "mpn", so nothing would be chosen. Send the candidate's MPN as purchase.mpn — a null field means "absent" and is dropped, so an object whose fields are all null selects nothing. Example: ${SET_PURCHASE_SHAPE}`
     }
-    return `${at}.purchase.${path.slice(1).join('.')}: ${issue?.message ?? 'invalid'}; received ${receivedOf(atPath(batch, [index, ...path]))}. A purchase is {mpn (required), manufacturer, manufacturerId, hqpn, supplier, supplierPn, unitPrice, moq, currency, package, description}; unknown fields are ignored.`
+    return `${at}.purchase.${path.slice(1).join('.')}: ${issue?.message ?? 'invalid'}; received ${receivedOf(atPath(batch, [index, ...path]))}. A purchase is {mpn (required), manufacturer, manufacturerId, hqpn, supplier, unitPrice, moq, currency, package, description}; unknown fields are ignored.`
   }
 
   return `${at}.${path.join('.')}: ${issue?.message ?? 'unknown error'}; received ${receivedOf(atPath(batch, [index, ...path]))}.${shapes}`

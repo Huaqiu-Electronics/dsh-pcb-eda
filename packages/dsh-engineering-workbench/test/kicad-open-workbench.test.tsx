@@ -54,7 +54,7 @@ function ready(): ProjectContextView {
 
 function renderDesign(): void {
   vi.mocked(loadProjectContext).mockResolvedValue(ready())
-  render(<Workspace cwd="/lab" session="s" view="design" selection={{ project: projectPath }} open={vi.fn()} draft={vi.fn()}/>)
+  render(<Workspace cwd="/lab" session="s" view="design" selection={{ project: projectPath }} open={vi.fn()}/>)
 }
 
 function fileSelect(): HTMLSelectElement {

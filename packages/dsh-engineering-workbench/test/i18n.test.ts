@@ -29,7 +29,6 @@ it('interpolates placeholders and leaves unknown host text alone', () => {
 it('uses the contract enum as the machine value and localized display text only in the UI', () => {
   expect(statusLabelFor('zh_CN', ProcurementStatus.PendingConfirmation)).toBe('待确认')
   expect(statusLabelFor('en', ProcurementStatus.PendingConfirmation)).toBe('Pending confirmation')
-  expect(csvStatus('NotAssembled')).toBe(ProcurementStatus.Unquoted)
   expect(csvStatus('SearchFailed')).toBe(ProcurementStatus.NoMatch)
   expect(BOM_HEADERS).toContain('HQPN')
   expect(BOM_HEADERS).toContain('UnitPriceCNY')

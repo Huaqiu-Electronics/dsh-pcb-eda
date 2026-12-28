@@ -303,6 +303,18 @@ function project(): { board: string; schematic: string } {
   return { board, schematic }
 }
 
+describe('project discovery', () => {
+  it('skips nested dot directories when scanning for KiCad projects', () => {
+    const { service } = serviceWithFakeCli()
+    const visible = write('boards/visible.kicad_pro', '{}')
+    write('boards/visible.kicad_pcb', BOARD)
+    write('.backup/root.kicad_pro', '{}')
+    write('boards/.history/old/copy.kicad_pro', '{}')
+    expect(service.discover(root).projects.map(project => project.path)).toEqual([visible])
+    expect(service.discover(root).selected?.order.pcba.ready).toBe(true)
+  })
+})
+
 describe('order submission', () => {
   it('packages gerbers and drill output into the upload archive', async () => {
     const { board, schematic } = project()
@@ -321,12 +333,24 @@ describe('order submission', () => {
     expect(calls.length).toBe(before)
   })
 
+  it('isolates simultaneous preview and order exports of the same board', async () => {
+    const { board } = project()
+    const { service, calls } = serviceWithFakeCli({ token: 'tok' })
+    await Promise.all([
+      service.fabricate({ boardPath: board }),
+      service.placeOrder({ kind: 'pcb', boardPath: board }),
+    ])
+    const outputs = calls.filter(args => args[2] === 'gerbers').map(args => args[args.indexOf('--output') + 1])
+    expect(new Set(outputs).size).toBe(2)
+  })
+
   it('posts the PCB form and archive, then hands the page back unopened', async () => {
     const { board, schematic } = project()
     const capture: Captured[] = []
     const opened: string[] = []
-    const { service } = serviceWithFakeCli({ capture, opened, token: 'tok' })
+    const { service, calls } = serviceWithFakeCli({ capture, opened, token: 'tok' })
     const placed = await service.placeOrder({ kind: 'pcb', boardPath: board, schematicPath: schematic, quantity: 20 })
+    expect(calls.some(args => args[0] === 'sch' || args[2] === 'pos')).toBe(false)
     expect(placed.responseUrl).toBe('https://www.hqpcb.com/mycenter/orders/pcb/quote?id=42&guid=ab')
     // The exact URL KiCad's PlaceOrderForPCB builds for its webview.
     expect(placed.orderUrl).toBe(

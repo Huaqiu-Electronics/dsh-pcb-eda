@@ -13,7 +13,6 @@ function mount(shell: 'desktop' | 'web' | undefined) {
     sidebarRightTabs: { register: () => () => {} },
     sidebarRight: { mounted: { getSnapshot: () => undefined, subscribe: () => () => {} }, openTab: () => {} },
     sessions: { binding: () => ({}) },
-    conversation: { input: { requestDraftInitialization: () => 'applied' } },
     get: name => name === 'hostShell' ? shell : undefined,
     provide: name => { provided.push(name) },
   })
@@ -58,7 +57,6 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
     },
     remote: { workspaceFiles: { list: async () => ({ ok: true, value: { entries: [], truncated: false } }), readBytes: async () => ({ ok: true, value: { data: new Uint8Array(), eof: true } }) } },
     sessions: { binding: () => ({}) },
-    conversation: { input: { requestDraftInitialization: () => 'applied' } },
     get: () => undefined,
     provide: () => {},
   }

@@ -54,7 +54,7 @@ function setup(sheetFile = 'amp.kicad_sch', duplicate = false) {
 
 function Tab({ design = false }) {
   return <div data-dockkit-host=""><div data-dockkit-content="">
-    <Workspace cwd="/lab" session="s" view={design ? 'design' : 'review'} selection={{}} open={vi.fn()} draft={vi.fn()} />
+    <Workspace cwd="/lab" session="s" view={design ? 'design' : 'review'} selection={{}} open={vi.fn()} />
   </div></div>
 }
 

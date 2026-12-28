@@ -32,7 +32,7 @@ import { reconcileComponents, type ExtractResult } from './reconcile'
 import { rebuildGroups, type BomGroup } from './grouping'
 import { applyOperations as applyOperationBatch, BomError, regroup, type BomOperationInput, type OperationContext } from './operations'
 import {
-  assertSnapshotCurrent, checkReadiness, createSnapshot, OrderBlockedError,
+  assertSnapshotCurrent, createSnapshot,
   type BoardPosition, type OrderSnapshot, type PrepareOrderRequest,
 } from './order'
 
@@ -381,7 +381,7 @@ export class ProjectBomStore {
   }
 
   /**
-   * Validate the current BOM and freeze the exact order payload.
+   * Freeze the exact order payload.
    *
    * The snapshot is retained in this process and is the only thing `submitOrder`
    * will accept. It is dropped as soon as the document moves on, so a stale order
@@ -403,8 +403,6 @@ export class ProjectBomStore {
     }
     const groups = this.groups(document)
     const positions = await deps.positions({ ...(request.board === undefined ? {} : { board: request.board }) })
-    const blockers = checkReadiness(document, groups, positions)
-    if (blockers.length > 0) throw new OrderBlockedError(blockers)
     const snapshot = createSnapshot({
       document,
       groups,

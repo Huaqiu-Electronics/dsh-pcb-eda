@@ -1,4 +1,6 @@
-import type { BomRecord } from '../../dsh-hardware-ui/src/client/transport'
+import type { BomRecord as SourceRecord } from '../../dsh-hardware-ui/src/client/transport'
+
+export type BomRecord = Omit<SourceRecord, 'dnp'>
 
 export interface BomLine extends BomRecord {
   readonly manual?: true
@@ -32,5 +34,5 @@ export function boardReferences(row: BomLine) {
 }
 
 export function demandFor(row: BomLine, sets: number) {
-  return row.dnp ? 0 : row.quantity * sets
+  return row.quantity * sets
 }

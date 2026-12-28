@@ -27,7 +27,6 @@ const drawingNames = {pcb:'common.pcb', schematic:'workbench.schematic'} as cons
 export interface Nav {schematicFocus?:SchematicFocus;pcbFocus?:PcbFocus;view:View; path?:string;project?:string;reference?:string;requestId?:string;designTool?:DesignTool}
 export interface Face {
   open:(session:string,kind:string,params?:Record<string,unknown>)=>void
-  draft:(session:string,text:string)=>void
 }
 export interface Selection { project?:string; board?:string; sheet?:string; reference?:string; kind?:Kind }
 interface Props extends Face {
@@ -43,11 +42,11 @@ export function Workbench(props:Props) {
   const cwd=props.useSessions(s=>s.byId[props.sessionId]?.cwd)
   const nav=props.useTabInfo().tab.navigation
   return <Workspace key={props.sessionId+(cwd??'')} cwd={cwd??''} session={props.sessionId} view={props.view} selection={props.selectionFor(props.sessionId)} nav={nav.params}
-    open={props.open} draft={props.draft} files={props.files}/>
+    open={props.open} files={props.files}/>
 }
 
 interface WorkspaceProps extends Face {cwd:string;session:string;view:View;selection:Selection;nav?:Nav;files?:WorkspaceModels}
-export function Workspace({cwd,session,view,selection,nav,open,draft,files}:WorkspaceProps) {
+export function Workspace({cwd,session,view,selection,nav,open,files}:WorkspaceProps) {
   useLocale()
   const [context,setContext]=useState<ProjectContextView>()
   const [reload,setReload]=useState(0)
@@ -126,7 +125,7 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,files}:Work
       onBrowse={()=>{void change(()=>browseProject(session,cwd))}}/></header>
     {error && <p role="alert">{error}</p>}
     {warnings.map(warning=><p role="status" key={warning}>{warning}</p>)}
-    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} draft={draft} files={files}/> :
+    {active ? <Project view={view} selection={selection} key={active.path} project={active} cwd={context?.cwd||cwd} session={session} request={request} open={open} files={files}/> :
       notice!==undefined && <p role="status">{notice}</p>}
   </section>
 }
@@ -145,7 +144,7 @@ function bodyText(status:ProjectContextView['status']|undefined,loaded:boolean,e
   return hasProjects ? t('workbench.selectAProjectToView') : t('workbench.noKicadProjectIsAvailable')
 }
 
-function Project({project,cwd,session,view,selection,request,open,draft,files}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
+function Project({project,cwd,session,view,selection,request,open,files}:Omit<WorkspaceProps,'nav'>&{project:HardwareProjectInfo;request?:Nav}) {
   useLocale()
   const {boards,sheets}=filesOf(project)
   const seed = selection.project === project.path ? selection : {}
@@ -160,7 +159,6 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
   const [message,setMessage]=useState('')
   const [visited,setVisited]=useState<Partial<Record<Kind,boolean>>>({})
   const [closed,setClosed]=useState({pcb:false, schematic:false})
-  const [records,setRecords]=useState<string[]>([])
   const [focus,setFocus]=useState<Nav>()
   const seen=useRef('')
   const board=boards.find(f=>f.path===boardPath)
@@ -176,10 +174,10 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
   const ecadModel=ecad.model
   const { drawings, hierarchy, crossProbe, pending } = useReviewProbe(ecadModel, view === 'review', sheetPath, boardPath)
   useEffect(()=>{
-    if(!ecadModel) return
+    if(view!=='manufacture' || !ecadModel) return
     const board=ecadModel.pcbs.get(boardPath) ?? [...ecadModel.pcbs.values()][0]
     rememberParts(board ? partsOf(board.footprints ?? []) : [])
-  },[ecadModel,boardPath,rememberParts])
+  },[view,ecadModel,boardPath,rememberParts])
   useEffect(()=>{
     if(!request?.requestId || seen.current===request.requestId)return
     seen.current=request.requestId
@@ -224,10 +222,6 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
   useEffect(()=>{setVisited(prev=>({...prev,pcb:prev.pcb||showPcb,schematic:prev.schematic||showSch}))},[showPcb,showSch])
   const selected=parts.find(p=>p.ref.toUpperCase()===reference.toUpperCase())
   const inspectPath=(kind==='pcb'?board:sheet)?.path
-  const ask=()=>{
-    try{draft(session,t('workbench.answerWithTheCurrentProject')+project.name+'\n'+t('workbench.file')+(view==='manufacture'?sheetPath:inspectPath||project.path)+(reference?'\n'+t('workbench.ref')+reference:'')+'\n');setMessage(t('workbench.addedToTheConversationDraft'))}
-    catch(e){setMessage(translateMessage(messageOf(e)))}
-  }
   function nativeOpen(){
     if(inspectPath)openArtifact({application:'kicad',artifactPath:inspectPath,projectPath:project.path,kind,session}).catch(e=>setMessage(translateMessage(messageOf(e))))
   }
@@ -250,7 +244,6 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
       open(session,'hardware-engineering',{destination:'3d',path,projectPath:project.path})
     }
   }
-  const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
   return <>{view==='design' && <div className="ew-tools" data-design-tool={awaiting3d?'3d':kind}>
       <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>{t('workbench.schematic')}</button>
       <button aria-pressed={kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
@@ -287,18 +280,8 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
         </section>
       })}</div>
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
-      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference} ask={ask}
+      path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference}
       openMech={()=>open(session,pages.mechanical.kind,{view:'mechanical'})}
       files={files} projectName={project.name}/>}
-    </div>
-    {view!=='manufacture' && <section className="ew-inspect"><header><strong>{t(view==='review'?'common.reviewNotes':'common.objectProperties')}</strong>
-      <input list={'ew-refs-'+view+'-'+session} aria-label={t('bom.ref')} placeholder={t('workbench.enterAReferenceEG')} value={reference} onChange={e=>chooseReference(e.target.value)}/>
-      <datalist id={'ew-refs-'+view+'-'+session}>{parts.map((p,i)=><option key={i} value={p.ref}/>)}</datalist>
-      <button onClick={ask}>{t('mfg.askAssistant')}</button></header>
-      {selected && <div className="ew-details"><b>{selected.ref}</b> {selected.value} · {selected.footprint}
-        {selected.location&&<p>{selected.location}</p>}
-        <details><summary>{t('workbench.padsAndNets')}{selected.pins.length}）</summary>{selected.pins.map((p,i)=><span key={i}>{p.number}　{p.net}</span>)}</details></div>}
-      {reference&&!selected&&<small>{t('workbench.thisReferenceWasNotFound')}</small>}
-      {view==='review' && <label><input type="checkbox" disabled={!board||!sheet||!reference} checked={records.includes(recordKey)} onChange={e=>setRecords(prev=>e.target.checked?[...prev,recordKey]:prev.filter(k=>k!==recordKey))}/> {t('workbench.currentFilePair')}{reference || t('workbench.selectedReference')} {t('workbench.reviewed')}</label>}
-    </section>}</div></>
+    </div></div></>
 }
