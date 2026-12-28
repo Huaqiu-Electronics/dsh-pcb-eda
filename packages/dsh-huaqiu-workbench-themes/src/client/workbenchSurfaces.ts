@@ -207,12 +207,15 @@ ${dark} [data-composer-card] button[class*="_primary"] {
 }
 ${sidebar} [aria-current="page"] { box-shadow: inset 3px 0 var(--dsw-alias-brand-primary); }
 .ew-rail button[data-rail-tool] {
-  min-height: 58px;
+  min-height: 61px;
+  gap: 7px;
   font-size: 12px;
   font-weight: 400;
   border-radius: 10px;
   color: var(--dsw-alias-label-secondary);
 }
+.ew-rail:lang(zh) button[data-rail-tool] { font-size: 14px; }
+.ew-rail .ew-branch svg { order: 1; width: 10px; }
 .ew-rail .ew-tree {
   border: none;
   margin: 0 0 8px;
@@ -224,12 +227,16 @@ ${sidebar} [aria-current="page"] { box-shadow: inset 3px 0 var(--dsw-alias-brand
 .ew-rail button[data-rail-tool]::after {
   content: "";
   grid-row: 1;
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
   background: currentColor;
   mask: var(--hq-rail-icon) center / contain no-repeat;
 }
-${dark} .ew-rail button[data-rail-tool]::after { background: var(--dsw-alias-brand-primary); }
+${dark} .ew-rail button[data-rail-tool]::after {
+  width: 24px;
+  height: 24px;
+  background: var(--dsw-alias-brand-primary);
+}
 ${Object.entries(railIcons).map(([tool, icon]) =>
   `.ew-rail [data-rail-tool="${tool}"] { --hq-rail-icon: url('${icon}'); }`
 ).join('\n')}

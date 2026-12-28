@@ -65,8 +65,6 @@ const railStyles = `
 .ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-bg-hover,rgba(123,155,137,.2));border-color:currentColor}
 .ew-rail button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .ew-rail button[aria-current="page"]{background:var(--dsw-alias-state-business-tertiary,#dce8ff);color:var(--dsw-alias-brand-text,#245897)}
-.ew-rail .ew-check{position:absolute;top:5px;right:5px;width:8px;height:4px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
-.ew-rail .ew-branch .ew-check{top:8px;right:2px}
 .ew-rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
 .ew-rail .ew-branch{min-height:25px;display:flex;align-items:center;justify-content:center;gap:3px}
 .ew-branch svg{width:9px;height:9px}.ew-branch[aria-expanded=false] svg{transform:rotate(-90deg)}
@@ -92,16 +90,14 @@ export function ToolRail({mounted,activate,reservation,nativeEmbedding}:{
     const {label,path}=tools[tool]
     const full=tool==='3d'?t('rail.board3d'):t(label)
     return <button type="button" key={tool} data-rail-tool={tool} title={full} aria-label={full}
-      aria-current={tool===current?'page':undefined} onClick={()=>activate(session!,tool)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}
-      {tool===current && <span className="ew-check" aria-hidden="true"/>}</button>
+      aria-current={tool===current && !branchCurrent?'page':undefined} onClick={()=>activate(session!,tool)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}</button>
   }
   return <nav className="ew-rail" style={{width}} aria-label={t('rail.engineeringToolbar')}><style>{railStyles}</style>
     <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}
       aria-current={branchCurrent?'page':undefined}
       aria-label={t('rail.design')} title={t('rail.design')}>
-      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}
-      {branchCurrent && <span className="ew-check" aria-hidden="true"/>}</button>
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}</button>
     <div className="ew-tree" role="group" aria-label={t('rail.designTools')} hidden={!expanded}>{designTools.map(button)}</div>
     {button('review')}{button('manufacture')}{nativeEmbedding === true && button('dfm')}{button('orders')}
   </nav>
