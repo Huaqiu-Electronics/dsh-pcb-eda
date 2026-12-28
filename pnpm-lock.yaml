@@ -35,8 +35,8 @@ importers:
   packages/component-gen-app:
     dependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.2
-        version: 0.4.2(react@18.3.1)
+        specifier: ^0.4.3
+        version: 0.4.3(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -226,8 +226,8 @@ importers:
         version: 4.4.3
     devDependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.2
-        version: 0.4.2(react@18.3.1)
+        specifier: ^0.4.3
+        version: 0.4.3(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -276,8 +276,8 @@ importers:
         specifier: ^4.0.2
         version: 4.0.5
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.2
-        version: 0.4.2(react@18.3.1)
+        specifier: ^0.4.3
+        version: 0.4.3(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -670,8 +670,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-uncollapse
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.2
-        version: 0.4.2(react@18.3.1)
+        specifier: ^0.4.3
+        version: 0.4.3(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
         specifier: ^0.1.5
         version: 0.1.5
@@ -1405,8 +1405,8 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
-  '@huaqiu/ecad-renderer@0.4.2':
-    resolution: {integrity: sha512-EZTbZj03UZjxyVo2bqyjEWZ0laAptL8Byyi76Rgi+tMiqbi5vuWeJH9oxL6wujWd22ub283yb7fp1s4K08wOUw==}
+  '@huaqiu/ecad-renderer@0.4.3':
+    resolution: {integrity: sha512-Rj4TwTxoulreLz2P/yD/it/SNa1zgyViWD7yo8Vkc6uPaP8LZV/uOzSp3/9V207Z7DaUK45oDvY0vRYNIxLp7w==}
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
 
@@ -4187,7 +4187,7 @@ snapshots:
       '@deepseek-ai/cordis': 4.0.5
       '@huaqiu/kicad-sexpr-parser': 0.1.5
 
-  '@huaqiu/ecad-renderer@0.4.2(react@18.3.1)':
+  '@huaqiu/ecad-renderer@0.4.3(react@18.3.1)':
     dependencies:
       '@huaqiu/kicad-sexpr-parser': 0.1.5
       immutable: 5.1.9
