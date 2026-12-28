@@ -52,7 +52,7 @@
     "@huaqiu/dsh-engineering-workbench": "workspace:*",
     "@huaqiu/dsh-huaqiu-workbench-themes": "workspace:*",
     "@huaqiu/dsh-hardware-ui": "workspace:*",
-    "@huaqiu/dsh-xiaoqiu": "workspace:*",
+    "@huaqiu/dsh-xiaoqiu": "0.9.3",
     "@huaqiu/hardware-artifacts": "workspace:*"
   },
   "files": [

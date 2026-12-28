@@ -1,6 +1,6 @@
 ---
 name: huaqiu-desktop-offline-bundle
-description: Bundle the @huaqiu hardware-engineering product bundle into a DSH Desktop build from local .tgz artifacts instead of npm. Use when the product packages cannot be published (unreleased or private code, air-gapped build host, pre-release validation) or when a Desktop installer must not fetch @huaqiu/* from a registry. Covers packing the dsh-pcb-eda workspace closure, pinning local file overrides and the desktop package set, rebuilding the runtime closure, and verifying the twelve bundle rows.
+description: Bundle the @huaqiu hardware-engineering product bundle into a DSH Desktop build from local .tgz artifacts instead of npm. Use when the product packages cannot be published (unreleased or private code, air-gapped build host, pre-release validation) or when a Desktop installer must not fetch @huaqiu/* from a registry. Covers packing the dsh-pcb-eda workspace closure plus external product packages, pinning local file overrides and the desktop package set, rebuilding the runtime closure, and verifying the twelve bundle rows.
 ---
 
 # Offline Huaqiu bundle for DSH Desktop
@@ -40,6 +40,8 @@ $PNPM    = 'C:\node\node.exe C:\code\deepseek-harness\node_modules\pnpm\bin\pnpm
 
 The closure is computed from `@huaqiu/hardware-engineering` through `dependencies`/`peerDependencies`/`optionalDependencies`, intersected with the workspace, so a version bump needs no edit here. Expect **17** workspace packages for the current bundle.
 
+The packer also packs the external product dependencies named by `-ExternalPackages` (default: `@huaqiu/dsh-xiaoqiu`). The exact version is read from the bundle's `dependencies`, and the tarball comes from the workspace's already-installed copy (`packages/hardware-engineering/node_modules/@huaqiu/dsh-xiaoqiu`) — no extra registry fetch. They land in the same `product/huaqiu/*.tgz` set and the same `ledger.json`, which is what makes `wire-local-bundle.ps1` write a `file:` override for them. Pass `-ExternalPackages '@huaqiu/dsh-xiaoqiu','@huaqiu/other'` if the bundle gains more out-of-tree dependencies; `-DryRun` prints both lists.
+
 Two composition facts worth knowing before you read the ledger:
 
 - `@huaqiu/dsh-analytics` **is** part of the bundle (it ships the tool/skill usage telemetry, e.g. `pcb-initial-placement` invocations), so it appears in the tarball set and in the profile's rows.
@@ -73,6 +75,8 @@ Then, by hand:
 ```
 
 `component-gen-app` is a `peerDependency` of `dsh-tool-symbol-footprint`; pnpm does not install peers into the hoisted runtime tree, so it must be an explicit dependency or the runtime closure silently loses it.
+
+External product packages (e.g. `@huaqiu/dsh-xiaoqiu`) do **not** belong here: they are reachable through the bundle's own dependencies and resolved by the `file:` overrides.
 
 3. `apps/desktop/scripts/prepare-package-set.ts`: add the product directory to `defaultInputs`, reusing the `REPOSITORY_ROOT` constant already imported there:
 
@@ -117,7 +121,7 @@ Verify the root tree now resolves the bundle from disk:
 
 ## Step 4 — refresh the packed CLI tarball
 
-The runtime closure is built from `apps/desktop/.desktop-build/targets/win-x64/packed/dsh/*.tgz`, produced by `pack-local-packages.ts` — **not** by `prepare:packages`. Editing `apps/cli/package.json` without repacking leaves a tarball whose manifest still lacks the bundle, and the closure drops from 17 `@huaqiu` packages to 16 (or 0) with no error.
+The runtime closure is built from `apps/desktop/.desktop-build/targets/win-x64/packed/dsh/*.tgz`, produced by `pack-local-packages.ts` — **not** by `prepare:packages`. Editing `apps/cli/package.json` without repacking leaves a tarball whose manifest still lacks the bundle, and the closure drops from 18 `@huaqiu` packages to 17 (or 0) with no error.
 
 ```powershell
 & $PNPM --dir $HARNESS exec tsx apps/desktop/scripts/pack-local-packages.ts `
@@ -139,7 +143,7 @@ $env:DSH_DESKTOP_TARGET_PLATFORM='win32'; $env:DSH_DESKTOP_TARGET_ARCH='x64'
 & $PNPM --dir "$HARNESS\apps\desktop" run prepare:dsh -- --defer-runtime-smoke
 ```
 
-`prepare:dsh` copies the package set into a scratch project whose dependencies and `overrides` are all `file:./desktop-packages/<file>.tgz`, then runs `pnpm install --lockfile-only`, `verifyDesktopCoreLockfile`, and `pnpm install --prod --frozen-lockfile --trust-lockfile`. A `file:` closure means no registry is touched for `@huaqiu/*` at install time.
+`prepare:dsh` copies the package set into a scratch project whose dependencies and `overrides` are all `file:./desktop-packages/<file>.tgz`, then runs `pnpm install --lockfile-only`, `verifyDesktopCoreLockfile`, and `pnpm install --prod --frozen-lockfile --trust-lockfile`. A `file:` closure means no registry is touched for the ledger's `@huaqiu/*` packages at install time; other out-of-tree `@huaqiu/*` dependencies (e.g. `dsh-tool-ecad-selection`, `dsh-hqpcb-lite`) still resolve from the registry.
 
 `--defer-runtime-smoke` is mandatory on hosts without ConPTY (see pitfalls); a smoke failure deletes `targets/win-x64/dsh` outright.
 
@@ -149,7 +153,7 @@ $env:DSH_DESKTOP_TARGET_PLATFORM='win32'; $env:DSH_DESKTOP_TARGET_ARCH='x64'
 # package set carries the product
 $ledger = Get-Content "$HARNESS\product\huaqiu\ledger.json" -Raw | ConvertFrom-Json
 $set = Get-Content "$HARNESS\apps\desktop\.desktop-build\targets\win-x64\package-set\desktop-packages.json" -Raw | ConvertFrom-Json
-($set.packages | Where-Object name -like '@huaqiu/*').Count            # expect 17
+($set.packages | Where-Object name -like '@huaqiu/*').Count            # expect 18 (17 + @huaqiu/dsh-xiaoqiu@0.9.3)
 # every selected record must match the ledger byte-for-byte source
 foreach ($record in $ledger.packages) {
   $hit = $set.packages | Where-Object name -eq $record.name
@@ -157,7 +161,7 @@ foreach ($record in $ledger.packages) {
 }
 
 # installed runtime carries the product
-Get-ChildItem "$HARNESS\apps\desktop\.desktop-build\targets\win-x64\dsh\node_modules\@huaqiu" -Directory | Measure-Object   # expect 17
+Get-ChildItem "$HARNESS\apps\desktop\.desktop-build\targets\win-x64\dsh\node_modules\@huaqiu" -Directory | Measure-Object   # expect 18
 
 # profile activates the twelve rows
 $home = Join-Path $env:TEMP 'hq-offline-probe'

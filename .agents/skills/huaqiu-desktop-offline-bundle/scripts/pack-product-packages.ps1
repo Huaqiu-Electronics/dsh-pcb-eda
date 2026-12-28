@@ -3,6 +3,7 @@ param(
   [string]$Bundle = '@huaqiu/hardware-engineering',
   [string]$OutDir,
   [string]$Pnpm,
+  [string[]]$ExternalPackages = @('@huaqiu/dsh-xiaoqiu'),
   [switch]$Install,
   [switch]$DryRun
 )
@@ -18,6 +19,11 @@ param(
 #
 # `pnpm pack` runs each package's `prepack` (tsdown), so the tarballs carry
 # freshly built `lib/` — a stale build cannot leak into the installer.
+#
+# `-ExternalPackages` lists product dependencies maintained outside this
+# workspace (pinned to exact registry versions in the bundle). They are packed
+# from the installed workspace graph, so the offline build never fetches them;
+# their version comes from the bundle's dependencies, not from this script.
 
 $ErrorActionPreference = 'Stop'
 
@@ -121,6 +127,30 @@ $ordered = $closure | Sort-Object
 Write-Host ("closure: {0} workspace packages rooted at {1}" -f $ordered.Count, $Bundle)
 $ordered | ForEach-Object { Write-Host ("  {0,-45} {1}" -f $_, $packages[$_].manifest.version) }
 
+# Product packages maintained outside this workspace still have to ship as
+# local tarballs: the offline `file:` overrides only cover packages present in
+# the packed inputs, so a missing one is fetched from the registry by
+# `prepare:dsh`. Resolve them from the installed graph — no registry access.
+$bundleRoot = $packages[$Bundle]
+$bundleDeps = $bundleRoot.manifest.dependencies
+$external = [System.Collections.Generic.List[object]]::new()
+foreach ($name in $ExternalPackages) {
+  if ($packages.ContainsKey($name)) { continue } # already covered by the workspace closure
+  $spec = if ($null -ne $bundleDeps) { $bundleDeps.PSObject.Properties[$name].Value } else { $null }
+  if ($null -eq $spec) { throw "$name is not a dependency of $Bundle" }
+  if ($spec -notmatch '^\d+\.\d+\.\d+(?:-[\w.-]+)?$') {
+    throw "external package $name must be pinned to an exact version (got $spec)"
+  }
+  $external.Add([pscustomobject]@{
+    name = $name
+    version = [string]$spec
+    dir = Join-Path (Join-Path $bundleRoot.dir 'node_modules') ($name -replace '/', '\')
+  })
+}
+$external = @($external | Sort-Object name)
+Write-Host ("external product packages: {0}" -f $external.Count)
+$external | ForEach-Object { Write-Host ("  {0,-45} {1}" -f $_.name, $_.version) }
+
 if ($DryRun) { return }
 
 # `pnpm pack` rewrites `workspace:*` into concrete versions by reading the
@@ -139,6 +169,14 @@ foreach ($section in 'dependencies', 'peerDependencies') {
     if (-not $packages.ContainsKey($dep)) { continue }
     $link = Join-Path (Join-Path $bundleEntry.dir 'node_modules') ($dep -replace '/', '\')
     if (-not (Test-Path -LiteralPath $link)) { $installed = $false }
+  }
+}
+foreach ($entry in $external) {
+  $externalManifest = Join-Path $entry.dir 'package.json'
+  if (-not (Test-Path -LiteralPath $externalManifest)) { $installed = $false; continue }
+  $installedVersion = (Get-Content -LiteralPath $externalManifest -Raw | ConvertFrom-Json).version
+  if ($installedVersion -ne $entry.version) {
+    throw "external package $($entry.name): installed $installedVersion, bundle pins $($entry.version)"
   }
 }
 if (-not $installed) {
@@ -170,6 +208,24 @@ $records = foreach ($name in $ordered) {
     sha256 = $hash
   }
 }
+
+$records = @($records) + @(foreach ($entry in $external) {
+  Write-Host ("packing external {0}@{1} ..." -f $entry.name, $entry.version)
+  Invoke-Pnpm -WorkingDirectory $entry.dir -Arguments @('pack', '--pack-destination', $OutDir)
+  $file = Get-ChildItem -LiteralPath $OutDir -Filter '*.tgz' |
+    Where-Object { $_.LastWriteTime -gt (Get-Date).AddSeconds(-30) } |
+    Sort-Object LastWriteTime -Descending |
+    Select-Object -First 1
+  if (-not $file) { throw "no tarball produced for $($entry.name)" }
+  $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+  [pscustomobject][ordered]@{
+    name = $entry.name
+    version = $entry.version
+    file = $file.Name
+    bytes = $file.Length
+    sha256 = $hash
+  }
+})
 
 $bundleVersion = $packages[$Bundle].manifest.version
 $ledger = [ordered]@{

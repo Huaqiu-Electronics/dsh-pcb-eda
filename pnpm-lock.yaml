@@ -733,12 +733,6 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
 
-  packages/dsh-xiaoqiu:
-    dependencies:
-      react:
-        specifier: ^18
-        version: 18.3.1
-
   packages/hardware-artifacts:
     dependencies:
       '@deepseek-ai/dsh-tools':
@@ -833,8 +827,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-symbol-footprint
       '@huaqiu/dsh-xiaoqiu':
-        specifier: workspace:*
-        version: link:../dsh-xiaoqiu
+        specifier: 0.9.3
+        version: 0.9.3(react@18.3.1)
       '@huaqiu/hardware-artifacts':
         specifier: workspace:*
         version: link:../hardware-artifacts
