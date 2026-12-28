@@ -92,14 +92,25 @@ describe('mechanical order host', () => {
       .rejects.toMatchObject({ status: 401, code: 'unauthorized' })
   })
 
-  it('passes the resolved user and bytes to the API client and returns its prepared model', async () => {
+  it('passes the resolved user, session token and bytes to the API client and returns its prepared model', async () => {
     vi.stubEnv('HUAQIU_OUT_USER_NO', '')
+    vi.stubEnv('HUAQIU_ACCESS_TOKEN', '')
     const prepare = vi.fn(async () => prepared)
     const client = { prepare } as unknown as MechOrderClient
     const bytes = new Uint8Array([1, 2, 3])
-    await expect(prepareMechOrder(host({ user: { id: 4242 } }), '3d-print', { bytes, fileName: 'part.stl' }, undefined, client))
+    await expect(prepareMechOrder(host({ user: { id: 4242 }, token: 'TOKEN-1' }), '3d-print', { bytes, fileName: 'part.stl' }, undefined, client))
       .resolves.toBe(prepared)
-    expect(prepare).toHaveBeenCalledWith('3d-print', '4242', { bytes, fileName: 'part.stl' }, undefined)
+    expect(prepare).toHaveBeenCalledWith('3d-print', '4242', 'TOKEN-1', { bytes, fileName: 'part.stl' }, undefined)
+  })
+
+  it('requires a session token before uploading a model through the customer API', async () => {
+    vi.stubEnv('HUAQIU_OUT_USER_NO', 'U1')
+    vi.stubEnv('HUAQIU_ACCESS_TOKEN', '')
+    const prepare = vi.fn()
+    const client = { prepare } as unknown as MechOrderClient
+    await expect(prepareMechOrder(host(), '3d-print', { bytes: new Uint8Array([1]), fileName: 'a.stl' }, undefined, client))
+      .rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(prepare).not.toHaveBeenCalled()
   })
 
   it('queries options through the resolved user', async () => {

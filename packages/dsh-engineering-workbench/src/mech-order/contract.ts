@@ -26,7 +26,6 @@ export const MECH_ORDER_QUOTE_ORIGIN: Readonly<Record<MechOrderCategory, string>
 })
 
 /** The public file persistence endpoint used to give Huaqiu a fetchable model. */
-export const MECH_ORDER_UPLOAD_URL = 'https://www.eda.cn/api/file/operation/persistence/file'
 
 /** Routes served by this workbench's host half. */
 export const MECH_ORDER_ROUTE = '/api/v1/engineering-workbench/mech-order'

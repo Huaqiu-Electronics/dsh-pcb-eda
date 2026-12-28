@@ -3,9 +3,11 @@
  * (`/openapi/hqcnc`) order-placement openapi.
  *
  * The flow, in order (see `docs/reports/huaqiu-3d-printing-and-cnc-openapi.md`):
- *   1. upload the original model to a public URL
- *   2. `upload/remoteFile`  — register that URL with Huaqiu, get `fileId`
- *   3. `file/updateParseFile` — geometry, retrying transient `100008` failures
+ *   1. website `upload/file`  — upload with the signed-in website token so the
+ *      official quote page can read the file; OpenAPI `upload/remoteFile`
+ *      creates a file the website customer API cannot access, which makes the
+ *      quote page fall back to manual review
+ *   2. `file/updateParseFile` — geometry, retrying transient `100008` failures
  *   4. option queries — material types, materials, processes, CNC cfgSelect
  *   5. `tempRecord/saveOrUpdate` — create the quote initialization record
  *   6. vendor `calcPrice/getPrice` — live multi-item price (with coupon lookup)
@@ -18,7 +20,6 @@
 import {
   MECH_ORDER_CATEGORIES,
   MECH_ORDER_PREFIX,
-  MECH_ORDER_UPLOAD_URL,
   buildPriceRequest,
   buildQuoteInitData,
   mechCustomerUrl,
@@ -60,8 +61,6 @@ export class MechOrderError extends Error {
 export interface MechOrderClientOptions {
   /** Gateway origin, default `https://www.eda.cn`. */
   readonly baseUrl?: string
-  /** Public file persistence endpoint, overridable in tests. */
-  readonly uploadUrl?: string
   readonly fetchImpl?: typeof fetch
   /** Delay between parse retries; default 5 s. */
   readonly parseRetryDelayMs?: number
@@ -233,7 +232,6 @@ function validateSelection(selection: MechQuoteSelection): void {
 
 export class MechOrderClient {
   private readonly baseUrl: string
-  private readonly uploadUrl: string
   private readonly fetchImpl: typeof fetch
   private readonly parseRetryDelayMs: number
   private readonly parseMaxAttempts: number
@@ -241,7 +239,6 @@ export class MechOrderClient {
 
   constructor(options: MechOrderClientOptions = {}) {
     this.baseUrl = (options.baseUrl ?? process.env.HUAQIU_MECH_ORDER_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/u, '')
-    this.uploadUrl = options.uploadUrl ?? MECH_ORDER_UPLOAD_URL
     const fetchImpl = options.fetchImpl ?? globalThis.fetch
     this.fetchImpl = (input, init) => fetchImpl(input, init)
     this.parseRetryDelayMs = options.parseRetryDelayMs ?? DEFAULT_PARSE_RETRY_MS
@@ -347,8 +344,21 @@ export class MechOrderClient {
     return envelope.result
   }
 
-  /** Host the original model at a public URL directly returning its bytes. */
-  async uploadOriginal(bytes: Uint8Array, fileName: string, signal?: AbortSignal): Promise<string> {
+  /**
+   * Upload through the website customer API, not OpenAPI `upload/remoteFile`.
+   *
+   * The official quote page later calls `file/updateParse` with the website
+   * session token; files created through OpenAPI belong to a different tenant
+   * path and that call returns `100008 无权访问此文件！`, which makes the page
+   * discard geometry and switch to manual review.
+   */
+  private async uploadCustomerFile(
+    category: MechOrderCategory,
+    token: string,
+    bytes: Uint8Array,
+    fileName: string,
+    signal?: AbortSignal,
+  ): Promise<{ fileId: string; fileName: string; fileSize?: string; originalFileName?: string }> {
     if (bytes.byteLength === 0) throw new MechOrderError('the model file is empty', { code: 'invalid-file', status: 422 })
     if (bytes.byteLength > MAX_MODEL_BYTES) {
       throw new MechOrderError('the model file exceeds 64 MiB', { code: 'file-too-large', status: 413 })
@@ -358,10 +368,14 @@ export class MechOrderClient {
     const copy = new Uint8Array(bytes.byteLength)
     copy.set(bytes)
     form.append('file', new Blob([copy], { type: 'application/octet-stream' }), plainName)
+    form.append('fileBizType', 'cust_3D_model')
+    if (category === 'cnc') form.append('bizModuleType', '2')
+    const path = '/upload/file'
     let response: Response
     try {
-      response = await this.fetchImpl(this.uploadUrl, {
+      response = await this.fetchImpl(mechCustomerUrl(category, path), {
         method: 'POST',
+        headers: { accept: 'application/json', authorization: token },
         body: form,
         ...(signal === undefined ? {} : { signal }),
       })
@@ -369,6 +383,9 @@ export class MechOrderClient {
       if (signal?.aborted === true) throw error
       const detail = error instanceof Error ? error.message : String(error)
       throw new MechOrderError(`model upload failed: ${detail}`, { code: 'upload-unreachable', status: 502 })
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new MechOrderError('Huaqiu session expired while uploading the model', { code: 'unauthorized', status: 401 })
     }
     if (!response.ok) {
       throw new MechOrderError(`model upload failed (HTTP ${String(response.status)})`, { code: 'upload-http', status: 502 })
@@ -379,26 +396,26 @@ export class MechOrderClient {
     } catch {
       throw new MechOrderError('model upload returned a non-JSON response', { code: 'upload-invalid', status: 502 })
     }
-    const record = recordOf(payload)
-    const code = numberOf(record.code)
-    const url = textOf(record.result)
-    if (code !== 200000 || url === undefined) {
-      const message = textOf(record.message) ?? ''
+    const envelope = recordOf(payload)
+    const retCode = textOf(envelope.retCode)
+    if (retCode !== '0') {
+      const message = textOf(envelope.retMsg) ?? textOf(envelope.errorMessage) ?? ''
       throw new MechOrderError(
-        `model upload rejected (code ${String(record.code ?? 'missing')})${message === '' ? '' : `: ${message}`}`,
-        { code: 'upload-rejected', status: 502 },
+        `Huaqiu ${path} failed (${retCode ?? 'missing retCode'})${message === '' ? '' : `: ${message}`}`,
+        { code: 'upstream-error', status: 502, ...(retCode === undefined ? {} : { responseCode: retCode }) },
       )
     }
-    let parsed: URL
-    try {
-      parsed = new URL(url)
-    } catch {
-      throw new MechOrderError('model upload returned an invalid URL', { code: 'upload-invalid', status: 502 })
+    const result = recordOf(envelope.result)
+    const fileId = textOf(result.fileId)
+    if (fileId === undefined) {
+      throw new MechOrderError('upload/file returned no fileId', { code: 'invalid-response', status: 502 })
     }
-    if (parsed.protocol !== 'https:' || !(parsed.hostname === 'eda.cn' || parsed.hostname.endsWith('.eda.cn'))) {
-      throw new MechOrderError('model upload returned a URL outside eda.cn', { code: 'upload-invalid', status: 502 })
+    return {
+      fileId,
+      fileName: textOf(result.originalFileName) ?? textOf(result.fileName) ?? plainName,
+      ...(textOf(result.fileSize) === undefined ? {} : { fileSize: textOf(result.fileSize)! }),
+      ...(textOf(result.originalFileName) === undefined ? {} : { originalFileName: textOf(result.originalFileName)! }),
     }
-    return parsed.toString()
   }
 
   /**
@@ -410,6 +427,7 @@ export class MechOrderClient {
   async prepare(
     category: MechOrderCategory,
     outUserNo: string,
+    token: string,
     input: { readonly bytes: Uint8Array; readonly fileName: string },
     signal?: AbortSignal,
   ): Promise<MechPreparedOrder> {
@@ -425,25 +443,12 @@ export class MechOrderClient {
     if (typeof outUserNo !== 'string' || outUserNo.trim() === '') {
       throw new MechOrderError('a signed-in Huaqiu account is required', { code: 'unauthorized', status: 401 })
     }
+    if (typeof token !== 'string' || token.trim() === '') {
+      throw new MechOrderError('a signed-in Huaqiu session is required', { code: 'unauthorized', status: 401 })
+    }
     const fileName = input.fileName.split(/[\\/]/u).pop() ?? input.fileName
-    const sourceFileUrl = await this.uploadOriginal(input.bytes, fileName, signal)
-
-    const uploaded = recordOf(await this.openApi(category, '/upload/remoteFile', {
-      outUserNo,
-      sourceFileUrl,
-      fileName,
-      fileBizType: 'cust_3D_model',
-    }, signal))
-    const fileId = textOf(uploaded.fileId)
-    if (fileId === undefined) {
-      throw new MechOrderError('upload/remoteFile returned no fileId', { code: 'invalid-response', status: 502 })
-    }
-    const file: { fileId: string; fileName: string; fileSize?: string; originalFileName?: string } = {
-      fileId,
-      fileName: textOf(uploaded.fileName) ?? fileName,
-      ...(textOf(uploaded.fileSize) === undefined ? {} : { fileSize: textOf(uploaded.fileSize)! }),
-      ...(textOf(uploaded.originalFileName) === undefined ? {} : { originalFileName: textOf(uploaded.originalFileName)! }),
-    }
+    const file = await this.uploadCustomerFile(category, token, input.bytes, fileName, signal)
+    const fileId = file.fileId
 
     const parsed = recordOf(await this.parseFile(category, outUserNo, fileId, signal))
     const width = textOf(parsed.productWidth)

@@ -47,16 +47,15 @@ const selection: MechQuoteSelection = {
 }
 
 describe('mechanical order API client', () => {
-  it('prepares a 3D model: upload, remoteFile, parse and material types', async () => {
+  it('prepares a 3D model through the customer upload, parse and material types', async () => {
     const calls: Call[] = []
     const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       calls.push({ url, ...(init === undefined ? {} : { init }) })
-      if (url === 'https://www.eda.cn/api/file/operation/persistence/file') {
-        return json({ code: 200000, message: 'success', result: 'https://www.eda.cn/data/common/Body.STL' })
-      }
-      if (url.endsWith('/openapi/hq3dp/upload/remoteFile')) {
-        return json({ responseCode: '0', responseData: { fileId: 'F123', fileName: 'Body.STL', fileSize: 1024 } })
+      if (url === 'https://www.hq3dp.cn/hq3dp/customer/upload/file') {
+        return json({ retCode: 0, result: {
+          fileId: 'F123', fileName: 'stored.STL', fileSize: '1024', originalFileName: 'Body.STL',
+        } })
       }
       if (url.endsWith('/openapi/hq3dp/file/updateParseFile')) {
         return json({ responseCode: '0', responseData: {
@@ -74,37 +73,31 @@ describe('mechanical order API client', () => {
       return json({}, 404)
     }) as typeof fetch
     const client = new MechOrderClient({ fetchImpl })
-    const result = await client.prepare('3d-print', 'U1', { bytes: new TextEncoder().encode('solid Body'), fileName: 'Body.STL' })
+    const result = await client.prepare('3d-print', 'U1', 'TOKEN-U1', { bytes: new TextEncoder().encode('solid Body'), fileName: 'Body.STL' })
 
     expect(result.category).toBe('3d-print')
-    expect(result.file.fileId).toBe('F123')
-    expect(result.file.fileSize).toBe('1024')
+    expect(result.file).toEqual({ fileId: 'F123', fileName: 'Body.STL', fileSize: '1024', originalFileName: 'Body.STL' })
     expect(result.geometry).toEqual({ width: '8.00', length: '10.06', height: '1.74', volume: '22.09', surfaceArea: '311.52' })
     expect(result.materialTypes.map(type => type.materialTypeCode)).toEqual(['js', 'sz'])
     expect(result.cnc).toBeUndefined()
     expect(calls.map(call => call.url)).toEqual([
-      'https://www.eda.cn/api/file/operation/persistence/file',
-      'https://www.eda.cn/openapi/hq3dp/upload/remoteFile',
+      'https://www.hq3dp.cn/hq3dp/customer/upload/file',
       'https://www.eda.cn/openapi/hq3dp/file/updateParseFile',
       'https://www.eda.cn/openapi/hq3dp/cfg/materialType/queryListMaterialType',
     ])
 
-    const form = calls[0]!.init?.body
+    const upload = calls[0]!
+    expect(new Headers(upload.init?.headers).get('authorization')).toBe('TOKEN-U1')
+    const form = upload.init?.body
     expect(form).toBeInstanceOf(FormData)
     const uploaded = (form as FormData).get('file') as File
     expect(uploaded.name).toBe('Body.STL')
     expect(await uploaded.text()).toBe('solid Body')
+    expect((form as FormData).get('fileBizType')).toBe('cust_3D_model')
+    expect((form as FormData).get('bizModuleType')).toBeNull()
 
-    const remote = bodyOf(calls[1]!)
-    expect(remote).toEqual({
-      outUserNo: 'U1',
-      sourceFileUrl: 'https://www.eda.cn/data/common/Body.STL',
-      fileName: 'Body.STL',
-      fileBizType: 'cust_3D_model',
-    })
-    const parse = bodyOf(calls[2]!)
-    expect(parse).toEqual({ outUserNo: 'U1', fileId: 'F123' })
-    expect(bodyOf(calls[3]!)).toEqual({ outUserNo: 'U1' })
+    expect(bodyOf(calls[1]!)).toEqual({ outUserNo: 'U1', fileId: 'F123' })
+    expect(bodyOf(calls[2]!)).toEqual({ outUserNo: 'U1' })
   })
 
   it('retries file/updateParseFile on 100008 with the same fileId and 5 s backoff', async () => {
@@ -258,14 +251,17 @@ describe('mechanical order API client', () => {
     await expect(client.submit(selection, 'U1')).rejects.toMatchObject({ code: 'upstream-error', status: 502 })
 
     const missingGeometry = clientWith((url) => {
-      if (url === 'https://www.eda.cn/api/file/operation/persistence/file') {
-        return json({ code: 200000, result: 'https://www.eda.cn/data/common/a.stl' })
+      if (url.endsWith('/hq3dp/customer/upload/file')) {
+        return json({ retCode: 0, result: { fileId: 'F1', fileName: 'a.stl' } })
       }
-      if (url.endsWith('/upload/remoteFile')) return json({ responseCode: '0', responseData: { fileId: 'F1' } })
       return json({ responseCode: '0', responseData: { productWidth: '1' } })
     })
-    await expect(missingGeometry.client.prepare('3d-print', 'U1', { bytes: new Uint8Array([1]), fileName: 'a.stl' }))
+    await expect(missingGeometry.client.prepare('3d-print', 'U1', 'TOKEN', { bytes: new Uint8Array([1]), fileName: 'a.stl' }))
       .rejects.toMatchObject({ code: 'invalid-response', status: 502 })
+    expect(missingGeometry.calls.map(call => call.url)).toEqual([
+      'https://www.hq3dp.cn/hq3dp/customer/upload/file',
+      'https://www.eda.cn/openapi/hq3dp/file/updateParseFile',
+    ])
   })
 
   it('validates selections locally before calling the gateway', async () => {
@@ -381,18 +377,54 @@ describe('mechanical order API client', () => {
     expect(calls).toHaveLength(1)
   })
 
-  it('rejects upload responses that are not a public eda.cn URL', async () => {
-    const { client } = clientWith(() => json({ code: 200000, result: 'https://evil.example/data.stl' }))
-    await expect(client.uploadOriginal(new Uint8Array([1]), 'a.stl')).rejects.toMatchObject({ code: 'upload-invalid' })
-    const rejected = clientWith(() => json({ code: 40000, message: 'bad type' }))
-    await expect(rejected.client.uploadOriginal(new Uint8Array([1]), 'a.stl')).rejects.toMatchObject({ code: 'upload-rejected' })
+  it('surfaces customer upload failures and validates empty files before network calls', async () => {
+    const rejected = clientWith(() => json({ retCode: 100008, retMsg: '无权访问此文件！' }))
+    await expect(rejected.client.prepare('3d-print', 'U1', 'TOKEN', { bytes: new Uint8Array([1]), fileName: 'a.stl' }))
+      .rejects.toSatisfy((error: unknown) => error instanceof MechOrderError
+        && error.code === 'upstream-error'
+        && error.responseCode === '100008'
+        && error.message.includes('无权访问此文件'))
+    const unauthorized = clientWith(() => json({}, 401))
+    await expect(unauthorized.client.prepare('3d-print', 'U1', 'TOKEN', { bytes: new Uint8Array([1]), fileName: 'a.stl' }))
+      .rejects.toMatchObject({ code: 'unauthorized', status: 401 })
     const empty = clientWith(() => json({}))
-    await expect(empty.client.uploadOriginal(new Uint8Array(), 'a.stl')).rejects.toMatchObject({ code: 'invalid-file' })
+    await expect(empty.client.prepare('3d-print', 'U1', 'TOKEN', { bytes: new Uint8Array(), fileName: 'a.stl' }))
+      .rejects.toMatchObject({ code: 'invalid-file', status: 422 })
+    await expect(empty.client.prepare('3d-print', 'U1', '', { bytes: new Uint8Array([1]), fileName: 'a.stl' }))
+      .rejects.toMatchObject({ code: 'unauthorized', status: 401 })
+    expect(empty.calls).toHaveLength(0)
+  })
+
+  it('uploads CNC models through the CNC customer site with bizModuleType 2', async () => {
+    const { client, calls } = clientWith((url) => {
+      if (url === 'https://www.hqcncx.cn/hqcnc/customer/upload/file') {
+        return json({ retCode: 0, result: { fileId: 'CF1', fileName: 'part.step' } })
+      }
+      if (url.endsWith('/openapi/hqcnc/file/updateParseFile')) {
+        return json({ responseCode: '0', responseData: {
+          productWidth: '8', productLength: '10.06', productHeight: '1.74',
+          productVolume: '22.09', productSurfaceArea: '311.52',
+        } })
+      }
+      if (url.endsWith('/openapi/hqcnc/cfg/materialType/queryListMaterialType')) {
+        return json({ responseCode: '0', responseData: [] })
+      }
+      if (url.endsWith('/openapi/hqcnc/cfg/getCfgSelect')) {
+        return json({ responseCode: '0', responseData: {} })
+      }
+      return json({}, 404)
+    })
+    const result = await client.prepare('cnc', 'U1', 'TOKEN-CNC', { bytes: new Uint8Array([1]), fileName: 'part.step' })
+    expect(result.file.fileId).toBe('CF1')
+    expect(calls[0]!.url).toBe('https://www.hqcncx.cn/hqcnc/customer/upload/file')
+    expect(new Headers(calls[0]!.init?.headers).get('authorization')).toBe('TOKEN-CNC')
+    expect((calls[0]!.init?.body as FormData).get('bizModuleType')).toBe('2')
+    expect(new Headers(calls[0]!.init?.headers).get('authorization')).toBe('TOKEN-CNC')
   })
 
   it('guards CNC against .stl before any network call', async () => {
     const { client, calls } = clientWith(() => json({}))
-    await expect(client.prepare('cnc', 'U1', { bytes: new Uint8Array([1]), fileName: 'Body.stl' }))
+    await expect(client.prepare('cnc', 'U1', 'TOKEN', { bytes: new Uint8Array([1]), fileName: 'Body.stl' }))
       .rejects.toMatchObject({ code: 'unsupported-file', status: 422 })
     expect(calls).toHaveLength(0)
   })

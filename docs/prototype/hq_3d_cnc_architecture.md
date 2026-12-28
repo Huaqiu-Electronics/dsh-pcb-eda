@@ -51,7 +51,7 @@ to the user-facing workbench.
 | Module | Responsibility |
 | :--- | :--- |
 | `src/mech-order/contract.ts` | Category prefixes, quote hosts, extension guards, request payload builders and quote handoff paths. |
-| `src/mech-order/api.ts` | `MechOrderClient`: public file upload, `upload/remoteFile`, `file/updateParseFile` with bounded retry on `100008` / transient failures using the same `fileId`, option hydration, `tempRecord/saveOrUpdate` and live multi-item pricing through the vendor customer API (`calcPrice/getPrice` + usable coupon lookup, `retCode === 0`). Validates OpenAPI `responseCode === "0"` per step and stringifies IDs. |
+| `src/mech-order/api.ts` | `MechOrderClient`: uploads models through the vendor website customer API (`upload/file` with the signed-in token), parses geometry via OpenAPI `file/updateParseFile` with bounded retry on `100008` / transient failures using the same `fileId`, hydrates options, creates `tempRecord/saveOrUpdate`, and queries live multi-item prices through the vendor customer API (`calcPrice/getPrice` + usable coupon lookup, `retCode === 0`). Validates OpenAPI `responseCode === "0"` per step and stringifies IDs. |
 | `src/mech-order/host.ts` | Workbench host routes and Huaqiu identity resolution; builds the official quote page URL for the embedded browser. |
 | `src/mech-order/client.ts` | Browser-side same-origin transport with typed transport errors; receives the official quote URL built by the host. |
 | `src/MechOrder.tsx` | Production configurator UI and Order Summary panel, backed by `useLocale` copy and the workspace model reader. |
@@ -71,16 +71,22 @@ to the user-facing workbench.
 ## End-to-End Flow
 
 1. Scan the workspace's mechanical folder, select one or more orderable models and upload each
-   through the public persistence endpoint.
-2. For every selected model call `upload/remoteFile`, then `file/updateParseFile`, retrying
-   transient failures with the same `fileId`.
+   through the vendor website customer API (`/customer/upload/file`) with the signed-in
+   website token. The file must belong to that website account; files created by OpenAPI
+   `upload/remoteFile` are rejected by the quote page's `file/updateParse` with
+   `100008 无权访问此文件`, which discards geometry and forces manual review.
+2. For every selected model call OpenAPI `file/updateParseFile` to read the five geometry
+   values, retrying transient failures with the same `fileId`.
 3. Hydrate material types, materials (and colors for 3D), CNC roughness/tolerance lists and
    process options; shared choices apply to every selected model.
 4. Query the live estimated price with `calcPrice/getPrice` (one `calcItemList` entry per model),
    apply the website-selected usable coupon when present, and show price/discount/lead time in
    the summary. Price failures never block order submission.
 5. `tempRecord/saveOrUpdate` creates a `quoteInitData` record containing all selected models and
-   returns `initDataId`.
+   returns `initDataId`. All five geometry fields (`productWidth`, `productLength`,
+   `productHeight`, `productVolume`, `productSurfaceArea`) are included; no weight fields are
+   required. The quote page re-reads geometry from the website-owned `productFileId`, so the
+   customer upload in step 1 is what keeps its quote automatic rather than manual.
 6. Open the official `https://www.hq3dp.cn/quote?...` or `https://www.hqcncx.cn/quote?...`
    URL in the workbench's built-in browser tab. The desktop embedded browser only accepts
    absolute HTTP(S) URLs and blocks the Host's loopback origin, so submit returns the official

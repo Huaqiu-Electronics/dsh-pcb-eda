@@ -172,6 +172,8 @@ POST /openapi/hqcnc/upload/remoteFile
 
 后续文件解析和临时记录需要使用 `responseData.fileId`。
 
+> **报价页联调注意**：通过 OpenAPI `upload/remoteFile` 创建的文件可以被 OpenAPI 解析，但官方报价页（`/quote?initDataId=…`）会用网站登录 token 调用客户接口 `file/updateParse?fileId=…`，此时会返回 `100008 无权访问此文件！`。报价页随后会清空几何并回退为 `quoteType=2` 人工报价。生产实现应使用同一登录 token 通过网站客户接口 `/hq3dp/customer/upload/file`（CNC 为 `/hqcnc/customer/upload/file`，额外传 `bizModuleType=2`）上传模型，再用返回的 `fileId` 完成解析、临时记录和报价页跳转。`paramJson.itemProduct` 的五个几何字段已足够，不需要 `productWeight` / `productVolumeWeight`。
+
 ### 4.2 文件解析
 
 ```text

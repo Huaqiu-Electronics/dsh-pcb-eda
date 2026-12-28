@@ -176,7 +176,11 @@ export async function prepareMechOrder(
   if (input.bytes.byteLength === 0) throw failure(422, 'the model file is empty', 'invalid-file')
   if (input.bytes.byteLength > MAX_MODEL_BYTES) throw failure(413, 'the model file exceeds 64 MiB', 'file-too-large')
   const outUserNo = await requireOutUserNo(host)
-  return client.prepare(category, outUserNo, input, signal)
+  const token = await mechAccessToken(host)()
+  if (token === undefined) {
+    throw failure(401, 'Sign in to Huaqiu before uploading a model', 'unauthorized')
+  }
+  return client.prepare(category, outUserNo, token, input, signal)
 }
 
 /** Materials (by type) and processes (by materialId) for the configurator. */
