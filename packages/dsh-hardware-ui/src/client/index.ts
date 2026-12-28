@@ -24,7 +24,7 @@
  */
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { HardwareSettingsSection, HardwareViewerBody, HardwareViewerTitle } from './components.js'
-import { HardwareSettingsIcon, XiaoqiuSettingsIcon } from './settings-icons.js'
+import { HardwareSettingsIcon } from './settings-icons.js'
 import { PlaceOrderBody } from './place-order.js'
 import { ToolchainToastHost } from './toolchain-view.js'
 import { TOOLCHAIN_ONBOARDING_STEP, ToolchainOnboarding } from './wizard.js'
@@ -403,21 +403,12 @@ export function apply(ctx: ClientContext): void {
     inject: () => face,
   }, HardwareSettingsSection)), 'hardware-ui: CAD installation settings')
 
-  // Settings navigation icons, keyed by the section id they belong to. Without
-  // them the settings shell falls back to its default gear for every section.
+  // Settings navigation icon, keyed by the section id it belongs to. Without it
+  // the settings shell falls back to its default gear for this section.
   effect(() => slots.inject('settings.section.icon', () => slots.register({
     name: 'settings.section.icon',
     id: HARDWARE_SETTINGS_ID,
   }, HardwareSettingsIcon)), 'hardware-ui: hardware settings icon')
-
-  // The Xiaoqiu row is registered by the externally maintained
-  // `@huaqiu/dsh-xiaoqiu` package under the `xiaoqiu` section id and carries no
-  // icon of its own; this keyed seat fills it. While that package is absent the
-  // id matches no section and the shell simply renders nothing for it.
-  effect(() => slots.inject('settings.section.icon', () => slots.register({
-    name: 'settings.section.icon',
-    id: 'xiaoqiu',
-  }, XiaoqiuSettingsIcon)), 'hardware-ui: xiaoqiu settings icon')
 
   // First run is a `settings.onboarding` step, not a panel drawer: the shell
   // mounts it on a blank first session, and the step owns its own modal chrome.

@@ -58,7 +58,7 @@ keeps them out of the Desktop runtime closure.
 | `sidebar.right.pane.tab` | artifact viewer body (`keepMounted`), one destination at a time |
 | `sidebar.right.pane.tab.title` | the viewer's live chip title: the destination on screen |
 | `settings.section` | CAD installation settings |
-| `settings.section.icon` | the hardware (`hardware-engineering`) and Xiaoqiu (`xiaoqiu`) nav glyphs |
+| `settings.section.icon` | the Hardware Engineering (`hardware-engineering`) nav glyph |
 
 No DSH core change and no new runtime is required.
 

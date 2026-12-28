@@ -33,7 +33,7 @@ vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class { async
 vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 
 import { apply, DFM_CHECK_ACTION_ID, HARDWARE_SETTINGS_ID, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
-import { HardwareSettingsIcon, XiaoqiuSettingsIcon } from '../src/client/settings-icons.js'
+import { HardwareSettingsIcon } from '../src/client/settings-icons.js'
 import { DFM_CHECK_TAB_KIND } from '../src/client/document/contract.js'
 import { openOrderPage } from '../src/client/order-page.js'
 import { missingState, selectedArtifact } from '../src/client/components.js'
@@ -113,23 +113,18 @@ describe('client slot registrations', () => {
     expect(title?.store).toBe(viewer?.store)
   })
 
-  it('gives Hardware Engineering and Xiaoqiu their own settings navigation icons', () => {
+  it('gives Hardware Engineering its own settings navigation icon', () => {
     const { registrations, context } = fakeContext()
     apply(context)
     const icons = registrations.filter(entry => entry.name === 'settings.section.icon')
-    // Icons are keyed by section id: Hardware Engineering's own row, and the
-    // Xiaoqiu row registered by the external @huaqiu/dsh-xiaoqiu package.
-    expect(icons.map(entry => entry.id)).toEqual([HARDWARE_SETTINGS_ID, 'xiaoqiu'])
-    expect(icons.map(entry => entry.component)).toEqual([HardwareSettingsIcon, XiaoqiuSettingsIcon])
+    // Icons are keyed by section id; only this plugin's own section is claimed.
+    expect(icons.map(entry => entry.id)).toEqual([HARDWARE_SETTINGS_ID])
+    expect(icons.map(entry => entry.component)).toEqual([HardwareSettingsIcon])
     const hardware = renderToStaticMarkup(createElement(HardwareSettingsIcon, { size: 16, active: true }))
-    const xiaoqiu = renderToStaticMarkup(createElement(XiaoqiuSettingsIcon, { size: 16, active: false }))
-    for (const markup of [hardware, xiaoqiu]) {
-      expect(markup).toContain('viewBox="0 0 24 24"')
-      expect(markup).toContain('width="16"')
-      expect(markup).toContain('stroke="currentColor"')
-      expect(markup).toContain('stroke-width="1.8"')
-    }
-    expect(hardware).not.toBe(xiaoqiu)
+    expect(hardware).toContain('viewBox="0 0 24 24"')
+    expect(hardware).toContain('width="16"')
+    expect(hardware).toContain('stroke="currentColor"')
+    expect(hardware).toContain('stroke-width="1.8"')
   })
 
   it('registers both document hand-offs and the DFM check on one seat', () => {
