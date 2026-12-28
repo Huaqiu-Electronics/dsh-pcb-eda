@@ -24,10 +24,11 @@ vi.mock('three', () => {
   }
   return {
     AmbientLight: Stub, DirectionalLight: Stub, Color: Stub, Scene: Stub,
-    Box3: Stub, PerspectiveCamera: Stub, Vector3: Stub, WebGLRenderer: Stub,
+    Box3: Stub, LoadingManager: Stub, PerspectiveCamera: Stub, Vector3: Stub, WebGLRenderer: Stub,
   }
 })
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class { async loadAsync() { return { scene: { traverse() {} }, scenes: [] } } } }))
+vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 
 import { apply, DFM_CHECK_ACTION_ID, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
 import { DFM_CHECK_TAB_KIND } from '../src/client/document/contract.js'

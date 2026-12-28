@@ -48,6 +48,43 @@ export interface ModelViewRequest {
   readonly disposeModel: () => void
   /** `dataset` key that marks this canvas (`stepCanvas`, `modelCanvas`). */
   readonly canvasAttribute: string
+  /**
+   * World up axis used when the camera and orbit controls are created.
+   * Defaults to three.js's Y-up so existing callers are unchanged.
+   */
+  readonly worldUp?: 'y' | 'z'
+  /**
+   * Optional extension point for viewport chrome (grid, gizmo, toolbar …).
+   * When omitted, rendering and lifecycle stay exactly as before.
+   */
+  readonly enhance?: (context: ModelViewContext) => ModelViewEnhancement | void
+}
+
+/** Live objects handed to an optional enhancement. */
+export interface ModelViewContext {
+  readonly scene: Scene
+  readonly camera: PerspectiveCamera
+  readonly renderer: WebGLRenderer
+  readonly controls: OrbitControls
+  readonly canvas: HTMLCanvasElement
+  readonly container: HTMLElement
+  readonly object: Object3D
+  /** Schedule another frame through the view's existing draw path. */
+  invalidate(): void
+}
+
+/** Lifecycle hooks returned by `ModelViewRequest.enhance`. */
+export interface ModelViewEnhancement {
+  /** Called immediately before `renderer.render`. */
+  beforeRender?(): void
+  /** Called immediately after `renderer.render`. */
+  afterRender?(): void
+  /** Called after the renderer and camera have been resized. */
+  resize?(width: number, height: number): void
+  /** Return true when the enhancement handled the fit itself. */
+  fit?(): boolean | void
+  /** Called on dispose before controls, model and renderer are released. */
+  dispose?(): void
 }
 
 function messageOf(error: unknown): string {
@@ -89,13 +126,17 @@ export function mountModelView(request: ModelViewRequest): MountedModelView {
   const size = bounds.getSize(new Vector3())
   const radius = Math.max(size.x, size.y, size.z, 0.001) / 2
   const camera = new PerspectiveCamera(45, 1, Math.max(radius / 1000, 0.01), radius * 1000)
+  if (request.worldUp === 'z') camera.up.set(0, 0, 1)
 
   let frame = 0
+  let chrome: ModelViewEnhancement | null = null
   const draw = (): void => {
     if (frame !== 0) return
     frame = requestAnimationFrame(() => {
       frame = 0
+      chrome?.beforeRender?.()
       renderer.render(scene, camera)
+      chrome?.afterRender?.()
     })
   }
 
@@ -104,6 +145,7 @@ export function mountModelView(request: ModelViewRequest): MountedModelView {
   controls.screenSpacePanning = true
 
   const fit = (): void => {
+    if (chrome?.fit?.() === true) return
     const distance = (radius / Math.sin((camera.fov * Math.PI) / 360)) * 1.15
     const direction = new Vector3(0.9, 0.65, 1).normalize()
     camera.position.copy(center).addScaledVector(direction, distance)
@@ -126,7 +168,13 @@ export function mountModelView(request: ModelViewRequest): MountedModelView {
     renderer.setSize(width, height, false)
     camera.aspect = width / height
     camera.updateProjectionMatrix()
+    chrome?.resize?.(width, height)
     draw()
+  }
+  if (request.enhance) {
+    chrome = request.enhance({
+      scene, camera, renderer, controls, canvas, container, object, invalidate: draw,
+    }) ?? null
   }
   const onControls = (): void => { draw() }
   const onDoubleClick = (): void => { fit() }
@@ -145,6 +193,8 @@ export function mountModelView(request: ModelViewRequest): MountedModelView {
       disposed = true
       if (frame !== 0) cancelAnimationFrame(frame)
       observer?.disconnect()
+      chrome?.dispose?.()
+      chrome = null
       controls.removeEventListener('change', onControls)
       controls.dispose()
       renderer.domElement.removeEventListener('dblclick', onDoubleClick)

@@ -8,7 +8,7 @@
  */
 import { createElement, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { isAbortError, mountEcad } from './ecad.js'
-import { mountGlb } from './glb.js'
+import { mountGlb } from './viewport/mountGlb.js'
 import { messageOf, prepareBoardGlb } from './transport.js'
 import { OrderPanel } from './order.js'
 import { COPY } from './copy.js'

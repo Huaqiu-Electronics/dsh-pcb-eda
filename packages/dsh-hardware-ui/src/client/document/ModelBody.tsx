@@ -1,5 +1,5 @@
 /**
- * Document body for the mesh formats: STL, 3MF, OBJ, glTF/GLB, PLY, AMF.
+ * Document body for the mesh formats: STL, 3MF, OBJ, glTF/GLB, PLY, AMF, WRL/VRML.
  *
  * Same shape as `StepBody` — bytes in, picture out, no derived artefact, so a
  * changed file arrives as a new byte array and simply re-runs the effect — with

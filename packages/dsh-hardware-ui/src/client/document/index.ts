@@ -48,7 +48,7 @@ export const SYMBOL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/symbol'
 export const FOOTPRINT_BODY_ID = '@huaqiu/dsh-hardware-ui/document/footprint'
 /** Implementation identity of the 3D model body; also its document slot key. */
 export const STEP_BODY_ID = '@huaqiu/dsh-hardware-ui/document/step'
-/** Implementation identity of the mesh-format body (STL, 3MF, OBJ, glTF, PLY, AMF). */
+/** Implementation identity of the mesh-format body (STL, 3MF, OBJ, glTF, PLY, AMF, WRL). */
 export const MODEL_BODY_ID = '@huaqiu/dsh-hardware-ui/document/model'
 
 /** Suffixes each registration claims. Matching is case-insensitive in the registry. */

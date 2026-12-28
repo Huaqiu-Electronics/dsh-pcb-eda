@@ -20,7 +20,7 @@ import { DocumentRenderError } from '../src/client/document/mount.js'
 import {
   FLAT_TRIANGLE, RAISED_TRIANGLE, SQUARE_FACES, SQUARE_VERTICES, THREE_MF_CONTENT_TYPES, THREE_MF_RELS,
   amfXml, asciiStl, binaryStl, glbContainer, gltfJson, gltfPositions, mtlText, objText, plyAscii,
-  threeMfModelXml, zipStore,
+  threeMfModelXml, wrlText, zipStore,
 } from './fixtures/models.js'
 
 /** A Host stand-in for companion files: path in, bytes or nothing out. */
@@ -80,16 +80,18 @@ afterEach(() => {
 
 describe('format detection', () => {
   it('claims exactly the suffixes the task lists, case-insensitively', () => {
-    expect([...MODEL_EXTENSIONS].sort()).toEqual(['3mf', 'amf', 'glb', 'gltf', 'obj', 'ply', 'stl'])
+    expect([...MODEL_EXTENSIONS].sort()).toEqual(['3mf', 'amf', 'glb', 'gltf', 'obj', 'ply', 'stl', 'wrl'])
     expect(modelAdapterFor('C:/models/part.STL')?.id).toBe('stl')
     expect(modelAdapterFor('/models/bracket.3MF')?.id).toBe('3mf')
     expect(modelAdapterFor('dsh-resource://file/absolute/a/b/part.GLB?v=2')?.id).toBe('gltf')
+    expect(modelAdapterFor('C:/models/switch.wrl')?.id).toBe('wrl')
+    expect(modelAdapterFor('/models/Part.WRL')?.id).toBe('wrl')
     // STEP belongs to the OCCT body, not here (§3.2).
     expect(modelAdapterFor('/models/part.step')).toBeUndefined()
     expect(modelAdapterFor('/models/part.mtl')).toBeUndefined()
     expect(modelAdapterFor('/models/part.gcode')).toBeUndefined()
     expect(modelAdapterFor('/models/README')).toBeUndefined()
-    expect(MODEL_ADAPTERS.map(adapter => adapter.id)).toEqual(['stl', '3mf', 'obj', 'gltf', 'ply', 'amf'])
+    expect(MODEL_ADAPTERS.map(adapter => adapter.id)).toEqual(['stl', '3mf', 'obj', 'gltf', 'ply', 'amf', 'wrl'])
   })
 })
 
@@ -369,6 +371,60 @@ describe('AMF', () => {
   it('rejects a file that is not AMF', async () => {
     await expect(load('/models/fake.amf', new TextEncoder().encode('<html></html>')))
       .rejects.toBeInstanceOf(DocumentRenderError)
+  })
+})
+
+describe('WRL (VRML)', () => {
+  it('reads a VRML 2.0 model, scales KiCad 0.1-inch units to millimetres and disposes resources', async () => {
+    const loaded = await load('/models/switch.wrl', new TextEncoder().encode(wrlText()))
+    expect(loaded.format).toBe('wrl')
+    expect(loaded.metadata.units).toBe('mm')
+    expect(loaded.metadata.unitSource).toBe('format')
+    expect(loaded.metadata.objectCount).toBeGreaterThanOrEqual(1)
+    expect(loaded.metadata.materials).toBeGreaterThanOrEqual(1)
+    // KiCad's legacy VRML convention: 1 unit = 0.1 inch = 2.54 mm.
+    expect(loaded.object.scale.x).toBeCloseTo(2.54, 5)
+    const { geometries, materials } = resourceCount(loaded.object)
+    expect(geometries).toBeGreaterThanOrEqual(1)
+    expect(materials).toBeGreaterThanOrEqual(1)
+    let releasedGeometry = false
+    loaded.object.traverse((object) => {
+      const geometry = (object as { geometry?: { dispose(): void } }).geometry
+      if (geometry !== undefined) {
+        const original = geometry.dispose.bind(geometry)
+        geometry.dispose = () => { releasedGeometry = true; original() }
+      }
+    })
+    loaded.dispose()
+    expect(releasedGeometry).toBe(true)
+    // Idempotent: the MDI can dispose on unmount and on abort.
+    loaded.dispose()
+  })
+
+  it('refuses text that is not VRML 2.0', async () => {
+    const error = await load('/models/fake.wrl', new TextEncoder().encode('not a vrml file'))
+      .catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(DocumentRenderError)
+    expect((error as DocumentRenderError).reason).toBe('parse')
+  })
+
+  it('refuses a VRML document with no drawable geometry', async () => {
+    const error = await load('/models/empty.wrl', new TextEncoder().encode('#VRML V2.0 utf8\nGroup { children [ ] }\n'))
+      .catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(DocumentRenderError)
+    expect((error as DocumentRenderError).reason).toBe('parse')
+  })
+
+  it('does not fetch external texture URLs declared by the document', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    const text = wrlText().replace(
+      'material Material { diffuseColor 0.7 0.72 0.8 }',
+      'texture ImageTexture { url [ "https://example.com/t.png" ] }',
+    )
+    const loaded = await load('/models/textured.wrl', new TextEncoder().encode(text))
+    expect(loaded.format).toBe('wrl')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    loaded.dispose()
   })
 })
 

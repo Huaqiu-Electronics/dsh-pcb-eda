@@ -421,6 +421,26 @@ export function plyAscii(): Uint8Array {
 }
 
 /**
+ * VRML 2.0 with one Z-up triangle and one material.
+ * @returns the file.
+ */
+export function wrlText(): string {
+  return [
+    '#VRML V2.0 utf8',
+    'Shape {',
+    '  appearance Appearance {',
+    '    material Material { diffuseColor 0.7 0.72 0.8 }',
+    '  }',
+    '  geometry IndexedFaceSet {',
+    '    coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0 ] }',
+    '    coordIndex [ 0 1 2 -1 ]',
+    '  }',
+    '}',
+    '',
+  ].join('\n')
+}
+
+/**
  * AMF with two objects and an explicit unit.
  *
  * AMF scales through its root `unit` attribute, and the loader only scales the

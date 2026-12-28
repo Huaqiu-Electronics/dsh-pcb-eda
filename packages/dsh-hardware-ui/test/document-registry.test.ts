@@ -22,6 +22,7 @@ vi.mock('three', () => ({
   WebGLRenderer: class {},
 }))
 vi.mock('three/addons/controls/OrbitControls.js', () => ({ OrbitControls: class {} }))
+vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 vi.mock('occt-import-js', () => ({ default: async () => ({ ReadStepFile: () => ({ success: false, meshes: [] }) }) }))
 
 import {
@@ -116,12 +117,12 @@ describe('documentPreviewDefinitions', () => {
     for (const suffix of ['kicad_sym']) expect(SYMBOL_EXTENSIONS).toContain(suffix)
     for (const suffix of ['kicad_mod']) expect(FOOTPRINT_EXTENSIONS).toContain(suffix)
     for (const suffix of ['step', 'stp']) expect(STEP_EXTENSIONS).toContain(suffix)
-    for (const suffix of ['stl', '3mf', 'obj', 'glb', 'gltf', 'ply', 'amf']) {
+    for (const suffix of ['stl', '3mf', 'obj', 'glb', 'gltf', 'ply', 'amf', 'wrl']) {
       expect(MESH_EXTENSIONS).toContain(suffix)
     }
     // A material library is not a document, a glTF container's `.bin` is not
-    // either, and §2.1 puts G-code, FBX, USD and VRML out of scope.
-    for (const suffix of ['mtl', 'bin', 'gcode', 'gco', 'fbx', 'usd', 'wrl', 'xml']) {
+    // either, and §2.1 puts G-code, FBX and USD out of scope.
+    for (const suffix of ['mtl', 'bin', 'gcode', 'gco', 'fbx', 'usd', 'xml']) {
       expect(MESH_EXTENSIONS).not.toContain(suffix)
     }
   })
