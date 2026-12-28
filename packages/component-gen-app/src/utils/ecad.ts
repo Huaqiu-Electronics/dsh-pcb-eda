@@ -14,6 +14,7 @@ import type { boardProto } from '@huaqiu/kicad-sexpr-parser'
 import { BoardParser, SchematicParser } from '@huaqiu/kicad-sexpr-parser'
 import { renderSymbol } from '@huaqiu/ecad-renderer/symbol'
 import { renderFootprint } from '@huaqiu/ecad-renderer/footprint'
+import { getEcadThemeMode, type EcadThemeMode } from '../../../dsh-hardware-ui/src/client/theme-mode.js'
 
 function wrapFootprintInBoard(src: string): string {
   return `(kicad_pcb (version 20240108) (generator "huaqiu-dsh") ${src})`
@@ -48,15 +49,16 @@ export async function renderArtifactToCanvas(
   kind: string,
   content: string,
   canvas: HTMLCanvasElement,
+  theme: EcadThemeMode = getEcadThemeMode(),
 ): Promise<() => void> {
   let dispose: (() => void) | undefined
   if (kind === 'symbol') {
     const sym = parseSymbol(content)
-    const r = await renderSymbol(sym, { canvas, interactive: true })
+    const r = await renderSymbol(sym, { canvas, interactive: true, theme })
     dispose = () => r.dispose()
   } else if (kind === 'footprint') {
     const fp = parseFootprint(content)
-    const r = await renderFootprint(fp, { canvas, interactive: true })
+    const r = await renderFootprint(fp, { canvas, interactive: true, theme })
     dispose = () => r.dispose()
   } else {
     throw new Error(`unsupported preview kind: ${kind}`)

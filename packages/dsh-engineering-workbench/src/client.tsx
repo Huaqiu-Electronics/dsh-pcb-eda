@@ -13,6 +13,8 @@ import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 import { installProjectDocumentViews, type ProbeRemote, type ProjectDocumentContext } from './document'
+import { DOCUMENT_ACTION_SLOT } from '../../dsh-hardware-ui/src/client/document/contract'
+import { EcadThemeAction } from '../../dsh-hardware-ui/src/client/document/EcadThemeAction'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
 import { t } from './i18n'
@@ -233,6 +235,11 @@ export function apply(ctx:Client) {
     // `WorkspaceModels.readBytes` 与探针只需要的那一个方法形状不同（前者把 options
     // 写成空对象），这里做一次转换；调用的语义仍是 DSH 自己的工作区读取。
     installProjectDocumentViews(scope as unknown as ProjectDocumentContext, scope.remote?.workspaceFiles as unknown as ProbeRemote|undefined)
+    // 文档头部的画布浅色/深色切换，紧挨「用 KiCad 打开」；只在 KiCad 文档上显示。
+    ctx.effect(()=>ctx.slots.inject(DOCUMENT_ACTION_SLOT,()=>ctx.slots.register({
+      name:DOCUMENT_ACTION_SLOT,id:'ecad-canvas-theme',order:80,
+      inject:()=>({}),
+    },EcadThemeAction)),'engineering ecad canvas theme action')
   }
   if(ctx.inject!==undefined)ctx.inject(['documentPreviews'],installDocuments)
   else installDocuments(ctx)

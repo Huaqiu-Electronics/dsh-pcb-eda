@@ -32,6 +32,7 @@
 import { BoardParser, SchematicParser, type boardProto, type schematicProto } from '@huaqiu/kicad-sexpr-parser'
 import { renderFootprint, renderPcb, renderSchematic, renderSymbol } from '@huaqiu/ecad-renderer'
 import { mountPcbLayerSelector } from '../pcb-layer-selector.js'
+import { getEcadThemeMode, type EcadThemeMode } from '../theme-mode.js'
 
 /**
  * Kinds of ECAD document this adapter renders.
@@ -270,6 +271,8 @@ export interface EcadDocumentRequest {
   readonly signal: AbortSignal
   readonly timeoutMs?: number
   readonly filePath?: string
+  /** Canvas theme; defaults to the host palette (`body[data-ds-dark-theme]`). */
+  readonly theme?: EcadThemeMode
   /** Parsed model, when the caller already parsed it to read the sheet hierarchy. */
   readonly parsed?: schematicProto.I_KicadSch | boardProto.I_KicadPCB
   /**
@@ -287,6 +290,7 @@ interface RenderTarget {
   readonly canvas: HTMLCanvasElement
   readonly container: HTMLElement
   readonly interactive: true
+  readonly theme: EcadThemeMode
 }
 
 /**
@@ -365,7 +369,7 @@ export async function mountEcadDocument(request: EcadDocumentRequest): Promise<M
   let rendered
   try {
     rendered = await withinDeadline(
-      start({ canvas, container, interactive: true }),
+      start({ canvas, container, interactive: true, theme: request.theme ?? getEcadThemeMode() }),
       signal,
       timeoutMs,
     )

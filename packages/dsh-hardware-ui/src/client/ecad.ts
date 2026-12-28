@@ -11,6 +11,7 @@ import { renderPcb, renderSchematic } from '@huaqiu/ecad-renderer'
 import { loadArtifactSource, type ArtifactSource } from './transport.js'
 import { COPY } from './copy.js'
 import { mountPcbLayerSelector } from './pcb-layer-selector.js'
+import { getEcadThemeMode, type EcadThemeMode } from './theme-mode.js'
 
 export type EcadKind = 'schematic' | 'pcb'
 export interface MountedEcad {
@@ -43,6 +44,7 @@ export async function mountEcad(
     readonly signal: AbortSignal
     readonly revision?: string
     readonly session?: string
+    readonly theme?: EcadThemeMode
   },
 ): Promise<MountedEcad> {
   const source = await loadArtifactSource(artifactPath, {
@@ -70,6 +72,7 @@ export async function mountEcad(
     container,
     interactive: true,
     filePath: source.path,
+    theme: options.theme ?? getEcadThemeMode(),
   }
 
   let rendered

@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react'
 import { renderArtifactToCanvas, sizeCanvasFor } from '../utils/ecad.js'
+import { useEcadThemeMode } from '../../../dsh-hardware-ui/src/client/theme-mode.js'
 import type { Translate } from '../copy/index.js'
 
 export interface PreviewStageProps {
@@ -18,6 +19,7 @@ export interface PreviewStageProps {
 
 export function PreviewStage({ kind, content, srcKey, t }: PreviewStageProps): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const theme = useEcadThemeMode()
   const [view, setView] = useState<{ view: 'loading' | 'ready' | 'error'; message: string }>({ view: 'loading', message: '' })
 
   useEffect(() => {
@@ -35,7 +37,7 @@ export function PreviewStage({ kind, content, srcKey, t }: PreviewStageProps): R
         })
         if (cancelled || canvas !== canvasRef.current) return
         sizeCanvasFor(canvas)
-        disposeViewer = await renderArtifactToCanvas(kind ?? 'symbol', content, canvas)
+        disposeViewer = await renderArtifactToCanvas(kind ?? 'symbol', content, canvas, theme)
         if (cancelled || canvas !== canvasRef.current) return
         setView({ view: 'ready', message: '' })
       } catch (e) {
@@ -49,7 +51,7 @@ export function PreviewStage({ kind, content, srcKey, t }: PreviewStageProps): R
       cancelled = true
       try { disposeViewer?.() } catch { /* ignore */ }
     }
-  }, [srcKey, kind, content])
+  }, [srcKey, kind, content, theme])
 
   const overlay =
     view.view === 'loading'

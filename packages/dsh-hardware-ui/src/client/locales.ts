@@ -36,6 +36,11 @@ export const zh = {
   'viewer.projectField': '工程',
   'viewer.schematicSheetField': '原理图页',
   'viewer.boardField': '板文件',
+  'viewer.ecadThemeLight': '浅色画布',
+  'viewer.ecadThemeDark': '深色画布',
+  'viewer.ecadThemeFollowHost': '跟随宿主',
+  'viewer.ecadThemeToggleTitle': '切换 ECAD 画布浅色/深色主题',
+  'viewer.ecadThemeFollowHostTitle': '恢复跟随 DSH 宿主主题',
 
   // Empty viewers: what is missing, and how the agent can create it.
   'placeholder.title.schematic': '暂无原理图',
@@ -421,6 +426,11 @@ export const en: Record<HardwareCopyKey, string> = {
   'viewer.projectField': 'Project',
   'viewer.schematicSheetField': 'Schematic sheet',
   'viewer.boardField': 'Board file',
+  'viewer.ecadThemeLight': 'Light canvas',
+  'viewer.ecadThemeDark': 'Dark canvas',
+  'viewer.ecadThemeFollowHost': 'Follow host',
+  'viewer.ecadThemeToggleTitle': 'Switch the ECAD canvas between light and dark',
+  'viewer.ecadThemeFollowHostTitle': 'Follow the DSH host theme again',
 
   'placeholder.title.schematic': 'No schematic yet',
   'placeholder.title.pcb': 'No PCB yet',
