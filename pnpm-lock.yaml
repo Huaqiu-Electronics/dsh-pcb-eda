@@ -1399,6 +1399,11 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
+  '@huaqiu/dsh-xiaoqiu@0.9.3':
+    resolution: {integrity: sha512-McLWM++QMUwXLwOScgJz6vN6y3u3dDCgbaL3W544jhQ6ScPrDfpqBrrLoCtpk9OnldY8jnqFZ857bt9v14ySQw==}
+    peerDependencies:
+      react: ^18
+
   '@huaqiu/ecad-renderer@0.4.3':
     resolution: {integrity: sha512-Rj4TwTxoulreLz2P/yD/it/SNa1zgyViWD7yo8Vkc6uPaP8LZV/uOzSp3/9V207Z7DaUK45oDvY0vRYNIxLp7w==}
     peerDependencies:
@@ -4180,6 +4185,10 @@ snapshots:
     dependencies:
       '@deepseek-ai/cordis': 4.0.5
       '@huaqiu/kicad-sexpr-parser': 0.1.5
+
+  '@huaqiu/dsh-xiaoqiu@0.9.3(react@18.3.1)':
+    dependencies:
+      react: 18.3.1
 
   '@huaqiu/ecad-renderer@0.4.3(react@18.3.1)':
     dependencies:
