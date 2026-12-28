@@ -342,6 +342,7 @@ export const zh = {
 
   shareReasonManaged: '来自华秋插件市场，可打包分享',
   shareReasonRegistry: '来自注册表安装的制品，可打包分享',
+  shareReasonDistributable: '可打包并提交审核',
   shareReasonNotInstalled: '该制品未安装在当前 profile 中',
   shareReasonBundled: '该制品由 DSH 安装提供，不能由用户分享',
   shareReasonLink: '这是链接到当前 profile 的开发目录，不是可发布的包',
@@ -803,6 +804,7 @@ export const en: MarketCopy = {
 
   shareReasonManaged: 'installed from the Huaqiu marketplace, which can be packaged for sharing',
   shareReasonRegistry: 'installed from a registry package, which can be packaged for sharing',
+  shareReasonDistributable: 'ready to be packaged and submitted for review',
   shareReasonNotInstalled: 'this artifact is not installed in the current profile',
   shareReasonBundled: 'this artifact is supplied by the DSH installation and cannot be shared by users',
   shareReasonLink: 'this is a development checkout linked into the profile, not a distributable package',

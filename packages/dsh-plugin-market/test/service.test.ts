@@ -726,7 +726,8 @@ describe('installed', () => {
       sourceKind: 'link',
       removable: true,
       version: '1.0.0',
-      eligibility: { eligible: false, reasonCode: 'share.link' },
+      official: false,
+      eligibility: { eligible: true, kind: 'link', reasonCode: 'share.distributable' },
     })
     expect(items[0]).not.toHaveProperty('installedAt')
     expect(items[0]).not.toHaveProperty('artifactId')
@@ -743,8 +744,9 @@ describe('installed', () => {
     })
     expect(items[1]).toMatchObject({
       name: '@huaqiu/dsh-engineering-workbench',
-      official: true,
+      official: false,
       sourceKind: 'link',
+      eligibility: { eligible: true, kind: 'link', reasonCode: 'share.distributable' },
     })
     expect(items[2]).toMatchObject({
       name: '@huaqiu/hardware-engineering',

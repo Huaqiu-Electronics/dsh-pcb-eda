@@ -1,10 +1,13 @@
 /**
  * Share eligibility (v2).
  *
- * Candidates are marketplace-managed plugins and skills, plus validated
- * user-installed artifacts (registry plugins, user-level skills). Refused:
- * development links, Git installs, bundled/official packages, unknown sources,
- * project-level skills, and artefacts whose manifests are missing or invalid.
+ * Publishing eligibility is independent of package namespace and the Official
+ * badge. Local plugins installed in the profile — registry packages, linked
+ * development checkouts, local directories and Git installs, including ones in
+ * the @huaqiu namespace — can be packaged and submitted. Refused: packages
+ * supplied by the DSH installation, marketplace-managed artifacts, artifacts
+ * not installed in the profile, unknown sources, project-level skills, and
+ * artifacts whose manifests are missing or invalid.
  *
  * @module @huaqiu/dsh-plugin-market/host/eligibility
  */
@@ -42,6 +45,7 @@ const REASONS: Readonly<Record<string, DisplayNotice>> = Object.freeze({
   'share.managed': { code: 'share.managed', text: 'installed from the Huaqiu marketplace' },
   'share.marketInstalled': { code: 'share.marketInstalled', text: 'this plugin cannot be shared from its source' },
   'share.registry': { code: 'share.registry', text: 'installed from a registry package, which can be packaged for sharing' },
+  'share.distributable': { code: 'share.distributable', text: 'ready to be packaged and submitted for review' },
   'share.notInstalled': { code: 'share.notInstalled', text: 'this artifact is not installed in the current profile' },
   'share.bundled': { code: 'share.bundled', text: 'this artifact is supplied by the DSH installation and cannot be shared by users' },
   'share.link': { code: 'share.link', text: 'this is a development checkout linked into the profile, not a distributable package' },
@@ -65,33 +69,24 @@ function acceptance(kind: ShareEligibility['kind'], code: string): ShareEligibil
 }
 
 export function evaluateShareEligibility(facts: EligibilityFacts): ShareEligibility {
-  // Installation-supplied bundles are not profile dependencies, so DSH reports
-  // `installed: false` for them in Desktop mode. They are still built into the
-  // installation and must be classified as bundled, not as not-installed/unknown.
+  // Installation-supplied bundles are built into the installation (DSH reports
+  // `installed: false` for them in Desktop mode), so they cannot be published.
   if (facts.availability === 'installation') {
-    return refusal('bundled', 'share.bundled')
-  }
-  if (!facts.installed && facts.managed !== true) {
-    return refusal('unknown', 'share.notInstalled')
-  }
-  if (facts.official) {
     return refusal('bundled', 'share.bundled')
   }
   if (facts.managed === true) {
     return refusal('market', 'share.marketInstalled')
   }
+  if (!facts.installed) {
+    return refusal('unknown', 'share.notInstalled')
+  }
   const kind = classifySource(facts.source)
   switch (kind) {
     case 'registry':
-      return acceptance('registry', 'share.registry')
     case 'link':
-      return refusal(kind, 'share.link')
     case 'file':
-      return refusal(kind, 'share.file')
     case 'git':
-      return refusal(kind, 'share.git')
-    case 'bundled':
-      return refusal(kind, 'share.bundled')
+      return acceptance(kind, 'share.distributable')
     default:
       return refusal('unknown', 'share.unknown')
   }

@@ -16,6 +16,7 @@ const CODE_TO_COPY: Readonly<Record<string, keyof MarketCopy>> = Object.freeze({
   'share.managed': 'shareReasonManaged',
   'share.marketInstalled': 'errorNotEligibleGeneric',
   'share.registry': 'shareReasonRegistry',
+  'share.distributable': 'shareReasonDistributable',
   'share.notInstalled': 'shareReasonNotInstalled',
   'share.bundled': 'shareReasonBundled',
   'share.link': 'shareReasonLink',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { BundleInfoLike } from '../src/host/install-service'
-import { createLifecycle, descriptionOf, HIDDEN_BUNDLES, HUAQIU_BUILTIN_SCOPE, inProfile, isHuaqiuBuiltin, toInstalledPlugin } from '../src/host/lifecycle'
+import { createLifecycle, descriptionOf, HIDDEN_BUNDLES, inProfile, toInstalledPlugin } from '../src/host/lifecycle'
 import { fakePluginManager, pluginInfoOf } from './support/host'
 
 function bundle(name: string, overrides: Partial<BundleInfoLike> = {}): BundleInfoLike {
@@ -57,13 +57,6 @@ describe('inProfile', () => {
     expect(HIDDEN_BUNDLES.has('@huaqiu/hardware-engineering')).toBe(false)
   })
 
-  it('recognises Huaqiu product builtins separately from DSH builtins', () => {
-    expect(HUAQIU_BUILTIN_SCOPE).toBe('@huaqiu/')
-    expect(isHuaqiuBuiltin('@huaqiu/hardware-engineering')).toBe(true)
-    expect(isHuaqiuBuiltin('@huaqiu/dsh-engineering-workbench')).toBe(true)
-    expect(isHuaqiuBuiltin('@deepseek-ai/dsh-base')).toBe(false)
-    expect(isHuaqiuBuiltin('dsh-plugin-whale-pet')).toBe(false)
-  })
 })
 
 describe('createLifecycle', () => {
@@ -96,6 +89,9 @@ describe('createLifecycle', () => {
     const listed = await lifecycle.list()
     expect(listed.map((item) => item.name)).toEqual(['@huaqiu/dsh-engineering-workbench', '@huaqiu/gerber-exporter'])
     expect(listed.find((item) => item.name === '@huaqiu/gerber-exporter')?.sourceKind).toBe('market')
+    // Namespace alone does not confer Official status.
+    expect(listed.find((item) => item.name === '@huaqiu/gerber-exporter')?.official).toBe(false)
+    expect(listed.find((item) => item.name === '@huaqiu/dsh-engineering-workbench')?.official).toBe(false)
   })
 
   it('omits DSH builtin bundles from the Installed list', async () => {
@@ -179,6 +175,8 @@ describe('listInstalledBundles and listBundlePlugins', () => {
     expect(inventory.map((item) => item.name)).toEqual(['@fixture/plugin', '@huaqiu/hardware-engineering'])
     const hw = inventory.find((item) => item.name === '@huaqiu/hardware-engineering')
     expect(hw).toMatchObject({ official: true, enabled: true, version: '1.0.0' })
+    // Installation-supplied bundles are official without inspecting their namespace.
+    expect(inventory.find((item) => item.name === '@fixture/plugin')?.official).toBe(false)
     expect(hw?.plugins.map((plugin) => plugin.id)).toEqual(['include:hw-pcb', 'include:hw-schematic'])
     expect(hw?.plugins[0]).toMatchObject({
       name: '@huaqiu/hardware-pcb',

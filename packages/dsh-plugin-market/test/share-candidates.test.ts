@@ -206,7 +206,7 @@ describe('share candidates', () => {
           displayName: '@fixture/linked',
           version: '0.3.0',
           sourceKind: 'link',
-          eligibility: { eligible: false, kind: 'link', reason: 'linked', reasonCode: 'share.link' },
+          eligibility: { eligible: true, kind: 'link', reason: 'ready to be packaged and submitted for review', reasonCode: 'share.distributable' },
         }),
       ],
       skills: [
@@ -230,12 +230,12 @@ describe('share candidates', () => {
     const result = await h.service.candidates()
     const keys = result.items.map((item) => `${item.type}:${item.name}`)
     expect(keys).toEqual([
+      'plugin:@fixture/linked',
       'plugin:dsh-plugin-whale-pet',
       'skill:find-skills',
       'skill:project-skill',
       'plugin:@fixture/plugin',
       'skill:managed-skill',
-      'plugin:@fixture/linked',
       'skill:broken-skill',
       'skill:bundled-skill',
       'skill:flat-skill',
@@ -276,8 +276,9 @@ describe('share candidates', () => {
       description: 'Find skills',
     })
     expect(byKey.get('plugin:@fixture/linked')).toMatchObject({
-      eligible: false,
-      reasonCode: 'share.link',
+      eligible: true,
+      sourceKind: 'link',
+      reasonCode: 'share.distributable',
     })
     expect(byKey.get('skill:broken-skill')).toMatchObject({
       eligible: false,
@@ -382,6 +383,80 @@ describe('share preview and submit', () => {
     })).rejects.toMatchObject({ code: 'not_eligible' })
     expect(managed.preview).not.toHaveBeenCalled()
     expect(managed.client.uploadArtifact).not.toHaveBeenCalled()
+    expect(h.preview).not.toHaveBeenCalled()
+  })
+
+  it('packages and submits a locally installed @huaqiu plugin', async () => {
+    const h = await makeService({
+      bundles: [bundle({ name: '@huaqiu/gerber-exporter', source: 'link:/dev/gerber-exporter', version: '0.9.0' })],
+      localPlugins: [plugin({
+        name: '@huaqiu/gerber-exporter',
+        displayName: 'Gerber Exporter',
+        version: '0.9.0',
+        sourceKind: 'link',
+        eligibility: {
+          eligible: true,
+          kind: 'link',
+          reason: 'ready to be packaged and submitted for review',
+          reasonCode: 'share.distributable',
+        },
+      })],
+      previewFactory: (type, name, version) => previewOf(type, name, version),
+    })
+
+    const candidates = await h.service.candidates()
+    expect(candidates.items.find((item) => item.name === '@huaqiu/gerber-exporter')).toMatchObject({
+      eligible: true,
+      sourceKind: 'link',
+      reasonCode: 'share.distributable',
+    })
+    await expect(h.service.preview('plugin', '@huaqiu/gerber-exporter')).resolves.toMatchObject({
+      name: '@huaqiu/gerber-exporter',
+      version: '0.9.0',
+    })
+    const result = await h.service.submit({
+      type: 'plugin',
+      name: '@huaqiu/gerber-exporter',
+      version: '0.9.0',
+      displayName: 'Gerber Exporter',
+      shortDescription: 'Exports Gerber files',
+      categoryId: 'other',
+      license: 'MIT',
+    })
+    expect(result.uploaded).toBe(true)
+    expect(h.client.uploadArtifact).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'plugin',
+      name: '@huaqiu/gerber-exporter',
+      version: '0.9.0',
+    }))
+  })
+
+  it('still refuses an installation-supplied @huaqiu bundle before packaging', async () => {
+    const h = await makeService({
+      bundles: [bundle({
+        name: '@huaqiu/hardware-engineering',
+        availability: 'installation',
+        official: true,
+        installed: false,
+        source: undefined,
+      })],
+      localPlugins: [plugin({
+        name: '@huaqiu/hardware-engineering',
+        displayName: '@huaqiu/hardware-engineering',
+        sourceKind: 'bundled',
+        eligibility: { eligible: false, kind: 'bundled', reason: 'bundled', reasonCode: 'share.bundled' },
+      })],
+    })
+    const candidates = await h.service.candidates()
+    expect(candidates.items.find((item) => item.name === '@huaqiu/hardware-engineering')).toMatchObject({
+      eligible: false,
+      sourceKind: 'bundled',
+      reasonCode: 'share.bundled',
+    })
+    await expect(h.service.preview('plugin', '@huaqiu/hardware-engineering')).rejects.toMatchObject({
+      code: 'not_eligible',
+      params: { reasonCode: 'share.bundled' },
+    })
     expect(h.preview).not.toHaveBeenCalled()
   })
 })

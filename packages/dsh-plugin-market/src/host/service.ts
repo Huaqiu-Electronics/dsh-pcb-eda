@@ -53,7 +53,7 @@ import { ServiceError } from './errors'
 import type { InstalledStore } from './installed-store'
 import type { InstallService } from './install-service'
 import type { Lifecycle } from './lifecycle'
-import { HIDDEN_BUNDLES, installStateOf, isHuaqiuBuiltin } from './lifecycle'
+import { HIDDEN_BUNDLES, installStateOf } from './lifecycle'
 import { MarketError, type ArtifactListQuery, type MarketplaceClient } from './marketplace-client'
 import { newPendingId, toPendingView, type PendingRecord, type PendingStore } from './pending'
 import type { Reconciler } from './reconcile'
@@ -312,7 +312,7 @@ export function createPluginMarketService(options: ServiceOptions): PluginMarket
       const update = managed === undefined ? undefined : updatesByKey.get(key)
       const record = await pending.latest('plugin', plugin.name).catch(() => null)
       const version = plugin.version ?? managed?.version ?? null
-      const official = plugin.official || HIDDEN_BUNDLES.has(plugin.name) || (isHuaqiuBuiltin(plugin.name) && managed === undefined)
+      const official = plugin.official || HIDDEN_BUNDLES.has(plugin.name)
       const children = childrenByBundle.get(plugin.name)
       items.push({
         type: 'plugin',

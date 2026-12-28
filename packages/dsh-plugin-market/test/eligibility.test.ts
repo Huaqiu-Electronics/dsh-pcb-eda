@@ -38,8 +38,19 @@ describe('classifySource', () => {
 describe('evaluateShareEligibility', () => {
   it('allows a registry installation to proceed to packaging', () => {
     const eligibility = evaluateShareEligibility(facts({ source: '@fixture/plugin@1.0.0' }))
-    expect(eligibility).toMatchObject({ eligible: true, kind: 'registry', reasonCode: 'share.registry' })
-    expect(eligibility.reason).toMatch(/registry package/)
+    expect(eligibility).toMatchObject({ eligible: true, kind: 'registry', reasonCode: 'share.distributable' })
+    expect(eligibility.reason).toMatch(/packaged and submitted/)
+  })
+
+  it('allows local profile plugins from link, file and git sources, including the @huaqiu namespace', () => {
+    const huaqiu = evaluateShareEligibility(facts({ name: '@huaqiu/gerber-exporter', source: 'link:/dev/gerber' }))
+    expect(huaqiu).toMatchObject({ eligible: true, kind: 'link', reasonCode: 'share.distributable' })
+
+    const file = evaluateShareEligibility(facts({ source: 'file:/dev/plugin' }))
+    expect(file).toMatchObject({ eligible: true, kind: 'file', reasonCode: 'share.distributable' })
+
+    const git = evaluateShareEligibility(facts({ source: 'git+ssh://git@example.com/o/r' }))
+    expect(git).toMatchObject({ eligible: true, kind: 'git', reasonCode: 'share.distributable' })
   })
 
   it('refuses marketplace-managed artifacts so installed copies cannot be re-shared', () => {
@@ -52,26 +63,15 @@ describe('evaluateShareEligibility', () => {
     expect(eligibility.reason).toBe('this plugin cannot be shared from its source')
   })
 
-  it('refuses every source the spec refuses, each with its own sentence', () => {
-    const link = evaluateShareEligibility(facts({ source: 'link:/dev/plugin' }))
-    expect(link.eligible).toBe(false)
-    expect(link.kind).toBe('link')
-    expect(link.reasonCode).toBe('share.link')
-    expect(link.reason).toMatch(/development checkout/)
-
-    const file = evaluateShareEligibility(facts({ source: 'file:/dev/plugin' }))
-    expect(file).toMatchObject({ eligible: false, kind: 'file', reasonCode: 'share.file' })
-
-    const git = evaluateShareEligibility(facts({ source: 'git+ssh://git@example.com/o/r' }))
-    expect(git.kind).toBe('git')
-    expect(git.reasonCode).toBe('share.git')
-    expect(git.reason).toMatch(/revision/)
+  it('does not use the Official badge or namespace as a publishing refusal', () => {
+    const official = evaluateShareEligibility(facts({ official: true, source: 'link:/dev/plugin' }))
+    expect(official).toMatchObject({ eligible: true, kind: 'link', reasonCode: 'share.distributable' })
 
     const unknown = evaluateShareEligibility(facts())
     expect(unknown).toMatchObject({ eligible: false, kind: 'unknown', reasonCode: 'share.unknown' })
   })
 
-  it('never offers an installation-owned or official bundle for sharing', () => {
+  it('never offers an installation-supplied bundle for sharing', () => {
     const shipped = evaluateShareEligibility(facts({ availability: 'installation', source: '@fixture/plugin@1.0.0' }))
     expect(shipped).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
 
@@ -80,8 +80,8 @@ describe('evaluateShareEligibility', () => {
     const desktopShipped = evaluateShareEligibility(facts({ availability: 'installation', installed: false }))
     expect(desktopShipped).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
 
-    const official = evaluateShareEligibility(facts({ official: true, managed: true }))
-    expect(official).toMatchObject({ eligible: false, kind: 'bundled' })
+    const managedInstall = evaluateShareEligibility(facts({ availability: 'installation', managed: true }))
+    expect(managedInstall).toMatchObject({ eligible: false, kind: 'bundled', reasonCode: 'share.bundled' })
   })
 
   it('reports a plugin that is not installed at all', () => {

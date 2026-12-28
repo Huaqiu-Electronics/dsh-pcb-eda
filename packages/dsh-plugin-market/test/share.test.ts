@@ -130,6 +130,35 @@ describe('prepare plugin', () => {
     expect(market).toBeDefined()
   })
 
+  it('packages a locally linked @huaqiu plugin while excluding credentials, dev config and VCS state', async () => {
+    const dir = await makePackage({
+      name: '@huaqiu/gerber-exporter',
+      version: '0.9.0',
+      files: {
+        '.git/config': '[remote "origin"]\nurl = git@example.com:acme/gerber.git\n',
+        '.npmrc': '//registry.example.com/:_authToken=secret\n',
+        '.env': 'API_TOKEN=secret\n',
+        'lib/index.mjs': 'export const buildOutput = true\n',
+      },
+    })
+    const service = createPackageService({ locatePlugin: async () => dir, homeRoot: root })
+    const prepared = await service.prepare('plugin', '@huaqiu/gerber-exporter', '0.9.0')
+
+    expect(prepared.preview.market).toEqual({
+      schemaVersion: 1,
+      type: 'plugin',
+      name: '@huaqiu/gerber-exporter',
+      version: '0.9.0',
+    })
+    expect(prepared.preview.files).toContain('lib/index.mjs')
+    expect(prepared.preview.files).toContain('package.json')
+    const files = prepared.preview.files.join(' ')
+    expect(files).not.toMatch(/(^|\/)\.git\//)
+    expect(files).not.toMatch(/(^|\/)\.env/)
+    expect(files).not.toMatch(/(^|\/)\.npmrc/)
+    expect(files).not.toMatch(/node_modules\//)
+  })
+
   it('produces the same bytes for the same package twice', async () => {
     const dir = await makePackage()
     const service = createPackageService({ locatePlugin: async () => dir, homeRoot: root })

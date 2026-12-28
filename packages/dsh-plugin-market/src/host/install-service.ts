@@ -44,7 +44,7 @@ import {
   writeSkillMarker,
 } from './skill'
 import type { InstalledStore } from './installed-store'
-import { HIDDEN_BUNDLES, isHuaqiuBuiltin } from './lifecycle'
+import { HIDDEN_BUNDLES } from './lifecycle'
 import { isSystemSkillSource, type SkillCatalog } from './skill-catalog'
 
 export type InstallStage =
@@ -513,10 +513,10 @@ async function installSkill(
   }
 }
 
-function isOfficialPluginBundle(bundle: BundleInfoLike, managed: boolean): boolean {
-  if (HIDDEN_BUNDLES.has(bundle.name)) return true
-  if (bundle.official || bundle.availability === 'installation') return true
-  return isHuaqiuBuiltin(bundle.name) && !managed
+function isOfficialPluginBundle(bundle: BundleInfoLike): boolean {
+  return HIDDEN_BUNDLES.has(bundle.name)
+    || bundle.official
+    || bundle.availability === 'installation'
 }
 
 async function removePlugin(
@@ -525,7 +525,7 @@ async function removePlugin(
   managed: boolean,
 ): Promise<RemoveResult> {
   const before = (await deps.pluginManager.listBundles()).find((item) => item.name === name)
-  if (before === undefined || isOfficialPluginBundle(before, managed)) {
+  if (before === undefined || isOfficialPluginBundle(before)) {
     throw new InstallError('remove', `${name} is an official or unavailable plugin and cannot be removed`)
   }
   if (!before.removable || before.readOnlyReason !== undefined) {

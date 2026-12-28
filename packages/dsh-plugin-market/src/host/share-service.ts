@@ -2,10 +2,11 @@
  * Share candidate discovery, preview and submission.
  *
  * Candidates are marketplace-managed plugins and skills plus validated local
- * artifacts (registry packages, user-level skills). Everything that cannot be
- * shared — development links, Git installs, bundled packages, unknown sources,
- * project-level skills, invalid manifests/frontmatter — is returned with an
- * explicit reason code so the panel can explain the refusal.
+ * artifacts (profile-installed plugins from registry, link, directory or Git
+ * sources, and user-level skills). Everything that cannot be shared —
+ * installation-supplied packages, unknown sources, project-level skills,
+ * invalid manifests/frontmatter — is returned with an explicit reason code so
+ * the panel can explain the refusal.
  *
  * Submission is upload-then-submit with recovery:
  *

@@ -133,7 +133,7 @@ export function toInstalledPlugin(bundle: BundleInfoLike, managed = false): Inst
     version: bundle.version ?? null,
     enabled: bundle.enabled,
     installed: bundle.installed,
-    official: bundle.official,
+    official: bundle.official || bundle.availability === 'installation',
     removable: bundle.removable,
     rowCount: Array.isArray(bundle.rows) ? bundle.rows.length : 0,
     ...(description === undefined ? {} : { description }),
@@ -153,14 +153,6 @@ export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
   '@deepseek-ai/dsh-experimental-terminal-bundle',
   '@deepseek-ai/dsh-experimental-tool-worktree',
 ])
-
-/**
- * Huaqiu's own product packages (`@huaqiu/hardware-engineering` and the
- * product rows it ships) are built into the installation rather than installed
- * from the marketplace. They still appear in the Installed list as official
- * bundles so their contained plugins can be managed in the bundle detail view.
- */
-export const HUAQIU_BUILTIN_SCOPE = '@huaqiu/'
 
 export interface InstalledCatalogEntry {
   readonly latestVersion?: string
@@ -201,11 +193,6 @@ export interface LifecycleOptions {
 export function inProfile(bundle: BundleInfoLike): boolean {
   if (HIDDEN_BUNDLES.has(bundle.name)) return false
   return bundle.enabled || bundle.installed || bundle.availability === 'profile'
-}
-
-/** Whether the bundle is a Huaqiu product builtin rather than a user install. */
-export function isHuaqiuBuiltin(name: string): boolean {
-  return name.startsWith(HUAQIU_BUILTIN_SCOPE)
 }
 
 export function createLifecycle(options: LifecycleOptions): Lifecycle {
@@ -250,7 +237,7 @@ export function createLifecycle(options: LifecycleOptions): Lifecycle {
     const visible = listedBundles.filter(inProfile)
     const result = await Promise.all(visible.map(async (bundle): Promise<InstalledBundle> => {
       const managed = await isManaged(bundle.name)
-      const official = bundle.official || (isHuaqiuBuiltin(bundle.name) && !managed)
+      const official = bundle.official || bundle.availability === 'installation'
       const description = descriptionOf(bundle)
       const plugins: InstalledBundlePlugin[] = []
       const seenChildren = new Set<string>()
