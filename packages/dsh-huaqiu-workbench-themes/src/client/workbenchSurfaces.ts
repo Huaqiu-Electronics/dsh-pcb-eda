@@ -83,7 +83,23 @@ ${light} [data-windows-menu] {
   --dsw-alias-label-secondary: #4d6070;
   --dsw-alias-interactive-bg-hover: #e3e9ee;
 }
-${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar},
+${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar} {
+  /* backdrop-filter on the column itself becomes the containing block for its
+     fixed-position caption controls (toggle, collapsed New Session), pulling
+     them from the caption strip into the logo row. Keep blur on ::before. */
+  position: relative;
+  isolation: isolate;
+  background: transparent;
+}
+${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar}::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: rgb(255 255 255 / 12%);
+  backdrop-filter: blur(22px);
+  pointer-events: none;
+}
 ${dark} .ew-rail.ew-rail {
   background: rgb(255 255 255 / 12%);
   backdrop-filter: blur(22px);

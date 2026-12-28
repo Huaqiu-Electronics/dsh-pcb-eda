@@ -47,6 +47,17 @@ describe('installWorkbenchSurfaces', () => {
     }
   })
 
+  it('keeps backdrop-filter off the sidebar column so fixed caption controls stay in the viewport caption', () => {
+    // position: fixed inside a backdrop-filtered ancestor anchors to that ancestor
+    // instead of the viewport, moving the Windows caption toggle below the strip.
+    const rules = [...WORKBENCH_CSS.matchAll(/([^{}]+)\{([^}]*)\}/gu)]
+    const columnBlurRules = rules.filter(([, selector, body]) =>
+      selector!.includes('[class*="_sidebarCol"]') && !selector!.includes('::before') && /backdrop-filter\s*:/u.test(body!),
+    )
+    expect(columnBlurRules).toEqual([])
+    expect(WORKBENCH_CSS).toContain(':not([data-sidebar-drawer]) > :is([data-pane="sidebar"], [class*="_sidebarCol"])::before')
+  })
+
   it('no longer styles the panel destination strip', () => {
     // The panel opens one destination per tab; the strip went away. A rule that
     // still targets it is dead weight pretending to be a skin feature.
