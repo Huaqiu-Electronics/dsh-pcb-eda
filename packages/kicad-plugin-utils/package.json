@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/kicad-plugin-utils",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "Shared KiCad model parsing and DSH skill registration",
   "license": "MIT",
   "type": "module",
