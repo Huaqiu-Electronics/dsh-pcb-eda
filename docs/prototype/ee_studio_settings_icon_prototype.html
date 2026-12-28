@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EE Studio Settings — Icon Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #2d3748;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4a5568;
+    }
+    .icon-badge-pulse {
+      animation: badgePulse 2s infinite ease-in-out;
+    }
+    @keyframes badgePulse {
+      0%, 100% { opacity: 0.7; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex flex-col items-center justify-center p-4 sm:p-6 bg-[radial-gradient(ellipse_at_top,#172033_0%,#0b0e14_70%)]">
+
+  <!-- Top Controls Bar (Outside Modal) -->
+  <div class="w-full max-w-[920px] mb-4 flex flex-wrap items-center justify-between gap-3 px-1">
+    <div class="flex items-center gap-2.5">
+      <span class="inline-flex h-2.5 w-2.5 rounded-full bg-blue-400 icon-badge-pulse"></span>
+      <span class="text-sm font-medium text-slate-300">Settings Sidebar Icon Prototype</span>
+    </div>
+
+    <div class="flex items-center gap-2 bg-[#161c28] border border-slate-700/60 p-1 rounded-xl">
+      <button
+        id="btn-mode-new"
+        onclick="setIconMode('new')"
+        class="px-3 py-1.5 text-xs font-medium rounded-lg transition-all bg-[#354c73] text-white shadow-sm"
+      >
+        New Distinct Icons
+      </button>
+      <button
+        id="btn-mode-old"
+        onclick="setIconMode('old')"
+        class="px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-400 hover:text-slate-200"
+      >
+        Original (Duplicate Gears)
+      </button>
+    </div>
+  </div>
+
+  <!-- Settings Modal Container -->
+  <div class="w-full max-w-[920px] bg-[#161d2b] border border-slate-700/50 rounded-2xl shadow-2xl overflow-hidden flex flex-col">
+    
+    <!-- Modal Header -->
+    <div class="flex items-center justify-between px-6 py-4 border-b border-slate-800/80">
+      <h1 class="text-[17px] font-semibold text-slate-100 tracking-tight">Settings</h1>
+      <div class="flex items-center gap-3">
+        <button class="hidden sm:inline-flex items-center px-3 py-1.5 text-xs font-medium text-slate-300 bg-[#1e2738] hover:bg-[#273349] border border-slate-700/70 rounded-lg transition-colors">
+          Open configuration file
+        </button>
+        <button class="p-1.5 text-slate-400 hover:text-slate-200 hover:bg-slate-800 rounded-lg transition-colors" aria-label="Close">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Modal Body -->
+    <div class="flex flex-col md:flex-row min-h-[540px] max-h-[75vh]">
+      
+      <!-- Left Sidebar Navigation -->
+      <aside class="w-full md:w-[225px] shrink-0 p-3 border-b md:border-b-0 md:border-r border-slate-800/80 flex md:flex-col gap-1 overflow-x-auto md:overflow-y-auto bg-[#141a27]">
+        
+        <!-- General -->
+        <button onclick="selectTab('general')" data-tab="general" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full bg-[#354c73] text-white">
+          <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="general"></span>
+          <span>General</span>
+        </button>
+
+        <!-- Models -->
+        <button onclick="selectTab('models')" data-tab="models" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="models"></span>
+          <span>Models</span>
+        </button>
+
+        <!-- Built-in plugins -->
+        <button onclick="selectTab('plugins')" data-tab="plugins" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="plugins"></span>
+          <span>Built-in plugins</span>
+        </button>
+
+        <!-- Agent presets -->
+        <button onclick="selectTab('presets')" data-tab="presets" class="nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="presets"></span>
+          <span>Agent presets</span>
+        </button>
+
+        <!-- Hardware Engineering (Updated Icon) -->
+        <button onclick="selectTab('hardware')" data-tab="hardware" class="nav-item group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="hardware"></span>
+            <span class="truncate">Hardware Engi...</span>
+          </div>
+          <span class="changed-dot w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Updated icon"></span>
+        </button>
+
+        <!-- Xiaoqiu (Updated Icon) -->
+        <button onclick="selectTab('xiaoqiu')" data-tab="xiaoqiu" class="nav-item group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="xiaoqiu"></span>
+            <span>Xiaoqiu</span>
+          </div>
+          <span class="changed-dot w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Updated icon"></span>
+        </button>
+
+        <!-- About (Updated Icon) -->
+        <button onclick="selectTab('about')" data-tab="about" class="nav-item group flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-[13.5px] font-medium whitespace-nowrap transition-all text-left w-auto md:w-full text-slate-300 hover:bg-slate-800/70">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="nav-icon w-4 h-4 shrink-0 flex items-center justify-center" data-key="about"></span>
+            <span>About</span>
+          </div>
+          <span class="changed-dot w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" title="Updated icon"></span>
+        </button>
+
+      </aside>
+
+      <!-- Main Content Panel -->
+      <main id="content-area" class="flex-1 p-6 overflow-y-auto bg-[#161d2b]">
+        <!-- Rendered dynamically by JS -->
+      </main>
+
+    </div>
+  </div>
+
+  <!-- Legend / Icon Spec Card -->
+  <div class="w-full max-w-[920px] mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="bg-[#141a27] border border-slate-800/90 rounded-xl p-3 flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-[#1e2738] flex items-center justify-center text-slate-200" id="spec-general"></div>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-slate-200">General</div>
+        <div class="text-[11px] text-slate-400">Kept: <code>Settings</code></div>
+      </div>
+    </div>
+    <div class="bg-[#141a27] border border-emerald-500/30 rounded-xl p-3 flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-300" id="spec-hardware"></div>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-slate-200">Hardware Engi...</div>
+        <div class="text-[11px] text-emerald-400">New: <code>Cpu</code></div>
+      </div>
+    </div>
+    <div class="bg-[#141a27] border border-emerald-500/30 rounded-xl p-3 flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-300" id="spec-xiaoqiu"></div>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-slate-200">Xiaoqiu</div>
+        <div class="text-[11px] text-emerald-400">New: <code>Cat</code></div>
+      </div>
+    </div>
+    <div class="bg-[#141a27] border border-emerald-500/30 rounded-xl p-3 flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-300" id="spec-about"></div>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-slate-200">About</div>
+        <div class="text-[11px] text-emerald-400">New: <code>Info</code></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Standard Lucide-style 16px-compatible line-art SVGs
+    const ICONS = {
+      // Gear / Settings icon
+      gear: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`,
+      // Database / Models icon
+      models: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>`,
+      // Sliders / Built-in plugins icon
+      plugins: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>`,
+      // Agent presets icon
+      presets: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="12" x="3" y="6" rx="2"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/></svg>`,
+      // Cpu / Hardware Engineering icon (NEW)
+      hardware: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>`,
+      // Cat / Xiaoqiu desktop pet icon (NEW)
+      xiaoqiu: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5"/><path d="M16 14v.5"/><path d="M11.25 16.25h1.5L12 17l-.75-.75Z"/></svg>`,
+      // Info / About icon (NEW)
+      about: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
+    };
+
+    let currentMode = 'new';
+    let activeTab = 'general';
+
+    function renderIcons() {
+      document.querySelectorAll('.nav-icon').forEach(el => {
+        const key = el.getAttribute('data-key');
+        if (currentMode === 'old' && ['general', 'hardware', 'xiaoqiu', 'about'].includes(key)) {
+          el.innerHTML = ICONS.gear;
+        } else {
+          el.innerHTML = key === 'general' ? ICONS.gear : ICONS[key];
+        }
+      });
+
+      document.querySelectorAll('.changed-dot').forEach(dot => {
+        dot.style.display = currentMode === 'new' ? 'inline-block' : 'none';
+      });
+    }
+
+    function setIconMode(mode) {
+      currentMode = mode;
+      const btnNew = document.getElementById('btn-mode-new');
+      const btnOld = document.getElementById('btn-mode-old');
+
+      if (mode === 'new') {
+        btnNew.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all bg-[#354c73] text-white shadow-sm';
+        btnOld.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-400 hover:text-slate-200';
+      } else {
+        btnOld.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all bg-[#354c73] text-white shadow-sm';
+        btnNew.className = 'px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-slate-400 hover:text-slate-200';
+      }
+      renderIcons();
+    }
+
+    function renderContent(tab) {
+      const container = document.getElementById('content-area');
+      if (tab === 'general') {
+        container.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex items-center justify-between gap-4 pb-5 border-b border-slate-800/80">
+              <div>
+                <h2 class="text-sm font-medium text-slate-100">Permission</h2>
+                <p class="text-xs text-slate-400 mt-1">Choose the default permission mode for new sessions</p>
+              </div>
+              <select class="bg-[#1e2738] border border-slate-700/70 text-slate-200 text-xs rounded-lg px-3 py-2 outline-none">
+                <option>Full access</option>
+                <option>Ask every time</option>
+              </select>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 pb-5 border-b border-slate-800/80">
+              <div>
+                <h2 class="text-sm font-medium text-slate-100">Language</h2>
+              </div>
+              <select class="bg-[#1e2738] border border-slate-700/70 text-slate-200 text-xs rounded-lg px-3 py-2 outline-none">
+                <option>English</option>
+                <option>中文</option>
+              </select>
+            </div>
+
+            <div class="pb-5 border-b border-slate-800/80">
+              <h2 class="text-sm font-medium text-slate-100 mb-3">Appearance</h2>
+              <div class="grid grid-cols-3 gap-3">
+                <button class="p-3.5 rounded-xl border border-slate-700/70 bg-[#1a2232] text-slate-300 flex flex-col items-center gap-2 hover:border-slate-500 transition-colors">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  <span class="text-xs font-medium">Light</span>
+                </button>
+                <button class="p-3.5 rounded-xl border border-blue-400/70 bg-[#2a3c5a] text-white flex flex-col items-center gap-2">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                  <span class="text-xs font-medium">Dark</span>
+                </button>
+                <button class="p-3.5 rounded-xl border border-slate-700/70 bg-[#1a2232] text-slate-300 flex flex-col items-center gap-2 hover:border-slate-500 transition-colors">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+                  <span class="text-xs font-medium">System</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-4 pb-5 border-b border-slate-800/80">
+              <div>
+                <h2 class="text-sm font-medium text-slate-100">Font size</h2>
+                <p class="text-xs text-slate-400 mt-1">Only affects conversation content</p>
+              </div>
+              <div class="flex items-center gap-2">
+                <input type="text" value="14" class="w-12 bg-[#1e2738] border border-slate-700/70 text-slate-200 text-xs text-center rounded-lg px-2 py-2 outline-none" />
+                <span class="text-xs text-slate-400">px</span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-4">
+              <div>
+                <h2 class="text-sm font-medium text-slate-100">Show coding view</h2>
+                <p class="text-xs text-slate-400 mt-1">Shows trajectory, code diffs, and all Agent presets</p>
+              </div>
+              <div class="w-10 h-5 bg-[#466393] rounded-full p-0.5 flex items-center justify-end cursor-pointer">
+                <div class="w-4 h-4 bg-white rounded-full shadow"></div>
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (tab === 'xiaoqiu') {
+        container.innerHTML = `
+          <div class="space-y-5">
+            <div class="flex items-center gap-3.5">
+              <div class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-2xl">
+                🐱
+              </div>
+              <div>
+                <h2 class="text-sm font-semibold text-slate-100">Desktop companion · Xiaoqiu</h2>
+                <p class="text-xs text-slate-400 mt-0.5">Xiaoqiu shows the state of the current session on your desktop.</p>
+              </div>
+            </div>
+
+            <div class="bg-[#1b2334] border border-slate-700/60 rounded-xl p-4 space-y-3">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-400">Status</span>
+                <span class="text-slate-200 font-medium">No desktop window is available in this environment</span>
+              </div>
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-slate-400">Current theme</span>
+                <span class="text-slate-200 font-medium">Dark</span>
+              </div>
+              <div class="pt-1">
+                <button class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#27344d] hover:bg-[#314161] border border-slate-600/60 text-xs font-medium text-slate-100 transition-colors">
+                  <span>🐱</span>
+                  <span>Wake Xiaoqiu</span>
+                </button>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Bring Xiaoqiu back here whenever it is hidden.<br/>
+                No desktop window is available in this environment.
+              </p>
+            </div>
+
+            <p class="text-xs text-slate-500">Right-click the desktop pet to let it nap or hide it.</p>
+          </div>
+        `;
+      } else if (tab === 'hardware') {
+        container.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex items-center gap-2.5">
+              <span class="p-2 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">${ICONS.hardware}</span>
+              <div>
+                <h2 class="text-sm font-semibold text-slate-100">Hardware Engineering</h2>
+                <p class="text-xs text-slate-400">Configure EDA, PCB design rules, and Gerber/STEP defaults.</p>
+              </div>
+            </div>
+            <div class="bg-[#1b2334] border border-slate-700/60 rounded-xl p-4 text-xs text-slate-300 space-y-2">
+              <div class="flex justify-between"><span>Default Grid Unit</span><span class="text-slate-100 font-medium">mm</span></div>
+              <div class="flex justify-between"><span>ERC / DRC Auto-check</span><span class="text-emerald-400 font-medium">Enabled</span></div>
+              <div class="flex justify-between"><span>STEP Export Tolerance</span><span class="text-slate-100 font-medium">0.01 mm</span></div>
+            </div>
+          </div>
+        `;
+      } else if (tab === 'about') {
+        container.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex items-center gap-2.5">
+              <span class="p-2 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">${ICONS.about}</span>
+              <div>
+                <h2 class="text-sm font-semibold text-slate-100">About EE Studio</h2>
+                <p class="text-xs text-slate-400">Version, runtime environment, and open-source notices.</p>
+              </div>
+            </div>
+            <div class="bg-[#1b2334] border border-slate-700/60 rounded-xl p-4 text-xs text-slate-300 space-y-2">
+              <div class="flex justify-between"><span>Version</span><span class="text-slate-100 font-medium">2.4.0</span></div>
+              <div class="flex justify-between"><span>Build</span><span class="text-slate-100 font-medium">2026.12</span></div>
+              <div class="flex justify-between"><span>License</span><span class="text-slate-100 font-medium">Enterprise</span></div>
+            </div>
+          </div>
+        `;
+      } else {
+        const titles = {
+          models: 'Models',
+          plugins: 'Built-in plugins',
+          presets: 'Agent presets'
+        };
+        container.innerHTML = `
+          <div class="space-y-2">
+            <h2 class="text-sm font-semibold text-slate-100">${titles[tab]}</h2>
+            <p class="text-xs text-slate-400">Click <strong>General</strong>, <strong>Hardware Engi...</strong>, <strong>Xiaoqiu</strong>, or <strong>About</strong> to preview the updated sidebar icons and views.</p>
+          </div>
+        `;
+      }
+    }
+
+    function selectTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        const isActive = btn.getAttribute('data-tab') === tab;
+        if (isActive) {
+          btn.classList.add('bg-[#354c73]', 'text-white');
+          btn.classList.remove('text-slate-300', 'hover:bg-slate-800/70');
+        } else {
+          btn.classList.remove('bg-[#354c73]', 'text-white');
+          btn.classList.add('text-slate-300', 'hover:bg-slate-800/70');
+        }
+      });
+      renderContent(tab);
+    }
+
+    // Initialize
+    document.getElementById('spec-general').innerHTML = ICONS.gear;
+    document.getElementById('spec-hardware').innerHTML = ICONS.hardware;
+    document.getElementById('spec-xiaoqiu').innerHTML = ICONS.xiaoqiu;
+    document.getElementById('spec-about').innerHTML = ICONS.about;
+    renderIcons();
+    renderContent(activeTab);
+  </script>
+</body>
+</html>
