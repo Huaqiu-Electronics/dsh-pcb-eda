@@ -13,6 +13,7 @@ import { messageOf, prepareBoardGlb } from './transport.js'
 import { OrderPanel } from './order.js'
 import { COPY } from './copy.js'
 import { C, cardStyle, dotStyle, MONO, pillStyle, R } from './theme.js'
+import { useEcadThemeMode } from './theme-mode.js'
 import type { HardwareArtifactInfo, HardwareDestination } from './model.js'
 
 const STAGE: CSSProperties = {
@@ -117,6 +118,7 @@ function EcadStage({ kind, path, revision, session, cwd }: {
   const [status, setStatus] = useState<Status>('loading')
   const [message, setMessage] = useState<string>()
   const [sourceRevision, setSourceRevision] = useState<string>()
+  const theme = useEcadThemeMode()
 
   useEffect(() => {
     const element = container.current
@@ -134,6 +136,7 @@ function EcadStage({ kind, path, revision, session, cwd }: {
       ...(revision === undefined ? {} : { revision }),
       ...(session === undefined ? {} : { session }),
       ...(cwd === undefined ? {} : { cwd }),
+      theme,
     })
       .then((result) => {
         if (!live) {
@@ -157,7 +160,7 @@ function EcadStage({ kind, path, revision, session, cwd }: {
       mounted?.dispose()
       element.replaceChildren()
     }
-  }, [kind, path, revision, session, cwd])
+  }, [kind, path, revision, session, cwd, theme])
 
   return createElement(
     Stage,

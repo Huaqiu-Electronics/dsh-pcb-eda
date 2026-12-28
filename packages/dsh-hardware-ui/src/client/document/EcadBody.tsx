@@ -28,6 +28,7 @@ import { C, MONO, R } from '../theme.js'
 import { DOCUMENT_COPY } from './copy.js'
 import type { DocumentBodyProps } from './contract.js'
 import { DocumentRenderError, mountEcadDocument, parseEcadSource, type EcadDocumentKind, type MountedEcadDocument, type EcadWholeDocumentKind } from './mount.js'
+import { useEcadThemeMode } from '../theme-mode.js'
 import { documentFilePath } from './paths.js'
 import { sheetReferences, type SheetReference } from './sheets.js'
 
@@ -139,6 +140,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
   const [selected, setSelected] = useState(0)
   const data = content.kind === 'bytes' ? content.data : undefined
   const path = useMemo(() => documentFilePath(resourceAddress)?.path, [resourceAddress])
+  const theme = useEcadThemeMode()
 
   useEffect(() => {
     const container = host.current
@@ -178,6 +180,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
           container,
           signal: lifetime,
           parsed,
+          theme,
           ...(absolutePath ? { filePath: absolutePath } : {}),
         })
       } else {
@@ -186,6 +189,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
           text,
           container,
           signal: lifetime,
+          theme,
           ...(absolutePath ? { filePath: absolutePath } : {}),
           ...(kind === 'symbol' ? { symbolIndex: selected } : {}),
         })
@@ -218,7 +222,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
       controller.abort()
       mounted?.dispose()
     }
-  }, [data, kind, path, absolutePath, tab.signal, selected, props.renderDocument])
+  }, [data, kind, path, absolutePath, tab.signal, selected, props.renderDocument, theme])
 
   // Child sheets are resolved after the picture is up: existence is a Host read
   // per reference, and a slow one must not delay the render the user asked for.

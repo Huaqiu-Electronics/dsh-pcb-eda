@@ -15,7 +15,7 @@ export interface ReviewRequest {
 
 // Use the renderer's canvas lifecycle only for an explicit finding. Normal tabs
 // retain the full viewer, hierarchy, properties and file-pair cross-probing.
-export function ReviewCanvas({ model, kind, path, hierarchy, request, dismissFocus, crossProbe }:
+export function ReviewCanvas({ model, kind, path, hierarchy, request, dismissFocus, crossProbe, theme }:
   EcadWorkspaceProps & { model: ProjectModel; request: ReviewRequest }) {
   const overlay = useRef<HTMLDivElement>(null)
   const [viewer, ready] = useState<unknown>(null)
@@ -48,7 +48,7 @@ export function ReviewCanvas({ model, kind, path, hierarchy, request, dismissFoc
     <button style={{position:'absolute', top:4, right:4, zIndex:2}} onClick={dismissFocus}>{t('workbench.closeFocus')}</button>
     {failed || !valid ? <p role="alert">{t('workbench.staleFocus')}</p> :
       <KicadCanvas kind={kind} data={kind === 'pcb' ? board! : sheet!} filePath={path}
-        sheetPath={sch?.sheetPath} rootFilePath={model.rootSchPath} crossProbe={crossProbe} onReady={ready} />}
+        sheetPath={sch?.sheetPath} rootFilePath={model.rootSchPath} crossProbe={crossProbe} theme={theme} onReady={ready} />}
     <div ref={overlay} style={{position:'absolute', inset:0, pointerEvents:'none', overflow:'hidden'}} />
   </div>
 }

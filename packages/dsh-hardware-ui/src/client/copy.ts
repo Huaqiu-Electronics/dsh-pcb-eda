@@ -127,6 +127,11 @@ export const COPY = {
     get projectField(): string { return translateCopy('viewer.projectField') },
     get schematicSheetField(): string { return translateCopy('viewer.schematicSheetField') },
     get boardField(): string { return translateCopy('viewer.boardField') },
+    get ecadThemeLight(): string { return translateCopy('viewer.ecadThemeLight') },
+    get ecadThemeDark(): string { return translateCopy('viewer.ecadThemeDark') },
+    get ecadThemeFollowHost(): string { return translateCopy('viewer.ecadThemeFollowHost') },
+    get ecadThemeToggleTitle(): string { return translateCopy('viewer.ecadThemeToggleTitle') },
+    get ecadThemeFollowHostTitle(): string { return translateCopy('viewer.ecadThemeFollowHostTitle') },
   },
 
   /**
