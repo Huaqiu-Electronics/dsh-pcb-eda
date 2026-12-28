@@ -22,7 +22,8 @@ dsh plugin --profile web remove @huaqiu/dsh-huaqiu-about
 ## What it renders
 
 The row registers into the `settings.section` slot (the same mechanism the
-community `dsh-market` plugin uses for its settings page) and shows, per the
+community `dsh-market` plugin uses for its settings page), with its Info nav
+glyph in the keyed `settings.section.icon` slot, and shows, per the
 prototype:
 
 ```

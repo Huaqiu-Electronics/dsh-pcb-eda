@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
 // The renderer and Three.js are browser-only (canvas/WebGL/`window`). These
 // tests exercise registration and state logic, so the canvas layer is stubbed
@@ -30,7 +32,8 @@ vi.mock('three', () => {
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class { async loadAsync() { return { scene: { traverse() {} }, scenes: [] } } } }))
 vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 
-import { apply, DFM_CHECK_ACTION_ID, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
+import { apply, DFM_CHECK_ACTION_ID, HARDWARE_SETTINGS_ID, HARDWARE_TAB_ID, HARDWARE_TAB_KIND, KICAD_ACTION_ID, PLACE_ORDER_TAB_ID, PLACE_ORDER_TAB_KIND, SOLIDCRAFT_ACTION_ID, kindForPath } from '../src/client/index.js'
+import { HardwareSettingsIcon, XiaoqiuSettingsIcon } from '../src/client/settings-icons.js'
 import { DFM_CHECK_TAB_KIND } from '../src/client/document/contract.js'
 import { openOrderPage } from '../src/client/order-page.js'
 import { missingState, selectedArtifact } from '../src/client/components.js'
@@ -47,6 +50,7 @@ interface Registration {
   readonly order?: number
   readonly store?: unknown
   readonly inject?: (...args: unknown[]) => Record<string, unknown>
+  readonly component?: unknown
 }
 
 function fakeContext(): {
@@ -61,8 +65,8 @@ function fakeContext(): {
   const context = {
     slots: {
       inject: (_key: string, callback: () => () => void) => callback(),
-      register: (spec: Registration) => {
-        registrations.push(spec)
+      register: (spec: Registration, component?: unknown) => {
+        registrations.push({ ...spec, component })
         return () => {}
       },
     },
@@ -107,6 +111,25 @@ describe('client slot registrations', () => {
     // seats are `session` scope, which is all the "one handle, one scope" rule
     // asks for.
     expect(title?.store).toBe(viewer?.store)
+  })
+
+  it('gives Hardware Engineering and Xiaoqiu their own settings navigation icons', () => {
+    const { registrations, context } = fakeContext()
+    apply(context)
+    const icons = registrations.filter(entry => entry.name === 'settings.section.icon')
+    // Icons are keyed by section id: Hardware Engineering's own row, and the
+    // Xiaoqiu row registered by the external @huaqiu/dsh-xiaoqiu package.
+    expect(icons.map(entry => entry.id)).toEqual([HARDWARE_SETTINGS_ID, 'xiaoqiu'])
+    expect(icons.map(entry => entry.component)).toEqual([HardwareSettingsIcon, XiaoqiuSettingsIcon])
+    const hardware = renderToStaticMarkup(createElement(HardwareSettingsIcon, { size: 16, active: true }))
+    const xiaoqiu = renderToStaticMarkup(createElement(XiaoqiuSettingsIcon, { size: 16, active: false }))
+    for (const markup of [hardware, xiaoqiu]) {
+      expect(markup).toContain('viewBox="0 0 24 24"')
+      expect(markup).toContain('width="16"')
+      expect(markup).toContain('stroke="currentColor"')
+      expect(markup).toContain('stroke-width="1.8"')
+    }
+    expect(hardware).not.toBe(xiaoqiu)
   })
 
   it('registers both document hand-offs and the DFM check on one seat', () => {

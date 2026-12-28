@@ -42,7 +42,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "build": "tsdown",
-    "test": "echo \"No test present\" && exit 0",
+    "test": "vitest run",
     "prepack": "pnpm build"
   },
   "publishConfig": {

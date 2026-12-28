@@ -10,11 +10,13 @@
 import { createElement } from 'react'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import { AboutSection } from './AboutSection'
+import { AboutSectionIcon } from './SectionIcon'
 import { en, zh, type AboutKey } from './locales'
 
 export const inject = ['slots', 'locale'] as const
 
 export const ABOUT_NS = 'about.huaqiu'
+export const ABOUT_SECTION_ID = 'huaqiu-about'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -55,9 +57,15 @@ export function apply(ctx: ClientContext): void {
   if (!slots) return
   slots.inject('settings.section', () => slots.register({
     name: 'settings.section',
-    id: 'huaqiu-about',
+    id: ABOUT_SECTION_ID,
     order: 90,
     label: () => t('nav'),
     locale: ABOUT_NS,
   }, () => createElement(AboutSection, { t })))
+  // The navigation row's own glyph, keyed by the section id above; without it
+  // the settings shell falls back to the default gear.
+  slots.inject('settings.section.icon', () => slots.register({
+    name: 'settings.section.icon',
+    id: ABOUT_SECTION_ID,
+  }, AboutSectionIcon))
 }
