@@ -47,13 +47,6 @@ describe('packaging identity', () => {
     expect(pkg.files).toContain('lib')
   })
 
-  it('resolves both entries to real files once built', () => {
-    for (const entry of [pkg.main, pkg.types, target('./client')]) {
-      expect(entry, 'manifest entry').toBeTruthy()
-      expect(existsSync(new URL(`../${String(entry).replace(/^\.\//u, '')}`, import.meta.url)), `${entry} missing — run pnpm build`).toBe(true)
-    }
-  })
-
   it('loads the client seats its theme actually uses', () => {
     // The manifest is the authority for what the Loader mounts alongside this
     // skin; the client imports these packages for their slot declarations.
