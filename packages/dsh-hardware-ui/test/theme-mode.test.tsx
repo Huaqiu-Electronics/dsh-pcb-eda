@@ -6,6 +6,7 @@ import {
   getEcadThemeMode,
   getEcadThemeOverride,
   setEcadThemeOverride,
+  subscribeEcadThemeMode,
   syncEcadThemeMode,
   toggleEcadThemeMode,
   useEcadThemeOverride,
@@ -129,5 +130,24 @@ describe('ECAD canvas theme mode', () => {
 
     act(() => root.unmount())
     container.remove()
+  })
+
+  it('notifies non-React subscribers until they unsubscribe', () => {
+    let calls = 0
+    const unsubscribe = subscribeEcadThemeMode(() => { calls += 1 })
+    expect(calls).toBe(0)
+
+    document.body.setAttribute('data-ds-dark-theme', '')
+    syncEcadThemeMode()
+    expect(calls).toBe(1)
+
+    document.body.removeAttribute('data-ds-dark-theme')
+    syncEcadThemeMode()
+    expect(calls).toBe(2)
+
+    unsubscribe()
+    document.body.setAttribute('data-ds-dark-theme', '')
+    syncEcadThemeMode()
+    expect(calls).toBe(2)
   })
 })

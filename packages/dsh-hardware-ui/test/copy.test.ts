@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 import {
-  COPY, HARDWARE_UI_NS, describeHostError, installCopyLocale, issueText,
+  COPY, HARDWARE_UI_NS, describeHostError,
+  installCopyLocale, issueText,
+  subscribeCopyLocale,
 } from '../src/client/copy.js'
 import { en, zh, type HardwareCopyKey } from '../src/client/locales.js'
 import { DESTINATION_LABELS, DESTINATIONS } from '../src/client/model.js'
@@ -133,7 +135,7 @@ describe('DSH locale binding', () => {
 
   it('ships no dictionary key that no copy reader uses', () => {
     // A key with no `translateCopy` reader is dead weight in both dictionaries.
-    const readers = ['copy.ts', 'document/copy.ts']
+    const readers = ['copy.ts', 'document/copy.ts', 'viewport/copy.ts']
       .map(name => readFileSync(fileURLToPath(new URL(`../src/client/${name}`, import.meta.url)), 'utf8'))
       .join('\n')
     const referenced = new Set(
@@ -167,5 +169,34 @@ describe('DSH locale binding', () => {
       dispose()
     }
     expect(COPY.product.name).toBe('硬件工程')
+  })
+
+  it('notifies non-React subscribers when the host locale changes', () => {
+    let language: 'zh' | 'en' = 'zh'
+    let notified = 0
+    const listeners = new Set<() => void>()
+    const stop = subscribeCopyLocale(() => { notified += 1 })
+    const dispose = installCopyLocale({
+      register: () => () => {},
+      bind: () => (key, params) => {
+        const template = (language === 'en' ? en : zh)[key as HardwareCopyKey] ?? key
+        return template.replace(/\{([A-Za-z][\w.-]*)\}/gu, (match, name: string) =>
+          params?.[name] === undefined ? match : String(params[name]))
+      },
+      subscribe: (listener) => {
+        listeners.add(listener)
+        return () => { listeners.delete(listener) }
+      },
+    })
+    try {
+      const before = notified
+      language = 'en'
+      for (const listener of [...listeners]) listener()
+      expect(notified).toBe(before + 1)
+      expect(COPY.product.name).toBe('Hardware Engineering')
+    } finally {
+      stop()
+      dispose()
+    }
   })
 })

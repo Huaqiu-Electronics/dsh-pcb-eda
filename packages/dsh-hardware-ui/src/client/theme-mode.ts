@@ -92,6 +92,15 @@ export function getEcadThemeMode(): EcadThemeMode {
   return cached
 }
 
+/**
+ * Subscribe to resolved canvas theme changes for non-React callers (for example
+ * the Three.js viewport). The subscription installs the DOM observer on first
+ * use and returns an unsubscribe function.
+ */
+export function subscribeEcadThemeMode(listener: () => void): () => void {
+  return subscribe(listener)
+}
+
 /** The active manual override, or `undefined` when following the host palette. */
 export function getEcadThemeOverride(): EcadThemeMode | undefined {
   return override

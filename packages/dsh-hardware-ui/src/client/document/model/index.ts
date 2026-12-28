@@ -22,7 +22,8 @@ import { objAdapter } from './adapters/obj.js'
 import { plyAdapter } from './adapters/ply.js'
 import { stlAdapter } from './adapters/stl.js'
 import { threeMfAdapter } from './adapters/threemf.js'
-import { mountModelView } from './viewer.js'
+import { wrlAdapter } from './adapters/wrl.js'
+import { mountModelView } from '../../viewport/mountModelView.js'
 import { MAX_MODEL_BYTES, type CompanionReader, type ModelFormatAdapter, type ModelMetadata } from './types.js'
 
 /**
@@ -31,8 +32,23 @@ import { MAX_MODEL_BYTES, type CompanionReader, type ModelFormatAdapter, type Mo
  * testable and the type checker sees every adapter.
  */
 export const MODEL_ADAPTERS: readonly ModelFormatAdapter[] = Object.freeze([
-  stlAdapter, threeMfAdapter, objAdapter, gltfAdapter, plyAdapter, amfAdapter,
+  stlAdapter, threeMfAdapter, objAdapter, gltfAdapter, plyAdapter, amfAdapter, wrlAdapter,
 ])
+
+/**
+ * Source up axis per adapter. glTF/OBJ/PLY use the three.js Y-up convention;
+ * STEP/STL/3MF/AMF and KiCad's VRML files are Z-up. The shared viewer rotates
+ * Y-up models into its Z-up world.
+ */
+const MODEL_UP_AXIS: Readonly<Record<string, 'y' | 'z'>> = {
+  gltf: 'y',
+  obj: 'y',
+  ply: 'y',
+  stl: 'z',
+  '3mf': 'z',
+  amf: 'z',
+  wrl: 'z',
+}
 
 /** Suffixes the 3D document body claims, derived from the adapters. */
 export const MODEL_EXTENSIONS: readonly string[] = Object.freeze(
@@ -120,6 +136,7 @@ export async function mountModelDocument(request: ModelDocumentRequest): Promise
     // viewer calls this exactly once, on dispose or when WebGL is unavailable.
     disposeModel: loaded.dispose,
     canvasAttribute: 'modelCanvas',
+    upAxis: MODEL_UP_AXIS[adapter.id] ?? 'y',
   })
   return {
     fit: view.fit,

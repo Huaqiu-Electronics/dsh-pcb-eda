@@ -25,12 +25,15 @@ vi.mock('occt-import-js', () => ({
 vi.mock('three', () => {
   class Vector3 {
     x = 0; y = 0; z = 0
+    set(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; return this }
     copy() { return this }
     normalize() { return this }
     addScaledVector() { return this }
+    distanceTo() { return 1 }
   }
   class Box3 {
     setFromObject() { return this }
+    isEmpty() { return true }
     getCenter(target: unknown) { return target }
     getSize(target: { x: number; y: number; z: number }) { target.x = 10; target.y = 10; target.z = 10; return target }
   }
@@ -38,6 +41,8 @@ vi.mock('three', () => {
   class Material { dispose() { disposed.materials += 1 } }
   class Renderer {
     domElement: HTMLCanvasElement
+    shadowMap = { enabled: false }
+    localClippingEnabled = false
     constructor() {
       this.domElement = document.createElement('canvas')
     }
@@ -46,16 +51,60 @@ vi.mock('three', () => {
     render() {}
     dispose() { disposed.renderer += 1 }
   }
-  class Light { position = { set() {} } }
+  class Light { position = new Vector3() }
+  class DirectionalLight extends Light {
+    target = { position: new Vector3(), updateMatrixWorld() {} }
+    shadow = {
+      mapSize: { set() {} },
+      bias: 0,
+      normalBias: 0,
+      camera: { left: 0, right: 0, top: 0, bottom: 0, near: 0, far: 0, updateProjectionMatrix() {} },
+    }
+    castShadow = false
+  }
+  class Group {
+    children: unknown[] = []
+    userData: Record<string, unknown> = {}
+    position = new Vector3()
+    rotation = { x: 0, y: 0, z: 0 }
+    name = ''
+    add(v: unknown) { this.children.push(v); return this }
+    remove(v: unknown) { this.children = this.children.filter(child => child !== v); return this }
+    clear() { this.children = [] }
+    traverse(callback: (node: unknown) => void) {
+      callback(this)
+      for (const child of this.children) {
+        if (child && typeof (child as { traverse?: unknown }).traverse === 'function') {
+          (child as { traverse(cb: (node: unknown) => void): void }).traverse(callback)
+        } else {
+          callback(child)
+        }
+      }
+    }
+    updateMatrixWorld() {}
+  }
   return {
-    AmbientLight: Light, Box3, BufferGeometry: Geometry, Color: class {}, DirectionalLight: Light,
-    DoubleSide: 2, Float32BufferAttribute: class { constructor(_a: unknown, _b: unknown) {} },
-    Group: class { children: unknown[] = []; add(v: unknown) { this.children.push(v) } clear() {} },
-    HemisphereLight: Light, Mesh: class {}, MeshStandardMaterial: Material, PerspectiveCamera: class {
-      fov = 45; near = 0.1; far = 100
-      position = new Vector3(); updateProjectionMatrix() {}
+    AmbientLight: Light, Box3, BufferGeometry: Geometry, Color: class { set() { return this } clone() { return this } },
+    DirectionalLight, DoubleSide: 2, Float32BufferAttribute: class { constructor(_a: unknown, _b: unknown) {} },
+    Group, HemisphereLight: Light, LoadingManager: class {}, Mesh: class { isMesh = false; userData: Record<string, unknown> = {} },
+    MeshStandardMaterial: Material, PerspectiveCamera: class {
+      fov = 45; near = 0.1; far = 100; aspect = 1
+      up = new Vector3()
+      position = new Vector3()
+      layers = { mask: 1, enable() {}, set() {} }
+      updateProjectionMatrix() {}
     },
-    Scene: class { add() {} clear() {} }, Vector3, WebGLRenderer: Renderer,
+    Plane: class { normal = new Vector3(); constant = 0 },
+    Sphere: class { center = new Vector3(); radius = 1 },
+    Scene: class {
+      background: unknown
+      children: unknown[] = []
+      add(v: unknown) { this.children.push(v); return this }
+      remove() {}
+      clear() { this.children = [] }
+      updateMatrixWorld() {}
+    },
+    Vector3, WebGLRenderer: Renderer,
   }
 })
 
@@ -63,9 +112,86 @@ vi.mock('three/addons/controls/OrbitControls.js', () => ({
   OrbitControls: class {
     target = { copy() {} }
     enableDamping = false
+    dampingFactor = 0.08
     screenSpacePanning = false
     addEventListener() {} removeEventListener() {} update() {}
     dispose() { disposed.controls += 1 }
+  },
+}))
+vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
+
+// The STEP lifecycle is about the model's resources; the Embedr-style viewport
+// chrome (grid, gizmo, toolbar, shading, clipping) is covered by viewport tests.
+vi.mock('../src/client/viewport/grid.js', () => ({
+  DEFAULT_GRID_THEME: {},
+  DARK_GRID_THEME: {},
+  GridFloor: class {
+    group = { name: '', userData: {} }
+    setTheme() {}
+    setVisible() {}
+    setAxesVisible() {}
+    setFloorHeight() {}
+    update() {}
+    dispose() {}
+  },
+}))
+
+vi.mock('../src/client/viewport/gizmo.js', () => ({
+  OrientationGizmo: class {
+    margin = 12
+    topOffset = 0
+    pick() { return null }
+    render() {}
+    dispose() {}
+  },
+}))
+
+vi.mock('../src/client/viewport/shading.js', () => ({
+  SHADING_ORDER: ['render', 'solid', 'glass', 'wireframe', 'outline'],
+  FEATURE_EDGE_LAYER: 1,
+  SOLID_EDGE_COLOR: '#1d2229',
+  LIGHT_WIRE_EDGE_COLOR: '#2b3038',
+  DARK_WIRE_EDGE_COLOR: '#d4dae4',
+  wireEdgeColor: (theme: string) => (theme === 'dark' ? '#d4dae4' : '#2b3038'),
+  ScreenEdgePass: class {
+    render() {}
+    dispose() {}
+  },
+  ShadingManager: class {
+    getMode() { return 'render' }
+    collect() {}
+    setMode() {}
+    setTheme() {}
+    setClippingPlanes() {}
+    markMaterialsDirty() {}
+    dispose() {}
+  },
+}))
+
+vi.mock('../src/client/viewport/section.js', () => ({
+  SECTION_AXES: ['x', 'y', 'z'],
+  computeSectionPlane: () => ({ normal: { copy() {}, negate() {} }, constant: 0 }),
+}))
+
+vi.mock('../src/client/viewport/ui.js', () => ({
+  ViewerUI: class {
+    sync() {}
+    refreshCopy() {}
+    setCompact() {}
+    setTheme() {}
+    toolbarHeight() { return 36 }
+    setGizmoTop() {}
+    dispose() {}
+  },
+}))
+
+vi.mock('../src/client/viewport/freeOrbitControls.js', () => ({
+  FreeOrbitControls: class {
+    target = { copy() {} }
+    enabled = true
+    minDistance = 0
+    maxDistance = Infinity
+    dispose() {}
   },
 }))
 

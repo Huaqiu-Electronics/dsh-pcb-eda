@@ -46,6 +46,8 @@ export type TranslateCopy = (key: HardwareCopyKey, params?: Record<string, unkno
 export interface CopyLocale {
   register(namespace: string, dictionaries: { readonly zh: typeof zh; readonly en: typeof en }): unknown
   bind(namespace: string): (key: string, params?: Record<string, unknown>) => string
+  /** DSH's locale service notifies subscribers on every locale snapshot change. */
+  subscribe?(listener: () => void): () => void
 }
 
 /**
@@ -73,10 +75,33 @@ function interpolate(template: string, params?: Record<string, unknown>): string
 
 const fallback: TranslateCopy = (key, params) => interpolate(zh[key], params)
 let active: TranslateCopy = fallback
+const copyListeners = new Set<() => void>()
+
+function notifyCopyListeners(): void {
+  for (const listener of [...copyListeners]) {
+    try {
+      listener()
+    } catch {
+      /* one crashing subscriber must not strand the others on stale copy */
+    }
+  }
+}
 
 /** Read one dictionary entry through the active locale. */
 export function translateCopy(key: HardwareCopyKey, params?: Record<string, unknown>): string {
   return active(key, params)
+}
+
+/**
+ * Subscribe to active-locale changes for non-React surfaces (the 3D viewport).
+ * The callback fires after DSH's locale service publishes a new snapshot; reads
+ * through {@link translateCopy} / {@link COPY} already return the new language.
+ */
+export function subscribeCopyLocale(listener: () => void): () => void {
+  copyListeners.add(listener)
+  return () => {
+    copyListeners.delete(listener)
+  }
 }
 
 /**
@@ -91,7 +116,10 @@ export function installCopyLocale(locale?: CopyLocale): () => void {
   const bound = locale.bind(HARDWARE_UI_NS)
   const installed: TranslateCopy = (key, params) => bound(key, params)
   active = installed
+  const unsubscribe = locale.subscribe?.(notifyCopyListeners)
+  notifyCopyListeners()
   return () => {
+    if (typeof unsubscribe === 'function') unsubscribe()
     if (active === installed) active = fallback
     if (typeof dispose === 'function') dispose()
   }

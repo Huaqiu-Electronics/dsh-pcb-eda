@@ -18,9 +18,10 @@ vi.mock('@huaqiu/ecad-renderer', () => ({
 }))
 vi.mock('three', () => ({
   AmbientLight: class {}, DirectionalLight: class {}, Color: class {}, Scene: class {},
-  Box3: class {}, PerspectiveCamera: class {}, Vector3: class {}, WebGLRenderer: class {},
+  Box3: class {}, LoadingManager: class {}, PerspectiveCamera: class {}, Vector3: class {}, WebGLRenderer: class {},
 }))
 vi.mock('three/addons/loaders/GLTFLoader.js', () => ({ GLTFLoader: class {} }))
+vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 
 // `act` warns loudly in 18.3 unless the environment opts in.
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

@@ -28,7 +28,7 @@ import {
 } from 'three'
 import occtimportjs, { type OcctModule } from 'occt-import-js'
 import { DocumentRenderError, waitForLayout, DEFAULT_RENDER_TIMEOUT_MS } from './mount.js'
-import { mountModelView, type MountedModelView } from './model/viewer.js'
+import { mountModelView, type MountedModelView } from '../viewport/mountModelView.js'
 
 /** A live 3D document body. */
 export interface MountedStepDocument {
@@ -166,6 +166,8 @@ export async function mountStepDocument(request: StepDocumentRequest): Promise<M
     object: group,
     container,
     canvasAttribute: 'stepCanvas',
+    // STEP files from CAD / KiCad carry a Z-up frame; the shared viewer is Z-up.
+    upAxis: 'z',
     disposeModel: () => {
       for (const geometry of geometries) geometry.dispose()
       for (const material of materials) material.dispose()
