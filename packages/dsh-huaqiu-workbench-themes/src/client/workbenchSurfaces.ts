@@ -19,6 +19,7 @@ const frame = '[data-rightbar-col]'
 const shell = `[class*="_frame"]:has(> ${frame})`
 const dark = 'body[data-ds-dark-theme]'
 const light = 'body:not([data-ds-dark-theme])'
+const settings = '[data-shortcut-modal="settings"]'
 
 export const WORKBENCH_CSS = `
 .hq-workbench-mark {
@@ -85,16 +86,33 @@ ${light} [data-windows-menu] {
 ${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar},
 ${dark} .ew-rail.ew-rail {
   background: rgb(255 255 255 / 12%);
-  box-sizing: border-box;
   backdrop-filter: blur(22px);
-  border: 1px solid rgb(255 255 255 / 9%);
-  border-radius: 20px;
 }
-${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar} { margin: 6px 8px; }
-${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar} [class*="_root"]:has(> [class*="_logoRow"]) {
-  max-width: 100%;
+${dark} ${settings} {
+  --dsw-alias-bg-layer-1: #182337;
+  --dsw-alias-bg-layer-2: #1c273a;
+  --dsw-alias-bg-module-platform: #293952;
+  --dsw-alias-settings-card-fill: #233149;
+  --dsw-alias-settings-card-stroke: #3c4e69;
+  --dsw-alias-border-l2: #35445b;
+  --dsw-alias-border-l3: #435572;
+  --dsw-alias-border-l4: #506582;
+  --dsw-alias-interactive-bg-hover: #30425e;
+  --dsw-alias-interactive-bg-active: #395274;
+  --dsw-specific-sidebar-nav-item-active: #304b70;
+  --dsw-alias-label-tertiary: #afc1db;
+  --dsw-alias-label-dimmed: #90a5c1;
+  --dsw-alias-state-warn-label: #ffc174;
+  --dsw-alias-state-error-primary: #ff929e;
 }
-${dark} .ew-rail.ew-rail { margin: 6px 6px 6px 0; }
+${dark} ${settings} nav > div > button[aria-current="true"] {
+  color: #d5e7ff;
+}
+${dark} ${settings} button[class*="_themeCube"][aria-pressed="true"] {
+  background: var(--dsw-specific-sidebar-nav-item-active);
+  color: #d5e7ff;
+  border-color: var(--dsw-alias-brand-primary);
+}
 ${light} ${shell} > [class*="_centerCol"] {
   border-radius: 20px 0 0;
   box-shadow: 0 0 20px #c8c4bd99;
