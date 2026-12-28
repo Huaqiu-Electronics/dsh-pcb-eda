@@ -18,6 +18,37 @@ export type RailTool = keyof typeof tools
 export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'|'dfm'>
 const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
 
+// The host's mounted-session observable does not publish tab switches. Read
+// the active dock or float, excluding retained tabs and background sessions.
+const activeTab = [
+  '[data-rightbar-col] [data-sidebar-right-session]:not([hidden])',
+  '[data-dockkit-content]:not([aria-hidden="true"]):is([data-dockkit-pane-active],[data-dockkit-float-active])',
+].join(' ')
+
+function currentTool(): RailTool | undefined {
+  const tab = document.querySelector(activeTab)
+  if (!tab) return
+  if (tab.querySelector('[data-hardware-dfm]')) return 'dfm'
+  const view = tab.querySelector<HTMLElement>('.ew[data-view]')?.dataset.view
+  const tool = view === 'design'
+    ? tab.querySelector<HTMLElement>('[data-design-tool]')?.dataset.designTool
+    : view ?? tab.querySelector<HTMLElement>('[data-hardware-destination]')?.dataset.hardwareDestination
+  if (tool === 'order') return 'orders'
+  return tool && Object.hasOwn(tools, tool) ? tool as RailTool : undefined
+}
+
+function subscribeToTabChanges(notify: () => void) {
+  const rightbar = document.querySelector('[data-rightbar-col]')
+  if (!rightbar) return () => {}
+  const observer = new MutationObserver(notify)
+  observer.observe(rightbar, {
+    subtree: true, childList: true,
+    attributeFilter: ['hidden', 'aria-hidden', 'data-dockkit-pane-active', 'data-dockkit-float-active',
+      'data-design-tool', 'data-hardware-destination'],
+  })
+  return () => observer.disconnect()
+}
+
 /** Live width of this plugin's right-side reservation, published by DSH. */
 export interface RailReservation {
   getSnapshot(): number
@@ -33,6 +64,9 @@ const railStyles = `
 .ew-rail button{appearance:none;position:relative;box-sizing:border-box;width:100%;display:grid;place-content:center;justify-items:center;gap:3px;padding:2px 0;white-space:nowrap;min-height:44px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-bg-hover,rgba(123,155,137,.2));border-color:currentColor}
 .ew-rail button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
+.ew-rail button[aria-current="page"]{background:var(--dsw-alias-state-business-tertiary,#dce8ff);color:var(--dsw-alias-brand-text,#245897)}
+.ew-rail .ew-check{position:absolute;top:5px;right:5px;width:8px;height:4px;border:solid currentColor;border-width:0 0 2px 2px;transform:rotate(-45deg)}
+.ew-rail .ew-branch .ew-check{top:8px;right:2px}
 .ew-rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
 .ew-rail .ew-branch{min-height:25px;display:flex;align-items:center;justify-content:center;gap:3px}
 .ew-branch svg{width:9px;height:9px}.ew-branch[aria-expanded=false] svg{transform:rotate(-90deg)}
@@ -49,19 +83,25 @@ export function ToolRail({mounted,activate,reservation,nativeEmbedding}:{
 }) {
   useLocale()
   const session=useSyncExternalStore(fn=>mounted.subscribe(fn),()=>mounted.getSnapshot())
+  const current=useSyncExternalStore(subscribeToTabChanges,currentTool)
   const width=useSyncExternalStore(reservation?.subscribe??noSubscribe,reservation?.getSnapshot??defaultWidth)
   const [expanded,setExpanded]=useState(true)
   if(session===undefined)return null
+  const branchCurrent = !expanded && current !== undefined && designTools.includes(current)
   function button(tool:RailTool) {
     const {label,path}=tools[tool]
     const full=tool==='3d'?t('rail.board3d'):t(label)
-    return <button type="button" key={tool} data-rail-tool={tool} title={full} aria-label={full} onClick={()=>activate(session!,tool)}>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}</button>
+    return <button type="button" key={tool} data-rail-tool={tool} title={full} aria-label={full}
+      aria-current={tool===current?'page':undefined} onClick={()=>activate(session!,tool)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={path}/></svg>{railLabel(label)}
+      {tool===current && <span className="ew-check" aria-hidden="true"/>}</button>
   }
   return <nav className="ew-rail" style={{width}} aria-label={t('rail.engineeringToolbar')}><style>{railStyles}</style>
     <button className="ew-branch" type="button" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}
+      aria-current={branchCurrent?'page':undefined}
       aria-label={t('rail.design')} title={t('rail.design')}>
-      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}</button>
+      <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}
+      {branchCurrent && <span className="ew-check" aria-hidden="true"/>}</button>
     <div className="ew-tree" role="group" aria-label={t('rail.designTools')} hidden={!expanded}>{designTools.map(button)}</div>
     {button('review')}{button('manufacture')}{nativeEmbedding === true && button('dfm')}{button('orders')}
   </nav>

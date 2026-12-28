@@ -21,12 +21,11 @@ function mountHero(title: string, badge: string) {
 }
 
 describe('landing hero copy', () => {
-  it('brands only the headline, keeps the preview visible and restores the original on disposal', () => {
+  it('brands only the headline, marks the preview for hiding and restores the original on disposal', () => {
     mountHero('探索未至之境', '预览版')
     dispose = installLandingHeroCopy()
     expect(document.querySelector(TITLE)?.textContent).toBe('让硬件创新更简单')
     expect(document.querySelector(BADGE)?.textContent).toBe('预览版')
-    expect(document.querySelector<HTMLElement>(BADGE)?.style.display).toBe('')
     expect(document.querySelector('.message')?.textContent).toBe('探索未至之境')
     dispose()
     dispose = undefined

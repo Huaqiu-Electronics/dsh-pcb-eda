@@ -94,7 +94,7 @@ describe('Huaqiu workbench client', () => {
     apply(context)
     expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('让硬件创新更简单')
     expect(document.querySelector('[data-hq-workbench-hero-subtitle]')).toBeNull()
-    expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('')
+    expect(getComputedStyle(document.querySelector('[data-hq-workbench-hero-badge]')!).display).toBe('none')
   })
 
   it('installs the surface sheet with the plugin and takes it away again', () => {

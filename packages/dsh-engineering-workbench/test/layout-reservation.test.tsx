@@ -1,10 +1,47 @@
 // @vitest-environment jsdom
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { apply } from '../src/client'
 import { ToolRail } from '../src/ToolRail'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
+
+it('checks the visible active tab and follows changes inside the shared Design tab', async () => {
+  const rightbar = document.createElement('div')
+  rightbar.setAttribute('data-rightbar-col', '')
+  rightbar.innerHTML = `
+    <div data-sidebar-right-session="other" hidden>
+      <section data-dockkit-content data-dockkit-pane-active><div class="ew" data-view="orders"></div></section>
+    </div>
+    <div data-sidebar-right-session="session-1">
+      <section data-dockkit-content data-dockkit-pane-active aria-hidden="true"><div class="ew" data-view="review"></div></section>
+      <section data-dockkit-content data-dockkit-pane-active><div class="ew" data-view="design">
+        <div data-design-tool="schematic"></div>
+      </div></section>
+    </div>`
+  document.body.append(rightbar)
+  try {
+    const mounted = { getSnapshot: () => 'session-1', subscribe: () => () => {} }
+    const app = render(<ToolRail mounted={mounted} activate={() => {}} />)
+    const checked = () => app.getAllByRole('button').filter(button => button.hasAttribute('aria-current'))
+    expect(checked().map(button => button.dataset.railTool)).toEqual(['schematic'])
+    await act(async () => { rightbar.querySelector('[data-design-tool]')!.setAttribute('data-design-tool', 'pcb') })
+    expect(checked().map(button => button.dataset.railTool)).toEqual(['pcb'])
+    fireEvent.click(app.getByRole('button', { expanded: true }))
+    expect(checked()).toEqual([app.getByRole('button', { expanded: false })])
+
+    const [review, design] = rightbar.querySelectorAll('[data-sidebar-right-session="session-1"] section')
+    await act(async () => {
+      design!.setAttribute('aria-hidden', 'true')
+      review!.removeAttribute('aria-hidden')
+    })
+    expect(checked().map(button => button.dataset.railTool)).toEqual(['review'])
+    await act(async () => { review!.setAttribute('aria-hidden', 'true') })
+    expect(checked()).toEqual([])
+  } finally {
+    rightbar.remove()
+  }
+})
 
 /** The fake host records the reservation and the disposer of every effect. */
 function mountHost(layout: Parameters<typeof apply>[0]['layout'], omitLayout = false) {

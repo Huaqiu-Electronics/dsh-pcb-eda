@@ -118,7 +118,8 @@ export function Workspace({cwd,session,view,selection,nav,open,draft,files}:Work
   },[active,nav,view])
   const status=context?.status
   const notice=active===undefined?bodyText(status,!!context,error,projects.length>0):undefined
-  return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}><style>{styles}</style><header className="ew-head">
+  return <section className="ew" aria-label={t(pages[view].title)} data-view={view} data-state={status??''}
+    data-design-tool={view==='design' && !active ? nav?.designTool : undefined}><style>{styles}</style><header className="ew-head">
     <ProjectField projects={projects} current={active ? `${active.name} · ${active.path}` : t('workbench.filterProjects')} busy={busy}
       onPick={path=>{void change(()=>selectProject(session,path,cwd))}}
       onRefresh={()=>setReload(n=>n+1)}
@@ -250,7 +251,7 @@ function Project({project,cwd,session,view,selection,request,open,draft,files}:O
     }
   }
   const recordKey=[boardPath,board?.revision,sheetPath,sheet?.revision,reference.trim().toUpperCase()].join(' · ')
-  return <>{view==='design' && <div className="ew-tools">
+  return <>{view==='design' && <div className="ew-tools" data-design-tool={awaiting3d?'3d':kind}>
       <button aria-pressed={kind==='schematic'} onClick={()=>chooseKind('schematic')}>{t('workbench.schematic')}</button>
       <button aria-pressed={kind==='pcb'} onClick={()=>chooseKind('pcb')}>PCB</button>
       <button disabled={!board} onClick={()=>open(session,'hardware-engineering',{destination:'3d',path:boardPath,projectPath:project.path})}>{t('rail.board3d')} ↗</button>

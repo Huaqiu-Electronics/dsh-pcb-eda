@@ -159,14 +159,8 @@ ${dark} [data-phase="hero"]:has([data-conversation-content])::before {
   letter-spacing: normal;
 }
 [data-hq-workbench-hero-badge] {
-  padding: 1px 14px;
-  font: 400 11.5px/18px "Noto Sans SC", sans-serif;
-  color: var(--dsw-alias-label-secondary);
-  background: var(--dsw-alias-state-business-tertiary);
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 999px;
+  display: none;
 }
-${dark} [data-hq-workbench-hero-badge] { color: #81daff; border-color: #416ad9; }
 [class*="_headline"]:has([data-hq-workbench-hero-title]) [class*="_fishHitbox"] { display: none; }
 [data-phase="hero"] [data-composer-seat] { --dsh-composer-card-max-width: 800px; }
 [data-composer-card] {
