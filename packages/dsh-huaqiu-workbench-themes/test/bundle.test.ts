@@ -54,7 +54,7 @@ describe.skipIf(!existsSync(BUNDLE))('built client bundle', () => {
 
   it('registers under its package name and exposes the plugin face', () => {
     const spec = loadBundle()
-    expect(spec.id).toBe('@huaqiu/dsh-green-workbench')
+    expect(spec.id).toBe('@huaqiu/dsh-huaqiu-workbench-themes')
 
     const plugin = spec.factory(() => {}) as { apply: unknown, inject: readonly string[] }
     expect(plugin.apply).toBeTypeOf('function')
@@ -81,6 +81,8 @@ describe.skipIf(!existsSync(BUNDLE))('built client bundle', () => {
       'sidebar.brand.name',
     ])
     expect(tokens).toBeTypeOf('object')
-    expect(document.head.querySelector('style[data-hq-workbench-surfaces]')).not.toBeNull()
+    const sheet = document.head.querySelector('style[data-hq-workbench-surfaces]')
+    expect(sheet?.textContent?.includes('data:image/png;base64,')).toBe(true)
+    expect(sheet?.textContent?.includes('data:image/svg+xml,')).toBe(true)
   })
 })

@@ -84,7 +84,7 @@ pnpm build
 在装有华秋 DSH 桌面端、Google Chrome 和 Node.js 的 Windows 桌面会话中运行。测试使用临时 DSH 配置，会移动鼠标并实际拖动小秋。脚本从本目录的上一级读取以下文件：
 
 - `huaqiu-dsh-xiaoqiu-*.tgz`（测试本地改动前，先重新打包）
-- `huaqiu-dsh-green-workbench-*.tgz`
+- `huaqiu-dsh-huaqiu-workbench-themes-*.tgz`
 - `dsh-pcb-eda/.smoke/bom_desktop_host.cjs`
 
 在本目录执行：

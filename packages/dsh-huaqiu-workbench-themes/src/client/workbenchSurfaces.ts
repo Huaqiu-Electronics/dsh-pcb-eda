@@ -1,0 +1,232 @@
+import stars from './assets/stars.png'
+import board from './assets/board.png'
+import traces from './assets/traces.svg'
+import vias from './assets/vias.svg'
+import chip from './assets/chip.svg'
+import pins from './assets/pins.svg'
+import schematic from './assets/schematic.svg'
+import pcb from './assets/pcb.svg'
+import threeD from './assets/3d.svg'
+import mechanical from './assets/mechanical.svg'
+import review from './assets/review.svg'
+import manufacture from './assets/manufacture.svg'
+import orders from './assets/orders.svg'
+import dfm from './assets/dfm.svg'
+
+const railIcons = { schematic, pcb, '3d': threeD, mechanical, review, manufacture, orders, dfm }
+const sidebar = ':is([data-pane="sidebar"], [class*="_sidebarCol"])'
+const frame = '[data-rightbar-col]'
+const shell = `[class*="_frame"]:has(> ${frame})`
+const dark = 'body[data-ds-dark-theme]'
+const light = 'body:not([data-ds-dark-theme])'
+
+export const WORKBENCH_CSS = `
+.hq-workbench-mark {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+}
+.hq-workbench-mark img { width: 100%; height: 100%; }
+${dark} .hq-workbench-mark img:first-child,
+${light} .hq-workbench-mark img:last-child { display: none; }
+[class*="_brandIdentity"]:has(.hq-workbench-wordmark) { column-gap: 8px; }
+.hq-workbench-wordmark {
+  font: 400 16px/24px "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+${dark} .hq-workbench-wordmark { font-weight: 600; }
+${light} ${shell} {
+  background: radial-gradient(ellipse at 0 0, #e6ecef, transparent 46%),
+    radial-gradient(ellipse at 100% 100%, #e4eae7, transparent 40%),
+    linear-gradient(#f1eee8, #ece8e1);
+}
+${dark} ${shell} {
+  background: radial-gradient(ellipse at 56% 34%, #20334f, transparent 60%), #101a29;
+}
+${dark} ${shell}::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url('${stars}') center / cover;
+  opacity: .45;
+  pointer-events: none;
+  z-index: -1;
+}
+${shell} { isolation: isolate; }
+${shell}::before { background: transparent; }
+${sidebar}, ${sidebar} [class*="_root"]:has(> [class*="_logoRow"]),
+.ew-rail.ew-rail {
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border-color: transparent;
+}
+${sidebar} button[class*="_newSession"] {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  background: var(--dsw-alias-button-elevated-fill);
+}
+${sidebar} button[class*="_newSession"]:hover {
+  background: var(--dsw-alias-button-floating-hover);
+}
+${shell}[data-sidebar-drawer] > ${sidebar} { background: var(--dsw-specific-sidebar-fill); }
+${dark} ${sidebar} {
+  --dsw-alias-button-elevated-fill: #364151;
+  --dsw-alias-button-floating-hover: #44536a;
+  --dsw-alias-interactive-bg-hover: #39475c;
+  --dsw-alias-interactive-bg-active: #435571;
+  --dsw-alias-label-secondary: #d1dcf1;
+  --dsw-alias-label-tertiary: #a9c0e5;
+}
+${light} [data-windows-menu] {
+  --dsw-alias-label-secondary: #4d6070;
+  --dsw-alias-interactive-bg-hover: #e3e9ee;
+}
+${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar},
+${dark} .ew-rail.ew-rail {
+  background: rgb(255 255 255 / 12%);
+  box-sizing: border-box;
+  backdrop-filter: blur(22px);
+  border: 1px solid rgb(255 255 255 / 9%);
+  border-radius: 20px;
+}
+${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar} { margin: 6px 8px; }
+${dark} ${shell}:not([data-sidebar-drawer]) > ${sidebar} [class*="_root"]:has(> [class*="_logoRow"]) {
+  max-width: 100%;
+}
+${dark} .ew-rail.ew-rail { margin: 6px 6px 6px 0; }
+${light} ${shell} > [class*="_centerCol"] {
+  border-radius: 20px 0 0;
+  box-shadow: 0 0 20px #c8c4bd99;
+}
+${light} [data-phase="hero"]:has([data-conversation-content]) {
+  border-radius: inherit;
+  background: linear-gradient(#f4f4f1, #f1efe9 55%, #ece8e1);
+}
+${dark} [data-phase="hero"]:has([data-conversation-content]),
+${dark} ${shell} > [class*="_centerCol"]:has([data-phase="hero"]) { background: transparent; }
+[data-phase="hero"]:has([data-conversation-content])::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background:
+    url('${pins}') 94% 38% / 52px 80px no-repeat,
+    url('${chip}') 94.5% 38% / 65px 65px no-repeat,
+    url('${vias}') 46% 30% / 74% 38% no-repeat,
+    url('${traces}') center 30% / 100% 42% no-repeat;
+}
+${dark} [data-phase="hero"]:has([data-conversation-content])::before {
+  background: url('${board}') right bottom / min(100%, 1080px) auto no-repeat;
+  opacity: .25;
+}
+@media (min-width: 1200px) {
+  ${light} [data-phase="hero"]:has([data-conversation-content])::after {
+    content: "U1 · QFN-20";
+    position: absolute;
+    left: 91%;
+    top: 48%;
+    color: #9aa4ac;
+    font: 9px/13px monospace;
+    letter-spacing: 1px;
+    pointer-events: none;
+    z-index: -1;
+  }
+}
+[data-hq-workbench-hero-title] {
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 45px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+[data-hq-workbench-hero-badge] {
+  padding: 1px 14px;
+  font: 400 11.5px/18px "Noto Sans SC", sans-serif;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-state-business-tertiary);
+  border: 1px solid var(--dsw-alias-border-l3);
+  border-radius: 999px;
+}
+${dark} [data-hq-workbench-hero-badge] { color: #81daff; border-color: #416ad9; }
+[class*="_headline"]:has([data-hq-workbench-hero-title]) [class*="_fishHitbox"] { display: none; }
+[data-phase="hero"] [data-composer-seat] { --dsh-composer-card-max-width: 800px; }
+[data-composer-card] {
+  background: var(--dsw-specific-input-major);
+  border-radius: 22px;
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+}
+[data-phase="hero"] [data-composer-card] { min-height: 168px; justify-content: space-between; }
+[data-phase="hero"] [class*="_heroWorkspaceRow"] button {
+  border-radius: 999px;
+  min-height: 32px;
+}
+${light} [class*="_heroWorkspaceRow"] button {
+  background: #fbfaf79e;
+  border: 1px solid #5c6c7a24;
+}
+[data-composer-card] button[class*="_primary"] {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  color: white;
+  background: linear-gradient(135deg, #8da4b6, #587184);
+}
+${dark} [data-composer-card] button[class*="_primary"] {
+  border-radius: 50%;
+  background: linear-gradient(135deg, #19b7ce, #305785);
+}
+[data-composer-card] button[class*="_primary"]:not(:disabled):hover { filter: brightness(1.12); }
+.ew .ew-head {
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-primary);
+}
+.ew .ew-head :is(select,button), .ew button[aria-pressed=true] {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border-color: var(--dsw-alias-border-l2);
+}
+.ew button[aria-pressed=true] { background: var(--dsw-alias-button-primary-dimmed); }
+[data-hardware-destination] [data-hardware-header] {
+  box-shadow: inset 0 -1px var(--dsw-alias-border-l2);
+}
+[data-hardware-destination="pcb"], [data-ecad-kind="pcb"] {
+  box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
+}
+${sidebar} [aria-current="page"] { box-shadow: inset 3px 0 var(--dsw-alias-brand-primary); }
+.ew-rail button[data-rail-tool] {
+  min-height: 58px;
+  font-size: 12px;
+  font-weight: 400;
+  border-radius: 10px;
+  color: var(--dsw-alias-label-secondary);
+}
+.ew-rail .ew-tree {
+  border: none;
+  margin: 0 0 8px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.ew-rail .ew-tree button::before { content: none; }
+.ew-rail button[data-rail-tool] svg { display: none; }
+.ew-rail button[data-rail-tool]::after {
+  content: "";
+  grid-row: 1;
+  width: 21px;
+  height: 21px;
+  background: currentColor;
+  mask: var(--hq-rail-icon) center / contain no-repeat;
+}
+${dark} .ew-rail button[data-rail-tool]::after { background: var(--dsw-alias-brand-primary); }
+${Object.entries(railIcons).map(([tool, icon]) =>
+  `.ew-rail [data-rail-tool="${tool}"] { --hq-rail-icon: url('${icon}'); }`
+).join('\n')}
+`
+
+export function installWorkbenchSurfaces(): () => void {
+  const style = document.createElement('style')
+  style.setAttribute('data-hq-workbench-surfaces', '')
+  style.textContent = WORKBENCH_CSS
+  document.head.append(style)
+  return () => { style.remove() }
+}

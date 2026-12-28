@@ -12,9 +12,9 @@ describe('workbench token layer', () => {
     }
   })
 
-  it('keeps the alias layer on one brand green', () => {
+  it('keeps the alias layer on one brand color', () => {
     // Everything the host reads as "primary action" has to agree, or a button
-    // and its own focus ring come out two different greens.
+    // and its own focus ring come out two different colors.
     const primary = WORKBENCH_TOKENS['--dsw-alias-brand-primary']
     for (const name of [
       '--dsw-alias-brand-primary-new-colorprimary-new-color',

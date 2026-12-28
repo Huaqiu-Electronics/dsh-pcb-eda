@@ -1,0 +1,3 @@
+- insert:
+    - id: huaqiu-workbench-themes
+      name: '@huaqiu/dsh-huaqiu-workbench-themes'

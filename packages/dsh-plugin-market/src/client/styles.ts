@@ -2,8 +2,7 @@
  * Styles for the Plugin Market workspace page and its sidebar panel icon.
  *
  * Inject once into the document head. The page reads DSH's semantic tokens so
- * it follows the active light/dark theme; the fallbacks are the green-workbench
- * palette the prototype was drawn against.
+ * it follows the active light/dark theme with EE Studio light fallbacks.
  *
  * The sidebar keeps ownership of the panel row, its hover state and its
  * selection background. Our stylesheet only decorates the panel icon and the
@@ -14,18 +13,18 @@
 
 export const STYLE_TEXT = `
 .hqpm-page {
-  --hqpm-bg: var(--dsw-alias-bg-base, #fafbf9);
+  --hqpm-bg: var(--dsw-alias-bg-base, #f4f3ef);
   --hqpm-surface: var(--dsw-alias-bg-layer-1, #ffffff);
-  --hqpm-text: var(--dsw-alias-label-primary, #1f2922);
-  --hqpm-text-2: var(--dsw-alias-label-secondary, #5c6b60);
-  --hqpm-text-3: var(--dsw-alias-label-tertiary, #7b8a7f);
-  --hqpm-border: var(--dsw-alias-border-l2, #e2e8e3);
-  --hqpm-border-2: var(--dsw-alias-border-l3, #d7ddd8);
-  --hqpm-border-soft: var(--dsw-alias-border-l1, #eef2ef);
-  --hqpm-brand: var(--dsw-alias-button-primary-fill, #2c5e44);
-  --hqpm-brand-hover: var(--dsw-alias-button-primary-hover, #234c37);
+  --hqpm-text: var(--dsw-alias-label-primary, #2e3a45);
+  --hqpm-text-2: var(--dsw-alias-label-secondary, #4d6070);
+  --hqpm-text-3: var(--dsw-alias-label-tertiary, #66737e);
+  --hqpm-border: var(--dsw-alias-border-l2, #d3d5d5);
+  --hqpm-border-2: var(--dsw-alias-border-l3, #c8d0d5);
+  --hqpm-border-soft: var(--dsw-alias-border-l1, #e0ded9);
+  --hqpm-brand: var(--dsw-alias-button-primary-fill, #617c90);
+  --hqpm-brand-hover: var(--dsw-alias-button-primary-hover, #4d6070);
   --hqpm-on-brand: var(--dsw-alias-label-primary-foreground, #ffffff);
-  --hqpm-brand-soft: var(--dsw-alias-state-business-tertiary, #eaf2ee);
+  --hqpm-brand-soft: var(--dsw-alias-state-business-tertiary, #e3e9ee);
   --hqpm-hover: color-mix(in srgb, var(--hqpm-brand) 7%, var(--hqpm-surface));
   --hqpm-soft: color-mix(in srgb, var(--hqpm-text) 5%, var(--hqpm-surface));
   --hqpm-tab-active: color-mix(in srgb, var(--hqpm-brand) 16%, var(--hqpm-surface));
@@ -39,7 +38,7 @@ export const STYLE_TEXT = `
   --hqpm-danger-bg: color-mix(in srgb, var(--hqpm-danger) 9%, transparent);
   --hqpm-danger-border: color-mix(in srgb, var(--hqpm-danger) 28%, transparent);
   --hqpm-shadow: 0 18px 50px rgba(24, 40, 30, 0.18);
-  --hqpm-toast-bg: #1f2922;
+  --hqpm-toast-bg: #2e3a45;
   --hqpm-toast-text: #ffffff;
   --hqpm-toast-icon: #6fcf97;
 
@@ -72,8 +71,8 @@ body[data-ds-dark-theme] .hqpm-page {
   --hqpm-warning-border: color-mix(in srgb, #f0b45c 34%, transparent);
   --hqpm-danger: #f28a8a;
   --hqpm-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-  --hqpm-toast-bg: #f4edde;
-  --hqpm-toast-text: #1f2922;
+  --hqpm-toast-bg: #eef6ff;
+  --hqpm-toast-text: #2e3a45;
   --hqpm-toast-icon: #2c7a54;
 }
 

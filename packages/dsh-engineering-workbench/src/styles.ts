@@ -71,14 +71,14 @@ export const styles = `
 .ew-project-menu li{display:flex;align-items:baseline;gap:8px;padding:5px 8px;border-radius:4px;cursor:pointer;white-space:nowrap}
 .ew-project-menu li>strong{flex:none}
 .ew-project-menu li>span{flex:1 1 auto;min-width:0;max-width:none;overflow:hidden;text-overflow:ellipsis;color:#5d7367;font-size:12px}
-.ew-project-menu li:hover{background:color-mix(in srgb,#236045 8%,transparent)}
-.ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,#236045 15%,transparent)}
+.ew-project-menu li:hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#236045) 8%,transparent)}
+.ew-project-menu li[aria-selected=true]{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#236045) 15%,transparent)}
 /* A file on disk is not a workspace project: separate it from the list. */
 .ew-project-menu li.ew-project-browse-option{
   margin-top:3px;padding-top:7px;border-top:1px solid var(--dsw-alias-border-l2,#abbcac);
   border-radius:0 0 4px 4px;
 }
-.ew-project-menu li.ew-project-browse-option>strong,.ew-project-menu li.ew-project-browse-option>.ew-browse-icon{color:#235642}
+.ew-project-menu li.ew-project-browse-option>strong,.ew-project-menu li.ew-project-browse-option>.ew-browse-icon{color:var(--dsw-alias-brand-text,#235642)}
 .ew button[aria-pressed=true]{background:#235642;color:#fff8e9;border-color:#386c53}
 .ew-tools,.ew-files{font-size:12px;padding-block:5px}.ew-files label{max-width:100%}.ew-files select{max-width:min(240px,70cqw)}.ew-drawings{display:flex;flex:1 0 200px;min-height:200px;padding:6px;gap:5px}.ew-pane{display:flex;flex-direction:column;flex:1;min-width:0;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l2,#bac8bc);border-radius:5px;overflow:hidden}.ew [hidden]{display:none!important}
 .ew-stage{position:relative;flex:1;min-height:140px}.ew-surface{position:absolute;inset:0;overflow:hidden}.ew-message{position:absolute;inset:15px;display:grid;place-content:center;text-align:center;pointer-events:none}.ew-pane small,.ew-inspect small{padding:3px 8px}

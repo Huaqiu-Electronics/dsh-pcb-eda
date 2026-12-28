@@ -13,7 +13,7 @@ import { defineConfig } from 'tsdown'
  * The id is repeated in the banner because the Loader reads it from there; the
  * packaging test compares it against `package.json` so the two cannot drift.
  */
-const CLIENT_ID = '@huaqiu/dsh-green-workbench'
+const CLIENT_ID = '@huaqiu/dsh-huaqiu-workbench-themes'
 
 export default defineConfig([
   {
@@ -29,11 +29,13 @@ export default defineConfig([
     outDir: 'lib',
     format: 'cjs',
     platform: 'browser',
+    loader: { '.png': 'dataurl', '.svg': 'dataurl' },
     dts: false,
     sourcemap: true,
     clean: false,
     deps: { neverBundle: [/^@deepseek-ai\//, 'react', 'react-dom', /^react\//] },
     outputOptions: {
+      sourcemapExcludeSources: true,
       entryFileNames: 'client.js',
       banner: `window.__ModuleLoader__.load({ id: ${JSON.stringify(CLIENT_ID)}, factory: (require) => {`,
       footer: 'return module.exports; } });',

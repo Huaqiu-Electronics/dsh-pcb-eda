@@ -119,11 +119,11 @@
       inject: ['skills', 'tools', 'sessions']
 
     # ── Presentation ────────────────────────────────────────────────────────
-    # The green workbench hosts the in-window companion; dsh-xiaoqiu runs the
+    # The Huaqiu workbench hosts the in-window companion; dsh-xiaoqiu runs the
     # desktop companion. dsh-ui-theme-huaqiu remains an independent catalog
     # plugin and is deliberately not mounted by this bundle.
-    - id: huaqiu-green-workbench
-      name: '@huaqiu/dsh-green-workbench'
+    - id: huaqiu-workbench-themes
+      name: '@huaqiu/dsh-huaqiu-workbench-themes'
 
     - id: huaqiu-xiaoqiu
       name: '@huaqiu/dsh-xiaoqiu'

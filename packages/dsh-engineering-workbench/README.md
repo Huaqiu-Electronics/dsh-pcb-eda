@@ -18,7 +18,7 @@
 
 对话工具 `hardware_open_workbench` 可指定 view、project、path、reference。打开动作只响应当前会话的新工具结果，普通问答不自动跳转。项目、视图与文件选择按会话隔离。已打开的图纸在视图切换时保留画布；更换文件或关闭会话会释放画布。
 
-顶部入口适配华秋 Windows 桌面版 0.2.2 系列的标题栏结构，使用宿主内置菜单的开放 Shadow DOM。右侧页面使用 DSH 标签页接口，需启用 hardware-engineering，可搭配 dsh-green-workbench 外观包。使用华秋安装目录内的插件管理器安装，安装包路径请换为下载位置。
+顶部入口适配华秋 Windows 桌面版 0.2.2 系列的标题栏结构，使用宿主内置菜单的开放 Shadow DOM。右侧页面使用 DSH 标签页接口，需启用 hardware-engineering，可搭配 dsh-huaqiu-workbench-themes 外观包。使用华秋安装目录内的插件管理器安装，安装包路径请换为下载位置。
 
 ```powershell
 $cli = Join-Path $env:LOCALAPPDATA 'Programs\Huaqiu Electronic Design Agent Platform\resources\runtime\cli\bin\dsh.cmd'

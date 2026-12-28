@@ -41,7 +41,7 @@ function fakeContext() {
 const markup = (slot: FakeSlot | undefined, props: { size?: number }): string =>
   renderToStaticMarkup(createElement(slot!.component, props))
 
-describe('green workbench client', () => {
+describe('Huaqiu workbench client', () => {
   afterEach(() => {
     document.head.replaceChildren()
     document.body.replaceChildren()
@@ -67,15 +67,16 @@ describe('green workbench client', () => {
     const { context, overrideTokens } = fakeContext()
     apply(context)
     expect(overrideTokens).toHaveBeenCalledTimes(1)
-    expect(overrideTokens).toHaveBeenCalledWith('@huaqiu/dsh-green-workbench', WORKBENCH_TOKENS)
+    expect(overrideTokens).toHaveBeenCalledWith('@huaqiu/dsh-huaqiu-workbench-themes', WORKBENCH_TOKENS)
   })
 
-  it('renders no logo in either brand-mark slot', () => {
+  it('provides both sidebar marks and suppresses the hero mark', () => {
     const { context, slots } = fakeContext()
     apply(context)
     const sidebar = markup(slots.find(slot => slot.name === 'sidebar.brand.mark'), { size: 18 })
     const hero = markup(slots.find(slot => slot.name === 'conversation.hero.brand.mark'), { size: 34 })
-    expect(sidebar).toBe('')
+    expect(sidebar).toContain('class="hq-workbench-mark"')
+    expect(sidebar.match(/<img /gu)).toHaveLength(2)
     expect(hero).toBe('')
   })
 
@@ -84,17 +85,16 @@ describe('green workbench client', () => {
     apply(context)
     const name = markup(slots.find(slot => slot.name === 'sidebar.brand.name'), {})
     expect(name).toContain('class="hq-workbench-wordmark"')
-    expect(name).toContain('<strong>华秋智联</strong>')
-    expect(name).toContain('<small>硬件工作台</small>')
+    expect(name).toContain('华秋智联 EE Studio')
   })
 
   it('brands the landing hero as part of applying the skin', () => {
-    document.body.innerHTML = '<div><div><span>探索未至之境</span><span>预览版</span></div></div>'
+    document.body.innerHTML = '<div><span class="host_titleGroup"><span>探索未至之境</span><span class="host_previewBadge">预览版</span></span></div>'
     const { context } = fakeContext()
     apply(context)
     expect(document.querySelector('[data-hq-workbench-hero-title]')?.textContent).toBe('让硬件创新更简单')
     expect(document.querySelector('[data-hq-workbench-hero-subtitle]')).toBeNull()
-    expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('none')
+    expect(document.querySelector<HTMLElement>('[data-hq-workbench-hero-badge]')?.style.display).toBe('')
   })
 
   it('installs the surface sheet with the plugin and takes it away again', () => {

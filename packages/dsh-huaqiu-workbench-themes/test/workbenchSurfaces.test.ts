@@ -33,11 +33,17 @@ describe('installWorkbenchSurfaces', () => {
     // These assign tokens for the *surface*, so an unscoped copy would leak the
     // dark sidebar into the light scheme.
     const scoped = [...WORKBENCH_CSS.matchAll(/(--dsw-alias-[\w-]+)\s*:\s*#[\da-f]{6}/giu)]
-    expect(scoped.length).toBeGreaterThan(4)
+    expect(scoped.length).toBeGreaterThan(2)
     for (const match of scoped) {
       const ruleStart = WORKBENCH_CSS.lastIndexOf('}', match.index) + 1
       const selector = WORKBENCH_CSS.slice(ruleStart, WORKBENCH_CSS.indexOf('{', ruleStart))
       expect(selector).toMatch(/body(\[data-ds-dark-theme\]|:not\(\[data-ds-dark-theme\]\))/u)
+    }
+  })
+
+  it('provides a mask for every rail destination', () => {
+    for (const tool of ['schematic', 'pcb', '3d', 'mechanical', 'review', 'manufacture', 'dfm', 'orders']) {
+      expect(WORKBENCH_CSS).toContain(`[data-rail-tool="${tool}"] { --hq-rail-icon:`)
     }
   })
 

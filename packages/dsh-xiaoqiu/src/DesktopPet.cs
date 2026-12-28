@@ -173,9 +173,9 @@ internal sealed class DesktopPet : Window {
     }
     private void SetTheme(bool isDark) {
         dark = isDark;
-        var surface = ColorBrush(dark ? "#213229" : "#FCFCF8");
-        var text = ColorBrush(dark ? "#F4EDDE" : "#293D32");
-        var edge = ColorBrush(dark ? "#688473" : "#B2C2B3");
+        var surface = ColorBrush(dark ? "#283245" : "#FBFAF7");
+        var text = ColorBrush(dark ? "#EEF6FF" : "#2E3A45");
+        var edge = ColorBrush(dark ? "#59677E" : "#C8D0D5");
         bubble.Background = surface; bubble.BorderBrush = edge; label.Foreground = text;
         ContextMenu.Background = surface; ContextMenu.BorderBrush = edge; ContextMenu.Foreground = text;
         var template = new ControlTemplate(typeof(MenuItem));
@@ -186,7 +186,7 @@ internal sealed class DesktopPet : Window {
         content.SetValue(ContentPresenter.ContentSourceProperty, "Header");
         border.AppendChild(content); template.VisualTree = border;
         var highlight = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
-        highlight.Setters.Add(new Setter(Border.BackgroundProperty, ColorBrush(dark ? "#355947" : "#DFEBE1"), "tile"));
+        highlight.Setters.Add(new Setter(Border.BackgroundProperty, ColorBrush(dark ? "#304664" : "#E3E9EE"), "tile"));
         template.Triggers.Add(highlight);
         foreach (MenuItem item in ContextMenu.Items) { item.Template = template; item.Foreground = text; }
     }

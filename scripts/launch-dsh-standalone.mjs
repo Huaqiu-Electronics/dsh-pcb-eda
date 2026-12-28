@@ -67,7 +67,7 @@ const PRODUCT_PACKAGES = [
  * duplicate entry ids.
  */
 const PRODUCT_PLUGIN_LINKS = [
-  'dsh-engineering-workbench', 'dsh-plugin-market', 'dsh-kicad-schematic-review', 'dsh-kicad-pcb-review',
+  'dsh-engineering-workbench', 'dsh-huaqiu-workbench-themes', 'dsh-plugin-market', 'dsh-kicad-schematic-review', 'dsh-kicad-pcb-review',
 ]
 const pluginName = dir => JSON.parse(readFileSync(path.join(REPO_ROOT, 'packages', dir, 'package.json'), 'utf8')).name
 

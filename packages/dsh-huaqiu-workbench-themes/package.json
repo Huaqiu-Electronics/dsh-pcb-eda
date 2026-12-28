@@ -1,7 +1,7 @@
 {
-  "name": "@huaqiu/dsh-green-workbench",
+  "name": "@huaqiu/dsh-huaqiu-workbench-themes",
   "version": "0.9.3",
-  "description": "华秋 DSH 绿油工艺台深浅配色",
+  "description": "华秋智联 EE Studio 深空轨道与浅色工作台主题",
   "type": "module",
   "license": "MIT",
   "main": "./lib/index.mjs",

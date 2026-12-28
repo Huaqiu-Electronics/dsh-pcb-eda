@@ -28,7 +28,7 @@ The page lives in DSH's native slots rather than in an overlay:
   the native Plugins page.
 - Copy follows `<html lang>` (`zh`/`en`) and re-renders on host language changes.
 - The page is styled from `--dsw-alias-*` tokens with dark-theme overrides, so
-  it follows DSH's light/dark theme and the `dsh-green-workbench` palette.
+  it follows DSH's light/dark theme and the `dsh-huaqiu-workbench-themes` palette.
 
 ### Tabs
 

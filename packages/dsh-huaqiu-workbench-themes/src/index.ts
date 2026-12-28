@@ -7,7 +7,7 @@
  * browser half on purpose: the Loader must never evaluate `client.js` in Node,
  * where `window.__ModuleLoader__` does not exist.
  *
- * @module @huaqiu/dsh-green-workbench
+ * @module @huaqiu/dsh-huaqiu-workbench-themes
  */
 
 /** The package contributes only browser-side presentation, so Host does nothing. */

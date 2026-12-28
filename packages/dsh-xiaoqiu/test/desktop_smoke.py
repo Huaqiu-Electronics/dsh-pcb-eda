@@ -167,7 +167,8 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
     home = Path(tmp)
     profile = home / "profiles/desktop"
     bundles = ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "@huaqiu/hardware-engineering"]
-    for pkg, version in [("dsh-green-workbench", "0.1.2"), ("dsh-xiaoqiu", "1.1.0")]:
+    for pkg in ["dsh-huaqiu-workbench-themes", "dsh-xiaoqiu"]:
+        version = json.loads((root / pkg / "package.json").read_text(encoding="utf-8"))["version"]
         name = "@huaqiu/" + pkg
         with tarfile.open(root / ("huaqiu-" + pkg + "-" + version + ".tgz")) as arc:
             for item in arc:
@@ -175,7 +176,6 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                     dst = profile / "node_modules" / name / Path(item.name).relative_to("package")
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     dst.write_bytes(arc.extractfile(item).read())
-        bundles.append(name)
     (profile / "package.json").write_text(json.dumps({"name":"dsh-profile-web", "private":True, "dsh":{"profile":{"bundles":bundles}}}))
     env = dict(os.environ, DSH_HOME=tmp, HQ_EDGE_HOME=str(home / "data"), DSH_AGENTS_HOME=str(home / "agents"),
                ELECTRON_RUN_AS_NODE="1", DSH_TELEMETRY_DISABLED="1")
@@ -218,7 +218,7 @@ with tempfile.TemporaryDirectory(prefix="xiaoqiu-qa-") as tmp:
                 trigger = page.get_by_role("button", name="唤醒小秋", exact=True)
                 trigger.wait_for()
                 assert trigger.count() == 1 and trigger.locator("img").evaluate("(img)=>img.complete && img.naturalWidth > 0")
-                for theme, bg in [("light",(252,252,248)),("dark",(33,50,41)),("light",(252,252,248))]:
+                for theme, bg in [("light",(251,250,247)),("dark",(40,50,69)),("light",(251,250,247))]:
                     page.emulate_media(color_scheme=theme)
                     until(lambda:page.evaluate("() => document.body.hasAttribute('data-ds-dark-theme')") == (theme == "dark"))
                     response = page.request.post(url.split("/?")[0].rstrip("/") + "/api/v1/xiaoqiu/activity", headers={"X-Huaqiu-Xiaoqiu":"wait " + theme})
