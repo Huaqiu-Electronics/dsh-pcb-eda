@@ -60,6 +60,18 @@ it('appends its entries after the caption own buttons', async () => {
   stop(); host.remove()
 })
 
+it('places DFM before Fab when the host can embed the native DFM window', async () => {
+  const activate = vi.fn()
+  const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}}, activate, true)
+  const {host, root} = mountHost()
+  await Promise.resolve()
+  const buttons = Array.from(root.querySelectorAll('button'))
+  expect(buttons.map(b=>b.textContent)).toEqual(['应用','编辑','设计','评审','DFM','制造','订单'])
+  buttons[4]!.click()
+  expect(activate).toHaveBeenCalledWith('session','dfm')
+  stop(); host.remove()
+})
+
 it('labels the entries from html[lang] and follows a language flip', async () => {
   document.documentElement.lang = 'en'
   const stop = installCaptionMenu({getSnapshot:()=>'session',subscribe:()=>()=>{}},()=>{})

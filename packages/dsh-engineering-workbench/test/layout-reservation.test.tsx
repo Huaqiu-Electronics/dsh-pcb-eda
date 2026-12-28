@@ -119,3 +119,11 @@ it('offers the order list beside review and manufacture, outside the design grou
   // own, not a way of looking at a design document.
   expect(rail.querySelector('.ew-tree')?.textContent).not.toContain('订单')
 })
+
+it('places DFM check before Fab when native embedding is available', () => {
+  const mounted = { getSnapshot: () => 'session-1', subscribe: () => () => {} }
+  const app = render(<ToolRail mounted={mounted} activate={() => {}} nativeEmbedding />)
+  const rail = app.getByRole('navigation', { name: '工程工具栏' })
+  const labels = Array.from(rail.querySelectorAll('button')).map(button => button.textContent)
+  expect(labels.slice(-4)).toEqual(['评审', 'DFM', '制造', '订单'])
+})

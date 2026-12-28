@@ -99,6 +99,6 @@ export function ToolRail({mounted,activate,reservation,nativeEmbedding}:{
       aria-label={t('rail.design')} title={t('rail.design')}>
       <svg viewBox="0 0 10 10" aria-hidden="true"><path d="m1 3 4 4 4-4"/></svg>{railLabel('rail.design')}</button>
     <div className="ew-tree" role="group" aria-label={t('rail.designTools')} hidden={!expanded}>{designTools.map(button)}</div>
-    {button('review')}{button('manufacture')}{nativeEmbedding === true && button('dfm')}{button('orders')}
+    {button('review')}{nativeEmbedding === true && button('dfm')}{button('manufacture')}{button('orders')}
   </nav>
 }

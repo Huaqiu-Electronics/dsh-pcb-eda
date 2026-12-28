@@ -7,12 +7,23 @@ export interface MountedSession {
 }
 
 // The account's order list is a caption entry of its own: it is not a design
-// tool and, unlike the three views, it reads no project, so it sits at the end
+// tool and, unlike the other views, it reads no project, so it sits at the end
 // of the bar next to 制造 and opens straight into the orders page.
-const entries = ['design', 'review', 'manufacture', 'orders'] as const
+// DFM check precedes Fab: the user runs design-for-manufacturing checks before
+// handing the board to fabrication. It is offered only where the host can embed
+// the native DFM window, matching the rail and the page registry.
+type CaptionEntry = Extract<View, 'design' | 'review' | 'dfm' | 'manufacture' | 'orders'>
+const entries = (nativeEmbedding: boolean): readonly CaptionEntry[] => nativeEmbedding
+  ? ['design', 'review', 'dfm', 'manufacture', 'orders']
+  : ['design', 'review', 'manufacture', 'orders']
 
 /** The Windows caption is created by the desktop preload, sometimes after the plugins. */
-export function installCaptionMenu(mounted: MountedSession, activate: (session: string, view: View) => void) {
+export function installCaptionMenu(
+  mounted: MountedSession,
+  activate: (session: string, view: View) => void,
+  nativeEmbedding = false,
+) {
+  const views = entries(nativeEmbedding)
   let bar: HTMLElement | undefined
   let menu: HTMLElement | undefined
   function closeMenu(restoreFocus=false) {
@@ -65,7 +76,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     trigger.setAttribute('aria-expanded','true')
     popup.querySelector<HTMLButtonElement>(focusLast?'button:last-child':'button')?.focus()
   }
-  const buttons = entries.map(view => {
+  const buttons = views.map(view => {
     const button = document.createElement('button')
     button.type = 'button'
     button.setAttribute('role', 'menuitem')
@@ -97,7 +108,7 @@ export function installCaptionMenu(mounted: MountedSession, activate: (session: 
     const copy = captionCopyFor(document.documentElement.lang)
     const disabled = mounted.getSnapshot() === undefined
     buttons.forEach((button, index) => {
-      const label = copy(entries[index]!)
+      const label = copy(views[index]!)
       button.disabled = disabled
       button.textContent = label
       button.title = disabled ? copy('needSession') : copy('openPage', { title: label })

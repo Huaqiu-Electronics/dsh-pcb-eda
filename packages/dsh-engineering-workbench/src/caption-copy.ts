@@ -9,6 +9,7 @@
 export const ZH = {
   design: '设计',
   review: '评审',
+  dfm: 'DFM',
   manufacture: '制造',
   orders: '订单',
   circuitDesign: '电路设计',
@@ -22,6 +23,7 @@ export type CaptionKey = keyof typeof ZH
 export const EN: Record<CaptionKey, string> = {
   design: 'Design',
   review: 'Review',
+  dfm: 'DFM',
   manufacture: 'Manufacture',
   orders: 'Orders',
   circuitDesign: 'Circuit Design',

@@ -214,7 +214,7 @@ export function apply(ctx:Client) {
   if (host?.shell !== 'web') {
     ctx.effect(() => installCaptionMenu(ctx.sidebarRight.mounted, (session, view) => {
       open(session, pages[view].kind)
-    }), 'engineering caption menu')
+    }, nativeEmbedding), 'engineering caption menu')
   }
   ctx.effect(()=>ctx.slots.inject('conversation.session.header.actions',()=>ctx.slots.register({
     name:'conversation.session.header.actions',id:'engineering-workbench-launch',order:60,inject:()=>({open}),
