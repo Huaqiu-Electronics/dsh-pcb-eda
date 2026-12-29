@@ -177,7 +177,7 @@ describe('install plugin', () => {
     })
     expect(await hasVersion(home.home, '@fixture/plugin', '1.0.0')).toBe(true)
     expect(manager.calls).toHaveLength(1)
-    expect(manager.calls[0]).toMatch(/^install:file:.*fixture__plugin\/1\.0\.0$/)
+    expect(manager.calls[0]).toMatch(/^install:file:.*fixture__plugin[\\/]1\.0\.0$/)
     expect(await home.installed.find('plugin', '@fixture/plugin')).toMatchObject({
       type: 'plugin',
       name: '@fixture/plugin',
@@ -307,6 +307,109 @@ describe('install plugin', () => {
     const installer = installerFor(metadataFor(bytes), fakePluginManager(), fakeFetch({ [PLUGIN_URL]: { body: truncated } }))
     await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.0' }))
       .rejects.toMatchObject({ stage: 'verify' })
+    await expectStagingEmpty()
+  })
+
+  it('replaces an installed plugin when DSH refuses the dependency as already installed (HMR)', async () => {
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin',
+      official: false,
+      availability: 'profile',
+      installed: true,
+      enabled: false,
+      removable: true,
+      version: '1.0.0',
+      rows: [],
+    }])
+    manager.setHmrMode(true)
+    const metadata = metadataFor(bytes, { version: '1.0.1' })
+    const installer = installerFor(metadata, manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    const result = await installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' })
+
+    expect(result).toMatchObject({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.1',
+      enabled: false,
+      application: 'applied',
+    })
+    expect(manager.calls).toEqual([
+      expect.stringMatching(/^install:file:.*fixture__plugin[\\/]1\.0\.1$/),
+      'remove:@fixture/plugin',
+      expect.stringMatching(/^install:file:.*fixture__plugin[\\/]1\.0\.1$/),
+    ])
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.1', enabled: false })
+    await expectStagingEmpty()
+  })
+
+  it('restores the previous version when the replacement is refused after removal', async () => {
+    const previousDir = join(home.home.packages, 'fixture__plugin', '1.0.0')
+    await mkdir(previousDir, { recursive: true })
+    await writeFile(join(previousDir, 'package.json'), JSON.stringify({ name: '@fixture/plugin', version: '1.0.0' }))
+    await home.installed.upsert({
+      type: 'plugin',
+      name: '@fixture/plugin',
+      version: '1.0.0',
+      installedAt: '2026-01-01T00:00:00.000Z',
+      artifactId: 'art_plugin',
+    })
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin',
+      official: false,
+      availability: 'profile',
+      installed: true,
+      enabled: true,
+      removable: true,
+      version: '1.0.0',
+      rows: [],
+    }])
+    manager.setHmrMode(true)
+    manager.failInstallFor(/fixture__plugin[\\/]1\.0\.1$/, {
+      changed: false,
+      application: 'failed',
+      error: { code: 'operation-error', diagnostic: 'pnpm refused the replacement' },
+    })
+    const metadata = metadataFor(bytes, { version: '1.0.1' })
+    const installer = installerFor(metadata, manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({
+        stage: 'register',
+        message: 'DSH refused to register @fixture/plugin@1.0.1',
+        detail: expect.stringContaining('restored 1.0.0'),
+      })
+    expect(manager.calls.at(-4)).toMatch(/fixture__plugin[\\/]1\.0\.1$/)
+    expect(manager.calls.at(-3)).toBe('remove:@fixture/plugin')
+    expect(manager.calls.at(-2)).toMatch(/fixture__plugin[\\/]1\.0\.1$/)
+    expect(manager.calls.at(-1)).toMatch(/fixture__plugin[\\/]1\.0\.0$/)
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.0', enabled: true })
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(false)
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toMatchObject({ version: '1.0.0' })
+    await expectStagingEmpty()
+  })
+
+  it('does not remove an installed plugin the profile marks as not replaceable', async () => {
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin',
+      official: false,
+      availability: 'profile',
+      installed: true,
+      enabled: true,
+      removable: false,
+      readOnlyReason: 'management-required',
+      version: '1.0.0',
+      rows: [],
+    }])
+    manager.setHmrMode(true)
+    const metadata = metadataFor(bytes, { version: '1.0.1' })
+    const installer = installerFor(metadata, manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ stage: 'register', detail: expect.stringContaining('already-installed') })
+    expect(manager.calls.some((call) => call.startsWith('remove:'))).toBe(false)
     await expectStagingEmpty()
   })
 

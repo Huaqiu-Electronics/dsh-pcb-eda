@@ -33,6 +33,7 @@ import {
   removeAllVersions,
   removeVersion,
   skillsRoot,
+  versionDir,
   type PluginHome,
 } from './store'
 import { extractZip, readZip, UnsafeArchiveError, type ZipArchive, type ZipLimits } from './zip'
@@ -313,10 +314,91 @@ interface PluginInstallerDeps {
   readonly pluginManager: PluginManagerPort
 }
 
+function changeDetail(change: ChangeResultLike): string | undefined {
+  if (change.error === undefined) return undefined
+  return `${change.error.code}${change.error.diagnostic === undefined ? '' : `: ${change.error.diagnostic}`}`
+}
+
+function refused(change: ChangeResultLike): boolean {
+  return change.application === 'failed' || change.application === 'cancelled'
+}
+
+function registerError(metadata: MarketInstallationMetadata, detail: string | undefined): InstallError {
+  return new InstallError(
+    'register',
+    `DSH refused to register ${metadata.name}@${metadata.version}`,
+    detail,
+  )
+}
+
+async function listBundle(deps: PluginInstallerDeps, name: string): Promise<BundleInfoLike | undefined> {
+  try {
+    return (await deps.pluginManager.listBundles()).find((item) => item.name === name)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Register an extracted version. While DSH is reloading a profile live (HMR),
+ * `installBundle` refuses a package the profile already depends on with
+ * `already-installed`; a marketplace update therefore removes the previous
+ * version first, installs the new one with the previous enablement, and puts
+ * the previous version back when the new one is refused. Older profiles
+ * without HMR replace the dependency in place and report the restart.
+ */
+async function registerPlugin(
+  deps: PluginInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  committedDir: string,
+  previousVersion: string | null,
+): Promise<ChangeResultLike> {
+  let change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
+    enabled: true,
+    saveExact: false,
+  })
+  if (!refused(change) || change.error?.code !== 'already-installed') return change
+
+  const before = await listBundle(deps, metadata.name)
+  if (before === undefined || !before.removable || before.readOnlyReason !== undefined) {
+    throw registerError(metadata, `${changeDetail(change) ?? 'already-installed'} (the installed version cannot be replaced)`)
+  }
+  const enabled = before.enabled
+  const removal = await deps.pluginManager.removeBundle(metadata.name)
+  if (refused(removal)) {
+    throw registerError(metadata, `remove previous version: ${changeDetail(removal) ?? removal.application}`)
+  }
+  change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
+    enabled,
+    saveExact: false,
+  })
+  if (!refused(change)) return change
+
+  const failedDetail = changeDetail(change) ?? change.application
+  const restoreVersion = previousVersion ?? before.version ?? null
+  if (restoreVersion !== null && await hasVersion(deps.home, metadata.name, restoreVersion)) {
+    let restore: ChangeResultLike
+    try {
+      restore = await deps.pluginManager.installBundle(`file:${versionDir(deps.home, metadata.name, restoreVersion)}`, {
+        enabled,
+        saveExact: false,
+      })
+    } catch (error) {
+      throw registerError(metadata, `${failedDetail}; restoring ${restoreVersion} failed: ${messageOf(error)}`)
+    }
+    if (refused(restore)) {
+      throw registerError(metadata, `${failedDetail}; restoring ${restoreVersion} failed: ${changeDetail(restore) ?? restore.application}`)
+    }
+    throw registerError(metadata, `${failedDetail}; restored ${restoreVersion}`)
+  }
+  throw registerError(metadata, `${failedDetail}; previous version ${restoreVersion ?? 'unknown'} could not be restored`)
+}
+
 async function installPlugin(
   deps: PluginInstallerDeps,
   metadata: MarketInstallationMetadata,
   archive: ZipArchive,
+  previousVersion: string | null,
 ): Promise<{ enabled: boolean; application: string; restartRequired: boolean; warnings: string[]; notices: DisplayNotice[] }> {
   const warnings: string[] = []
   const notices: DisplayNotice[] = []
@@ -340,20 +422,9 @@ async function installPlugin(
 
   let application: ChangeResultLike['application']
   try {
-    const change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
-      enabled: true,
-      saveExact: false,
-    })
+    const change = await registerPlugin(deps, metadata, committedDir, previousVersion)
     application = change.application
-    if (change.application === 'failed' || change.application === 'cancelled') {
-      throw new InstallError(
-        'register',
-        `DSH refused to register ${metadata.name}@${metadata.version}`,
-        change.error === undefined
-          ? undefined
-          : `${change.error.code}${change.error.diagnostic === undefined ? '' : `: ${change.error.diagnostic}`}`,
-      )
-    }
+    if (refused(change)) throw registerError(metadata, changeDetail(change))
     if (change.application === 'restart-required') {
       addWarning(
         warnings,
@@ -377,13 +448,8 @@ async function installPlugin(
   }
 
   let enabled = true
-  try {
-    const listed = await deps.pluginManager.listBundles()
-    const bundle = listed.find((item) => item.name === metadata.name)
-    enabled = bundle?.enabled ?? true
-  } catch {
-    enabled = true
-  }
+  const bundle = await listBundle(deps, metadata.name)
+  enabled = bundle?.enabled ?? true
   return {
     enabled,
     application,
@@ -653,7 +719,12 @@ export function createInstallService(
 
     // ── 6. Dispatch ────────────────────────────────────────────────────────
     const outcome = metadata.type === 'plugin'
-      ? await installPlugin({ home, pluginManager }, metadata, archive)
+      ? await installPlugin(
+          { home, pluginManager },
+          metadata,
+          archive,
+          existingInstalled?.version ?? null,
+        )
       : await installSkill(
           {
             homeRoot,

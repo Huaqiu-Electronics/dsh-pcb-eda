@@ -44,6 +44,10 @@ export interface FakeManager extends PluginManagerPort {
   readonly plugins: Map<string, PluginInfoLike>
   readonly calls: string[]
   failInstall(message: string | null): void
+  /** Answer a matching install spec with a fixed result instead of registering it. */
+  failInstallFor(pattern: RegExp, result: ChangeResultLike): void
+  /** Refuse to install a package the profile already depends on, as DSH does while HMR is active. */
+  setHmrMode(enabled: boolean): void
   failEnable(message: string | null): void
   failPluginEnable(message: string | null): void
   /** Force the next row-level change outcome (overridden, restart-required, …). */
@@ -93,6 +97,8 @@ export function fakePluginManager(
   const plugins = new Map(initialPlugins.map((plugin) => [plugin.entryId, plugin]))
   const calls: string[] = []
   let installFailure: string | null = null
+  let conditionalFailure: { readonly pattern: RegExp; readonly result: ChangeResultLike } | null = null
+  let hmrMode = false
   let enableFailure: string | null = null
   let pluginEnableFailure: string | null = null
   let pluginEnableResult: ChangeResultLike | null = null
@@ -103,6 +109,12 @@ export function fakePluginManager(
     calls,
     failInstall(message) {
       installFailure = message
+    },
+    failInstallFor(pattern, result) {
+      conditionalFailure = { pattern, result }
+    },
+    setHmrMode(enabled) {
+      hmrMode = enabled
     },
     failEnable(message) {
       enableFailure = message
@@ -152,11 +164,17 @@ export function fakePluginManager(
         name: string
         version: string
       }
+      if (hmrMode && installed.has(manifest.name)) {
+        return { changed: false, application: 'failed', error: { code: 'already-installed' } }
+      }
+      if (conditionalFailure !== null && conditionalFailure.pattern.test(spec)) {
+        return conditionalFailure.result
+      }
       installed.set(manifest.name, bundleOf(manifest.name, manifest.version, {
         source: spec,
         enabled: options?.enabled !== false,
       }))
-      return { changed: true, application: options?.enabled === false ? 'applied' : 'applied' }
+      return { changed: true, application: 'applied' }
     },
 
     async setBundleEnabled(name, enabled): Promise<ChangeResultLike> {
