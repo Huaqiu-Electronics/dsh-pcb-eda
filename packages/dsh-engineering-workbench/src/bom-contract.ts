@@ -18,7 +18,7 @@ export const BOM_HEADERS = [
   'QtyPerAssembly',
   'AssemblyQty',
   'RequiredQty',
-  'NotAssembled',
+  'DNP',
   'ProcurementStatus',
   'PurchasePN',
   'Manufacturer',
@@ -54,7 +54,7 @@ export enum ProcurementStatus {
  * are never exported as `ProcurementStatus`; {@link csvStatus} folds each one
  * into a contract value.
  */
-export type BomRowState = ProcurementStatus | 'NotAssembled' | 'SearchFailed' | 'Matching'
+export type BomRowState = ProcurementStatus | 'SearchFailed' | 'Matching'
 
 const STATUS_TEXT: Record<BomRowState, CopyKey> = {
   [ProcurementStatus.Unquoted]: 'common.unquoted',
@@ -64,7 +64,6 @@ const STATUS_TEXT: Record<BomRowState, CopyKey> = {
   [ProcurementStatus.Purchased]: 'common.purchased',
   [ProcurementStatus.OutOfStock]: 'common.outOfStock',
   [ProcurementStatus.NoMatch]: 'common.noMatch',
-  NotAssembled: 'bom.notAssembled',
   SearchFailed: 'common.searchFailed',
   Matching: 'common.matching',
 }
@@ -82,7 +81,6 @@ export function statusLabelFor(locale: Locale, state: BomRowState): string {
 /** Map a UI row state onto the contract's machine-readable enum. */
 export function csvStatus(state: BomRowState): ProcurementStatus {
   switch (state) {
-    case 'NotAssembled':
     case 'Matching':
       return ProcurementStatus.Unquoted
     case 'SearchFailed':
@@ -114,7 +112,6 @@ export function searchedMatch(match: { readonly candidates: readonly unknown[]; 
  * to accept the choice it had just shown.
  */
 export function rowState(input: {
-  readonly dnp: boolean
   readonly error?: string
   readonly selected: boolean
   readonly needsConfirmation?: boolean
@@ -123,7 +120,6 @@ export function rowState(input: {
   readonly searched: boolean
   readonly busy: boolean
 }): BomRowState {
-  if (input.dnp) return 'NotAssembled'
   if (input.error) return 'SearchFailed'
   // The row in flight outranks a state it is about to replace: a sweep only visits
   // rows without a confirmed purchase, so nothing settled is ever overwritten here.

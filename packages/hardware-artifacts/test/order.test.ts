@@ -294,9 +294,9 @@ function serviceWithFakeCli(options: {
  */
 const PREPARED = {
   bomCsv: [
-    '\uFEFF"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","NotAssembled","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"',
+    '\uFEFF"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","DNP","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"',
     '"R1","10k","0603","","1","10","10","false","Matched","RC0603-10K","","","","","","","","","","","","",""',
-    '"R2","1k","0603","","1","10","0","true","Unquoted","","","","","","","","","","","","","",""',
+    '"R2","1k","0603","","1","10","10","true","Matched","RC0603-1K","","","","","","","","","","","","",""',
     '',
   ].join('\r\n'),
 }

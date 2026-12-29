@@ -122,20 +122,27 @@ function documentWith(components:BomComponent[],assemblyQty=5):BomDocument{
 
 const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn()}
 
-it('filters unassembled references and excludes them from price matching', async () => {
+it('tags DNP references and includes them in search and batch matching', async () => {
   const host = fakeHost(documentWith([
     component('c1', 'R1', '10k', 'R_0603'),
     component('c2', 'R2', '10k', 'R_0603', {dnp:true}),
   ]))
   render(<Manufacture {...props} tab="BOM"/>)
-  const filter = await screen.findByRole('button', {name:'不装配 1'})
-  fireEvent.click(filter)
-  expect(screen.queryByText('R1')).toBeNull()
-  expect(screen.getByText('R2')).toBeTruthy()
-  expect(screen.queryByRole('button', {name:/搜索.*R2/})).toBeNull()
+  const tagged = (await screen.findByText('R2')).closest('tr')!
+  expect(within(tagged).getByText('DNP')).toBeTruthy()
+  expect(within(screen.getByText('R1').closest('tr')!).queryByText('DNP')).toBeNull()
+  expect(screen.queryByRole('button', {name:/不装配/})).toBeNull()
+  const search = within(tagged).getByRole('button', {name:'搜索匹配物料 R2'})
+  expect(search.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(search)
+  const dialog = await screen.findByRole('dialog', {name:'搜索匹配物料 · R2'})
+  fireEvent.click(within(dialog).getByRole('button', {name:'关闭'}))
   fireEvent.click(screen.getByRole('button', {name:'查询华秋价格'}))
-  await screen.findByText('0/1 行有价')
-  expect(host.api.mock.calls.filter(([,init])=>String(init?.body).includes('"search"'))).toHaveLength(1)
+  await screen.findByRole('button', {name:'确认采购型号 R2'})
+  await screen.findByRole('button', {name:'确认采购型号 R1'})
+  expect(host.api.mock.calls.filter(([,init])=>String(init?.body).includes('"search"'))).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', {name:'确认采购型号 R2'}))
+  await screen.findByText('1/2 行有价')
 })
 
 it('reads the BOM document, prices a row through the catalogue, and keeps the batch quotes visible',async()=>{

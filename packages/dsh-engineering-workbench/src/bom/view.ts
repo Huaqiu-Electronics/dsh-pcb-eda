@@ -123,7 +123,7 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
 
   for (const group of groups) {
     const item = items.get(group.procurementItemId)
-    const purchase = group.dnp ? null : item?.purchase ?? null
+    const purchase = item?.purchase ?? null
     const members = group.componentIds
       .map(id => byComponentId.get(id))
       .filter((component): component is BomComponent => component !== undefined)
@@ -145,7 +145,7 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
 
     const candidates = (item?.candidates ?? []) as Candidate[]
     let matching: Matching | undefined
-    if (!group.dnp && item !== undefined) {
+    if (item !== undefined) {
       const selected = purchase === null
         ? undefined
         : candidates.find(candidate => samePart(candidate, purchase)) ?? candidateOfPurchase(purchase)
@@ -168,10 +168,8 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
     if (matching !== undefined) matches[key] = matching
 
     const confirmed = purchase !== null && item?.needsConfirmation !== true
-    if (!group.dnp) {
-      if (purchase === null) unmatched += 1
-      else if (!confirmed) pending += 1
-    }
+    if (purchase === null) unmatched += 1
+    else if (!confirmed) pending += 1
     rows.push({
       row,
       key,

@@ -454,7 +454,6 @@ export function perAssembly(component: BomComponent): number {
 
 /** How many of this component a build of `assemblyQty` needs. */
 export function requiredQty(component: BomComponent, assemblyQty: number): number {
-  if (component.attributes.dnp) return 0
   return perAssembly(component) * Math.max(0, assemblyQty)
 }
 
@@ -479,7 +478,6 @@ export function statusOf(
   item: Pick<ProcurementItem, 'purchase' | 'candidates' | 'needsConfirmation'>,
   demand: number,
 ): ProcurementStatus {
-  if (demand === 0) return ProcurementStatus.Unquoted
   const purchase = item.purchase
   if (purchase !== null && item.needsConfirmation !== true) {
     if (purchase.unitPrice === undefined) return ProcurementStatus.Matched

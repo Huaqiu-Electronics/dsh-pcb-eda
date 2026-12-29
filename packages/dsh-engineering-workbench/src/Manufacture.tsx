@@ -280,7 +280,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     const targets:{id:string;key:string;refs:string}[] = []
     for (const entry of view.rows) {
       const item = entry.item
-      if (entry.row.dnp || item===undefined) continue
+      if (item===undefined) continue
       if (item.purchase!==null && item.needsConfirmation!==true) continue
       targets.push({id:item.procurementItemId,key:entry.key,refs:referencesLabel(entry.row)})
     }

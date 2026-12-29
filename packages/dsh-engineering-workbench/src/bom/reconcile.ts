@@ -345,5 +345,5 @@ function sortUnresolved(changes: readonly UnresolvedChange[]): UnresolvedChange[
 
 /** The demand a component contributes to one assembly, used by reconcilers and views. */
 export function contributionOf(component: BomComponent): number {
-  return component.attributes.dnp ? 0 : perAssembly(component)
+  return perAssembly(component)
 }

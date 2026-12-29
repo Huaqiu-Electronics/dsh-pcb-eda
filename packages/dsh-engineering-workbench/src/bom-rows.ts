@@ -32,5 +32,5 @@ export function boardReferences(row: BomLine) {
 }
 
 export function demandFor(row: BomLine, sets: number) {
-  return row.dnp ? 0 : row.quantity * sets
+  return row.quantity * sets
 }

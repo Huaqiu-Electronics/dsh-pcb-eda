@@ -47,7 +47,7 @@ export interface BomGroup {
   dnp: boolean
   /** Components per assembly, summed over members. */
   qtyPerAssembly: number
-  /** Parts needed for the whole build; zero for DNP. */
+  /** Parts needed for the whole build. */
   demand: number
   procurementItemId: ProcurementItemId
 }

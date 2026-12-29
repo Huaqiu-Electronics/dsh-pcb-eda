@@ -67,6 +67,8 @@ export const bomStyles = `
 .ew-bom-cell-head {display:flex;align-items:center;gap:4px;min-height:18px;margin-bottom:2px}
 .ew-bom-cell-head>:first-child {flex:1;min-width:0}
 .ew .ew-bom-table button.ew-bom-ref {border:0;border-radius:0;padding:0;background:transparent;font:inherit;text-align:start}
+.ew-bom-dnp {display:inline-block;padding:1px 4px;border-radius:3px;font-size:10px;font-weight:600;
+  color:var(--bom-label);background:var(--bom-head);border:1px solid var(--bom-line)}
 .ew-bom-ref:hover {text-decoration:underline}
 .ew .ew-bom-table button.ew-bom-inline {flex:none;line-height:1.15;padding:2px 4px;font-size:10px;color:var(--bom-green);white-space:nowrap}
 .ew .ew-bom-table .ew-bom-confirm {margin-inline-start:5px}

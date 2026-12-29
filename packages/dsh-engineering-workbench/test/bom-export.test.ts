@@ -43,17 +43,18 @@ it('exports the design DNP flag separately from procurement status', () => {
   const rows = groupBomRows(parseCsv('Refs,Value,Footprint,Qty,DNP\nR1,10k,0603,1,\nR2,10k,0603,1,yes'))
   const matching = { candidates: [part], selected: part }
   const [mounted, skipped] = exported({ R1: matching, R2: matching }, rows)
-  expect(mounted).toMatchObject({ Ref: 'R1', NotAssembled: 'false', RequiredQty: '5', ProcurementStatus: 'Quoted' })
+  expect(mounted).toMatchObject({ Ref: 'R1', DNP: 'false', RequiredQty: '5', ProcurementStatus: 'Quoted', ConsolidatedQty: '10' })
+  expect(mounted).not.toHaveProperty('NotAssembled')
   expect(skipped).toMatchObject({
-    Ref: 'R2', NotAssembled: 'true', QtyPerAssembly: '1', AssemblyQty: '5', RequiredQty: '0',
-    ProcurementStatus: 'Unquoted', PurchasePN: '', CandidatePN: '', ConsolidatedQty: '', UnitPriceCNY: '',
+    Ref: 'R2', DNP: 'true', QtyPerAssembly: '1', AssemblyQty: '5', RequiredQty: '5',
+    ProcurementStatus: 'Quoted', PurchasePN: 'RC0603-10K', CandidatePN: '', ConsolidatedQty: '', UnitPriceCNY: '0.02',
   })
 })
 
 it('defaults missing DNP to false and understands the exported flag', () => {
   const [ordinary] = groupBomRows(parseCsv('Refs,Value,Footprint,Qty\nR1,10k,0603,1'))
   expect(ordinary?.dnp).toBe(false)
-  const [skipped] = groupBomRows(parseCsv('Ref,PN,Footprint,NotAssembled\nR2,10k,0603,true'))
+  const [skipped] = groupBomRows(parseCsv('Ref,PN,Footprint,DNP\nR2,10k,0603,true'))
   expect(skipped?.dnp).toBe(true)
 })
 

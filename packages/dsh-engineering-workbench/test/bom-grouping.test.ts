@@ -51,12 +51,12 @@ describe('grouping', () => {
     expect(shared?.demand).toBe(10)
   })
 
-  it('separates otherwise identical parts by assembly status', () => {
+  it('keeps the flag per row and counts all references', () => {
     const dnp = component('a', 'R1', '10k')
     dnp.attributes.dnp = true
     const result = grouped([dnp, component('b', 'R2', '10k')])
     expect(result.groups).toHaveLength(2)
-    expect(result.groups.find(group => group.dnp)?.demand).toBe(0)
+    expect(result.groups.find(group => group.dnp)?.demand).toBe(5)
     expect(result.groups.find(group => !group.dnp)?.demand).toBe(5)
   })
 

@@ -19,7 +19,7 @@
 | 每套用量 | `QtyPerAssembly` | Quantity per assembly，每套/每板用量 |
 | 生产套数 | `AssemblyQty` | Number of assemblies，生产套数 |
 | 需求数量 | `RequiredQty` | Required quantity，总需求数量 |
-| 不装配 | `NotAssembled` | Boolean design flag. `true` means do not assemble (DNP). `false` means assemble. |
+| 不装配 | `DNP` | Boolean design flag. `true` means do not assemble (DNP). `false` means assemble. |
 | 采购状态 | `ProcurementStatus` | Procurement status，采购状态（见第二节枚举） |
 | 采购型号 | `PurchasePN` | Purchase part number，实际采购型号 |
 | 制造商 | `Manufacturer` | 制造商 |
@@ -39,11 +39,13 @@
 
 ### Huaqiu CSV integration
 
-The Workbench download and the PCBA upload (`bomFile`) use the same 23 columns. Read the CSV as UTF-8 with a BOM, comma delimiters, double-quoted fields and CRLF line endings. Match by header name. `NotAssembled` is column 8, immediately after `RequiredQty` and before `ProcurementStatus`. Every row contains the literal `true` or `false` in lowercase.
+The Workbench download and the PCBA upload (`bomFile`) use the same 23 columns. Read the CSV as UTF-8 with a BOM, comma delimiters, double-quoted fields and CRLF line endings. Match by header name. `DNP` is column 8, immediately after `RequiredQty` and before `ProcurementStatus`. Every row contains the literal `true` or `false` in lowercase.
 
-- **`true`** — The design marks these references as DNP. Keep them in the BOM and exclude them from placement, purchasing, matching and pricing. `QtyPerAssembly` and `AssemblyQty` retain the design count and batch size. `RequiredQty` is `0`, `ProcurementStatus` is `Unquoted`, and purchase, candidate and price fields are empty. Apply the flag even if the coordinate file includes a matching reference.
-- **`false`** — Assemble the listed references. `RequiredQty` equals `QtyPerAssembly × AssemblyQty`. Use the ordinary procurement workflow.
-- **Legacy CSV** — If the header is absent, the assembly decision is unknown. A new export after a design refresh supplies the flag. The seven procurement enum values stay the same. Use `NotAssembled` to decide placement, since an assembled part can also be `Unquoted`.
+- **`true`** — The design marks the listed references as do not populate. Huaqiu should omit these references from placement, even when the coordinate file includes them.
+- **`false`** — The design calls for assembly of the listed references.
+- **Legacy CSV** — The previous header `NotAssembled` used the same boolean values. If both headers are absent, the assembly decision is unknown.
+
+The Workbench uses the same matching, pricing and procurement status rules for both values. `RequiredQty` equals `QtyPerAssembly × AssemblyQty` for every row. A DNP row may contain a confirmed purchase and contribute to consolidated quantities and amounts. Use `DNP` to determine placement independently of the procurement fields.
 
 The Workbench groups otherwise identical parts separately when their DNP flags differ. Each flag applies to every reference in the row.
 
@@ -103,8 +105,8 @@ export enum ProcurementStatus {
 The first two rows show the same resistor with different assembly decisions. The last row shows a quoted part.
 
 ```csv
-"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","NotAssembled","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"
+"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","DNP","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"
 "R1, R2","10k","R_0603","","2","5","10","false","Unquoted","","","","","","","","","","","","","10k resistor",""
-"R3","10k","R_0603","","1","5","0","true","Unquoted","","","","","","","","","","","","","10k resistor",""
+"R3","10k","R_0603","","1","5","5","true","Unquoted","","","","","","","","","","","","","10k resistor",""
 "U1","ESP32-PICO-D4","kicad_api_lib:ESP32-PICO-D4","ESP32-PICO-D4","1","5","5","false","Quoted","ESP32-PICO-D4","Espressif Systems","G4179848","HQ Chip","364","1","24.9969","5","124.9845","","2026-12-11T10:27:07.982Z","","Wi-Fi module","Wi-Fi module"
 ```

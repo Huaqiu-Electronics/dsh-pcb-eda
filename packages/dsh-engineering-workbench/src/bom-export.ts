@@ -11,14 +11,14 @@ function cell(value:unknown):string{
 
 /**
  * Export with the canonical headers and enum values from the BOM contract.
- * NotAssembled is a boolean design instruction independent of procurement status.
+ * DNP is a boolean design instruction independent of procurement status.
  */
 export function bomCsv(rows:readonly BomLine[],matches:MatchTable,quantity:number,queriedAt:string){
   const summary=basket(rows,matches,quantity)
   const counted=new Set<string>()
   const table:unknown[][]=[[...BOM_HEADERS]]
   for(const row of rows){
-    const match=row.dnp ? undefined : matches[rowKey(row)]
+    const match=matches[rowKey(row)]
     // Export the same Matched part the grid shows, not only the confirmed
     // purchase: a pending proposal or candidate preview must not vanish from
     // the CSV and surprise the user. `chosen` still drives status and
@@ -30,7 +30,7 @@ export function bomCsv(rows:readonly BomLine[],matches:MatchTable,quantity:numbe
     const id=chosen&&identity(chosen)
     const first=!!id && !counted.has(id)
     if(id)counted.add(id)
-    const state=rowState({dnp:row.dnp,error:match?.error,selected:!!chosen,needsConfirmation:match?.needsConfirmation,
+    const state=rowState({error:match?.error,selected:!!chosen,needsConfirmation:match?.needsConfirmation,
       quoted:!!consolidated,hasCandidate:!!part,searched:searchedMatch(match),busy:false})
     const status=csvStatus(state)
     table.push([referencesLabel(row),modelOf(row),row.footprint,originalMpn(row),row.quantity,quantity,demand,row.dnp,status,
