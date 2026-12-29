@@ -69,7 +69,8 @@ Do not expand a POC into a generalized framework unless the requested scope requ
 
 ## 5. Commit and handoff
 
-- Keep commits atomic: one commit per independently reviewable functional milestone.
+- Keep commits atomic, with one commit per independently reviewable change.
+- Rebase local commits onto the latest `main` when integrating changes to keep history linear.
 - Inspect the complete diff and working tree before each commit. Do not include user changes, local state, secrets, generated noise, or unrelated files.
 - Do not publish packages, bump versions, modify harness pins, or change release manifests unless the task includes release/integration work.
 - In the handoff, summarize the contract changed, affected packages/consumers, tests run, and remaining risks. Separate verified facts from assumptions.

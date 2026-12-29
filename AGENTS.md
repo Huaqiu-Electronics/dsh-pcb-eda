@@ -126,8 +126,8 @@ For bundle/publication changes, also verify package exports and `files`, built `
 
 ## Git and collaboration
 
-- Do not commit directly to `main` unless explicitly asked. Use a task branch and keep the diff reviewable.
-- Create one commit for each independently reviewable functional milestone. Prefer atomic commits with imperative, scoped messages.
+- Keep `main` history linear. Rebase local commits onto the latest `main` when integrating changes.
+- Make one atomic commit per independently reviewable change. Use imperative, scoped commit messages.
 - Before committing, inspect `git diff` and `git status`; exclude generated noise, credentials, local environment files, and unrelated user changes.
 - Never reset, clean, overwrite, or rewrite user changes. Do not force-push or amend shared history unless explicitly requested.
 - Do not publish packages, bump release versions, update Harness pins, or modify release manifests unless the task explicitly includes release/integration work.
