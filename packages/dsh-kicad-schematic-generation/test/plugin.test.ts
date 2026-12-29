@@ -60,7 +60,8 @@ test('Cordis mounts, unloads and remounts one compact workflow with no EDA servi
         assert.ok(read(file).replaceAll('\r\n', '\n').trim().endsWith(skill.content))
         assert.ok(skill.content.length <= 750, 'Keep details in the specialist skills')
         assert.doesNotMatch(skill.content, /必须|^#+\s*\d/m)
-        assert.match(skill.content, /BOM[\s\S]*网表[\s\S]*generate_kicad_schematic[\s\S]*布局布线/)
+        assert.match(skill.content, /BOM[\s\S]*网表[\s\S]*主智能体直接使用 Python[\s\S]*布局布线/)
+        assert.doesNotMatch(skill.content + read(join(dirname(file), 'references/drawing-prompt.md')), /generate_kicad_schematic|eda-module-search|华秋|huaqiu_pn|标准库|本地库/)
         assert.match(skill.content, /自行绘制前.*drawing-prompt\.md/)
         assert.match(skill.content, /实体导线.*网络标签/)
         for (const asset of ['references/drawing-prompt.md', 'scripts/prepare_inputs.py', 'scripts/compare_netlist.py', 'scripts/check_footprints.py']) {
@@ -76,5 +77,22 @@ test('Cordis mounts, unloads and remounts one compact workflow with no EDA servi
     }
   } finally {
     unprovide()
+  }
+})
+
+test('only the skill is exposed even with the former delegation flag enabled', () => {
+  const previous = process.env.DSH_ENABLE_SCHEMATIC_SUBAGENT
+  process.env.DSH_ENABLE_SCHEMATIC_SUBAGENT = '1'
+  try {
+    const ctx = {
+      inject() { assert.fail('unexpected tool or subagent injection') },
+      effect(run: () => unknown) { run() },
+      tools: { register() { assert.fail('unexpected tool registration') } },
+      skills: { registerProvider() {} },
+    }
+    workflow.apply(ctx as never)
+  } finally {
+    if (previous === undefined) delete process.env.DSH_ENABLE_SCHEMATIC_SUBAGENT
+    else process.env.DSH_ENABLE_SCHEMATIC_SUBAGENT = previous
   }
 })

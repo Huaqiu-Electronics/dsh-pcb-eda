@@ -3,7 +3,6 @@ import type { SkillCandidate } from '@deepseek-ai/dsh-skill'
 import { readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { canDelegate, drawingTool, type DrawingHost } from './delegate-drawing.ts'
 
 export const name = '@huaqiu/dsh-kicad-schematic-generation'
 export const inject = ['skills'] as const
@@ -13,12 +12,6 @@ const path = fileURLToPath(new URL(`../skills/${skillName}/SKILL.md`, import.met
 
 /** Expose the short description in discovery and the workflow only on invocation. */
 export function apply(ctx: Context): void {
-  ctx.inject(['tools', 'subagents', 'fs'], scope => {
-    const host = scope as unknown as DrawingHost
-    scope.effect(() => host.tools.register(drawingTool(host), {
-      when: ({ agent }) => canDelegate(host, agent),
-    }))
-  })
   const markdown = readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
   const header = /^---\nname: (.+)\ndescription: (.+)\n---\n/.exec(markdown)
   const content = markdown.slice(header?.[0].length).trim()

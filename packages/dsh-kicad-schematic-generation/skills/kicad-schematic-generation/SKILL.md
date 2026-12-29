@@ -5,13 +5,11 @@ description: 根据电路方案、BOM 和网表绘制或调整 KiCad 原理图�
 
 # KiCad 原理图生成
 
-新设计先用 `eda-module-search` 搜索、下载适用电路，核实参数，整合 BOM 和目标网表。重绘沿用已有资料。
+新设计按需求和已核实的资料确定电路，整理 BOM 和目标网表。重绘沿用已有资料。
 
-即使只画原理图，也要逐位号匹配全部上板器件的封装。用 `kicad-part-selection` 按华秋料号导入缺少的符号、封装及可用 STEP，缺 STEP 时提示并继续。
+即使只画原理图，也要按 `kicad-part-selection` 逐位号匹配全部上板器件的符号和封装。缺 STEP 时提示并继续。
 
-将可整体或局部复用的原图和资源放入 `inputDir/references/`，注明适用支路和改动。随附 BOM、网表、位号与料号及封装映射、符号库、封装库、`models/3d`、`sym-lib-table` 和 `fp-lib-table`，输入格式不限。
-
-新图优先用 `generate_kicad_schematic` 交给绘图子智能体布局布线。`inputDir` 与未使用的 `outputDir` 互不包含。派发成功后结束当前轮次，等完成通知再评审。自行绘制前请阅读并遵循[绘图提示词](references/drawing-prompt.md)。
+由当前主智能体直接使用 Python 完成布局布线和 KiCad 文件生成，不委派给子智能体。自行绘制前请阅读并遵循[绘图提示词](references/drawing-prompt.md)。
 
 按功能分框加标题，局部优先实体导线，跨区或远距离用网络标签。
 

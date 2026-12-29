@@ -41,7 +41,7 @@ const sheetInput = {
 
 const modelParameters = {
   type: 'object', additionalProperties: false,
-  properties: { huaqiu_pn: { type: 'string', description: 'Huaqiu part number from search_hqsch_parts.' } },
+  properties: { huaqiu_pn: { type: 'string', description: 'Verified Huaqiu part number. Do not infer it from an MPN.' } },
   required: ['huaqiu_pn'],
 } satisfies JsonSchemaNode
 

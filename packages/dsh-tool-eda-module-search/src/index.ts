@@ -11,6 +11,7 @@ export const inject = ['tools', 'fs', 'sandboxPolicy', 'skills'] as const
 
 /** Catalog queries are independent of the host. Resolve the active project only at download time. */
 export function apply(ctx: Context, input: Input = {}): void {
+  if (process.env.DSH_ENABLE_EDA_SEARCH !== '1') return
   const config = Config(input)
   registerSearch({ tools: { register: tool => ctx.effect(() => ctx.tools.register(tool)) } }, config.search)
   registerDownload({

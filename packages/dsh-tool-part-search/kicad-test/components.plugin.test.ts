@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {test} from 'node:test'
 import {apply,Config,name} from '../src/index.ts'
 test('component tools expose canonical part-search identities and optional import directories',()=>{
+ process.env.DSH_ENABLE_EDA_SEARCH = '1'
  const tools:any[]=[]
  const ctx={inject:(_deps:string[],fn:(scope:unknown)=>void)=>fn(ctx),skills:{registerProvider:()=>()=>{}},effect:(fn:()=>unknown)=>fn(),tools:{register:(tool:unknown)=>{tools.push(tool);return()=>{}}}}
  apply(ctx as never,Config({
@@ -11,7 +12,7 @@ test('component tools expose canonical part-search identities and optional impor
   maxTextChars:12000,maxImages:5,allowedPdfHosts:['file.elecfans.com','file1.elecfans.com'],
  }))
  assert.equal(name,'@huaqiu/dsh-tool-part-search')
- tools.splice(0,3)
+ assert.deepEqual(tools.splice(0,3).map(t=>t.name),['search_hqsch_parts','get_hqsch_part','get_hqsch_supply_chain'])
  assert.deepEqual(tools.map(t=>t.name),['get_kicad_component_models','get_kicad_datasheet','import_kicad_component'])
  assert.ok(tools.every(t=>!t.description.includes('search_kicad_components')))
  for (const tool of tools) {

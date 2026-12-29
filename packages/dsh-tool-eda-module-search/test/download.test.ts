@@ -9,6 +9,8 @@ import {apply} from '../src/index.ts'
 import {downloadIntoWorkspace} from '../src/download-core/save.ts'
 import {zipSync,strToU8} from 'fflate'
 
+process.env.DSH_ENABLE_EDA_SEARCH = '1'
+
 const footprint=`(footprint "Demo_Package" (version 20240108) (layer "F.Cu")
  (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))`;
 

@@ -32,6 +32,11 @@ export function apply(ctx: Context, input: Partial<Config> = {}): () => void {
   if (!ctx.tools || typeof ctx.tools.register !== 'function') {
     throw new Error('@huaqiu/dsh-tool-part-search requires the DSH `tools` service (ctx.tools.register).')
   }
+  ctx.inject(['skills'], scoped => {
+    registerSkill(scoped, 'kicad-part-selection', new URL('../skills/kicad-part-selection/SKILL.md', import.meta.url))
+  })
+  if (process.env.DSH_ENABLE_EDA_SEARCH !== '1') return () => {}
+
   const config = Config(input)
   validateConfig(config)
   const catalog = createPartSearchTools(createPartSearch())
@@ -41,9 +46,6 @@ export function apply(ctx: Context, input: Partial<Config> = {}): () => void {
   // Keep catalog access independent of optional host services and their startup order.
   ctx.inject(['fs', 'sandboxPolicy'], scoped => {
     scoped.effect(() => scoped.tools.register(createImport(scoped)))
-  })
-  ctx.inject(['skills'], scoped => {
-    registerSkill(scoped, 'kicad-part-selection', new URL('../skills/kicad-part-selection/SKILL.md', import.meta.url))
   })
   log().info('registered read-only agent tools', { tools: disposers.length })
 

@@ -9,10 +9,8 @@ panel and the Xiaoqiu desktop companion are bundled here too;
 `@huaqiu/dsh-ui-theme-huaqiu` stays an independent catalog plugin and is no
 longer mounted by this bundle.
 
-The local design workflow uses `hardware-design-workflow`, `eda-module-search`
-and `kicad-part-selection` to prepare design inputs. The
-`kicad-schematic-generation` skill can delegate drawing through
-`generate_kicad_schematic`. The legacy generator has been retired.
+In this test branch the main agent follows the `kicad-schematic-generation`
+skill to draw the schematic directly. Online module search is disabled by default.
 
 For saved designs, `kicad-erc-review` and `kicad-pcb-review` publish findings
 to the review tab. The ERC package lives in `dsh-kicad-schematic-review`

@@ -8,7 +8,8 @@ describe('@huaqiu/dsh-tool-part-search plugin', () => {
     expect(typeof apply).toBe('function')
   })
 
-  it('registers five read-only tools via ctx.tools.register', () => {
+  it('registers the catalog and model tools when enabled', () => {
+    process.env.DSH_ENABLE_EDA_SEARCH = '1'
     const registered: unknown[] = []
     const ctx = {
       inject() {},

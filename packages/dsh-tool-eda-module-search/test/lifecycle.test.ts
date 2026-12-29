@@ -5,6 +5,7 @@ import type { SkillProvider, SkillService } from '@deepseek-ai/dsh-skill'
 import * as plugin from '../src/index.ts'
 
 test('mounting and unloading owns only the eda-module-search tools and skill', async () => {
+  delete process.env.DSH_ENABLE_EDA_SEARCH
   const ctx = new Context()
   const tools = new Set<string>()
   const providers = new Set<SkillProvider>()
@@ -22,6 +23,12 @@ test('mounting and unloading owns only the eda-module-search tools and skill', a
   ctx.provide('fs', {})
   ctx.provide('sandboxPolicy', {})
   try {
+    const disabled = ctx.plugin(plugin)
+    await disabled
+    assert.equal(tools.size, 0)
+    assert.equal(providers.size, 0)
+    await disabled.dispose()
+    process.env.DSH_ENABLE_EDA_SEARCH = '1'
     for (let i = 0; i < 2; i++) {
       const mount = ctx.plugin(plugin)
       await mount

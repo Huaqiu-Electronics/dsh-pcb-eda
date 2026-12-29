@@ -4,7 +4,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { SkillProvider, SkillService } from '@deepseek-ai/dsh-skill'
 import * as plugin from '../src/index.ts'
 
-test('mounting and unloading owns the catalog and KiCad tools and skill', async () => {
+test('default mount keeps selection guidance without any catalog or import tools', async () => {
+  delete process.env.DSH_ENABLE_EDA_SEARCH
   const ctx = new Context()
   const tools = new Set<string>()
   const providers = new Set<SkillProvider>()
@@ -25,7 +26,7 @@ test('mounting and unloading owns the catalog and KiCad tools and skill', async 
     for (let i = 0; i < 2; i++) {
       const mount = ctx.plugin(plugin)
       await mount
-      assert.equal(tools.size, 6)
+      assert.equal(tools.size, 0)
       assert.equal(providers.size, 1)
       const [provider] = providers
       assert.ok(provider)
@@ -36,7 +37,8 @@ test('mounting and unloading owns the catalog and KiCad tools and skill', async 
       const guide = await provider.get(entry, {})
       assert.ok(guide && guide.content.length <= 1000)
       assert.doesNotMatch(guide.content, /import_kicad_symbol|localize_kicad_module_footprints/)
-      for (const name of ['search_hqsch_parts', 'get_kicad_datasheet', 'get_kicad_component_models', 'import_kicad_component']) assert.ok(guide.content.includes(name), name)
+      assert.doesNotMatch(entry.description + guide.content, /华秋|hqsch|huaqiu_pn|get_kicad_|import_kicad_|标准库|本地库/)
+      assert.match(guide.content, /引脚与封装焊盘/)
       await mount.dispose()
       assert.equal(tools.size, 0)
       assert.equal(providers.size, 0)
@@ -47,6 +49,7 @@ test('mounting and unloading owns the catalog and KiCad tools and skill', async 
 })
 
 test('search works without optional services and import waits for both write services', async () => {
+  process.env.DSH_ENABLE_EDA_SEARCH = '1'
   const ctx = new Context()
   const names = new Set<string>()
   ctx.provide('tools', { register(tool: { name: string }) {

@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import { apply, Config } from '../src/index.ts'
 import { searchModules } from '../src/search.ts'
 
+process.env.DSH_ENABLE_EDA_SEARCH = '1'
+
 test('catalog searches are read-only and available without HQ Edge', async () => {
   const tools = new Map<string, any>()
   let host: object | undefined

@@ -302,7 +302,7 @@ def prepare(project, out, bom, netlist, summary):
         *(f"- {group} — {', '.join(refs)}" for group, refs in groups.items()),
         "按 bom.csv 和 target_netlist.json 绘制可编辑原理图。symbol 对应随包库，source_symbol 记录原工程映射。",
         "保持单元、物理端点、网络隔离、NC、悬空及装配状态。局部关键支路优先直连，跨区信号便于追踪。",
-        "在副本中绘制，回读比较网表、器件及状态，复看整页和关键局部。保留华秋料号、封装映射及配套 STEP。",
+        "在副本中绘制，回读比较网表、器件及状态，复看整页和关键局部。保留已有器件标识、封装映射及配套 STEP。",
     ]
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:

@@ -85,7 +85,7 @@ test('starts one child, delivers to parent and releases the reservation on compl
   assert.doesNotMatch(prompt, /kicad-schematic-drawing|飞控板/)
   assert.match(prompt, /避免给每个引脚统一加短线和标签/)
   for (const text of [JSON.stringify(join(cwd, 'candidate')), '连续的实体导线', '整页及局部图片', '专业硬件工程师手工绘制', '复核 BOM 和 NC',
-    '设计说明', 'BOM 器件清单', '原理图目标网表', '符号库映射（如有）', '优先复用已有的器件符号库', JSON.stringify(join(cwd, 'fixed'))]) {
+    '设计说明', 'BOM 器件清单', '原理图目标网表', '符号库映射（如有）', '核实器件型号、符号及引脚定义', JSON.stringify(join(cwd, 'fixed'))]) {
     assert.ok(prompt.includes(text))
   }
   const retry = await tool.execute(args, exec)
