@@ -45,11 +45,17 @@ const zh = {
   'subscription.quotaHeader': '套餐与使用额度',
   'subscription.upgrade': '订阅 / 升级套餐',
   'subscription.online': '在线',
+  'subscription.userId': '用户ID：{id}',
+  'subscription.userIdCopy': '点击复制用户 ID',
+  'subscription.userIdCopied': '已复制用户 ID',
   // AI usage — the third metric beside GEN and ERC. The headline is the
   // upstream `quotaRemainPercent`, passed through unchanged (`99.68%`).
   'subscription.ai': 'AI 用量',
   'subscription.aiUsagePercent': '{percent}%',
   'subscription.aiUsageUnknown': '暂无数据',
+  'subscription.aiUsageLoading': '正在加载 AI 用量',
+  'subscription.resetRefresh': '刷新可用重置数量',
+  'subscription.resetRefreshFailed': '刷新失败，请稍后重试',
   // Quota-reset grants (sidebar account menu).
   'subscription.resetLabel': '可用重置',
   'subscription.resetCount': '{count}次',
@@ -130,11 +136,17 @@ const en: Record<AuthCopyKey, string> = {
   'subscription.quotaHeader': 'Plan & usage quota',
   'subscription.upgrade': 'Subscribe / Upgrade plan',
   'subscription.online': 'Online',
+  'subscription.userId': 'User ID: {id}',
+  'subscription.userIdCopy': 'Copy user ID',
+  'subscription.userIdCopied': 'User ID copied',
   // AI usage — the third metric beside GEN and ERC. The headline is the
   // upstream `quotaRemainPercent`, passed through unchanged (`99.68%`).
   'subscription.ai': 'AI usage',
   'subscription.aiUsagePercent': '{percent}%',
   'subscription.aiUsageUnknown': 'No data',
+  'subscription.aiUsageLoading': 'Loading AI usage',
+  'subscription.resetRefresh': 'Refresh available resets',
+  'subscription.resetRefreshFailed': 'Refresh failed, please try again',
   // Quota-reset grants (sidebar account menu).
   'subscription.resetLabel': 'Available resets',
   'subscription.resetCount': '{count}',

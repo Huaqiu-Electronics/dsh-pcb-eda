@@ -19,6 +19,8 @@ export interface AuthState {
    * user would flash a false "please sign in" on every launch.
    */
   resolved: boolean
+  /** Stable Huaqiu user identifier used for support diagnostics. */
+  id?: string
   nickname?: string
   /** Avatar URL for the sidebar trigger; absent → the HQ icon is shown. */
   avatar?: string
@@ -42,6 +44,7 @@ function stateOf(info: AuthTokenPayloadLike | null): AuthState {
   return {
     authenticated: true,
     resolved: true,
+    ...(info.id ? { id: info.id } : {}),
     ...(info.nickname ? { nickname: info.nickname } : {}),
     ...(info.avatar ? { avatar: info.avatar } : {}),
     ...(info.token ? { token: info.token } : {}),
@@ -49,7 +52,13 @@ function stateOf(info: AuthTokenPayloadLike | null): AuthState {
   }
 }
 
-type AuthTokenPayloadLike = { nickname?: string; avatar?: string; token?: string; phone?: string } | null
+type AuthTokenPayloadLike = {
+  id?: string
+  nickname?: string
+  avatar?: string
+  token?: string
+  phone?: string
+} | null
 
 let auth: AuthClient['auth'] | null = null
 let state: AuthState = { authenticated: false, resolved: false }

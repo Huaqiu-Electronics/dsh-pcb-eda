@@ -488,6 +488,59 @@ function GiftIcon({ color }: { color: string }): React.JSX.Element {
   )
 }
 
+function LoadingSpinner({
+  label,
+  color,
+}: {
+  label: string
+  color: string
+}): React.JSX.Element {
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return
+    }
+
+    const style = document.createElement('style')
+    style.textContent = '@keyframes huaqiu-auth-spin{to{transform:rotate(360deg)}}'
+    document.head.appendChild(style)
+
+    return () => {
+      style.remove()
+    }
+  }, [])
+
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-label={label}
+      role="img"
+      style={{
+        width: 14,
+        height: 14,
+        minWidth: 14,
+        minHeight: 14,
+        boxSizing: 'border-box',
+        display: 'block',
+        flex: '0 0 14px',
+        animation: 'huaqiu-auth-spin 0.8s linear infinite',
+      }}
+    >
+      <circle
+        cx="8"
+        cy="8"
+        r="6"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray="27 11"
+      />
+    </svg>
+  )
+}
+
 /**
  * One normalized metric reading — everything {@link QuotaMetric} renders.
  *
@@ -511,6 +564,9 @@ function QuotaMetric({
   label,
   icon,
   reading,
+  loading = false,
+  loadingLabel,
+  message,
   gradient,
   palette,
   action,
@@ -518,6 +574,9 @@ function QuotaMetric({
   label: string
   icon: React.JSX.Element | null
   reading: MetricReading | null
+  loading?: boolean
+  loadingLabel?: string
+  message?: string
   gradient: string
   palette: Palette
   /** Keeps the card on one row: sits next to the count, bar is not drawn. */
@@ -545,20 +604,29 @@ function QuotaMetric({
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
         </span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-          <span
-            style={{
-              fontWeight: 500,
-              color: reading?.ok ? palette.heading : palette.muted,
-              fontSize: 14,
-              whiteSpace: 'nowrap',
-            }}
-            title={reading?.title ?? value}
-          >
-            {value}
-          </span>
+          {loading ? (
+            <LoadingSpinner label={loadingLabel ?? label} color={palette.muted} />
+          ) : (
+            <span
+              style={{
+                fontWeight: 500,
+                color: reading?.ok ? palette.heading : palette.muted,
+                fontSize: 14,
+                whiteSpace: 'nowrap',
+              }}
+              title={reading?.title ?? value}
+            >
+              {value}
+            </span>
+          )}
           {action}
         </span>
       </div>
+      {message ? (
+        <div role="status" style={{ marginTop: 6, color: palette.danger, fontSize: 11 }}>
+          {message}
+        </div>
+      ) : null}
       {!action && (
         <div style={{ width: '100%', height: 6, borderRadius: 999, background: palette.track, overflow: 'hidden' }}>
           <div style={{ width: `${reading?.percent ?? 0}%`, height: '100%', borderRadius: 999, background: gradient }} />
@@ -618,16 +686,22 @@ export function aiUsageReading(usage: AiUsage | null, t: Translate): MetricReadi
 }
 
 function ProfileHeaderCard({
-  displayName, packageName, phone, avatar, onAvatarError, palette,
+  displayName, packageName, phone, avatar, onAvatarError, userId, copiedUserId, onCopyUserId, palette,
 }: {
   displayName: string
   packageName: string | null
   phone: string | null
   avatar: string | undefined
   onAvatarError: () => void
+  userId: string | null
+  copiedUserId: boolean
+  onCopyUserId: () => void
   palette: Palette
 }): React.JSX.Element {
   const t = useT()
+  const copyUserIdLabel = copiedUserId
+    ? t('subscription.userIdCopied')
+    : t('subscription.userIdCopy')
   return (
     <div role="presentation" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 20 }}>
       <span style={{ width: 44, height: 44, flexShrink: 0, borderRadius: '50%', clipPath: 'circle(50%)', overflow: 'hidden', background: palette.avatarBg }}>
@@ -650,6 +724,39 @@ function ProfileHeaderCard({
             padding: '2px 8px', borderRadius: 6, border: `1px solid ${palette.badgeBorder}`, overflowWrap: 'anywhere',
           }}>{packageName}</span>}
         </div>
+        {userId ? (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+            <button
+              type="button"
+              onClick={onCopyUserId}
+              aria-label={copyUserIdLabel}
+              title={copyUserIdLabel}
+              style={{
+                border: 0,
+                padding: 0,
+                margin: 0,
+                background: 'transparent',
+                color: palette.muted,
+                font: 'inherit',
+                fontSize: 10,
+                lineHeight: 1.4,
+                cursor: 'pointer',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+                minWidth: 0,
+                maxWidth: 130,
+              }}
+            >
+              {t('subscription.userId', { id: userId })}
+            </button>
+            {copiedUserId ? (
+              <span role="status" style={{ color: palette.online, fontSize: 10, whiteSpace: 'nowrap' }}>
+                {t('subscription.userIdCopied')}
+              </span>
+            ) : null}
+          </span>
+        ) : null}
         {phone && <div style={{ fontSize: 12.5, color: palette.text, overflowWrap: 'anywhere' }}>{phone}</div>}
       </div>
       <span style={{ fontSize: 11.5, color: palette.online, display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
@@ -714,14 +821,19 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
   const [avatarBroken, setAvatarBroken] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [quota, setQuota] = useState<{ gen: SubscriptionQuota | null; erc: SubscriptionQuota | null; ai: AiUsage | null } | null>(null)
+  const [quotaLoading, setQuotaLoading] = useState(false)
   const [subscribing, setSubscribing] = useState(false)
   // Quota-reset grants: a metric card, with a styled body-level dialog owning
   // the confirmation copy. No prompt/failure text is rendered inside the menu.
   const [resetGrants, setResetGrants] = useState<ResetGrantsView | null>(null)
   const [resetBusy, setResetBusy] = useState(false)
+  const [resetFailed, setResetFailed] = useState(false)
+  const [resetRefreshing, setResetRefreshing] = useState(false)
+  const [resetRefreshFailed, setResetRefreshFailed] = useState(false)
   const [resetDialogOpen, setResetDialogOpen] = useState(false)
   // Avatar reminder: only the bubble's × acknowledges it, never the menu.
   const [resetReminder, setResetReminder] = useState(false)
+  const [copiedUserId, setCopiedUserId] = useState(false)
   const [reminderStyle, setReminderStyle] = useState<CSSProperties | null>(null)
   const triggerRef = useRef<HTMLButtonElement | null>(null)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -790,17 +902,23 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
     if (!menuOpen || !authenticated) {
       if (!menuOpen) {
         setQuota(null)
+        setQuotaLoading(false)
         setResetBusy(false)
+        setResetRefreshFailed(false)
+        setCopiedUserId(false)
       }
       return
     }
     let cancelled = false
-    void Promise.all([
+    setQuotaLoading(true)
+    Promise.all([
       auth?.getSubscriptionQuota?.(GEN_PRODUCT_CODE).catch(() => null) ?? Promise.resolve(null),
       auth?.getSubscriptionQuota?.(ERC_PRODUCT_CODE).catch(() => null) ?? Promise.resolve(null),
       auth?.getAiTokenUsage?.().catch(() => null) ?? Promise.resolve(null),
     ]).then(([gen, erc, ai]) => {
       if (!cancelled) setQuota({ gen, erc, ai })
+    }).finally(() => {
+      if (!cancelled) setQuotaLoading(false)
     })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -980,10 +1098,13 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
     const grantId = resetGrants?.pendingGrantId
     if (grantId === null || grantId === undefined || resetBusy) return
     setResetBusy(true)
+    setResetFailed(false)
+
+    let failed = false
     try {
       await auth?.useResetGrant?.(grantId)
     } catch {
-      // The count is re-read below either way.
+      failed = true
     } finally {
       try {
         const fresh = await auth?.getResetGrants?.()
@@ -993,9 +1114,73 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         // count and never raise the reminder.
         if (fresh) void auth?.acknowledgeResetGrants?.(fresh.count)
       } catch {
-        setResetGrants(null)
+        failed = true
+      }
+
+      try {
+        await reloadQuota()
+      } catch {
+        failed = true
+      }
+
+      if (failed) {
+        setResetFailed(true)
+      } else {
+        setResetDialogOpen(false)
       }
       setResetBusy(false)
+    }
+  }
+
+  const refreshResetGrants = async (): Promise<void> => {
+    if (resetRefreshing || resetBusy) {
+      return
+    }
+
+    setResetRefreshing(true)
+    setResetRefreshFailed(false)
+
+    try {
+      const fresh = await auth?.getResetGrants?.()
+      if (!fresh) {
+        throw new Error('reset grants unavailable')
+      }
+      setResetGrants(fresh)
+    } catch {
+      setResetRefreshFailed(true)
+    } finally {
+      setResetRefreshing(false)
+    }
+  }
+
+  const copyUserId = (): void => {
+    const userId = authState.id
+    if (!userId || typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+      return
+    }
+
+    navigator.clipboard
+      .writeText(userId)
+      .then(() => {
+        setCopiedUserId(true)
+      })
+      .catch(() => {
+        // Keep the copy affordance unchanged when the browser rejects access.
+      })
+  }
+
+  const reloadQuota = async (): Promise<void> => {
+    setQuotaLoading(true)
+
+    try {
+      const [gen, erc, ai] = await Promise.all([
+        auth?.getSubscriptionQuota?.(GEN_PRODUCT_CODE).catch(() => null) ?? Promise.resolve(null),
+        auth?.getSubscriptionQuota?.(ERC_PRODUCT_CODE).catch(() => null) ?? Promise.resolve(null),
+        auth?.getAiTokenUsage?.().catch(() => null) ?? Promise.resolve(null),
+      ])
+      setQuota({ gen, erc, ai })
+    } finally {
+      setQuotaLoading(false)
     }
   }
 
@@ -1137,6 +1322,9 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                 displayName={displayName ?? t('sidebar.account')}
                 packageName={quota?.gen?.packageName ?? quota?.erc?.packageName ?? null}
                 phone={authState.phone ?? null}
+                userId={authState.id ?? null}
+                copiedUserId={copiedUserId}
+                onCopyUserId={copyUserId}
                 palette={palette}
               />
               <div
@@ -1157,6 +1345,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                   label={t('subscription.ai')}
                   icon={dark ? null : <SparklesIcon color={palette.aiIcon} />}
                   reading={aiUsageReading(quota?.ai ?? null, t)}
+                  loading={quotaLoading}
+                  loadingLabel={t('subscription.aiUsageLoading')}
                   gradient={palette.aiGradient}
                   palette={palette}
                 />
@@ -1168,17 +1358,53 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                     percent: 0,
                     ok: resetGrants !== null,
                   }}
+                  loading={resetRefreshing}
+                  loadingLabel={t('subscription.resetRefresh')}
+                  message={resetRefreshFailed ? t('subscription.resetRefreshFailed') : undefined}
                   gradient={palette.aiGradient}
                   palette={palette}
                   action={
-                    <button
-                      type="button"
-                      disabled={!canUseReset}
-                      style={resetButtonStyle(palette, !canUseReset)}
-                      onClick={() => { setResetDialogOpen(true) }}
-                    >
-                      {t('subscription.resetUse')}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={resetRefreshing || resetBusy}
+                        aria-label={t('subscription.resetRefresh')}
+                        title={t('subscription.resetRefresh')}
+                        style={{
+                          width: 24,
+                          height: 24,
+                          padding: 0,
+                          border: 'none',
+                          background: 'transparent',
+                          color: palette.muted,
+                          cursor: resetRefreshing || resetBusy ? 'default' : 'pointer',
+                          opacity: resetRefreshing || resetBusy ? 0.7 : 1,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        onClick={() => {
+                          void refreshResetGrants()
+                        }}
+                      >
+                        {resetRefreshing ? (
+                          <LoadingSpinner label={t('subscription.resetRefresh')} color={palette.muted} />
+                        ) : (
+                          <ResetIcon />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canUseReset}
+                        style={resetButtonStyle(palette, !canUseReset)}
+                        onClick={() => {
+                          setResetFailed(false)
+                          setResetDialogOpen(true)
+                        }}
+                      >
+                        {t('subscription.resetUse')}
+                      </button>
+                    </>
                   }
                 />
               </div>
@@ -1267,9 +1493,15 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                     {t('subscription.resetConfirm')}
                   </span>
                 </div>
+                {resetFailed ? (
+                  <div role="status" style={{ marginTop: 12, color: palette.danger, fontSize: 12 }}>
+                    {t('subscription.resetFailed')}
+                  </div>
+                ) : null}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
                   <button
                     type="button"
+                    disabled={resetBusy}
                     onClick={() => { setResetDialogOpen(false) }}
                     style={{
                       padding: '6px 14px',
@@ -1282,7 +1514,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                       fontFamily: 'inherit',
                       lineHeight: 1.4,
                       whiteSpace: 'nowrap',
-                      cursor: 'pointer',
+                      cursor: resetBusy ? 'default' : 'pointer',
+                      opacity: resetBusy ? 0.5 : 1,
                     }}
                   >
                     {t('subscription.resetCancel')}
@@ -1292,11 +1525,17 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                     disabled={resetBusy}
                     style={resetButtonStyle(palette, resetBusy)}
                     onClick={() => {
-                      setResetDialogOpen(false)
                       void useResetGrant()
                     }}
                   >
-                    {t('subscription.resetConfirmAction')}
+                    {resetBusy ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <LoadingSpinner label={t('subscription.resetBusy')} color="#ffffff" />
+                        {t('subscription.resetBusy')}
+                      </span>
+                    ) : (
+                      t('subscription.resetConfirmAction')
+                    )}
                   </button>
                 </div>
               </div>
