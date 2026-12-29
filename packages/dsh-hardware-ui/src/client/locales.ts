@@ -26,6 +26,8 @@ export const zh = {
   'viewer.discoveryFailed': '产物扫描失败：{detail}',
   'viewer.installationFailed': '安装检查失败：{detail}',
   'viewer.noArtifact': '未选择产物',
+  'viewer.kicadChecking': '正在检查 KiCad…',
+  'viewer.kicadCheckFailed': '无法检查 KiCad',
   'viewer.kicadMissing': '未找到 KiCad',
   'viewer.kicadVersion': 'KiCad {version}',
   'viewer.openInKicad': '用 KiCad 打开',
@@ -397,7 +399,7 @@ export const zh = {
   'toolchain.pickerValid': '可用',
   'toolchain.pickerInvalid': '校验未通过',
 
-  // Embedr-style 3D viewport chrome.
+  // 3D viewport chrome.
   'viewport.toolbar': '视图控制',
   'viewport.fit': '适应视图',
   'viewport.fitTitle': '适应视图（Space）',
@@ -454,6 +456,8 @@ export const en: Record<HardwareCopyKey, string> = {
   'viewer.discoveryFailed': 'Artifact scan failed: {detail}',
   'viewer.installationFailed': 'Installation check failed: {detail}',
   'viewer.noArtifact': 'No artifact selected',
+  'viewer.kicadChecking': 'Checking KiCad…',
+  'viewer.kicadCheckFailed': 'Could not check KiCad',
   'viewer.kicadMissing': 'KiCad not found',
   'viewer.kicadVersion': 'KiCad {version}',
   'viewer.openInKicad': 'Open in KiCad',
@@ -816,7 +820,7 @@ export const en: Record<HardwareCopyKey, string> = {
   'toolchain.pickerValid': 'usable',
   'toolchain.pickerInvalid': 'fails validation',
 
-  // Embedr-style 3D viewport chrome.
+  // 3D viewport chrome.
   'viewport.toolbar': 'View controls',
   'viewport.fit': 'Fit to view',
   'viewport.fitTitle': 'Fit to view (Space)',

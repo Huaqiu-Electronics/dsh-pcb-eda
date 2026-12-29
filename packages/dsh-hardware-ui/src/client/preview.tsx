@@ -197,12 +197,15 @@ function EcadStage({ kind, path, revision, session, cwd }: {
   )
 }
 
-function GlbStage({ boardPath, cwd, session, configured }: {
+function GlbStage({ boardPath, cwd, session, configured, configurationError }: {
   boardPath: string
   /** Workspace root the host authorizes against; omitted when discovery did not report one. */
   cwd?: string
   session?: string
-  configured: boolean
+  /** `undefined` while the Host is still checking the installation. */
+  configured?: boolean
+  /** Why the Host could not report its installation state. */
+  configurationError?: string
 }): ReactNode {
   const container = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<Status>('loading')
@@ -213,6 +216,16 @@ function GlbStage({ boardPath, cwd, session, configured }: {
   useEffect(() => {
     const element = container.current
     if (element === null) return
+    if (configurationError !== undefined) {
+      setStatus('error')
+      setMessage(COPY.viewer.installationFailed(configurationError))
+      return
+    }
+    if (configured === undefined) {
+      setStatus('loading')
+      setMessage(COPY.viewer.kicadChecking)
+      return
+    }
     if (!configured) {
       setStatus('error')
       setMessage(COPY.preview.kicadNotConfigured)
@@ -249,7 +262,7 @@ function GlbStage({ boardPath, cwd, session, configured }: {
       mounted?.dispose()
       element.replaceChildren()
     }
-  }, [boardPath, cwd, session, configured])
+  }, [boardPath, cwd, session, configured, configurationError])
 
   return createElement(
     Stage,
@@ -274,7 +287,7 @@ function GlbStage({ boardPath, cwd, session, configured }: {
             ...(message === undefined ? {} : { message }),
             // A missing installation is a setting to fix, not an artifact to
             // create, so the agent guidance would point the wrong way.
-            ...(status === 'error' && configured ? { guidance: COPY.placeholder.guide['3d'] } : {}),
+            ...(status === 'error' && configured === true ? { guidance: COPY.placeholder.guide['3d'] } : {}),
           })]),
       createElement('div', { key: 'canvas', ref: container, style: { position: 'absolute', inset: 0 } }),
     ),
@@ -292,8 +305,10 @@ export interface HardwarePreviewProps {
   readonly session?: string
   /** Monotonic navigation revision; a change disposes the previous mount. */
   readonly revision: number
-  /** Whether a validated KiCad installation exists. */
+  /** Whether a validated KiCad installation exists; undefined while the Host is still checking. */
   readonly configured?: boolean
+  /** Why the installation check failed; shown instead of claiming KiCad is unconfigured. */
+  readonly configurationError?: string
   /** Operation the user picked in the Place Order view, if any. */
   readonly orderKind?: 'pcb' | 'smt'
   /** Batch the Workbench BOM states for this board, carried by `Quote and order ↗`. */
@@ -302,7 +317,7 @@ export interface HardwarePreviewProps {
 
 /** Destination → preview dispatcher. */
 export function HardwarePreview({
-  destination, artifact, schematicPath, workspaceRoot, session, revision, configured = false, orderKind, assemblyQty,
+  destination, artifact, schematicPath, workspaceRoot, session, revision, configured, configurationError, orderKind, assemblyQty,
 }: HardwarePreviewProps): ReactNode {
   if (artifact === undefined) return null
   const key = `${destination}:${artifact.path}:${String(revision)}`
@@ -319,7 +334,9 @@ export function HardwarePreview({
   if (destination === '3d') {
     return createElement(GlbStage, {
       key, boardPath: artifact.path, ...(workspaceRoot === undefined ? {} : { cwd: workspaceRoot }),
-      ...(session === undefined ? {} : { session }), configured,
+      ...(session === undefined ? {} : { session }),
+      ...(configured === undefined ? {} : { configured }),
+      ...(configurationError === undefined ? {} : { configurationError }),
     })
   }
   return createElement(OrderPanel, {
@@ -329,7 +346,7 @@ export function HardwarePreview({
     ...(schematicPath === undefined ? {} : { schematicPath }),
     ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
     ...(session === undefined ? {} : { session }),
-    configured,
+    configured: configured === true,
     ...(orderKind === undefined ? {} : { focus: orderKind }),
     ...(assemblyQty === undefined ? {} : { assemblyQty }),
   })

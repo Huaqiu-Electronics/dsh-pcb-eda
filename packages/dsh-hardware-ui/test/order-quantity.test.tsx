@@ -67,7 +67,8 @@ function viewerProps(params: ViewerNavigationParams): HardwareProps {
     useStore: <S,>(selector: (snapshot: HardwareState) => S): S => selector(state),
     actions: {
       setActive: noop, setWorkspaceRoot: noop, setDiscovery: noop, selectProject: noop,
-      selectArtifact: noop, applyNavigation: noop, setInstallations: noop, setNotice: noop, refresh: noop,
+      selectArtifact: noop, applyNavigation: noop, setInstallations: noop, setInstallationsError: noop,
+      setNotice: noop, refresh: noop,
     },
     useTabInfo: () => ({ tab: { id: 'tab1', navigation: { params: params as unknown as Record<string, unknown>, revision: 1 } } }),
     sessionId: 's1',

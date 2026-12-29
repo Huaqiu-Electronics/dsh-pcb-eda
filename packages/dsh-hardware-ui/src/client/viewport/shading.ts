@@ -14,7 +14,7 @@ import {
 import type { EcadThemeMode } from '../theme-mode.js'
 import { DARK_WIRE_EDGE_COLOR, LIGHT_WIRE_EDGE_COLOR, SOLID_EDGE_COLOR } from './outlinePass.js'
 
-/** Display modes offered by the shading menu (matching Embedr's CAD viewer). */
+/** Display modes offered by the shading menu. */
 export type ShadingMode = 'render' | 'solid' | 'glass' | 'wireframe' | 'outline'
 
 export interface ShadingModeInfo {
@@ -38,8 +38,8 @@ export function shadingLabel(mode: ShadingMode): string {
 
 export * from './outlinePass.js'
 
-const DEFAULT_SOLID = '#c8cbd0'
-const GLASS_COLOR = '#dfe9f2'
+const DEFAULT_SOLID = '#c9cdd2'
+const GLASS_COLOR = '#dce9f4'
 const EDGE_ANGLE = 24
 
 /** Layer that holds feature-edge overlays, excluded from the normal/depth pass. */
@@ -56,13 +56,13 @@ interface EdgeStyle {
   readonly depthTest: boolean
 }
 
-/** Per-mode feature-edge look, matching Embedr's light/dark palettes. */
+/** Per-mode feature-edge style for the active viewport theme. */
 function edgeStyle(mode: Exclude<ShadingMode, 'render'>, theme: EcadThemeMode): EdgeStyle {
   switch (mode) {
     case 'solid':
-      return { color: SOLID_EDGE_COLOR, opacity: 0.75, depthTest: true }
+      return { color: SOLID_EDGE_COLOR, opacity: 0.7, depthTest: true }
     case 'glass':
-      return { color: SOLID_EDGE_COLOR, opacity: 0.9, depthTest: true }
+      return { color: SOLID_EDGE_COLOR, opacity: 0.85, depthTest: true }
     case 'wireframe':
       return { color: wireEdgeColor(theme), opacity: 0.9, depthTest: true }
     case 'outline':
@@ -246,8 +246,8 @@ export class ShadingManager {
     if (this.mode === 'render') {
       if (entry.edges) entry.edges.visible = false
     } else {
-      // Solid and Glass keep outlines like Embedr: feature edges plus the
-      // screen-space silhouette pass (see outlinePass.ts).
+      // Solid and Glass combine geometric feature edges with the screen-space
+      // silhouette overlay built by outlinePass.ts.
       this.applyEdgeStyle(entry, planeList)
     }
     const applied = Array.isArray(entry.original)
@@ -281,20 +281,20 @@ export class ShadingManager {
     const glassy = isGlassy(original)
 
     if (this.mode === 'solid') {
-      // Embedr Solid: keep the source colour, clamp metalness so every
-      // orientation reads as CAD clay, and raise roughness to 0.68.
+      // Matte CAD surface: preserve the source colour, damp metallic response
+      // and use a fairly rough dielectric finish so every face reads clearly.
       const sourceMetalness = typeof source.metalness === 'number' ? source.metalness : 0
       const material = new MeshStandardMaterial({
         color: glassy ? new Color(GLASS_COLOR) : color,
-        metalness: Math.min(0.45, sourceMetalness),
-        roughness: 0.68,
+        metalness: Math.min(0.4, sourceMetalness),
+        roughness: 0.74,
         polygonOffset: true,
         polygonOffsetFactor: 1,
         polygonOffsetUnits: 1,
       })
       if (glassy) {
         material.transparent = true
-        material.opacity = 0.28
+        material.opacity = 0.26
         material.depthWrite = false
         material.side = DoubleSide
       }
@@ -305,10 +305,10 @@ export class ShadingManager {
     // glass
     const material = new MeshStandardMaterial({
       color: glassy ? new Color(GLASS_COLOR) : color,
-      metalness: 0.08,
-      roughness: 0.3,
+      metalness: 0.05,
+      roughness: 0.24,
       transparent: true,
-      opacity: 0.2,
+      opacity: 0.22,
       depthWrite: false,
       side: DoubleSide,
       vertexColors,

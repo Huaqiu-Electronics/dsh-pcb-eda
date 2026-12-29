@@ -14,9 +14,11 @@ import {
 } from 'three'
 
 /** Axis colours shared by the grid plane, the vertical axis and the orientation gizmo. */
-export const AXIS_COLORS = { x: '#e5534b', y: '#57ab5a', z: '#539bf5' } as const
+export const AXIS_COLORS = { x: '#d9534f', y: '#4f9d5d', z: '#4b8fd8' } as const
 
 export interface GridTheme {
+  /** Canvas background that matches the grid palette. */
+  background: string
   /** Minor grid lines. */
   minor: string
   /** Every tenth line. */
@@ -26,19 +28,21 @@ export interface GridTheme {
   axisZ: string
 }
 
-/** Light theme palette sampled from Embedr's CAD viewport. */
+/** Neutral warm-grey palette for the light CAD canvas. */
 export const LIGHT_GRID_THEME: GridTheme = {
-  minor: '#bdbdb6',
-  major: '#9a9a94',
+  background: '#eceae6',
+  minor: '#c2c1ba',
+  major: '#9f9f98',
   axisX: AXIS_COLORS.x,
   axisY: AXIS_COLORS.y,
   axisZ: AXIS_COLORS.z,
 }
 
-/** Dark palette sampled from Embedr's CAD viewport. */
+/** Cool slate palette for the dark CAD canvas. */
 export const DARK_GRID_THEME: GridTheme = {
-  minor: '#22262e',
-  major: '#3a3f49',
+  background: '#10141a',
+  minor: '#252a33',
+  major: '#3d4450',
   axisX: AXIS_COLORS.x,
   axisY: AXIS_COLORS.y,
   axisZ: AXIS_COLORS.z,
@@ -47,34 +51,36 @@ export const DARK_GRID_THEME: GridTheme = {
 export const DEFAULT_GRID_THEME = LIGHT_GRID_THEME
 
 const MIN_SPACING = 1e-6
-const VIEW_DIVISIONS = 12
+const GRID_DIVISIONS = 16
 
 /**
- * Zoom-adaptive grid spacing: aims for about 12 minor cells across the visible
- * half height, snapped down to a power of ten. `fade` (0..1) blends the minor
- * grid out while the next decade fades in, so spacing changes are seamless.
+ * Choose a power-of-ten cell size for the current camera distance. The target
+ * cell covers 1/16 of the visible height (2 * halfHeight), then snaps down to a
+ * decade; `fade` (0..1) drives the cross-fade between neighbouring decades.
  */
 export function gridSpacing(halfHeight: number): { spacing: number; fade: number } {
-  const raw = Math.max(MIN_SPACING, (2 * halfHeight) / VIEW_DIVISIONS)
-  const level = Math.log10(raw)
-  const decade = Math.floor(level)
-  const spacing = Math.max(MIN_SPACING, 10 ** decade)
-  const fade = spacing === MIN_SPACING && raw <= MIN_SPACING ? 0 : level - decade
-  return { spacing, fade }
+  const rawCell = Math.max((halfHeight * 2) / GRID_DIVISIONS, MIN_SPACING)
+  const magnitude = Math.log10(rawCell)
+  const power = Math.floor(magnitude)
+  const snapped = Math.max(10 ** power, MIN_SPACING)
+  const atFloor = snapped <= MIN_SPACING && rawCell <= MIN_SPACING
+  const blend = atFloor ? 0 : magnitude - power
+  return { spacing: snapped, fade: blend }
 }
 
 const VERTEX_SHADER = /* glsl */ `
-  varying vec3 worldPosition;
+  varying vec3 gridWorldPos;
   void main() {
-    vec4 world = modelMatrix * vec4(position, 1.0);
-    worldPosition = world.xyz;
-    gl_Position = projectionMatrix * viewMatrix * world;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    gridWorldPos = worldPos.xyz;
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
   }
 `
 
-// XY-plane variant of a screen-space anti-aliased infinite grid: minor lines at
-// `spacing`, heavy lines every 10x, coarse lines every 100x faded in by `fade`.
-// The X axis is the line y = 0, the Y axis is the line x = 0 (Z-up world).
+// XY-plane infinite lattice with screen-space anti-aliasing: minor lines at
+// `spacing`, heavy lines every 10x and an intermediate coarse lattice every
+// 100x blended in by `fade`. X/Y axes are drawn as coloured bands on y = 0 and
+// x = 0 respectively, and a radial mask fades the plane toward the horizon.
 const FRAGMENT_SHADER = /* glsl */ `
   uniform float spacing;
   uniform float fade;
@@ -86,29 +92,42 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 majorColor;
   uniform vec3 axisX;
   uniform vec3 axisY;
-  varying vec3 worldPosition;
-  float lineAt(vec2 coord, float size) {
-    vec2 scaled = coord / size;
-    vec2 width = fwidth(scaled);
-    vec2 distanceToLine = abs(fract(scaled - 0.5) - 0.5) / max(width, vec2(1e-6));
-    return 1.0 - min(min(distanceToLine.x, distanceToLine.y), 1.0);
+  varying vec3 gridWorldPos;
+
+  // Screen-space anti-aliased lattice coverage. Each cell boundary is softened
+  // over about 1.8 pixels total so thin lines remain crisp at every zoom level.
+  float latticeCoverage(vec2 position, float cellSize) {
+    vec2 cell = position / cellSize;
+    vec2 pixel = max(fwidth(cell), vec2(1e-5));
+    vec2 cellDistance = abs(fract(cell - 0.5) - 0.5);
+    vec2 coverage = 1.0 - smoothstep(vec2(0.0), pixel * 0.9, cellDistance);
+    return max(coverage.x, coverage.y);
   }
+
+  float axisBand(float coordinate, float pixelSize) {
+    return 1.0 - smoothstep(0.0, pixelSize * 1.5 + 1e-6, abs(coordinate));
+  }
+
   void main() {
-    vec2 coord = worldPosition.xy;
-    float minor = lineAt(coord, spacing) * (1.0 - fade);
-    float major = lineAt(coord, spacing * 10.0);
-    float coarse = lineAt(coord, spacing * 100.0) * fade;
-    float heavy = max(major * mix(1.0, 0.55, fade), coarse);
-    vec3 color = mix(minorColor, majorColor, step(minor, heavy));
-    float alpha = max(minor * 0.55, heavy * 0.85);
-    vec2 width = fwidth(coord) * 1.4;
-    float onX = (1.0 - min(abs(coord.y) / max(width.y, 1e-9), 1.0)) * axisAlpha;
-    float onY = (1.0 - min(abs(coord.x) / max(width.x, 1e-9), 1.0)) * axisAlpha;
-    color = mix(color, axisX, onX);
-    color = mix(color, axisY, onY * (1.0 - onX));
-    alpha = max(alpha, max(onX, onY));
-    float distanceFade = 1.0 - smoothstep(fadeStart, fadeDistance, length(coord - center));
-    gl_FragColor = vec4(color, alpha * distanceFade);
+    vec2 planePos = gridWorldPos.xy;
+    float minorCoverage = latticeCoverage(planePos, spacing) * (1.0 - fade);
+    float majorCoverage = latticeCoverage(planePos, spacing * 10.0);
+    float coarseCoverage = latticeCoverage(planePos, spacing * 100.0) * fade;
+    float heavyCoverage = max(majorCoverage * mix(1.0, 0.55, fade), coarseCoverage);
+
+    float majorMix = smoothstep(0.05, 0.35, heavyCoverage);
+    vec3 gridColor = mix(minorColor, majorColor, majorMix);
+    float gridAlpha = max(minorCoverage * 0.55, heavyCoverage * 0.85);
+
+    vec2 pixelSize = fwidth(planePos);
+    float xBand = axisBand(planePos.y, pixelSize.y) * axisAlpha;
+    float yBand = axisBand(planePos.x, pixelSize.x) * axisAlpha;
+    gridColor = mix(gridColor, axisX, xBand);
+    gridColor = mix(gridColor, axisY, yBand * (1.0 - xBand));
+    gridAlpha = max(gridAlpha, max(xBand, yBand));
+
+    float radialMask = 1.0 - smoothstep(fadeStart, fadeDistance, distance(planePos, center));
+    gl_FragColor = vec4(gridColor, gridAlpha * radialMask);
     if (gl_FragColor.a < 0.01) discard;
     #include <colorspace_fragment>
   }

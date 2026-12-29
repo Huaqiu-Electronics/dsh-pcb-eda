@@ -1,11 +1,11 @@
 /**
- * Embedr-style screen-space edge pass for Solid / Glass / Wireframe.
+ * Screen-space silhouette and crease overlay for Solid / Glass / Wireframe.
  *
- * `EdgesGeometry` only finds hard creases and open boundaries; a smooth cylinder
- * or filleted shell has no such edges, so its silhouette needs a screen-space
- * pass. This mirrors Embedr's MechanicalViewport: render the model into an
- * offscreen target with a normal override material and a depth texture, then
- * composite edges wherever neighbouring pixels differ in view depth or normal.
+ * Geometric feature edges only cover hard creases and open boundaries, so
+ * curved surfaces still need an image-space pass to pick up their silhouettes.
+ * The model is rendered to an offscreen target with a normal override material
+ * and a depth texture; a fullscreen shader then inspects a 3x3 neighbourhood of
+ * linear view depth and decoded view normals to draw the boundary pixels.
  *
  * The pass runs in `afterRender`, after the base viewer has drawn the model,
  * grid and lights to the canvas. It does not touch the shared viewer and leaves
@@ -31,11 +31,12 @@ import {
   type Object3D,
   type PerspectiveCamera,
   type Plane,
+  type Texture,
   type WebGLRenderer,
 } from 'three'
 
 export interface ScreenEdgePassOptions {
-  /** CSS colour of the edge lines (Embedr uses `#1d2229` / `#2b3038`). */
+  /** CSS colour of the edge lines. */
   readonly color: string
   /** Active section planes; the normal/depth pass is clipped by them too. */
   readonly planes: readonly Plane[]
@@ -43,67 +44,94 @@ export interface ScreenEdgePassOptions {
   readonly hide?: Object3D | null
 }
 
-/** Colour Embedr uses for Solid and Glass feature edges. */
-export const SOLID_EDGE_COLOR = '#1d2229'
-/** Colour Embedr uses for Wireframe / Outline edges in the light theme. */
-export const LIGHT_WIRE_EDGE_COLOR = '#2b3038'
-/** Colour Embedr uses for Wireframe / Outline edges in the dark theme. */
-export const DARK_WIRE_EDGE_COLOR = '#d4dae4'
+/** Default colour for Solid and Glass feature edges. */
+export const SOLID_EDGE_COLOR = '#20262e'
+/** Wireframe / Outline edge colour on the light theme. */
+export const LIGHT_WIRE_EDGE_COLOR = '#2e353f'
+/** Wireframe / Outline edge colour on the dark theme. */
+export const DARK_WIRE_EDGE_COLOR = '#d6dde8'
 
-const EDGE_FRAGMENT = /* glsl */`
+const EDGE_FRAGMENT = /* glsl */ `
   #include <packing>
-  uniform sampler2D normalBuffer;
-  uniform sampler2D depthBuffer;
-  uniform vec2 resolution;
-  uniform vec3 lineColor;
-  uniform float cameraNear;
-  uniform float cameraFar;
-  uniform float orthographic;
-  uniform float thickness;
+  uniform sampler2D normalTexture;
+  uniform sampler2D depthTexture;
+  uniform vec2 viewport;
+  uniform vec3 edgeTint;
+  uniform float nearClip;
+  uniform float farClip;
+  uniform float orthoMode;
+  uniform float lineScale;
   varying vec2 vUv;
 
-  float viewDepth(vec2 uv) {
-    float depth = texture2D(depthBuffer, uv).x;
-    if (depth >= 1.0) return 1e9;
-    float z = orthographic > 0.5
-      ? orthographicDepthToViewZ(depth, cameraNear, cameraFar)
-      : perspectiveDepthToViewZ(depth, cameraNear, cameraFar);
-    return -z;
+  const float BACKGROUND_DEPTH = 500000.0;
+
+  float sceneDepth(vec2 uv) {
+    float raw = texture2D(depthTexture, uv).x;
+    if (raw >= 0.99999) return BACKGROUND_DEPTH;
+    float viewZ = orthoMode > 0.5
+      ? orthographicDepthToViewZ(raw, nearClip, farClip)
+      : perspectiveDepthToViewZ(raw, nearClip, farClip);
+    return -viewZ;
+  }
+
+  vec3 viewNormal(vec2 uv) {
+    return normalize(texture2D(normalTexture, uv).xyz * 2.0 - 1.0);
   }
 
   void main() {
-    vec2 texel = thickness / resolution;
-    float center = viewDepth(vUv);
-    vec3 normal = texture2D(normalBuffer, vUv).xyz;
-    float edge = 0.0;
+    vec2 stepUv = lineScale / max(viewport, vec2(1.0));
+    float centerDepth = sceneDepth(vUv);
+    vec3 centerNormal = viewNormal(vUv);
+    float closest = centerDepth;
+    float farthest = centerDepth;
+    float sharpestTurn = 0.0;
 
-    for (int i = 0; i < 4; i++) {
-      vec2 offset = i == 0 ? vec2(texel.x, 0.0)
-        : i == 1 ? vec2(-texel.x, 0.0)
-        : i == 2 ? vec2(0.0, texel.y)
-        : vec2(0.0, -texel.y);
-      float depth = viewDepth(vUv + offset);
-      vec3 other = texture2D(normalBuffer, vUv + offset).xyz;
-      float near = min(center, depth);
-      float depthJump = step(0.012 * near + 1e-6, abs(depth - center));
-      if (center > 1e8 && depth > 1e8) depthJump = 0.0;
-      float normalJump = smoothstep(0.35, 0.6, length(other - normal));
-      edge = max(edge, max(depthJump, normalJump));
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 sampleUv = vUv + vec2(float(x), float(y)) * stepUv;
+        float sampleDepth = sceneDepth(sampleUv);
+        closest = min(closest, sampleDepth);
+        farthest = max(farthest, sampleDepth);
+        if (centerDepth < BACKGROUND_DEPTH && sampleDepth < BACKGROUND_DEPTH) {
+          vec3 sampleNormal = viewNormal(sampleUv);
+          float turn = 1.0 - clamp(dot(centerNormal, sampleNormal), -1.0, 1.0);
+          sharpestTurn = max(sharpestTurn, turn);
+        }
+      }
     }
 
-    if (edge < 0.05) discard;
-    gl_FragColor = vec4(lineColor, edge * 0.9);
+    float depthEdge = 0.0;
+    if (centerDepth < BACKGROUND_DEPTH) {
+      float depthRange = farthest - closest;
+      depthEdge = smoothstep(0.012 * centerDepth + 1e-5, 0.04 * centerDepth + 1e-4, depthRange);
+    }
+    float creaseEdge = smoothstep(0.18, 0.45, sharpestTurn);
+    float edge = max(depthEdge, creaseEdge);
+
+    if (edge < 0.06) discard;
+    gl_FragColor = vec4(edgeTint, edge * 0.86);
     #include <colorspace_fragment>
   }
 `
 
-const EDGE_VERTEX = /* glsl */`
+const EDGE_VERTEX = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }
 `
+
+interface EdgeUniforms {
+  normalTexture: { value: Texture | null }
+  depthTexture: { value: Texture | null }
+  viewport: { value: Vector2 }
+  edgeTint: { value: Color }
+  nearClip: { value: number }
+  farClip: { value: number }
+  orthoMode: { value: number }
+  lineScale: { value: number }
+}
 
 export class ScreenEdgePass {
   private readonly target: WebGLRenderTarget
@@ -127,15 +155,15 @@ export class ScreenEdgePass {
     })
     this.quadMaterial = new ShaderMaterial({
       uniforms: {
-        normalBuffer: { value: null },
-        depthBuffer: { value: null },
-        resolution: { value: new Vector2(1, 1) },
-        lineColor: { value: new Color(SOLID_EDGE_COLOR) },
-        cameraNear: { value: 0.1 },
-        cameraFar: { value: 100 },
-        orthographic: { value: 0 },
-        thickness: { value: 1 },
-      },
+        normalTexture: { value: null },
+        depthTexture: { value: null },
+        viewport: { value: new Vector2(1, 1) },
+        edgeTint: { value: new Color(SOLID_EDGE_COLOR) },
+        nearClip: { value: 0.1 },
+        farClip: { value: 100 },
+        orthoMode: { value: 0 },
+        lineScale: { value: 1 },
+      } satisfies EdgeUniforms,
       vertexShader: EDGE_VERTEX,
       fragmentShader: EDGE_FRAGMENT,
       transparent: true,
@@ -192,15 +220,15 @@ export class ScreenEdgePass {
       renderer.render(scene, camera)
 
       renderer.setRenderTarget(previousTarget)
-      const uniforms = this.quadMaterial.uniforms
-      if (uniforms.normalBuffer !== undefined) uniforms.normalBuffer.value = this.target.texture
-      if (uniforms.depthBuffer !== undefined) uniforms.depthBuffer.value = this.target.depthTexture
-      if (uniforms.resolution !== undefined) (uniforms.resolution.value as Vector2).set(width, height)
-      if (uniforms.lineColor !== undefined) (uniforms.lineColor.value as Color).set(options.color)
-      if (uniforms.cameraNear !== undefined) uniforms.cameraNear.value = camera.near
-      if (uniforms.cameraFar !== undefined) uniforms.cameraFar.value = camera.far
-      if (uniforms.orthographic !== undefined) uniforms.orthographic.value = 0 // viewer cameras are perspective
-      if (uniforms.thickness !== undefined) uniforms.thickness.value = Math.max(1, renderer.getPixelRatio())
+      const uniforms = this.quadMaterial.uniforms as unknown as EdgeUniforms
+      uniforms.normalTexture.value = this.target.texture
+      uniforms.depthTexture.value = this.target.depthTexture
+      uniforms.viewport.value.set(width, height)
+      uniforms.edgeTint.value.set(options.color)
+      uniforms.nearClip.value = camera.near
+      uniforms.farClip.value = camera.far
+      uniforms.orthoMode.value = 0 // viewer cameras are perspective
+      uniforms.lineScale.value = Math.max(1, renderer.getPixelRatio())
 
       renderer.autoClear = false
       renderer.render(this.postScene, this.postCamera)

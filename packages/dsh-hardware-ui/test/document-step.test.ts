@@ -120,11 +120,11 @@ vi.mock('three/addons/controls/OrbitControls.js', () => ({
 }))
 vi.mock('three/addons/loaders/VRMLLoader.js', () => ({ VRMLLoader: class {} }))
 
-// The STEP lifecycle is about the model's resources; the Embedr-style viewport
+// The STEP lifecycle is about the model's resources; the enhanced viewport
 // chrome (grid, gizmo, toolbar, shading, clipping) is covered by viewport tests.
 vi.mock('../src/client/viewport/grid.js', () => ({
-  DEFAULT_GRID_THEME: {},
-  DARK_GRID_THEME: {},
+  DEFAULT_GRID_THEME: { background: '#eceae6' },
+  DARK_GRID_THEME: { background: '#10141a' },
   GridFloor: class {
     group = { name: '', userData: {} }
     setTheme() {}
@@ -149,10 +149,10 @@ vi.mock('../src/client/viewport/gizmo.js', () => ({
 vi.mock('../src/client/viewport/shading.js', () => ({
   SHADING_ORDER: ['render', 'solid', 'glass', 'wireframe', 'outline'],
   FEATURE_EDGE_LAYER: 1,
-  SOLID_EDGE_COLOR: '#1d2229',
-  LIGHT_WIRE_EDGE_COLOR: '#2b3038',
-  DARK_WIRE_EDGE_COLOR: '#d4dae4',
-  wireEdgeColor: (theme: string) => (theme === 'dark' ? '#d4dae4' : '#2b3038'),
+  SOLID_EDGE_COLOR: '#20262e',
+  LIGHT_WIRE_EDGE_COLOR: '#2e353f',
+  DARK_WIRE_EDGE_COLOR: '#d6dde8',
+  wireEdgeColor: (theme: string) => (theme === 'dark' ? '#d6dde8' : '#2e353f'),
   ScreenEdgePass: class {
     render() {}
     dispose() {}

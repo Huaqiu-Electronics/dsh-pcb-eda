@@ -3,7 +3,7 @@
  *
  * `client/glb.ts` is the original, untouched loader/renderer. This module keeps
  * the same mount contract for the PCB 3D tab but replaces only the rendering
- * step with the shared Embedr-style viewport, so the tab gets the grid, axes,
+ * step with the shared enhanced viewport, so the tab gets the grid, axes,
  * orientation gizmo, toolbar, shading modes, section cuts and standard views
  * without modifying `glb.ts`.
  */

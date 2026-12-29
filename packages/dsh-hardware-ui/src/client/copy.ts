@@ -128,6 +128,8 @@ export const COPY = {
     discoveryFailed: (detail: string): string => translateCopy('viewer.discoveryFailed', { detail }),
     installationFailed: (detail: string): string => translateCopy('viewer.installationFailed', { detail }),
     get noArtifact(): string { return translateCopy('viewer.noArtifact') },
+    get kicadChecking(): string { return translateCopy('viewer.kicadChecking') },
+    get kicadCheckFailed(): string { return translateCopy('viewer.kicadCheckFailed') },
     get kicadMissing(): string { return translateCopy('viewer.kicadMissing') },
     kicadVersion: (version: string): string => translateCopy('viewer.kicadVersion', { version }),
     get openInKicad(): string { return translateCopy('viewer.openInKicad') },

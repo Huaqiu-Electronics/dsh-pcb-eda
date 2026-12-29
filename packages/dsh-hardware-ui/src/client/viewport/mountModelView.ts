@@ -2,8 +2,8 @@
  * Enhanced model-view entry point.
  *
  * Wraps the shared `document/model/viewer.ts` renderer/lifecycle (left almost
- * unchanged) and attaches the Embedr-style viewport chrome through its optional
- * `enhance` hook. Callers that want the chrome import this module; importing
+ * unchanged) and attaches the viewport chrome through its optional `enhance`
+ * hook. Callers that want the chrome import this module; importing
  * `document/model/viewer.ts` directly keeps the original bare view.
  */
 import type { Object3D } from 'three'
