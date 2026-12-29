@@ -6,10 +6,20 @@ import type { importSymbol } from './import-symbol.ts'
 import type { importComponent } from './import-component.ts'
 
 function view<T>(summarize: (value: T, query?: string) => unknown): ToolOutputDefinition['render'] {
-  return (args, value) => [{
-    type: 'text',
-    text: JSON.stringify((args as { full?: boolean })?.full ? value : summarize(value as T, (args as { query?: string })?.query?.trim())),
-  }]
+  return (args, value) => {
+    const options = args as { full?: boolean; query?: string }
+    const compact = (entry: unknown) => summarize(entry as T, options?.query?.trim())
+    let output: unknown = value
+    if (!options?.full) {
+      if (value && typeof value === 'object' && 'results' in value && Array.isArray(value.results)) {
+        output = { ...value, results: value.results.map(row =>
+          row && typeof row === 'object' && 'value' in row ? { ...row, value: compact(row.value) } : row) }
+      } else {
+        output = compact(value)
+      }
+    }
+    return [{ type: 'text', text: JSON.stringify(output) }]
+  }
 }
 
 function units(info: BuilderCompatibility) {

@@ -17,10 +17,14 @@ test('component tools expose canonical part-search identities and optional impor
  for (const tool of tools) {
   const importing=tool.name.startsWith('import_')
   assert.deepEqual(Object.keys(tool.parameters.properties),importing
-   ? ['huaqiu_pn','mode','projectDir'] : tool.name==='get_kicad_component_models'?['huaqiu_pn','full'] : ['manufacturer_id','mpn','full', ...(tool.name==='get_kicad_datasheet'?['query']:[])],tool.name)
+   ? ['huaqiu_pn','items','mode','projectDir'] : tool.name==='get_kicad_component_models'?['huaqiu_pn','full'] : ['manufacturer_id','mpn','items','full','query'],tool.name)
   if (importing) assert.deepEqual(tool.parameters.properties.mode.enum,['component','symbol'])
   else assert.equal(tool.parameters.properties.full.type,'boolean')
-  assert.deepEqual(tool.parameters.required,tool.name==='get_kicad_datasheet'?['manufacturer_id','mpn']:['huaqiu_pn'],tool.name)
+  if (tool.name === 'get_kicad_component_models') assert.deepEqual(tool.parameters.required, ['huaqiu_pn'])
+  else {
+    assert.equal(tool.parameters.required, undefined)
+    assert.deepEqual(tool.parameters.properties.items.items.required, importing ? ['huaqiu_pn'] : ['manufacturer_id','mpn'])
+  }
   assert.equal(tool.parameters.additionalProperties,false,tool.name)
   assert.equal(tool.parameters.anyOf,undefined,tool.name)
  }

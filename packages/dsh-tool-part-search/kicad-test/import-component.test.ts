@@ -218,3 +218,35 @@ test('duplicate symbol huaqiu_pn is rejected before any write', async () => fixt
   await assert.rejects(run(), /huaqiu_pn mismatch/)
   assert.deepEqual(await readdir(root), [])
 }, symbolPower.replace('(property "huaqiu_pn" "G123"', '(property "huaqiu_pn" "G123" (at 0 0 0)) (property "huaqiu_pn" "G123"')))
+
+test('batch validates before writing, imports unique parts in order and isolates errors', async t => fixture(async (root, _run, ctx) => {
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    const pn = JSON.parse(String(init.body)).huaqiu_pn
+    requests.push(pn)
+    if (pn === 'bad') return new Response('invalid zip')
+    return modelZip(symbol.replaceAll('Demo', pn), footprint.replaceAll('Demo', pn))
+  })
+  ctx.provide('sandboxPolicy', { resolve: () => undefined } as never)
+  const tool = createKicadLibraryTools(Config({})).createImport(ctx)
+  const controller = new AbortController()
+  const exec = { agent: { session: { header: { cwd: root } } }, signal: controller.signal } as never
+  const args = { projectDir: root, items: ['G123', 'bad', 'G456', 'G123'].map(huaqiu_pn => ({ huaqiu_pn })) }
+  await assert.rejects(tool.execute({ ...args, huaqiu_pn: 'G123' }, exec), /either/)
+  await assert.rejects(tool.execute({ items: [...args.items, { huaqiu_pn: '../' }] }, exec), /INVALID_HUAQIU_PN/)
+  assert.equal(requests.length, 0)
+  assert.deepEqual(validateJsonSchemaValue(tool.parameters, args), [])
+  const result = await tool.execute(args, exec)
+  assert.deepEqual(validateJsonSchemaValue(tool.output.schema, result), [])
+  const [block] = tool.output.render(args, JSON.parse(JSON.stringify(result)))
+  assert.ok(block?.type === 'text')
+  const batch = JSON.parse(block.text)
+  assert.equal(batch.failed, 1)
+  assert.equal(batch.succeeded, 3)
+  assert.ok(batch.results[1].error)
+  assert.equal(batch.results[2].value.huaqiu_pn, 'G456')
+  assert.deepEqual(batch.results[0].value, batch.results[3].value)
+  assert.deepEqual(requests, ['G123','bad','G456'])
+  controller.abort()
+  await assert.rejects(tool.execute(args, exec), /abort/i)
+}))

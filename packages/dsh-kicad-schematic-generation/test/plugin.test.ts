@@ -63,7 +63,7 @@ test('Cordis mounts, unloads and remounts one compact workflow with no EDA servi
         assert.match(skill.content, /BOM[\s\S]*网表[\s\S]*generate_kicad_schematic[\s\S]*布局布线/)
         assert.match(skill.content, /自行绘制前.*drawing-prompt\.md/)
         assert.match(skill.content, /实体导线.*网络标签/)
-        for (const asset of ['references/drawing-prompt.md', 'scripts/prepare_inputs.py', 'scripts/compare_netlist.py']) {
+        for (const asset of ['references/drawing-prompt.md', 'scripts/prepare_inputs.py', 'scripts/compare_netlist.py', 'scripts/check_footprints.py']) {
           assert.ok(read(join(dirname(file), asset)).trim())
         }
         assert.equal(await provider.get({ ...candidate, locator: 'other' }, {}), undefined)

@@ -1,25 +1,8 @@
-/**
- * The three Huaqiu part-search DSH tools — the DSH tool adapter layer.
- *
- * This module is a **pure adapter**: every tool reads validated arguments,
- * calls one `PartSearchServiceLike` operation (see `service.ts`), and returns
- * the normalized domain model as its canonical JSON value. It never touches the
- * wire protocol, `@huaqiu/part-search` internals, or any DSH host service.
- *
- * The agent-facing contracts (names, descriptions, snake_case parameters) are
- * preserved verbatim from the original HQ Edge plugin so existing agent
- * behaviors keep working after the migration.
- *
- * Error model: `PartSearchError` subclasses thrown by the service propagate to
- * the DSH tool runtime, which surfaces the message to the model as a tool
- * failure (same observable contract as the old HQ Edge proxy, which threw on
- * upstream failure).
- *
- * @module @huaqiu/dsh-tool-part-search/tools
- */
+/** Catalog adapters. Single calls propagate service errors. Batches report per-item errors. */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { PartIdentifier } from '@huaqiu/part-search'
+import { batchItems, runBatch } from './batch.ts'
 import type { PartSearchServiceLike } from './service.js'
 
 /**
@@ -69,15 +52,20 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
   return [
     defineTool({
       name: 'search_hqsch_parts',
-      description: 'Find HQSCH candidates by MPN or keyword. Returns huaqiu_pn when available, manufacturer IDs, packages and model availability.',
+      description: 'Use query for one search or items for 1-16 independent searches sharing filters and pagination. Returns huaqiu_pn when available, manufacturer IDs, packages and model availability.',
       parameters: {
         query: {
           type: 'string',
-          required: true,
           description:
             'Search keyword: a partial MPN (e.g. "STM32F103"), a description ' +
             '("32-bit microcontroller 72MHz"), or a combined value ("0402 10k resistor"). ' +
             'Max 200 characters. Matching is fuzzy — related models may appear.',
+        },
+        items: {
+          type: 'array', description: 'Use instead of query. Results follow input order.',
+          items: { type: 'object', additionalProperties: false, properties: {
+            query: { type: 'string', required: true },
+          } },
         },
         page: {
           type: 'integer',
@@ -111,16 +99,30 @@ export function createPartSearchTools(service: PartSearchServiceLike) {
       },
       output: { schema: { type: 'json' }, render: renderJson },
       timeoutMs: TOOL_TIMEOUT_MS,
-      async execute(args) {
-        const page = await service.searchParts({
-          query: args.query,
-          page: args.page,
-          pageSize: args.page_size,
-          requireEdaModel: args.require_eda_model,
-          requirements: args.requirements,
-          language: args.language,
+      async execute(args, exec) {
+        const search = async (query: string) => {
+          const page = await service.searchParts({
+            query,
+            page: args.page,
+            pageSize: args.page_size,
+            requireEdaModel: args.require_eda_model,
+            requirements: args.requirements,
+            language: args.language,
+          })
+          return { ...page, items: page.items.map(item => ({ ...item, huaqiu_pn: item.huaqiuPn })) }
+        }
+        if (args.items === undefined) {
+          if (typeof args.query !== 'string') throw new Error('Provide query or items')
+          return asJson(await search(args.query))
+        }
+        if (args.query !== undefined) throw new Error('Use either query or items')
+        const queries = batchItems(args.items, ({ query }) => {
+          if (typeof query !== 'string' || !query.trim() || query.length > 200) {
+            throw new Error('query must contain 1 to 200 characters')
+          }
+          return query.trim()
         })
-        return asJson({ ...page, items: page.items.map(item => ({ ...item, huaqiu_pn: item.huaqiuPn })) })
+        return asJson(await runBatch(queries, 4, exec?.signal, search))
       },
     }),
 

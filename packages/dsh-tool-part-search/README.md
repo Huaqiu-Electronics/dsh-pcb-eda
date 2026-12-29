@@ -19,6 +19,25 @@ Search and detail expose `huaqiu_pn` when available. Use it with KiCad model too
 | `get_kicad_datasheet` | Inspect structured data or bounded PDF text |
 | `import_kicad_component` | Import a symbol and footprint by default, or just the symbol |
 
+## Single and batch inputs
+
+Keep the existing single-item arguments and output, or replace the identity
+fields with an `items` array of 1–16 objects. Do not mix both forms.
+All other options apply to the whole batch. For example:
+
+- `search_hqsch_parts` accepts `{"items":[{"query":"SHT40"},{"query":"SGP40"}],"page_size":3}`.
+- `get_kicad_datasheet` accepts `{"items":[{"manufacturer_id":"7189","mpn":"LIS2DW12TR"}],"query":"VDD"}`.
+- `import_kicad_component` accepts `{"items":[{"huaqiu_pn":"G123"},{"huaqiu_pn":"G456"}],"projectDir":"board"}`. Replace example numbers with verified catalog IDs.
+
+Batch results contain `total`, `succeeded`, `failed` and ordered `results`.
+Each row has a zero-based `index` and either `value` (the original result)
+or `error`. Counts include duplicate positions, but identical inputs run once.
+A missing datasheet remains a normal result with `status: "missing"`.
+Invalid identities reject the request before execution. Runtime failures are
+isolated per item. Cancellation stops scheduling new work. Search and datasheet
+batches use up to four workers. Imports run serially to protect project library
+tables. Writes are not transactional. Check existing files before retrying failures.
+
 ## Project imports
 
 Only datasheet queries use manufacturer ID and exact MPN. For models, pass

@@ -7,6 +7,7 @@ import type {
   SupplyOffer,
 } from '@huaqiu/part-search'
 import type { PartSearchServiceLike } from '../src/service.js'
+import { runBatch } from '../src/batch.ts'
 import { createPartSearchTools } from '../src/tools.js'
 
 /** A stub service recording calls so the adapter contract is locked. */
@@ -139,4 +140,48 @@ describe('createPartSearchTools', () => {
       JSON.parse('{"page":1,"pageSize":10,"pages":1,"total":1,"items":[{"mpn":"X","manufacturer":{"id":"1","name":"M"}}]}'),
     )
   })
+})
+
+it('groups independent searches, preserves positions and reports individual failures', async () => {
+  const { service } = createStubService()
+  const calls: string[] = []
+  service.searchParts = async ({ query, pageSize }) => {
+    calls.push(query)
+    if (query === 'bad') throw new Error('unavailable')
+    return { page: 1, pageSize: pageSize!, pages: 1, total: 0, items: [] }
+  }
+  const [tool] = createPartSearchTools(service) as unknown as Tool[]
+  const items = ['A', 'bad', 'A'].map(query => ({ query }))
+  const value = { page: 1, pageSize: 3, pages: 1, total: 0, items: [] }
+  expect(await tool!.execute({ items, page_size: 3 })).toEqual({
+    total: 3, succeeded: 2, failed: 1,
+    results: [{ index: 0, value }, { index: 1, error: 'unavailable' }, { index: 2, value }],
+  })
+  expect(calls).toEqual(['A', 'bad'])
+  for (const input of [{}, { query: 'X', items }, { items: [] }, { items: Array(17).fill(items[0]) }, { items: [{}] }]) {
+    await expect(tool!.execute(input)).rejects.toThrow()
+  }
+  expect(calls).toHaveLength(2)
+})
+
+it('bounds independent work and stops scheduling items after cancellation', async () => {
+  let active = 0
+  let peak = 0
+  const numbers = [0, 1, 2, 3, 4, 5]
+  const batch = await runBatch(numbers, 4, undefined, async n => {
+    peak = Math.max(peak, ++active)
+    await new Promise(resolve => setTimeout(resolve, 6 - n))
+    active--
+    return n
+  })
+  expect(peak).toBe(4)
+  expect(batch.results).toEqual(numbers.map(index => ({ index, value: index })))
+  const controller = new AbortController()
+  const started: number[] = []
+  await expect(runBatch(numbers, 1, controller.signal, async n => {
+    started.push(n)
+    controller.abort()
+    return n
+  })).rejects.toThrow(/abort/i)
+  expect(started).toEqual([0])
 })

@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { ToolDefinition, JsonSchemaNode } from '@deepseek-ai/dsh-tools'
+import { batchItems, runBatch, withBatchOutput } from '../batch.ts'
 import { getDatasheet, type DatasheetOptions } from './datasheet.ts'
 import { importSymbol } from './import-symbol.ts'
 import { getComponentModels } from './models.ts'
@@ -28,13 +29,15 @@ const datasheetParameters = {
   required: ['manufacturer_id', 'mpn'],
 } satisfies JsonSchemaNode
 
-function readParameters(description: string, query = false) {
-  return {
-    ...datasheetParameters,
-    properties: { ...datasheetParameters.properties, full: { type: 'boolean', description },
-      ...(query ? { query: { type: 'string' as const, description: 'Exact phrase in extracted text.' } } : {}) },
-  } satisfies JsonSchemaNode
-}
+const sheetInput = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    ...datasheetParameters.properties,
+    items: { type: 'array', items: datasheetParameters, description: 'Use instead of manufacturer_id and mpn.' },
+    full: { type: 'boolean', description: 'Show all extracted text, ignoring query.' },
+    query: { type: 'string', description: 'Exact phrase in extracted text.' },
+  },
+} satisfies JsonSchemaNode
 
 const modelParameters = {
   type: 'object', additionalProperties: false,
@@ -50,9 +53,10 @@ const packageFields = {
 } satisfies Record<string, JsonSchemaNode>
 
 const importParameters = {
-  ...modelParameters,
+  type: 'object', additionalProperties: false,
   properties: {
     ...modelParameters.properties,
+    items: { type: 'array', items: modelParameters, description: 'Use instead of huaqiu_pn.' },
     mode: { type: 'string', enum: ['component', 'symbol'], description: 'Default: component (symbol + footprint).' },
     projectDir: { type: 'string', description: 'Existing KiCad directory. Defaults to workspace root.' },
   },
@@ -117,7 +121,7 @@ const componentResult = {
   required: [...symbolResult.required, 'hasSymbol', 'hasFootprint', 'footprintId', 'footprintPath', 'footprintTablePath', 'validation', 'nextAction'],
 } satisfies JsonSchemaNode
 
-export function createKicadLibraryTools(config: Config) {
+export function createKicadLibraryTools(config: Config, loadSheet = getDatasheet) {
   const datasheetOptions: DatasheetOptions = {
     structuredApiBaseUrl: config.structuredApiBaseUrl,
     requestTimeoutMs: config.datasheetRequestTimeoutMs,
@@ -218,10 +222,10 @@ export function createKicadLibraryTools(config: Config) {
   }
   const datasheetTool: ToolDefinition = {
     name: 'get_kicad_datasheet',
-    description: 'Read datasheet excerpts and sources. Extraction may omit tables or figures.',
-    parameters: readParameters('Show all extracted text, ignoring query.', true),
+    description: 'Read datasheet excerpts for one manufacturer_id and mpn pair or 1-16 pairs in items. Share query and full across items. Extraction may omit tables or figures.',
+    parameters: sheetInput,
     output: {
-      schema: {
+      schema: withBatchOutput({
         type: 'object', additionalProperties: false,
         properties: {
           part: { type: 'string' },
@@ -241,42 +245,52 @@ export function createKicadLibraryTools(config: Config) {
           truncated: { type: 'boolean' },
         },
         required: ['part', 'status', 'source', 'datasheetUrl', 'sections', 'truncated'],
-      },
+      }),
       render: renderDatasheet,
     },
     async execute(args: unknown, exec) {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) {
         throw new Error('datasheet arguments must be an object')
       }
-      const { mfgId, mpn } = partIdentity(args as Record<string, unknown>)
+      const input = args as Record<string, unknown>
+      if (input.items !== undefined && (input.manufacturer_id !== undefined || input.mpn !== undefined || input.mfgId !== undefined)) {
+        throw new Error('Use either manufacturer_id and mpn or items')
+      }
       const { query } = args as { query?: unknown }
       if (query !== undefined && (typeof query !== 'string' || !query.trim() || query.length > 120)) {
         throw new Error('query must contain 1 to 120 characters')
       }
       exec.signal.throwIfAborted()
       const sheets = cacheFor(exec.agent?.session).sheets
-      const key = mfgId + ':' + mpn
-      const hit = sheets.get(key)
-      if (hit) return structuredClone(hit)
-      const result = await getDatasheet(mfgId, mpn, datasheetOptions, exec.signal)
-      if (result.status === 'found') sheets.set(key, structuredClone(result))
-      return result
+      const read = async ({ mfgId, mpn }: ReturnType<typeof partIdentity>) => {
+        const key = mfgId + ':' + mpn
+        const hit = sheets.get(key)
+        if (hit) return structuredClone(hit)
+        const result = await loadSheet(mfgId, mpn, datasheetOptions, exec.signal)
+        if (result.status === 'found') sheets.set(key, structuredClone(result))
+        return result
+      }
+      if (input.items === undefined) return read(partIdentity(input))
+      return runBatch(batchItems(input.items, partIdentity), 4, exec.signal, read)
     },
     isConcurrencySafe: () => true,
     presentCall: args => ({ card: 'generic', title: 'Read IC datasheet', kind: 'read', rawInput: args }),
   }
   const createImport = (ctx: Context): ToolDefinition => ({
     name: 'import_kicad_component',
-    description: 'Import a KiCad symbol, footprint and STEP if available from one Huaqiu ZIP. Returns the symbol library path and pins. Interrupted writes may be partial.',
+    description: 'Import a KiCad symbol, footprint and optional STEP. Use huaqiu_pn or group 1-16 items sharing projectDir and mode. Returns library paths and pins. Interrupted writes may be partial.',
     parameters: importParameters,
     output: {
-      schema: { oneOf: [componentResult, symbolResult] },
+      schema: withBatchOutput({ oneOf: [componentResult, symbolResult] }),
       render: renderImport,
     },
     async execute(args: unknown, exec) {
       if (typeof args !== 'object' || args === null || Array.isArray(args)) throw new Error('component arguments must be an object')
       const input = args as Record<string, unknown>
-      const pn = requirePn(input.huaqiu_pn)
+      if (input.items !== undefined && input.huaqiu_pn !== undefined) throw new Error('Use either huaqiu_pn or items')
+      const parts = input.items === undefined
+        ? requirePn(input.huaqiu_pn)
+        : batchItems(input.items, item => requirePn(item.huaqiu_pn))
       const { projectDir, mode = 'component' } = input
       if (mode !== 'component' && mode !== 'symbol') throw new Error('mode must be component or symbol')
       if (projectDir !== undefined && (typeof projectDir !== 'string' || !projectDir.trim())) throw new Error('projectDir must be a non-empty path when supplied')
@@ -285,8 +299,12 @@ export function createKicadLibraryTools(config: Config) {
       if (!agent || !cwd) throw new Error('import_kicad_component requires an agent session workspace')
       const run = mode === 'symbol' ? importSymbol : importComponent
       const cache = cacheFor(agent.session).models
-      return run(pn, projectDir as string | undefined, cwd, { ...config, cache },
-        ctx.fs, ctx.sandboxPolicy.resolve({ session: agent.session }), exec.signal)
+      const policy = ctx.sandboxPolicy.resolve({ session: agent.session })
+      const importPart = (pn: string) => run(pn, projectDir as string | undefined, cwd, { ...config, cache },
+        ctx.fs, policy, exec.signal)
+      // Serialize library read-modify-write operations in the shared project.
+      if (typeof parts === 'string') return importPart(parts)
+      return runBatch(parts, 1, exec.signal, importPart)
     },
     presentCall: args => ({
       card: 'generic', kind: 'edit', rawInput: args,

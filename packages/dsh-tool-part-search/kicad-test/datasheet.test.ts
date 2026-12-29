@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools'
+import { Config } from '../src/kicad/config.ts'
+import { createKicadLibraryTools } from '../src/kicad/tools.ts'
 import {test} from 'node:test'
 import {getDatasheet, type DatasheetOptions} from '../src/kicad/datasheet.ts'
 import {pdfFixture} from './pdf-fixture.ts'
@@ -44,4 +47,29 @@ test('rejects disallowed PDF hosts and marks truncated structured text',async()=
  const fetcher=(async(input:URL|RequestInfo)=>String(input).includes('/count')?json({hasLabelData:true}):json({records:[{contentType:8,content:'x'.repeat(1500)}]})) as typeof fetch
  const result=await getDatasheet('42','IC-1',options,new AbortController().signal,fetcher)
  assert.equal(result.sections[0]?.text.length,1000);assert.equal(result.truncated,true)
+})
+
+test('batch datasheets reuse identities, preserve previews and validate input', async () => {
+  let requests = 0
+  const fetcher: typeof fetch = async url => {
+    requests++
+    return String(url).includes('/count') ? json({ hasLabelData: true })
+      : json({ records: [{ contentType: 8, pageNo: 1, readingOrder: 1, content: 'VIN 3.3 V' }] })
+  }
+  const tool = createKicadLibraryTools(Config({}), (id, mpn, opts, signal) =>
+    getDatasheet(id, mpn, opts, signal, fetcher)).readOnly[1]!
+  const exec = { signal: new AbortController().signal } as never
+  const part = { manufacturer_id: '42', mpn: 'IC-1' }
+  const args = { items: [part, part], query: 'VIN' }
+  await assert.rejects(tool.execute({ ...args, ...part }, exec), /either/)
+  await assert.rejects(tool.execute({ items: [part, {}] }, exec), /manufacturer_id/)
+  assert.deepEqual(validateJsonSchemaValue(tool.parameters, args), [])
+  const value = await tool.execute(args, exec)
+  assert.deepEqual(validateJsonSchemaValue(tool.output.schema, value), [])
+  assert.equal(requests, 2)
+  const [block] = tool.output.render(args, JSON.parse(JSON.stringify(value)))
+  assert.ok(block?.type === 'text')
+  const batch = JSON.parse(block.text)
+  assert.equal(batch.succeeded, 2)
+  assert.match(JSON.stringify(batch.results[1].value), /VIN 3.3 V/)
 })
