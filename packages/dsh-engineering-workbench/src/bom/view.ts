@@ -44,9 +44,9 @@ export interface BomView {
   designUpdatedAt?: string
   designFingerprint?: string
   unresolved: UnresolvedChange[]
-  /** Items whose purchase must be re-confirmed before ordering. */
+  /** Assembly rows awaiting purchase confirmation. */
   pendingConfirmation: number
-  /** Rows with no purchase at all. */
+  /** Assembly rows with no purchase. */
   unmatched: number
 }
 
@@ -123,7 +123,7 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
 
   for (const group of groups) {
     const item = items.get(group.procurementItemId)
-    const purchase = item?.purchase ?? null
+    const purchase = group.dnp ? null : item?.purchase ?? null
     const members = group.componentIds
       .map(id => byComponentId.get(id))
       .filter((component): component is BomComponent => component !== undefined)
@@ -135,6 +135,7 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
       quantity: Math.max(1, group.qtyPerAssembly),
       value: group.value,
       footprint: group.footprint,
+      dnp: group.dnp,
       fields: fieldsOf(group, purchase),
       ...(members.every(component => component.source === 'manual') ? { manual: true as const } : {}),
     }
@@ -144,7 +145,7 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
 
     const candidates = (item?.candidates ?? []) as Candidate[]
     let matching: Matching | undefined
-    if (item !== undefined) {
+    if (!group.dnp && item !== undefined) {
       const selected = purchase === null
         ? undefined
         : candidates.find(candidate => samePart(candidate, purchase)) ?? candidateOfPurchase(purchase)
@@ -167,8 +168,10 @@ export function toView(document: BomDocument, groups: readonly BomGroup[]): BomV
     if (matching !== undefined) matches[key] = matching
 
     const confirmed = purchase !== null && item?.needsConfirmation !== true
-    if (purchase === null) unmatched += 1
-    else if (!confirmed) pending += 1
+    if (!group.dnp) {
+      if (purchase === null) unmatched += 1
+      else if (!confirmed) pending += 1
+    }
     rows.push({
       row,
       key,

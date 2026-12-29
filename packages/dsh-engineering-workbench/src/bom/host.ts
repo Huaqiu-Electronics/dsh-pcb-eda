@@ -450,12 +450,13 @@ export function describeBom(document: BomDocument, groups: readonly BomGroup[]):
         footprint: group.footprint,
         ...(group.mpn === undefined ? {} : { mpn: group.mpn }),
         ...(group.manufacturer === undefined ? {} : { manufacturer: group.manufacturer }),
+        dnp: group.dnp,
         qtyPerAssembly: group.qtyPerAssembly,
         requiredQty: group.demand,
-        status: item?.status ?? 'Unquoted',
-        confirmed: item?.purchase !== null && item?.purchase !== undefined && item.needsConfirmation !== true,
-        purchase: item?.purchase ?? null,
-        candidates: (item?.candidates ?? []).slice(0, 5).map(candidate => ({
+        status: group.dnp ? 'Unquoted' : item?.status ?? 'Unquoted',
+        confirmed: !group.dnp && item?.purchase !== null && item?.purchase !== undefined && item.needsConfirmation !== true,
+        purchase: group.dnp ? null : item?.purchase ?? null,
+        candidates: (group.dnp ? [] : item?.candidates ?? []).slice(0, 5).map(candidate => ({
           mpn: candidate.mpn,
           manufacturer: candidate.manufacturer,
           manufacturerId: candidate.manufacturerId,

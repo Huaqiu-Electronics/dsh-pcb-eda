@@ -39,7 +39,7 @@ function candidate(x:unknown):boolean {
 }
 function validRow(r:unknown):r is BomLine {
   return object(r) && Array.isArray(r.references) && r.references.every(v=>typeof v==='string') && typeof r.value==='string'
-    && typeof r.footprint==='string' && typeof r.quantity==='number' && Number.isSafeInteger(r.quantity)
+    && typeof r.footprint==='string' && (r.dnp===undefined || typeof r.dnp==='boolean') && typeof r.quantity==='number' && Number.isSafeInteger(r.quantity)
     && object(r.fields) && Object.values(r.fields).every(v=>typeof v==='string')
 }
 export function validSnapshot(x:unknown):x is BomSnapshot {

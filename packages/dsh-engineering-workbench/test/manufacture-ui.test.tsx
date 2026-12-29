@@ -19,7 +19,7 @@ afterEach(()=>{cleanup();localStorage.clear();openOrderPage.mockReset();vi.unstu
 const NOW='2026-12-01T00:00:00Z'
 const component=(id:string,designator:string,value:string,footprint:string,extra:Partial<BomComponent['attributes']>={}):BomComponent=>({
   componentId:id,
-  attributes:{designator,value,footprint,description:'',properties:{},qtyPerAssembly:1,...extra},
+  attributes:{designator,value,footprint,description:'',properties:{},dnp:false,qtyPerAssembly:1,...extra},
   source:'design',
   firstSeenAt:NOW,
 })
@@ -121,6 +121,22 @@ function documentWith(components:BomComponent[],assemblyQty=5):BomDocument{
 }
 
 const props={path:'/lab/main.kicad_sch',board:'/lab/main.kicad_pcb',cwd:'/lab',session:'s',reference:'',select:vi.fn()}
+
+it('filters unassembled references and excludes them from price matching', async () => {
+  const host = fakeHost(documentWith([
+    component('c1', 'R1', '10k', 'R_0603'),
+    component('c2', 'R2', '10k', 'R_0603', {dnp:true}),
+  ]))
+  render(<Manufacture {...props} tab="BOM"/>)
+  const filter = await screen.findByRole('button', {name:'不装配 1'})
+  fireEvent.click(filter)
+  expect(screen.queryByText('R1')).toBeNull()
+  expect(screen.getByText('R2')).toBeTruthy()
+  expect(screen.queryByRole('button', {name:/搜索.*R2/})).toBeNull()
+  fireEvent.click(screen.getByRole('button', {name:'查询华秋价格'}))
+  await screen.findByText('0/1 行有价')
+  expect(host.api.mock.calls.filter(([,init])=>String(init?.body).includes('"search"'))).toHaveLength(1)
+})
 
 it('reads the BOM document, prices a row through the catalogue, and keeps the batch quotes visible',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]))

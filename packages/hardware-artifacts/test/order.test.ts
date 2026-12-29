@@ -293,7 +293,12 @@ function serviceWithFakeCli(options: {
  * the uploaded bytes are the reviewed table, not a second export shaped by us.
  */
 const PREPARED = {
-  bomCsv: '\uFEFF"Ref","PN","Footprint","MPN","PurchasePN","ProcurementStatus"\r\n"R1","10k","0603","","RC0603-10K","Matched"\r\n"R2","1k","0603","","RC0603-1K","Matched"\r\n',
+  bomCsv: [
+    '\uFEFF"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","NotAssembled","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"',
+    '"R1","10k","0603","","1","10","10","false","Matched","RC0603-10K","","","","","","","","","","","","",""',
+    '"R2","1k","0603","","1","10","0","true","Unquoted","","","","","","","","","","","","","",""',
+    '',
+  ].join('\r\n'),
 }
 
 function project(): { board: string; schematic: string } {
@@ -443,7 +448,7 @@ describe('order submission', () => {
     }
     // The BOM file in the body is the workbench table verbatim: our columns, not a
     // vendor sheet this package reshaped on the way out.
-    expect(request?.body).toContain('"ProcurementStatus"')
+    expect(request?.body).toContain(PREPARED.bomCsv)
     expect(request?.body).not.toContain('单机用量')
     const parse = /name="reqParseVO"\r\n[^\r]*\r\n\r\n(.*)\r\n--/u.exec(request?.body ?? '')
     expect(parse).not.toBeNull()

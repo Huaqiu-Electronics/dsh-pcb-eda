@@ -4,6 +4,9 @@ import { ProjectBomStore, RevisionConflictError } from '../src/bom/store'
 import type { BomActor } from '../src/bom/model'
 import type { BoardPosition, OrderSnapshot } from '../src/bom/order'
 import type { ExtractResult } from '../src/bom/reconcile'
+import { componentsFromCsv } from '../src/bom/adapters/kicad'
+import { bomCsv } from '../src/bom-export'
+import { toView } from '../src/bom/view'
 import { BOM_HEADERS } from '../src/bom-contract'
 
 const NOW = '2026-12-01T00:00:00Z'
@@ -46,6 +49,7 @@ function extraction(parts: { designator: string; value: string }[]): ExtractResu
         footprint: 'R_0603',
         description: '',
         properties: {},
+        dnp: false,
         qtyPerAssembly: 1,
       },
     })),
@@ -214,11 +218,9 @@ describe('order preparation', () => {
   })
 
   it('sends the Workbench BOM table itself, all rows included', async () => {
-    const { store } = await prepared([
-      { designator: 'R1', value: '10k' },
-      { designator: 'R2', value: '10k' },
-      { designator: 'D1', value: 'LED' },
-    ])
+    const { store } = storeOn()
+    const components = componentsFromCsv('Refs,Value,Footprint,Qty,DNP\n"R1,R2",10k,0603,2,\nD1,LED,0805,1,DNP')
+    await store.reconcile(PROJECT, { ...extraction([]), components })
     await buy(store, 'RC0603-10K')
     const snapshot = await store.prepareOrder(PROJECT, { assemblyQty: 3 }, deps)
 
@@ -235,8 +237,12 @@ describe('order preparation', () => {
     // The bought resistor carries the purchase, at the build quantity.
     expect([resistors?.PurchasePN, resistors?.Manufacturer, resistors?.RequiredQty, resistors?.ProcurementStatus])
       .toEqual(['RC0603-10K', 'Yageo', '6', 'Matched'])
+    expect(resistors?.NotAssembled).toBe('false')
+    const document = await store.read(PROJECT)
+    const view = toView(document, store.groups(document))
+    expect(snapshot.bomCsv).toBe(bomCsv(view.lines, view.matches, view.quantity, snapshot.createdAt))
     const unplaced = rows.find(row => row.Ref === 'D1')
-    expect([unplaced?.PN, unplaced?.RequiredQty, unplaced?.ProcurementStatus]).toEqual(['LED', '3', 'Matched'])
+    expect(unplaced).toMatchObject({ PN: 'LED', NotAssembled: 'true', RequiredQty: '0', ProcurementStatus: 'Unquoted', PurchasePN: '' })
     expect(unplaced?.SearchNotes).toBe('')
     expect(snapshot.positions).toHaveLength(2)
   })

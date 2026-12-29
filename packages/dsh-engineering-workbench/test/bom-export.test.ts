@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { bomCsv } from '../src/bom-export'
 import { groupBomRows, parseCsv } from '../src/bom-csv'
 import { BOM_HEADERS, ProcurementStatus } from '../src/bom-contract'
+import type { BomLine } from '../src/bom-rows'
 import type { Candidate, Matching } from '../src/procurement'
 
 const part: Candidate = {
@@ -10,11 +11,12 @@ const part: Candidate = {
   offers: [{ vendor: 'HQ', stock: 500, moq: 10, priceBreaks: [{ breakMin: 1, prices: { rmb: 0.02 } }] }],
 }
 
-function exported(matches: Record<string, Matching>, rows = [{
+function exported(matches: Record<string, Matching>, rows: readonly BomLine[] = [{
   references: ['R1'],
   value: '10k',
   footprint: 'Resistor_SMD:R_0603_1608Metric',
   quantity: 1,
+  dnp: false,
   fields: {},
 }]) {
   const [header, ...body] = parseCsv(bomCsv(rows, matches, 5, '2026-12-17T00:00:00.000Z'))
@@ -28,6 +30,7 @@ it('exports the Huaqiu PN stored on the schematic even without a catalogue match
     value: '10k',
     footprint: 'Resistor_SMD:R_0603_1608Metric',
     quantity: 1,
+    dnp: false,
     fields: { 'Huaqiu PN': 'G3337980' },
   }], {}, 1, '')
   const [header, row] = csv.split(String.fromCharCode(13, 10))
@@ -36,11 +39,22 @@ it('exports the Huaqiu PN stored on the schematic even without a catalogue match
   expect(row).toContain('"G3337980"')
 })
 
-it('groups and counts all references regardless of the input DNP column', () => {
+it('exports the design DNP flag separately from procurement status', () => {
   const rows = groupBomRows(parseCsv('Refs,Value,Footprint,Qty,DNP\nR1,10k,0603,1,\nR2,10k,0603,1,yes'))
-  expect(rows).toHaveLength(1)
-  expect(rows[0]?.references).toEqual(['R1', 'R2'])
-  expect(parseCsv(bomCsv(rows, {}, 5, ''))[1]?.[6]).toBe('10')
+  const matching = { candidates: [part], selected: part }
+  const [mounted, skipped] = exported({ R1: matching, R2: matching }, rows)
+  expect(mounted).toMatchObject({ Ref: 'R1', NotAssembled: 'false', RequiredQty: '5', ProcurementStatus: 'Quoted' })
+  expect(skipped).toMatchObject({
+    Ref: 'R2', NotAssembled: 'true', QtyPerAssembly: '1', AssemblyQty: '5', RequiredQty: '0',
+    ProcurementStatus: 'Unquoted', PurchasePN: '', CandidatePN: '', ConsolidatedQty: '', UnitPriceCNY: '',
+  })
+})
+
+it('defaults missing DNP to false and understands the exported flag', () => {
+  const [ordinary] = groupBomRows(parseCsv('Refs,Value,Footprint,Qty\nR1,10k,0603,1'))
+  expect(ordinary?.dnp).toBe(false)
+  const [skipped] = groupBomRows(parseCsv('Ref,PN,Footprint,NotAssembled\nR2,10k,0603,true'))
+  expect(skipped?.dnp).toBe(true)
 })
 
 it('exports a pending matched part so the CSV carries what the BOM grid shows', () => {
@@ -83,8 +97,8 @@ it('previews the cheapest quoted candidate when no exact match was proposed', ()
 
 it('keeps consolidated totals on the eligible row of a confirmed purchase', () => {
   const rows = [
-    { references: ['R1'], value: '10k', footprint: '0603', quantity: 1, fields: {} },
-    { references: ['R2'], value: '10k', footprint: '0603', quantity: 1, fields: {} },
+    { references: ['R1'], value: '10k', footprint: '0603', quantity: 1, dnp: false, fields: {} },
+    { references: ['R2'], value: '10k', footprint: '0603', quantity: 1, dnp: false, fields: {} },
   ]
   const matching: Matching = { candidates: [part], selected: part }
   const [first, second] = exported({ R1: matching, R2: matching }, rows)

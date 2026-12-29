@@ -17,7 +17,7 @@ function stored(
   return {
     componentId,
     attributes: {
-      designator, value, footprint, description: '', properties: {}, qtyPerAssembly: 1,
+      designator, value, footprint, description: '', properties: {}, dnp: false, qtyPerAssembly: 1,
     },
     source: 'design',
     firstSeenAt: NOW,
@@ -26,7 +26,7 @@ function stored(
 }
 
 function extraction(
-  components: { designator: string; value: string; footprint?: string }[],
+  components: { designator: string; value: string; footprint?: string; dnp?: boolean }[],
   complete = true,
 ): ExtractResult {
   return {
@@ -37,6 +37,7 @@ function extraction(
         footprint: component.footprint ?? 'R_0603',
         description: '',
         properties: {},
+        dnp: component.dnp ?? false,
         qtyPerAssembly: 1,
       },
     })),
@@ -150,7 +151,7 @@ describe('design reconciliation', () => {
       componentId: 'm1',
       attributes: {
         designator: 'J9', value: 'SMA', footprint: 'SMA', description: '', properties: {},
-        qtyPerAssembly: 1,
+        dnp: false, qtyPerAssembly: 1,
       },
       source: 'manual',
       firstSeenAt: NOW,

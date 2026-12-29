@@ -44,9 +44,10 @@ export interface BomGroup {
   description: string
   mpn?: string
   manufacturer?: string
+  dnp: boolean
   /** Components per assembly, summed over members. */
   qtyPerAssembly: number
-  /** Parts needed for the whole build. */
+  /** Parts needed for the whole build; zero for DNP. */
   demand: number
   procurementItemId: ProcurementItemId
 }
@@ -67,7 +68,7 @@ export interface GroupingResult {
  * The purchasing requirement of one component.
  *
  * Everything that would make two components a different order line is in here:
- * value, footprint, part number, manufacturer, and description. Description is
+ * value, footprint, part number, manufacturer, description and DNP. Description is
  * included although reconciliation ignores it — a different description in the
  * BOM is a different line on the vendor's CSV, and silently merging two lines
  * because they share a value would misprice the order.
@@ -79,8 +80,7 @@ export function groupKeyOf(attributes: DesignAttributes): string {
     mpnKey(attributes.mpn),
     manufacturerKey(attributes.manufacturer),
     attributes.description.trim(),
-    // Keep the legacy key shape so existing group IDs and purchase links stay stable.
-    0,
+    attributes.dnp ? 1 : 0,
   ])
 }
 
@@ -151,6 +151,7 @@ export function rebuildGroups(
       description: first?.attributes.description ?? '',
       ...(first?.attributes.mpn === undefined ? {} : { mpn: first.attributes.mpn }),
       ...(first?.attributes.manufacturer === undefined ? {} : { manufacturer: first.attributes.manufacturer }),
+      dnp: first?.attributes.dnp ?? false,
       qtyPerAssembly: members.reduce((total, member) => total + perAssembly(member), 0),
     }
   }).sort((a, b) => a.groupId.localeCompare(b.groupId))

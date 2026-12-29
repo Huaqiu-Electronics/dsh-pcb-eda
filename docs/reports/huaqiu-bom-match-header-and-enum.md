@@ -19,6 +19,7 @@
 | 每套用量 | `QtyPerAssembly` | Quantity per assembly，每套/每板用量 |
 | 生产套数 | `AssemblyQty` | Number of assemblies，生产套数 |
 | 需求数量 | `RequiredQty` | Required quantity，总需求数量 |
+| 不装配 | `NotAssembled` | Boolean design flag. `true` means do not assemble (DNP). `false` means assemble. |
 | 采购状态 | `ProcurementStatus` | Procurement status，采购状态（见第二节枚举） |
 | 采购型号 | `PurchasePN` | Purchase part number，实际采购型号 |
 | 制造商 | `Manufacturer` | 制造商 |
@@ -35,6 +36,16 @@
 | 需求描述 | `RequiredDescription` | Original requirement description，需求描述 |
 | 匹配描述 | `MatchedDescription` | Description of matched component，匹配描述 |
 
+
+### Huaqiu CSV integration
+
+The Workbench download and the PCBA upload (`bomFile`) use the same 23 columns. Read the CSV as UTF-8 with a BOM, comma delimiters, double-quoted fields and CRLF line endings. Match by header name. `NotAssembled` is column 8, immediately after `RequiredQty` and before `ProcurementStatus`. Every row contains the literal `true` or `false` in lowercase.
+
+- **`true`** — The design marks these references as DNP. Keep them in the BOM and exclude them from placement, purchasing, matching and pricing. `QtyPerAssembly` and `AssemblyQty` retain the design count and batch size. `RequiredQty` is `0`, `ProcurementStatus` is `Unquoted`, and purchase, candidate and price fields are empty. Apply the flag even if the coordinate file includes a matching reference.
+- **`false`** — Assemble the listed references. `RequiredQty` equals `QtyPerAssembly × AssemblyQty`. Use the ordinary procurement workflow.
+- **Legacy CSV** — If the header is absent, the assembly decision is unknown. A new export after a design refresh supplies the flag. The seven procurement enum values stay the same. Use `NotAssembled` to decide placement, since an assembled part can also be `Unquoted`.
+
+The Workbench groups otherwise identical parts separately when their DNP flags differ. Each flag applies to every reference in the row.
 
 ### 命名说明
 
@@ -89,12 +100,11 @@ export enum ProcurementStatus {
 
 ## 三、示例 BOM（Sample BOM）
 
-以下为一份已匹配的示例 BOM，使用上述标准表头与枚举值：
+The first two rows show the same resistor with different assembly decisions. The last row shows a quoted part.
 
 ```csv
-Ref,PN,Footprint,MPN,QtyPerAssembly,AssemblyQty,RequiredQty,ProcurementStatus,PurchasePN,Manufacturer,HQPN,Supplier,StockQty,MOQ,UnitPriceCNY,ConsolidatedQty,ConsolidatedAmountCNY,CandidatePN,QuoteTimestamp,SearchNotes,RequiredDescription,MatchedDescription
-U1,LMV761MA/NOPB,kicad_api_lib:LMV761MA_NOPB,LMV761MA/NOPB,1,5,5,Unquoted,LMV761MA/NOPB,Texas Instruments (TI),G1743131,,,,,,,,,2026-12-11T10:27:07.982Z,,比较器,比较器
-U2,LTC2055IMS8#PBF,kicad_api_lib:LTC2055IMS8#PBF,LTC2055IMS8#PBF,1,5,5,Unquoted,LTC2055IMS8#PBF,Analog Devices,G6567070,,,,,,,,,2026-12-11T10:27:07.982Z,,IC OPAMP ZERO-DRIFT 2 CIRC 8MSOP,IC OPAMP ZERO-DRIFT 2 CIRC 8MSOP
-U3,ESP32-PICO-D4,kicad_api_lib:ESP32-PICO-D4,ESP32-PICO-D4,1,5,5,Matched ,ESP32-PICO-D4,Espressif Systems,G4179848,HQ Chip,2500377613,364,1,24.9969,5,124.9845,,2026-12-11T10:27:07.982Z,,"ESP32 WiFi和蓝牙双模,集成了晶振,flash,滤波电容,RF匹配链路等所有外围器件,不再需要外围元器件即可工作","ESP32 WiFi和蓝牙双模,集成了晶振,flash,滤波电容,RF匹配链路等所有外围器件,不再需要外围元器件即可工作"
-U4,ESP32-S3-WROOM-1U-N8R8,kicad_api_lib:ESP32-S3-WROOM-1U-N8R8,ESP32-S3-WROOM-1U-N8R8,1,5,5,Matched ,ESP32-S3-WROOM-1U-N8R8,Espressif Systems,G6585707,HQ Chip,2500402375,200,1,34.2604,5,171.302,,2026-12-11T10:27:07.982Z,,是两款通用型Wi-Fi + 低功耗蓝牙MCU模组，搭载ESP32-S3系列芯片。除具有丰富的外设接口外，模组还拥有强大的神经网络运算能力和信号处理能力，适用于AIoT领域的多种应用场景，例如唤醒词检测和语音命令识别、人脸检测和识别、智能家居、智能家电、智能控制面板、智能扬声器等。采用的是ESP32-S3系列芯片。ESP32-S3系列芯片搭载Xtensa 32位LX7双核处理器（支持单精度浮点运算单元），工作频率高达240MHz,是两款通用型Wi-Fi + 低功耗蓝牙MCU模组，搭载ESP32-S3系列芯片。除具有丰富的外设接口外，模组还拥有强大的神经网络运算能力和信号处理能力，适用于AIoT领域的多种应用场景，例如唤醒词检测和语音命令识别、人脸检测和识别、智能家居、智能家电、智能控制面板、智能扬声器等。采用的是ESP32-S3系列芯片。ESP32-S3系列芯片搭载Xtensa 32位LX7双核处理器（支持单精度浮点运算单元），工作频率高达240MHz
+"Ref","PN","Footprint","MPN","QtyPerAssembly","AssemblyQty","RequiredQty","NotAssembled","ProcurementStatus","PurchasePN","Manufacturer","HQPN","Supplier","StockQty","MOQ","UnitPriceCNY","ConsolidatedQty","ConsolidatedAmountCNY","CandidatePN","QuoteTimestamp","SearchNotes","RequiredDescription","MatchedDescription"
+"R1, R2","10k","R_0603","","2","5","10","false","Unquoted","","","","","","","","","","","","","10k resistor",""
+"R3","10k","R_0603","","1","5","0","true","Unquoted","","","","","","","","","","","","","10k resistor",""
+"U1","ESP32-PICO-D4","kicad_api_lib:ESP32-PICO-D4","ESP32-PICO-D4","1","5","5","false","Quoted","ESP32-PICO-D4","Espressif Systems","G4179848","HQ Chip","364","1","24.9969","5","124.9845","","2026-12-11T10:27:07.982Z","","Wi-Fi module","Wi-Fi module"
 ```

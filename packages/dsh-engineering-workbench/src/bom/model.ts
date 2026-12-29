@@ -52,6 +52,8 @@ export interface DesignAttributes {
   properties: Record<string, string>
   /** How many of this component one assembly needs. Normally 1. */
   qtyPerAssembly: number
+  /** Design instruction to leave this component unassembled. */
+  dnp: boolean
 }
 
 /** Optional, adapter-owned, never an input to identity or matching. */
@@ -205,6 +207,7 @@ const attributesSchema = z.object({
   manufacturer: z.string().max(200).optional(),
   datasheet: z.string().max(2000).optional(),
   properties: z.record(z.string(), z.string()),
+  dnp: z.boolean().default(false),
   qtyPerAssembly: z.number().int().min(1).max(MAX_ASSEMBLY_QTY),
 })
 
@@ -441,6 +444,7 @@ export function sameDesign(a: DesignAttributes, b: DesignAttributes): boolean {
     && a.description === b.description
     && (a.mpn ?? '') === (b.mpn ?? '')
     && (a.manufacturer ?? '') === (b.manufacturer ?? '')
+    && a.dnp === b.dnp
 }
 
 /** How many of this component one assembly needs. */
@@ -450,6 +454,7 @@ export function perAssembly(component: BomComponent): number {
 
 /** How many of this component a build of `assemblyQty` needs. */
 export function requiredQty(component: BomComponent, assemblyQty: number): number {
+  if (component.attributes.dnp) return 0
   return perAssembly(component) * Math.max(0, assemblyQty)
 }
 
@@ -474,6 +479,7 @@ export function statusOf(
   item: Pick<ProcurementItem, 'purchase' | 'candidates' | 'needsConfirmation'>,
   demand: number,
 ): ProcurementStatus {
+  if (demand === 0) return ProcurementStatus.Unquoted
   const purchase = item.purchase
   if (purchase !== null && item.needsConfirmation !== true) {
     if (purchase.unitPrice === undefined) return ProcurementStatus.Matched

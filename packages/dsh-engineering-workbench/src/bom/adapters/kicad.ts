@@ -3,8 +3,9 @@
  *
  * Components come from `kicad-cli sch export bom`, not from parsing the schematic
  * here. That is a deliberate choice rather than a shortcut: the CLI already owns
- * the two decisions this adapter must not get wrong — what `in_bom` excludes,
- * how a multi-unit symbol is collapsed into one physical part — and the Host has no viewer file source to run
+ * the three decisions this adapter must not get wrong — what `in_bom` excludes,
+ * which symbols are DNP, and how a multi-unit symbol is collapsed into one
+ * physical part — and the Host has no viewer file source to run
  * `buildProjectModel()` against. Property-name mapping stays in this file either
  * way; nothing KiCad-shaped escapes it.
  *
@@ -31,8 +32,8 @@ const run = promisify(execFile)
 
 /** Everything KiCad is asked for, in one place: the export and the reader agree. */
 const EXTRA_FIELDS = [...mpnFields, ...manufacturerFields, ...descriptionFields, 'Huaqiu PN', '华秋料号']
-const BOM_FIELDS = ['Reference', 'Value', 'Footprint', 'QUANTITY', ...EXTRA_FIELDS]
-const BOM_LABELS = ['Refs', 'Value', 'Footprint', 'Qty', ...EXTRA_FIELDS]
+const BOM_FIELDS = ['Reference', 'Value', 'Footprint', 'QUANTITY', 'DNP', ...EXTRA_FIELDS]
+const BOM_LABELS = ['Refs', 'Value', 'Footprint', 'Qty', 'DNP', ...EXTRA_FIELDS]
 
 /** The slice of the hardware service this adapter needs. */
 export interface KicadInstallation {
@@ -125,6 +126,7 @@ export function componentsFromCsv(text: string): ExtractedComponent[] {
         ...(manufacturer === undefined ? {} : { manufacturer }),
         ...(datasheet === undefined ? {} : { datasheet }),
         properties,
+        dnp: row.dnp,
         qtyPerAssembly: 1,
       }
       components.push({

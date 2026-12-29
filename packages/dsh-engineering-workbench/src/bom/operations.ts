@@ -42,6 +42,7 @@ const attributesSchema = z.object({
   manufacturer: z.string().max(200).optional(),
   datasheet: z.string().max(2000).optional(),
   properties: z.record(z.string(), z.string()).optional(),
+  dnp: z.boolean().default(false),
   qtyPerAssembly: z.number().int().min(1).max(MAX_ASSEMBLY_QTY).default(1),
 })
 
@@ -166,6 +167,7 @@ function manualAttributes(input: z.input<typeof attributesSchema>): DesignAttrib
       : { manufacturer: input.manufacturer.trim() }),
     ...(input.datasheet === undefined ? {} : { datasheet: input.datasheet }),
     properties: { ...input.properties },
+    dnp: input.dnp ?? false,
     qtyPerAssembly: input.qtyPerAssembly ?? 1,
   }
 }

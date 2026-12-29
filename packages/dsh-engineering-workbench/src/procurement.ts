@@ -1,6 +1,6 @@
-import { loadBom } from '../../dsh-hardware-ui/src/client/transport'
+import { loadBom, type BomRecord } from '../../dsh-hardware-ui/src/client/transport'
 import { cleanCandidate } from './bom/model'
-import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine, type BomRecord } from './bom-rows'
+import { demandFor, manufacturerOf, originalMpn, rowKey, type BomLine } from './bom-rows'
 import { acceptLanguage, t, translateMessage } from './i18n'
 import type { SavedBom } from './bom-snapshot'
 
@@ -87,7 +87,8 @@ export function shownMatch(match: Matching | undefined, demand: number) {
 }
 export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:number) {
   const demand = new Map<string,{part:Candidate;count:number}>()
-  for (const row of rows) {
+  const included = rows.filter(row => !row.dnp)
+  for (const row of included) {
     const part = matches[rowKey(row)]?.selected
     if (!part) continue
     const id = identity(part)
@@ -95,9 +96,9 @@ export function basket(rows:readonly BomLine[], matches:MatchTable, quantity:num
   }
   const prices = new Map([...demand].map(([id,{part,count}]) => [id,bestOffer(part,count)]))
   const priceFor = (part?:Candidate) => part && prices.get(identity(part))
-  const covered = rows.filter(r => priceFor(matches[rowKey(r)]?.selected)).length
+  const covered = included.filter(r => priceFor(matches[rowKey(r)]?.selected)).length
   const total = [...prices.values()].reduce((sum,price) => sum+(price?.cost ?? 0),0)
-  return {priceFor,covered,lines:rows.length,total}
+  return {priceFor,covered,lines:included.length,total}
 }
 
 class MissingManufacturingRoute extends Error {

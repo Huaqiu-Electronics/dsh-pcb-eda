@@ -102,6 +102,7 @@ function materiallyChanged(before: DesignAttributes, after: DesignAttributes): b
     || before.footprint !== after.footprint
     || mpnKey(before.mpn) !== mpnKey(after.mpn)
     || mpnKey(before.manufacturer) !== mpnKey(after.manufacturer)
+    || before.dnp !== after.dnp
     || before.qtyPerAssembly !== after.qtyPerAssembly
 }
 
@@ -119,6 +120,7 @@ function attributesOf(attributes: DesignAttributes): DesignAttributes {
     ...(attributes.manufacturer === undefined ? {} : { manufacturer: attributes.manufacturer }),
     ...(attributes.datasheet === undefined ? {} : { datasheet: attributes.datasheet }),
     properties: { ...attributes.properties },
+    dnp: attributes.dnp,
     qtyPerAssembly: qty,
   }
 }
@@ -343,5 +345,5 @@ function sortUnresolved(changes: readonly UnresolvedChange[]): UnresolvedChange[
 
 /** The demand a component contributes to one assembly, used by reconcilers and views. */
 export function contributionOf(component: BomComponent): number {
-  return perAssembly(component)
+  return component.attributes.dnp ? 0 : perAssembly(component)
 }

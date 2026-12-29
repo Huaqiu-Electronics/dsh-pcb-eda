@@ -131,8 +131,8 @@ function hostContext(options: {
       { projectId: projectKeyOf(path), projectPath: path },
       {
         components: [
-          { attributes: { designator: 'R1', value: '10k', footprint: 'R_0603', description: '', properties: {}, qtyPerAssembly: 1 } },
-          { attributes: { designator: 'R2', value: '10k', footprint: 'R_0603', description: '', properties: {}, qtyPerAssembly: 1 } },
+          { attributes: { designator: 'R1', value: '10k', footprint: 'R_0603', description: '', properties: {}, dnp: false, qtyPerAssembly: 1 } },
+          { attributes: { designator: 'R2', value: '10k', footprint: 'R_0603', description: '', properties: {}, dnp: false, qtyPerAssembly: 1 } },
         ],
         designFingerprint: 'f1',
         extractedAt: '2026-12-01T00:00:00Z',

@@ -280,7 +280,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     const targets:{id:string;key:string;refs:string}[] = []
     for (const entry of view.rows) {
       const item = entry.item
-      if (item===undefined) continue
+      if (entry.row.dnp || item===undefined) continue
       if (item.purchase!==null && item.needsConfirmation!==true) continue
       targets.push({id:item.procurementItemId,key:entry.key,refs:referencesLabel(entry.row)})
     }
@@ -307,6 +307,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       description:row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
       ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
       ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
+      dnp:row.dnp,
       qtyPerAssembly:Math.max(1,row.quantity),
     }}])
   }
@@ -433,6 +434,7 @@ function attributesOf(row: BomLine) {
     description: row.fields['Description'] ?? row.fields['描述'] ?? originalMpn(row),
     ...(row.fields['MPN']===undefined?{}:{mpn:row.fields['MPN']}),
     ...(row.fields['Manufacturer']===undefined?{}:{manufacturer:row.fields['Manufacturer']}),
+    dnp: row.dnp,
     qtyPerAssembly: Math.max(1,row.quantity),
   }
 }

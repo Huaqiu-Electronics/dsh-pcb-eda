@@ -9,6 +9,7 @@ import { boardReferences, demandFor, descriptionOf, manufacturerOf, modelOf, ori
 const groups = [
   ['selected', 'common.selected'],
   ['pending', 'common.unmatched'],
+  ['dnp', 'bom.notAssembled'],
 ] as const
 const filters = [['all', 'common.allParts'], ...groups] as const
 const columns = [
@@ -60,11 +61,11 @@ export function BomGrid({ rows, matches, reference, quantity, matching, editable
   const close = () => setDialog(undefined)
   const term = query.trim().toLowerCase()
   const entries = rows.map(row => {
-    const match = matches[rowKey(row)]
-    const group: (typeof groups)[number][0] = match?.selected ? 'selected' : 'pending'
+    const match = row.dnp ? undefined : matches[rowKey(row)]
+    const group: (typeof groups)[number][0] = row.dnp ? 'dnp' : match?.selected ? 'selected' : 'pending'
     return { row, match, group }
   })
-  const counts = { all: rows.length, selected: 0, pending: 0 }
+  const counts = { all: rows.length, selected: 0, pending: 0, dnp: 0 }
   for (const { group } of entries) counts[group]++
   const visible = entries.filter(({ row, match, group }) =>
     (filter === 'all' || group === filter) && (!term || [
@@ -110,7 +111,7 @@ export function BomGrid({ rows, matches, reference, quantity, matching, editable
               const { chosen, preview, part: candidate } = shownMatch(match, demand)
               const price = summary.priceFor(chosen) ?? preview?.price
               const state: BomRowState = rowState({
-                error: match?.error, selected: !!chosen, needsConfirmation: match?.needsConfirmation,
+                dnp: row.dnp, error: match?.error, selected: !!chosen, needsConfirmation: match?.needsConfirmation,
                 quoted: !!(chosen && summary.priceFor(chosen)), hasCandidate: !!candidate, searched: searchedMatch(match),
                 busy: matching === key,
               })
@@ -144,8 +145,8 @@ export function BomGrid({ rows, matches, reference, quantity, matching, editable
                 <td>
                   <div className="ew-bom-cell-head">
                     {candidate ? <Details fields={[[ t('bom.model'), candidate.mpn ]]} /> : <span className="ew-bom-empty">—</span>}
-                    <button type="button" className="ew-bom-inline" disabled={!editable}
-                      aria-label={t('bom.searchMatchingPart') + refs} onClick={() => setDialog({row,kind:'search'})}>{t('bom.search')}</button>
+                    {!row.dnp && <button type="button" className="ew-bom-inline" disabled={!editable}
+                      aria-label={t('bom.searchMatchingPart') + refs} onClick={() => setDialog({row,kind:'search'})}>{t('bom.search')}</button>}
                   </div>
                   {candidate && <Details fields={[
                     [t('bom.huaqiuPn'), candidate.huaqiuPn], [t('bom.manufacturer'), candidate.manufacturer], [t('bom.footprint'), candidate.package],

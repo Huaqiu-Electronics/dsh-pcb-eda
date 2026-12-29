@@ -11,29 +11,29 @@ function cell(value:unknown):string{
 
 /**
  * Export with the canonical headers and enum values from the BOM contract.
- * Column names and status values are deliberately locale-independent; only the
- * free-form `SearchNotes` cell carries a localised explanation where needed.
+ * NotAssembled is a boolean design instruction independent of procurement status.
  */
 export function bomCsv(rows:readonly BomLine[],matches:MatchTable,quantity:number,queriedAt:string){
   const summary=basket(rows,matches,quantity)
   const counted=new Set<string>()
   const table:unknown[][]=[[...BOM_HEADERS]]
   for(const row of rows){
-    const match=matches[rowKey(row)]
+    const match=row.dnp ? undefined : matches[rowKey(row)]
     // Export the same Matched part the grid shows, not only the confirmed
     // purchase: a pending proposal or candidate preview must not vanish from
     // the CSV and surprise the user. `chosen` still drives status and
     // consolidated totals, so an unconfirmed match stays PendingConfirmation.
-    const { chosen, preview, part }=shownMatch(match,demandFor(row,quantity))
+    const demand=demandFor(row,quantity)
+    const { chosen, preview, part }=shownMatch(match,demand)
     const consolidated=summary.priceFor(chosen)
     const price=consolidated??preview?.price
     const id=chosen&&identity(chosen)
     const first=!!id && !counted.has(id)
     if(id)counted.add(id)
-    const state=rowState({error:match?.error,selected:!!chosen,needsConfirmation:match?.needsConfirmation,
+    const state=rowState({dnp:row.dnp,error:match?.error,selected:!!chosen,needsConfirmation:match?.needsConfirmation,
       quoted:!!consolidated,hasCandidate:!!part,searched:searchedMatch(match),busy:false})
     const status=csvStatus(state)
-    table.push([referencesLabel(row),modelOf(row),row.footprint,originalMpn(row),row.quantity,quantity,demandFor(row,quantity),status,
+    table.push([referencesLabel(row),modelOf(row),row.footprint,originalMpn(row),row.quantity,quantity,demand,row.dnp,status,
       part?.mpn,part?.manufacturer,huaqiuPnOf(row)||part?.huaqiuPn,price?.offer.vendor,price?.offer.stock,
       price && (price.offer.moq||1),price?.unit,first?consolidated?.count:'',first && consolidated?Number(consolidated.cost.toFixed(6)):'',
       !chosen?match?.candidates.map(c=>c.mpn).join(' / '):'',queriedAt,match?.error,descriptionOf(row),part?.description])

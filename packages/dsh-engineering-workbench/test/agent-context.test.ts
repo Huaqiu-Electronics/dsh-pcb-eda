@@ -84,7 +84,7 @@ function host(options: { projects?: string[]; kicad?: boolean; cwd?: string } = 
       { projectId: projectKeyOf(path), projectPath: path },
       {
         components: designators.map(designator => ({
-          attributes: { designator, value: '10k', footprint: 'R_0603', description: '', properties: {}, qtyPerAssembly: 1 },
+          attributes: { designator, value: '10k', footprint: 'R_0603', description: '', properties: {}, dnp: false, qtyPerAssembly: 1 },
         })),
         designFingerprint: `f-${path}`,
         extractedAt: '2026-12-01T00:00:00Z',

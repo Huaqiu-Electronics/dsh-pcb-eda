@@ -15,7 +15,7 @@ function component(componentId: string, designator: string, value: string): BomC
   return {
     componentId,
     attributes: {
-      designator, value, footprint: 'R_0603', description: '', properties: {}, qtyPerAssembly: 1,
+      designator, value, footprint: 'R_0603', description: '', properties: {}, dnp: false, qtyPerAssembly: 1,
     },
     source: 'design',
     firstSeenAt: NOW,
@@ -49,6 +49,15 @@ describe('grouping', () => {
     expect(shared?.componentIds).toEqual(['a', 'b'])
     // Two parts per assembly per line, times five assemblies.
     expect(shared?.demand).toBe(10)
+  })
+
+  it('separates otherwise identical parts by assembly status', () => {
+    const dnp = component('a', 'R1', '10k')
+    dnp.attributes.dnp = true
+    const result = grouped([dnp, component('b', 'R2', '10k')])
+    expect(result.groups).toHaveLength(2)
+    expect(result.groups.find(group => group.dnp)?.demand).toBe(0)
+    expect(result.groups.find(group => !group.dnp)?.demand).toBe(5)
   })
 
   it('keeps a confirmed purchase on the larger half of a split and re-asks for the other', () => {

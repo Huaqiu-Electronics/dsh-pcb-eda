@@ -137,6 +137,7 @@ function manualComponentOf(row: SavedLine['row'], createId: () => string): BomCo
         ? {}
         : { manufacturer: fieldOf(row.fields, manufacturerFields) }),
       properties: row.fields,
+      dnp: row.dnp ?? false,
       qtyPerAssembly: Math.max(1, row.quantity),
     },
     source: 'manual',
