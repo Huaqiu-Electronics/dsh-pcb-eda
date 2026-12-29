@@ -6,8 +6,8 @@ It is not a plugin. It is the package a DSH profile selects so that the
 Huaqiu plugins ship with the installation and activate on first launch, offline,
 without HQ Edge. The Huaqiu theme and engineering workbench plugins, the plugin-market
 panel and the Xiaoqiu desktop companion are bundled here too;
-`@huaqiu/dsh-ui-theme-huaqiu` stays an independent catalog plugin and is no
-longer mounted by this bundle.
+`@huaqiu/dsh-huaqiu-workbench-themes` is also offered as an end-user
+catalog theme plugin for standalone profiles.
 
 The local design workflow uses `hardware-design-workflow`, `eda-module-search`
 and `kicad-part-selection` to prepare design inputs. The

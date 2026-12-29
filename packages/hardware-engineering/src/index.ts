@@ -116,8 +116,8 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
   }),
 
   // The Huaqiu workbench hosts the in-window companion; dsh-xiaoqiu runs the
-  // desktop companion. dsh-ui-theme-huaqiu stays an independent catalog plugin
-  // and is deliberately not mounted by this bundle.
+  // desktop companion. dsh-huaqiu-workbench-themes is also offered in the
+  // end-user catalog for standalone installs.
   Object.freeze({ id: 'huaqiu-workbench-themes', name: '@huaqiu/dsh-huaqiu-workbench-themes', inject: [], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'huaqiu-xiaoqiu', name: '@huaqiu/dsh-xiaoqiu', inject: ['webServer'], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'dsh-huaqiu-about', name: '@huaqiu/dsh-huaqiu-about', inject: [], provides: [], role: 'presentation' }),

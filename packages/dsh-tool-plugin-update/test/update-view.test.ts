@@ -531,7 +531,7 @@ describe('plugin item version direction', () => {
       'tool-plugin-update',
       'tool-quote',
       'tool-symbol-footprint',
-      'ui-theme-huaqiu',
+      'huaqiu-workbench-themes',
       'dsh-plugin-log',
       'dsh-sidebar-entry',
     ]

@@ -45,9 +45,9 @@ import { HostLoginDismissedError } from '../transport.js'
 import { useIsDark } from '../ui-env.js'
 
 /**
- * Brand values mirror `@huaqiu/dsh-ui-theme-huaqiu` (`HUAQIU_TOKENS` and
- * `client/HuaqiuBrand.tsx`). This client bundle cannot import another
- * plugin's client entry, so the mark and colors stay self-contained here.
+ * Huaqiu onboarding brand values. This client bundle cannot import another
+ * plugin's client entry, so the mark and colors stay self-contained here;
+ * the HQ mark geometry is shared with `dsh-huaqiu-about`.
  */
 const BRAND_RED = '#c7000b'      // --dsw-alias-brand-primary (light)
 const BRAND_RED_DARK = '#ff6b74' // --dsw-alias-brand-primary (dark)
@@ -106,7 +106,7 @@ export function wizardPalette(dark: boolean): WizardPalette {
 
 /**
  * The real HQ mark, geometry copied verbatim from
- * `dsh-ui-theme-huaqiu/src/client/HuaqiuBrand.tsx` (as in dsh-huaqiu-about).
+ * `dsh-huaqiu-about/src/client/HuaqiuBrand.tsx`.
  * Only the fill is parameterized so the dark scheme can use the theme's
  * lighter brand red instead of the fixed light-scheme red.
  */

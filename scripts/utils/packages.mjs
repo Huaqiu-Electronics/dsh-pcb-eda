@@ -71,6 +71,7 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-hardware-design-workflow',
   '@huaqiu/dsh-hqsch',
   '@huaqiu/dsh-huaqiu-about',
+  '@huaqiu/dsh-huaqiu-workbench-themes',
   '@huaqiu/dsh-kicad',
   '@huaqiu/dsh-kicad-erc',
   '@huaqiu/dsh-kicad-pcb-review',
@@ -81,7 +82,6 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-tool-plugin-update',
   '@huaqiu/dsh-tool-quote',
   '@huaqiu/dsh-tool-symbol-footprint',
-  '@huaqiu/dsh-ui-theme-huaqiu',
 ])
 
 /**
@@ -95,14 +95,17 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *     `dsh.bundle.listedByDefault: false`);
  *   - `@huaqiu/hardware-artifacts`  — host-side artifact capability;
  *   - `@huaqiu/dsh-hardware-ui`     — the product's UI shell.
- *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-huaqiu-workbench-themes`,
- *     `@huaqiu/dsh-xiaoqiu`       — the workbench and companion surfaces the
+ *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-xiaoqiu` — the
+ *                                   workbench and companion surfaces the
  *                                   product bundle composes. Built and released
  *                                   from this repo like every other package
  *                                   (each has `src/` here), but never offered
  *                                   on their own: they assume the desktop
  *                                   product's shell, and the bundle is what
  *                                   installs them.
+ *                                   (`@huaqiu/dsh-huaqiu-workbench-themes` is
+ *                                   the one theme surface promoted to the
+ *                                   end-user catalog.)
  *   - `@huaqiu/dsh-plugin-market`   — the product's own plugin-market panel
  *                                   (Discover / Installed / Share), bundled by
  *                                   `@huaqiu/hardware-engineering` now that its
@@ -123,7 +126,6 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/hardware-artifacts',
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
-  '@huaqiu/dsh-huaqiu-workbench-themes',
   '@huaqiu/dsh-xiaoqiu',
   '@huaqiu/dsh-plugin-market',
 ])

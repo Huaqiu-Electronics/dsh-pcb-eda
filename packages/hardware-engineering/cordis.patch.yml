@@ -120,8 +120,8 @@
 
     # ── Presentation ────────────────────────────────────────────────────────
     # The Huaqiu workbench hosts the in-window companion; dsh-xiaoqiu runs the
-    # desktop companion. dsh-ui-theme-huaqiu remains an independent catalog
-    # plugin and is deliberately not mounted by this bundle.
+    # desktop companion. dsh-huaqiu-workbench-themes is also offered in the
+    # end-user catalog for standalone installs.
     - id: huaqiu-workbench-themes
       name: '@huaqiu/dsh-huaqiu-workbench-themes'
 

@@ -147,6 +147,22 @@
         "更新版本说明文案"
       ]
     },
+    "@huaqiu/dsh-huaqiu-workbench-themes": {
+      "version": "0.9.6",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "华秋工作台主题",
+      "description": "华秋智联 EE Studio 深空轨道与浅色工作台主题",
+      "sizeBytes": 8931606,
+      "changes": [
+        "EE Studio 深浅色工作台主题"
+      ]
+    },
     "@huaqiu/dsh-kicad": {
       "version": "0.9.6",
       "hosts": [
@@ -326,22 +342,6 @@
       "sizeBytes": 421090,
       "changes": [
         "封装校验提示优化"
-      ]
-    },
-    "@huaqiu/dsh-ui-theme-huaqiu": {
-      "version": "0.9.6",
-      "hosts": [
-        "all"
-      ],
-      "requiresHqEdge": false,
-      "minHqEdge": null,
-      "maxHqEdge": null,
-      "minDsh": null,
-      "displayName": "华秋主题",
-      "description": "华秋品牌视觉主题",
-      "sizeBytes": 245110,
-      "changes": [
-        "深色模式对比度微调"
       ]
     }
   }
