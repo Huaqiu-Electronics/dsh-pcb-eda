@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The Embedr-style viewport primitives used by every 3D document: zoom-adaptive
- * grid spacing, section-plane math, shading / clipping ownership and the
- * floating toolbar wiring. These use real three.js classes (no WebGL context is
+ * The viewport primitives used by every 3D document: zoom-adaptive grid
+ * spacing, section-plane math, shading / clipping ownership and the floating
+ * toolbar wiring. These use real three.js classes (no WebGL context is
  * needed to build geometries, materials or the DOM toolbar).
  */
 import { describe, expect, it, vi } from 'vitest'
@@ -39,11 +39,11 @@ describe('gridSpacing', () => {
     expect(normal.fade).toBeGreaterThan(0)
     expect(normal.fade).toBeLessThan(1)
 
-    const coarse = gridSpacing(60)
+    const coarse = gridSpacing(80)
     expect(coarse.spacing).toBe(10)
     expect(coarse.fade).toBeCloseTo(0, 6)
 
-    const level = Math.log10(10 / 12)
+    const level = Math.log10(10 / 16)
     const finer = gridSpacing(5)
     expect(finer.spacing).toBeCloseTo(0.1, 6)
     expect(finer.fade).toBeCloseTo(level - Math.floor(level), 6)
@@ -106,7 +106,7 @@ describe('ShadingManager', () => {
     return { root, mesh, original }
   }
 
-  it('shows Embedr-style feature edges in Solid / Glass while clamping the surface material', () => {
+  it('shows feature edges in Solid / Glass while clamping the surface material', () => {
     const { root, mesh, original } = model()
     const manager = new ShadingManager()
     manager.collect(root)
@@ -116,24 +116,24 @@ describe('ShadingManager', () => {
 
     manager.setMode('solid')
     const solid = mesh.material as MeshStandardMaterial
-    expect(solid.roughness).toBe(0.68)
-    expect(solid.metalness).toBeCloseTo(0.45, 6)
+    expect(solid.roughness).toBe(0.74)
+    expect(solid.metalness).toBeCloseTo(0.4, 6)
     expect(solid.color.getHexString()).toBe('3f8f5c')
     expect(solid.map).toBeNull()
     const solidEdges = mesh.getObjectByName('dsh3d-edges') as LineSegments
     expect(solidEdges).toBeDefined()
     expect(solidEdges.visible).toBe(true)
     expect(solidEdges.layers.mask).toBe(1 << FEATURE_EDGE_LAYER)
-    expect(solidEdges.material).toMatchObject({ depthTest: true, transparent: true, opacity: 0.75 })
-    expect((solidEdges.material as MeshBasicMaterial).color.getHexString()).toBe('1d2229')
+    expect(solidEdges.material).toMatchObject({ depthTest: true, transparent: true, opacity: 0.7 })
+    expect((solidEdges.material as MeshBasicMaterial).color.getHexString()).toBe('20262e')
 
     manager.setMode('glass')
     const glass = mesh.material as MeshStandardMaterial
     expect(glass.transparent).toBe(true)
-    expect(glass.opacity).toBe(0.2)
+    expect(glass.opacity).toBe(0.22)
     expect(solidEdges.visible).toBe(true)
-    expect(solidEdges.material).toMatchObject({ depthTest: true, transparent: true, opacity: 0.9 })
-    expect((solidEdges.material as MeshBasicMaterial).color.getHexString()).toBe('1d2229')
+    expect(solidEdges.material).toMatchObject({ depthTest: true, transparent: true, opacity: 0.85 })
+    expect((solidEdges.material as MeshBasicMaterial).color.getHexString()).toBe('20262e')
 
     manager.setMode('render')
     expect(solidEdges.visible).toBe(false)
@@ -155,13 +155,13 @@ describe('ShadingManager', () => {
     expect(edges.visible).toBe(true)
     expect(edges.userData.dsh3dHelper).toBe(true)
     expect(edges.material).toMatchObject({ depthTest: true, transparent: true, opacity: 0.9 })
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2b3038')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2e353f')
 
     manager.setMode('outline')
     expect((mesh.material as MeshBasicMaterial).colorWrite).toBe(false)
     expect((mesh.material as MeshBasicMaterial).depthWrite).toBe(false)
     expect(edges.material).toMatchObject({ depthTest: false, transparent: true, opacity: 0.9 })
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2b3038')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2e353f')
 
     manager.dispose()
     expect(mesh.material).toBe(original)
@@ -175,18 +175,18 @@ describe('ShadingManager', () => {
     manager.setTheme('dark')
     manager.setMode('wireframe')
     const edges = mesh.getObjectByName('dsh3d-edges') as LineSegments
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('d4dae4')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('d6dde8')
 
     manager.setMode('solid')
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('1d2229')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('20262e')
 
     manager.setMode('outline')
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('d4dae4')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('d6dde8')
     manager.setTheme('light')
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2b3038')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('2e353f')
 
     manager.setMode('solid')
-    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('1d2229')
+    expect((edges.material as MeshBasicMaterial).color.getHexString()).toBe('20262e')
     manager.dispose()
   })
 
@@ -213,7 +213,7 @@ describe('ScreenEdgePass', () => {
   it('renders normal/depth offscreen then overlays the quad, restoring renderer state', () => {
     const pass = new ScreenEdgePass()
     const scene = new Scene()
-    scene.background = new Color(0xe8e8e5)
+    scene.background = new Color(0xeceae6)
     const camera = new PerspectiveCamera(45, 1, 0.1, 100)
     camera.layers.enable(FEATURE_EDGE_LAYER)
     const maskBefore = camera.layers.mask
@@ -235,7 +235,7 @@ describe('ScreenEdgePass', () => {
         calls.push({ target: null, mask: camera.layers.mask, background: scene.background, override: scene.overrideMaterial })
       },
     } as unknown as WebGLRenderer
-    pass.render(renderer, scene, camera, { color: '#1d2229', planes: [], hide })
+    pass.render(renderer, scene, camera, { color: '#20262e', planes: [], hide })
     expect(calls).toHaveLength(2)
     // Normal/depth pass: grid hidden, edges layer excluded, scene background cleared.
     expect(calls[0]).toMatchObject({ mask: 1, background: null })
@@ -253,7 +253,7 @@ describe('ScreenEdgePass', () => {
 })
 
 describe('ViewerUI', () => {
-  it('renders the Embedr toolbar and forwards every control to the viewer', () => {
+  it('renders the viewport toolbar and forwards every control to the viewer', () => {
     // Simulate a stale style left in the host document by a hot reload.
     const styleId = 'dsh3d-viewport-ui-style'
     document.getElementById(styleId)?.remove()
@@ -392,8 +392,8 @@ describe('GridFloor', () => {
       minorColor: { value: Color }
       majorColor: { value: Color }
     }
-    expect(uniforms.minorColor.value.getHexString()).toBe('22262e')
-    expect(uniforms.majorColor.value.getHexString()).toBe('3a3f49')
+    expect(uniforms.minorColor.value.getHexString()).toBe('252a33')
+    expect(uniforms.majorColor.value.getHexString()).toBe('3d4450')
     grid.dispose()
   })
 

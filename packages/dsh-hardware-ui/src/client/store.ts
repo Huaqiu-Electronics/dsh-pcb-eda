@@ -111,6 +111,12 @@ const mutators = {
   },
   setInstallations(draft: Mutable<HardwareState>, installations: InstallationsInfo): void {
     draft.installations = installations
+    delete draft.installationsError
+    draft.revision += 1
+  },
+  setInstallationsError(draft: Mutable<HardwareState>, error?: string): void {
+    if (error === undefined) delete draft.installationsError
+    else draft.installationsError = error
     draft.revision += 1
   },
   setNotice(draft: Mutable<HardwareState>, notice?: string): void {
@@ -144,6 +150,7 @@ export function createHardwareStore(): HardwareStoreHandle {
           selectArtifact: (path, kind) => commit(draft => mutators.selectArtifact(draft, path, kind)),
           applyNavigation: params => commit(draft => mutators.applyNavigation(draft, params)),
           setInstallations: installations => commit(draft => mutators.setInstallations(draft, installations)),
+          setInstallationsError: error => commit(draft => mutators.setInstallationsError(draft, error)),
           setNotice: notice => commit(draft => mutators.setNotice(draft, notice)),
           refresh: () => commit(draft => mutators.refresh(draft)),
         },

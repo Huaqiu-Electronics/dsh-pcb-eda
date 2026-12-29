@@ -66,19 +66,19 @@ function shadingIconName(mode: ShadingMode): keyof typeof ICONS {
 const STYLE_ID = 'dsh3d-viewport-ui-style'
 const STYLE_TEXT = /* css */ `
 .dsh3d-ui {
-  --dsh3d-fg: #2b3038;
-  --dsh3d-surface: #fdfdfc;
-  --dsh3d-border: rgba(0, 0, 0, .08);
-  --dsh3d-toolbar-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 18px rgba(0, 0, 0, .10);
-  --dsh3d-divider: rgba(0, 0, 0, .10);
-  --dsh3d-control-fg: #3a4048;
-  --dsh3d-hover: #eef0f1;
-  --dsh3d-active: #e9edf1;
-  --dsh3d-active-fg: #1f242b;
-  --dsh3d-view-fg: #454b54;
-  --dsh3d-menu-shadow: 0 8px 24px rgba(0, 0, 0, .14);
-  --dsh3d-muted: #6b7078;
-  --dsh3d-slider: #4b7bd6;
+  --dsh3d-fg: #262b33;
+  --dsh3d-surface: #f8f8f6;
+  --dsh3d-border: rgba(15, 23, 42, .09);
+  --dsh3d-toolbar-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 6px 18px rgba(15, 23, 42, .12);
+  --dsh3d-divider: rgba(15, 23, 42, .11);
+  --dsh3d-control-fg: #3b424c;
+  --dsh3d-hover: #eceff2;
+  --dsh3d-active: #e2e8ee;
+  --dsh3d-active-fg: #1b2027;
+  --dsh3d-view-fg: #474f5a;
+  --dsh3d-menu-shadow: 0 8px 24px rgba(15, 23, 42, .15);
+  --dsh3d-muted: #69717c;
+  --dsh3d-slider: #4f7fc9;
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -89,19 +89,19 @@ const STYLE_TEXT = /* css */ `
   user-select: none;
 }
 .dsh3d-ui[data-theme="dark"] {
-  --dsh3d-fg: #e6e9ef;
-  --dsh3d-surface: #171b21;
-  --dsh3d-border: rgba(255, 255, 255, .10);
-  --dsh3d-toolbar-shadow: 0 1px 2px rgba(0, 0, 0, .40), 0 6px 18px rgba(0, 0, 0, .45);
-  --dsh3d-divider: rgba(255, 255, 255, .14);
-  --dsh3d-control-fg: #c7ccd6;
-  --dsh3d-hover: rgba(255, 255, 255, .08);
-  --dsh3d-active: rgba(255, 255, 255, .14);
+  --dsh3d-fg: #e4e8ef;
+  --dsh3d-surface: #181d25;
+  --dsh3d-border: rgba(255, 255, 255, .11);
+  --dsh3d-toolbar-shadow: 0 1px 2px rgba(0, 0, 0, .42), 0 6px 18px rgba(0, 0, 0, .48);
+  --dsh3d-divider: rgba(255, 255, 255, .13);
+  --dsh3d-control-fg: #c6ccd6;
+  --dsh3d-hover: rgba(255, 255, 255, .075);
+  --dsh3d-active: rgba(255, 255, 255, .13);
   --dsh3d-active-fg: #ffffff;
-  --dsh3d-view-fg: #b8bec9;
-  --dsh3d-menu-shadow: 0 8px 24px rgba(0, 0, 0, .50);
-  --dsh3d-muted: #8b93a1;
-  --dsh3d-slider: #6e9ff2;
+  --dsh3d-view-fg: #b7beca;
+  --dsh3d-menu-shadow: 0 8px 24px rgba(0, 0, 0, .52);
+  --dsh3d-muted: #8d95a3;
+  --dsh3d-slider: #6b9ce8;
 }
 .dsh3d-ui * { box-sizing: border-box; }
 .dsh3d-toolbar {

@@ -211,13 +211,13 @@ export function missingState(state: HardwareState, destination: HardwareDestinat
 function nativeAction(
   active: HardwareDestination,
   artifact: HardwareArtifactInfo | undefined,
-  configured: boolean,
+  configured: boolean | undefined,
   notice: (message: string) => void,
   openNative: HardwareController['openNative'],
 ): ReactNode {
   const application = applicationFor(active)
   if (application === undefined) return null
-  const canOpen = configured && artifact !== undefined
+  const canOpen = configured === true && artifact !== undefined
   return createElement(
     'button',
     {
@@ -227,7 +227,7 @@ function nativeAction(
       'data-hardware-native-open': true,
       title: canOpen
         ? COPY.viewer.openInKicadTitle(artifact.path)
-        : configured ? COPY.viewer.selectArtifactFirst : COPY.viewer.configureKicad,
+        : configured === false ? COPY.viewer.configureKicad : COPY.viewer.kicadChecking,
       onClick: () => {
         if (artifact === undefined) return
         openNative({
@@ -237,7 +237,7 @@ function nativeAction(
         }).catch((error: unknown) => { notice(messageOf(error)) })
       },
     },
-    createElement('span', { style: dotStyle(configured ? C.ok : C.text3, 6) }),
+    createElement('span', { style: dotStyle(configured === true ? C.ok : C.text3, 6) }),
     COPY.viewer.openInKicad,
   )
 }
@@ -269,6 +269,7 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
   const pcbPath = useStore(state => state.pcbPath)
   const noticeText = useStore(state => state.notice)
   const installed = useStore(state => state.installations)
+  const installationsError = useStore(state => state.installationsError)
   const artifact = useStore(state => selectedArtifact(state, active))
   const missing = useStore(state => missingState(state, active))
   const workspaceRoot = useStore(state => state.workspaceRoot)
@@ -296,14 +297,25 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
 
   useEffect(() => {
     let live = true
+    actions.setInstallationsError(undefined)
     installations()
       .then((result) => { if (live) actions.setInstallations(result) })
-      .catch((error: unknown) => { if (live) actions.setNotice(COPY.viewer.installationFailed(messageOf(error))) })
+      .catch((error: unknown) => {
+        if (!live) return
+        const detail = messageOf(error)
+        actions.setInstallationsError(detail)
+        actions.setNotice(COPY.viewer.installationFailed(detail))
+      })
     return () => { live = false }
   }, [actions, installations])
 
   const selectedProject = discovery?.selected
-  const kicadConfigured = installed?.kicad?.configured ?? false
+  const kicadConfigured = installed?.kicad?.configured === true
+  const installationsPending = installed === undefined && installationsError === undefined
+  const installationCheckFailed = installed === undefined && installationsError !== undefined
+  // `undefined` means the Host has not answered yet; only an explicit answer may
+  // turn into a configured/unconfigured verdict.
+  const kicadReady = installationsPending ? undefined : kicadConfigured
   const notice = (message: string): void => { actions.setNotice(message) }
 
   // No destination control: this tab is opened at one destination by whoever
@@ -320,7 +332,7 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       createElement('span', { style: TITLE_TEXT, 'data-hardware-title': active, title: DESTINATION_LABELS[active] },
         DESTINATION_LABELS[active]),
     ),
-    nativeAction(active, artifact, kicadConfigured, notice, openNative),
+    nativeAction(active, artifact, kicadReady, notice, openNative),
   )
 
   const meta = createElement(
@@ -332,9 +344,15 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       'span',
       { style: { display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' } },
       ...(selectedProject === undefined ? [] : [createElement('span', { key: 'project', style: pillStyle('muted') }, selectedProject.name)]),
-      ...(kicadConfigured
-        ? [createElement('span', { key: 'kicad', style: pillStyle('ok') }, COPY.viewer.kicadVersion(installed?.kicad?.version ?? '').trim())]
-        : [createElement('span', { key: 'kicad', style: pillStyle('warn'), title: installed?.kicad?.error ?? '' }, COPY.viewer.kicadMissing)]),
+      ...(installationsPending
+        ? [createElement('span', { key: 'kicad', style: pillStyle('muted') }, COPY.viewer.kicadChecking)]
+        : installationCheckFailed
+          ? [createElement('span', {
+              key: 'kicad', style: pillStyle('warn'), title: installationsError ?? '',
+            }, COPY.viewer.kicadCheckFailed)]
+          : kicadConfigured
+            ? [createElement('span', { key: 'kicad', style: pillStyle('ok') }, COPY.viewer.kicadVersion(installed?.kicad?.version ?? '').trim())]
+            : [createElement('span', { key: 'kicad', style: pillStyle('warn'), title: installed?.kicad?.error ?? '' }, COPY.viewer.kicadMissing)]),
     ),
   )
 
@@ -429,7 +447,10 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
             ...(workspaceRoot === undefined ? {} : { workspaceRoot }),
             ...(sessionId === undefined ? {} : { session: sessionId }),
             revision: navRevision,
-            configured: kicadConfigured,
+            configured: kicadReady,
+            ...(installationCheckFailed
+              ? { configurationError: installationsError ?? '' }
+              : {}),
             ...(orderKind === undefined ? {} : { orderKind }),
             ...(assemblyQty === undefined ? {} : { assemblyQty }),
           })]

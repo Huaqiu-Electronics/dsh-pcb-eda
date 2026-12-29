@@ -1,5 +1,5 @@
 /**
- * Localized copy for the Embedr-style 3D viewport chrome.
+ * Localized copy for the 3D viewport chrome.
  *
  * Reads go through the shared Hardware Engineering facade (`../copy.ts`), so
  * the toolbar follows DSH's active locale without owning a second dictionary

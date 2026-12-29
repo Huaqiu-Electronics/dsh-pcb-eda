@@ -138,6 +138,8 @@ export interface HardwareState {
   readonly bomPath?: string
   readonly discovery?: DiscoveryInfo
   readonly installations?: InstallationsInfo
+  /** Why the installation report could not be read; cleared by the next successful read. */
+  readonly installationsError?: string
   readonly revision: number
   readonly notice?: string
 }
@@ -151,6 +153,7 @@ export interface HardwareActions {
   /** Adopt one `sidebar.right.openTab` navigation into viewer state. */
   applyNavigation(params: ViewerNavigationParams): void
   setInstallations(installations: InstallationsInfo): void
+  setInstallationsError(error?: string): void
   setNotice(notice?: string): void
   refresh(): void
 }

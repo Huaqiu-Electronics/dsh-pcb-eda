@@ -1,6 +1,6 @@
 /**
- * Embedr-style viewport chrome attached to the shared viewer through its
- * optional `enhance` hook.
+ * Enhanced viewport chrome attached to the shared viewer through its optional
+ * `enhance` hook.
  *
  * Everything new lives here (and in the sibling `grid`/`gizmo`/`shading`/
  * `section`/`ui` modules) so `document/model/viewer.ts` stays the original
@@ -50,10 +50,9 @@ export interface ChromeOptions {
 }
 
 const COMPACT_WIDTH = 700
-/** Background palette matching Embedr's light/dark CAD viewport. */
-const VIEWPORT_BACKGROUND: Readonly<Record<EcadThemeMode, number>> = {
-  light: 0xe8e8e5,
-  dark: 0x0d1015,
+
+function gridTheme(mode: EcadThemeMode) {
+  return mode === 'dark' ? DARK_GRID_THEME : DEFAULT_GRID_THEME
 }
 
 const VIEW_DIRECTIONS: Record<ViewPreset, [number, number, number]> = {
@@ -111,14 +110,16 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
   ;(controls as { disconnect?: () => void }).disconnect?.()
   const orbit = new FreeOrbitControls(camera, canvas, { onChange: () => requestRender() })
 
-  const sceneBackground = new Color(options.background ?? VIEWPORT_BACKGROUND[theme])
+  const sceneBackground = new Color(options.background ?? gridTheme(theme).background)
   scene.background = sceneBackground
   camera.up.set(0, 0, 1)
   // Layer 1 carries the feature-edge overlays; the screen-space edge pass
   // renders only layer 0 so those lines never contaminate the normal buffer.
   camera.layers.enable(FEATURE_EDGE_LAYER)
 
-  // Replace the base viewer's neutral light rig with Embedr's light-theme rig.
+  // Use a three-point mechanical-viewport light rig: soft sky/ground
+  // hemisphere fill, a warm-neutral key from the upper front-right and a cool
+  // rim/fill from the opposite side.
   for (const child of [...scene.children]) {
     if ((child as { isLight?: boolean }).isLight === true) scene.remove(child)
   }
@@ -173,9 +174,9 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
 
   renderer.shadowMap.enabled = shadowsVisible
 
-  // --- Lighting rig (Embedr light theme: hemisphere + key + cool fill).
-  scene.add(new HemisphereLight(0xffffff, 0xb9b9b2, 1.15))
-  const keyLight = new DirectionalLight(0xffffff, 2.0)
+  // --- Lighting rig: hemisphere ambient + directional key + cool fill.
+  scene.add(new HemisphereLight(0xf4f7fb, 0xb7b9b4, 1.08))
+  const keyLight = new DirectionalLight(0xffffff, 2.15)
   keyLight.position.set(80, -90, 160)
   keyLight.castShadow = shadowsVisible
   keyLight.shadow.mapSize.set(2048, 2048)
@@ -183,12 +184,12 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
   keyLight.shadow.normalBias = Math.max(span * 0.0012, 1e-5)
   scene.add(keyLight)
   scene.add(keyLight.target)
-  const fillLight = new DirectionalLight(0x9aaeff, 0.45)
+  const fillLight = new DirectionalLight(0x9db4ef, 0.42)
   fillLight.position.set(-120, 100, -60)
   scene.add(fillLight)
 
   // --- Grid, orientation gizmo, shading / clipping.
-  const grid = new GridFloor(theme === 'dark' ? DARK_GRID_THEME : DEFAULT_GRID_THEME)
+  const grid = new GridFloor(gridTheme(theme))
   grid.setVisible(gridVisible)
   grid.setAxesVisible(axesVisible)
   grid.setFloorHeight(-floorOffset)
@@ -403,8 +404,8 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
     const next = getEcadThemeMode()
     if (next === theme) return
     theme = next
-    if (options.background === undefined) sceneBackground.set(VIEWPORT_BACKGROUND[theme])
-    grid.setTheme(theme === 'dark' ? DARK_GRID_THEME : DEFAULT_GRID_THEME)
+    if (options.background === undefined) sceneBackground.set(gridTheme(theme).background)
+    grid.setTheme(gridTheme(theme))
     shade.setTheme(theme)
     ui?.setTheme(theme)
     requestRender()
@@ -525,9 +526,9 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
     },
     afterRender: () => {
       const mode = shade.getMode()
-      // Embedr adds crisp screen-space silhouettes and creases on top of the
-      // geometric feature edges for Solid / Glass / Wireframe. Outline keeps
-      // only its depth-test-free feature edges (X-ray), matching Embedr.
+      // Add crisp screen-space silhouettes and creases on top of the geometric
+      // feature edges for Solid / Glass / Wireframe. Outline keeps only its
+      // depth-test-free feature edges for an X-ray look.
       if (mode === 'solid' || mode === 'glass' || mode === 'wireframe') {
         screenEdges.render(renderer, scene, camera, {
           color: mode === 'wireframe' ? wireEdgeColor(theme) : SOLID_EDGE_COLOR,

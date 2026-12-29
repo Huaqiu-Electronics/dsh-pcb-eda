@@ -36,15 +36,15 @@ export interface GizmoAxis {
  * Six clickable axis pills of the orientation gizmo (Z-up world):
  * +X right, -X left, +Y back, -Y front, +Z top, -Z bottom.
  * Positive pills carry the letter label and full axis colour; the negative
- * ones are smaller and tinted toward the background, like Embedr's widget.
+ * ones are smaller and use a lighter tint so the active direction stands out.
  */
 export const GIZMO_AXES: readonly GizmoAxis[] = [
   { axis: 'x', sign: 1, direction: [1, 0, 0], view: 'right', label: 'X', color: AXIS_COLORS.x },
-  { axis: 'x', sign: -1, direction: [-1, 0, 0], view: 'left', label: '', color: '#e4a59d' },
+  { axis: 'x', sign: -1, direction: [-1, 0, 0], view: 'left', label: '', color: '#e4b1ad' },
   { axis: 'y', sign: 1, direction: [0, 1, 0], view: 'back', label: 'Y', color: AXIS_COLORS.y },
-  { axis: 'y', sign: -1, direction: [0, -1, 0], view: 'front', label: '', color: '#b2d3b3' },
+  { axis: 'y', sign: -1, direction: [0, -1, 0], view: 'front', label: '', color: '#afd3b5' },
   { axis: 'z', sign: 1, direction: [0, 0, 1], view: 'top', label: 'Z', color: AXIS_COLORS.z },
-  { axis: 'z', sign: -1, direction: [0, 0, -1], view: 'bottom', label: '', color: '#adc9e0' },
+  { axis: 'z', sign: -1, direction: [0, 0, -1], view: 'bottom', label: '', color: '#aac8e4' },
 ]
 
 const GIZMO_DISTANCE = 6
