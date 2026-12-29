@@ -71,6 +71,8 @@ const zh = {
   // Turn-error quota CTA (rendered inside the Chat turn-error card when the
   // huaqiu gateway reports `insufficient_user_quota`).
   'turnError.aiQuotaCta': '升级获取更多 AI 额度',
+  'turnError.aiQuotaReset': '使用重置卡重置额度',
+  'turnError.aiQuotaResetSuccess': '额度已重置，请重新发送',
   'turnError.aiQuotaSignIn': '登录后升级',
   'turnError.aiQuotaOpenFailed': '无法打开订阅页面，请稍后重试。',
 
@@ -162,6 +164,8 @@ const en: Record<AuthCopyKey, string> = {
   // Turn-error quota CTA (rendered inside the Chat turn-error card when the
   // huaqiu gateway reports `insufficient_user_quota`).
   'turnError.aiQuotaCta': 'Upgrade for more AI tokens',
+  'turnError.aiQuotaReset': 'Use reset card to reset quota',
+  'turnError.aiQuotaResetSuccess': 'Quota reset. Please send again.',
   'turnError.aiQuotaSignIn': 'Sign in to upgrade',
   'turnError.aiQuotaOpenFailed': 'Could not open the subscription page. Please try again later.',
 

@@ -9,6 +9,7 @@ import {
 } from '../src/client/ui/turn-error-cta.jsx'
 import { disposeAuth, registerAuth } from '../src/client/auth-state.js'
 import type { SubscriptionDialogOutcome } from '../src/client/client.js'
+import type { ResetGrantsView, ResetUseResultVO } from '../src/reset-grants.js'
 import { DARK_ATTRIBUTE, disposeUiEnv, syncUiEnv } from '../src/client/ui-env.js'
 
 // React 19 wants the act environment flag set before any render.
@@ -18,9 +19,11 @@ interface StubOptions {
   authenticated?: boolean
   open?: () => Promise<SubscriptionDialogOutcome>
   login?: () => Promise<void>
+  resetGrants?: () => Promise<ResetGrantsView | null>
+  useResetGrant?: (grantId: number) => Promise<ResetUseResultVO | null>
 }
 
-function stubAuth({ authenticated = true, open, login }: StubOptions = {}) {
+function stubAuth({ authenticated = true, open, login, resetGrants, useResetGrant }: StubOptions = {}) {
   let current: { token: string } | null = authenticated ? { token: 'tok-1' } : null
   const listeners = new Set<(info: { token: string } | null) => void>()
   return {
@@ -36,7 +39,9 @@ function stubAuth({ authenticated = true, open, login }: StubOptions = {}) {
     }),
     getSubscriptionQuota: async () => null,
     getProfileUrl: () => null,
-    getAiTokenUsage: async () => null,
+    getAiTokenUsage: vi.fn(async () => null),
+    getResetGrants: vi.fn(resetGrants ?? (async () => null)),
+    useResetGrant: vi.fn(useResetGrant ?? (async () => null)),
     openSubscriptionDialog: vi.fn(open ?? (async (): Promise<SubscriptionDialogOutcome> => ({ status: 'opened' }))),
     onAuthStateChanged: (listener: (info: { token: string } | null) => void) => {
       listeners.add(listener)
@@ -162,6 +167,86 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
     expect(auth.login).not.toHaveBeenCalled()
     // Opened successfully → no fallback copy.
     expect(container.textContent).not.toContain('无法打开订阅页面')
+  })
+
+  it('offers an available reset card beside the upgrade action', async () => {
+    const auth = stubAuth({ resetGrants: async () => ({ count: 1, pendingGrantId: 11 }) })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+
+    const resetCta = Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))
+    expect(resetCta).toBeDefined()
+  })
+
+  it('keeps the reset action hidden when no pending reset card exists', async () => {
+    const auth = stubAuth({ resetGrants: async () => ({ count: 0, pendingGrantId: null }) })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+
+    expect(container.textContent).not.toContain('使用重置卡重置额度')
+  })
+
+  it('confirms a reset, shows loading, and refreshes AI usage after success', async () => {
+    let resolveUse!: (result: ResetUseResultVO) => void
+    const pendingUse = new Promise<ResetUseResultVO>((resolve) => {
+      resolveUse = resolve
+    })
+    const auth = stubAuth({
+      resetGrants: async () => ({ count: 1, pendingGrantId: 11 }),
+      useResetGrant: async (grantId) => {
+        expect(grantId).toBe(11)
+        return pendingUse
+      },
+    })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+
+    const resetCta = Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))
+    click(resetCta!)
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('确认使用一次重置机会')
+
+    const confirm = Array.from(container.querySelectorAll('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '确认')
+    click(confirm!)
+    expect(container.textContent).toContain('正在重置…')
+    expect(confirm?.getAttribute('aria-busy')).toBe('true')
+    expect(confirm?.querySelector('circle')?.getAttribute('r')).toBe('6')
+
+    resolveUse({ grantId: 11 })
+    await flush()
+    await flush()
+    expect(auth.useResetGrant).toHaveBeenCalledWith(11)
+    expect(auth.getResetGrants).toHaveBeenCalledTimes(2)
+    expect(auth.getAiTokenUsage).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(container.textContent).toContain('额度已重置，请重新发送')
+  })
+
+  it('keeps the confirmation open and shows failure copy when reset fails', async () => {
+    const auth = stubAuth({
+      resetGrants: async () => ({ count: 1, pendingGrantId: 11 }),
+      useResetGrant: async () => null,
+    })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+
+    const resetCta = Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))
+    click(resetCta!)
+    const confirm = Array.from(container.querySelectorAll('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '确认')
+    click(confirm!)
+    await flush()
+    await flush()
+
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+    expect(container.textContent).toContain('重置失败，请稍后重试')
   })
 
   it('offers login instead of the dialog when signed out', async () => {
