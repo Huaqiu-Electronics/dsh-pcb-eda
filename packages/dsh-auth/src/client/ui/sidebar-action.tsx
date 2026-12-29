@@ -17,15 +17,7 @@
  *   `UserMenu`, portalled to `document.body` with fixed positioning so the
  *   sidebar's `overflow: hidden` can never clip it.
  *
- * THEMING: the LIGHT palette stays token-first (DSH `--dsw-alias-*` with an
- * explicit fallback), so a custom host theme is honored. The DARK palette is
- * deliberately EXPLICIT: it follows `docs/prototype/avatar_popup_redesign_prototype.html`,
- * whose "before" is exactly what the host token produces — `--dsw-alias-bg-overlay`
- * resolves to `rgb(97, 102, 107)` in dark mode, the muddy medium-gray surface
- * the prototype calls out as the contrast defect. Keeping the token would
- * silently re-introduce it, so the popup pins its own deep-slate color schema
- * instead. `useIsDark()` still selects the pair, driven by the same
- * `body[data-ds-dark-theme]` snapshot ui-layout's presenter writes.
+ * The account popup uses the EE Studio light and dark palettes.
  */
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
@@ -39,7 +31,7 @@ export interface SidebarFooterActionOwnerProps {
   wide?: boolean
 }
 
-const AVATAR_SIZE = 26
+const AVATAR_SIZE = 24
 const ICON_SIZE = 22
 
 /**
@@ -50,17 +42,10 @@ const ICON_SIZE = 22
  * `acknowledgeResetGrants`) instead of touching browser storage here.
  */
 
-/**
- * The popup's color schema. Every painted value comes from here, so the dark
- * palette can be swapped as one coherent unit. The values are the concrete
- * equivalents of the prototype's Tailwind classes (see `DARK_PALETTE`).
- */
 interface Palette {
   surface: string
-  /** Popup border + the 1px section dividers. */
   border: string
   text: string
-  /** Header name + metric headline (prototype `text-white` in dark). */
   heading: string
   muted: string
   hover: string
@@ -68,119 +53,69 @@ interface Palette {
   dangerHover: string
   avatarBg: string
   shadow: string
-  /** Profile-header card background + hairline. */
-  card: string
-  headerBorder: string
-  /** 1px hairline used on the quota metric card. */
   cardBorder: string
-  /** Quota metric card background. */
   metric: string
   metricHover: string
-  /** Plan badge: fill, label and hairline (prototype red-500/20 + red-400). */
   badgeBg: string
   badgeText: string
   badgeBorder: string
-  /** "Online" pill: dot/text, translucent fill and hairline (emerald). */
   online: string
-  onlineBg: string
-  onlineBorder: string
-  /** Huaqiu brand red — CTA gradient start + hover start. */
   primary: string
   primaryHover: string
-  /** CTA gradient end + hover end. */
-  ctaEnd: string
-  ctaHoverEnd: string
-  /** CTA glow. */
   ctaShadow: string
-  /** Progress-bar track. */
   track: string
-  /** AI metric sparkles glyph. */
   aiIcon: string
-  /** GEN / ERC / AI progress gradients. */
-  genGradient: string
-  ercGradient: string
   aiGradient: string
 }
 
-/**
- * Light scheme keeps the DSH token-first convention (custom host themes win).
- * The extra tokens introduced for the dark redesign are filled with the values
- * that were previously hardcoded inline, so light rendering is unchanged.
- */
 export const LIGHT_PALETTE: Palette = {
-  surface: 'var(--dsw-alias-bg-overlay, #ffffff)',
-  border: 'var(--dsw-alias-border-l1, #e4e7ec)',
-  text: 'var(--dsw-alias-label-primary, #3a4356)',
-  heading: 'var(--dsw-alias-label-primary, #3a4356)',
-  muted: 'var(--dsw-alias-label-secondary, #8a94a6)',
-  hover: 'var(--dsw-alias-interactive-bg-hover, #f5f7fa)',
-  danger: 'var(--dsw-alias-state-error-primary, #d4380d)',
-  dangerHover: 'rgba(216, 56, 13, 0.08)',
-  avatarBg: 'var(--dsw-alias-bg-layer-2, #eef2f7)',
-  shadow: '0 20px 40px -15px rgba(0, 0, 0, 0.12), 0 0 1px 1px rgba(0, 0, 0, 0.05)',
-  card: '#f7f8fa',
-  headerBorder: '#e8ebf0',
-  cardBorder: '#e8ebf0',
-  metric: '#f7f8fa',
-  metricHover: '#eef1f5',
-  badgeBg: 'rgba(230, 46, 45, 0.08)',
-  badgeText: '#e62e2d',
-  badgeBorder: 'rgba(230, 46, 45, 0.08)',
-  online: '#10b981',
-  onlineBg: 'rgba(16, 185, 129, 0.10)',
-  onlineBorder: 'rgba(16, 185, 129, 0.20)',
-  primary: '#e62e2d',
-  primaryHover: '#cc2423',
-  ctaEnd: '#e11d48',
-  ctaHoverEnd: '#be123c',
-  ctaShadow: '0 8px 20px rgba(230, 46, 45, 0.22)',
-  track: '#e4e7ec',
-  aiIcon: '#10b981',
-  genGradient: 'linear-gradient(90deg, #3b82f6, #6366f1)',
-  ercGradient: 'linear-gradient(90deg, #a855f7, #ec4899)',
-  aiGradient: 'linear-gradient(90deg, #10b981, #06b6d4)',
+  surface: 'linear-gradient(145deg, #fbfaf7, #eeeae2)',
+  border: '#d7dbdc',
+  text: '#2e3a45',
+  heading: '#2e3a45',
+  muted: '#66737e',
+  hover: '#e3e9ee',
+  danger: '#a03e32',
+  dangerHover: 'rgba(134, 65, 46, 0.08)',
+  avatarBg: 'linear-gradient(145deg, #b3cacb, #9fb0bd)',
+  shadow: '0 3px 18px rgba(40, 42, 45, 0.22)',
+  cardBorder: '#dadfe0',
+  metric: '#faf8f5',
+  metricHover: '#f6f4ee',
+  badgeBg: '#e6ecef',
+  badgeText: '#536c7d',
+  badgeBorder: '#d5dfe3',
+  online: '#537b66',
+  primary: '#86412e',
+  primaryHover: '#713421',
+  ctaShadow: '0 2px 9px rgba(80, 38, 24, 0.25)',
+  track: '#e2e6e7',
+  aiIcon: '#536c7d',
+  aiGradient: 'linear-gradient(90deg, #8fb8b2, #6f879a)',
 }
 
-/**
- * Dark color schema from `avatar_popup_redesign_prototype.html` (the "AFTER"
- * card and the interactive popover's `dark:` classes). Explicit values, not
- * `var(--dsw-alias-*, …)`: the host's dark `--dsw-alias-bg-overlay` is
- * `rgb(97, 102, 107)`, the muddy surface the prototype replaces with a crisp
- * deep slate. Alpha-tinted badges, the cyan→blue meter and the brighter brand
- * red are the other three contrast fixes the prototype prescribes.
- */
 export const DARK_PALETTE: Palette = {
-  surface: '#1C1E24',                              // dark:bg-[#1C1E24]
-  border: 'rgba(255, 255, 255, 0.10)',            // dark:border-white/10, dividers
-  text: '#e2e8f0',                                // dark:text-slate-200
-  heading: '#ffffff',                             // dark:text-white
-  muted: '#94a3b8',                               // dark:text-slate-400
-  hover: 'rgba(255, 255, 255, 0.05)',             // dark:hover:bg-white/5
-  danger: '#f87171',                              // dark:text-red-400
-  dangerHover: 'rgba(239, 68, 68, 0.10)',        // dark:hover:bg-red-500/10
-  avatarBg: 'rgba(255, 255, 255, 0.10)',
-  shadow: '0 16px 36px -4px rgba(0, 0, 0, 0.6), 0 0 1px 1px rgba(255, 255, 255, 0.08)', // shadow-popover-dark
-  card: 'transparent',                            // flat header, no muddy card
-  headerBorder: 'transparent',                    // prototype has no header outline
-  cardBorder: 'rgba(255, 255, 255, 0.05)',       // dark:border-white/5
-  metric: '#252831',                              // dark:bg-[#252831]
-  metricHover: '#2C303A',                         // subtle lift on hover
-  badgeBg: 'rgba(239, 68, 68, 0.20)',            // dark:bg-red-500/20
-  badgeText: '#f87171',                           // dark:text-red-400
-  badgeBorder: 'rgba(239, 68, 68, 0.20)',        // border-red-500/20
-  online: '#34d399',                              // emerald-400 dot + label
-  onlineBg: 'rgba(16, 185, 129, 0.10)',          // bg-emerald-500/10
-  onlineBorder: 'rgba(16, 185, 129, 0.20)',      // border-emerald-500/20
-  primary: '#FF4D4F',                             // eda.brand-dark
-  primaryHover: '#FF6B6D',                        // eda.brand-dark-hover
-  ctaEnd: '#ef4444',                             // dark:to-red-500
-  ctaHoverEnd: '#f87171',                        // brightness-110 equivalent
-  ctaShadow: '0 8px 20px rgba(255, 77, 79, 0.24)',
-  track: '#334155',                               // dark:bg-slate-700
-  aiIcon: '#22d3ee',                             // dark:text-cyan-400
-  genGradient: 'linear-gradient(90deg, #3b82f6, #6366f1)',
-  ercGradient: 'linear-gradient(90deg, #a855f7, #ec4899)',
-  aiGradient: 'linear-gradient(90deg, #06b6d4, #3b82f6)', // cyan-500 → blue-500
+  ...LIGHT_PALETTE,
+  surface: 'radial-gradient(ellipse 64% 64% at 100% 100%, #1c1e24, #161d29)',
+  border: '#3e4359',
+  text: '#e2e8f0',
+  heading: '#ffffff',
+  muted: '#94a3b8',
+  hover: '#29364a',
+  danger: '#ff929e',
+  dangerHover: 'rgba(239, 68, 68, 0.10)',
+  avatarBg: 'linear-gradient(145deg, #436b99, #555d96)',
+  shadow: '0 16px 36px -4px rgba(0, 0, 0, 0.6)',
+  cardBorder: '#3e4359',
+  metric: '#202734',
+  metricHover: '#293248',
+  online: '#34d399',
+  primary: '#1f97c2',
+  primaryHover: '#4ab9e1',
+  ctaShadow: '0 0 10px rgba(3, 200, 255, 0.6)',
+  track: '#40516b',
+  aiIcon: '#a4c5ff',
+  aiGradient: 'linear-gradient(90deg, #07b5d4, #3a84f5)',
 }
 
 const TRIGGER_BASE: CSSProperties = {
@@ -200,13 +135,16 @@ const TRIGGER_BASE: CSSProperties = {
   overflow: 'hidden',
 }
 
+const MENU_WIDTH = 350
 const MENU_BASE: CSSProperties = {
   position: 'fixed',
   zIndex: 2147483000,
-  width: 320,
-  padding: 12,
-  borderWidth: 1,
-  borderStyle: 'solid',
+  width: MENU_WIDTH,
+  maxWidth: 'calc(100vw - 16px)',
+  maxHeight: 'calc(100vh - 16px)',
+  overflowY: 'auto',
+  boxSizing: 'border-box',
+  padding: 18,
   borderRadius: 16,
   fontFamily: 'inherit',
   fontSize: 13,
@@ -276,7 +214,7 @@ const MENU_ITEM_BASE: CSSProperties = {
   borderRadius: 8,
   background: 'transparent',
   font: 'inherit',
-  fontSize: 13,
+  fontSize: 14,
   textAlign: 'left',
   cursor: 'pointer',
 }
@@ -286,7 +224,7 @@ function resetButtonStyle(palette: Palette, disabled: boolean): CSSProperties {
   return {
     padding: '6px 14px',
     border: 'none',
-    borderRadius: 8,
+    borderRadius: 20,
     background: palette.primary,
     color: '#ffffff',
     fontSize: 12,
@@ -315,8 +253,8 @@ function MenuItem({
   onSelect,
 }: {
   label: string
-  icon: React.JSX.Element
-  trailing?: React.JSX.Element
+  icon: React.JSX.Element | null
+  trailing?: React.JSX.Element | null
   danger?: boolean
   palette: Palette
   onSelect: () => void
@@ -329,24 +267,24 @@ function MenuItem({
       style={{
         ...MENU_ITEM_BASE,
         justifyContent: 'space-between',
-        color: danger ? palette.danger : palette.text,
+        color: palette.text,
         background: hovered ? (danger ? palette.dangerHover : palette.hover) : 'transparent',
       }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onSelect}
     >
-      <span style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <span
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+        {icon && <span
           style={{
             display: 'flex',
             flex: '0 0 auto',
-            color: danger ? palette.danger : (hovered ? palette.text : palette.muted),
+            color: hovered ? palette.text : palette.muted,
             transition: 'color 0.15s ease',
           }}
         >
           {icon}
-        </span>
+        </span>}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
       </span>
       {trailing ? (
@@ -452,19 +390,11 @@ function WaveIcon(): React.JSX.Element {
   )
 }
 
-/** Upgrade-button crown (solid amber like the prototype). */
 function CrownIcon(): React.JSX.Element {
   return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width={14}
-      height={14}
-      viewBox="0 0 24 24"
-      fill="#fcd34d"
-      aria-hidden
-      style={{ flex: '0 0 auto' }}
-    >
-      <path d="M2 18h20l-1.5-9-5.5 4L12 5.5 9 13l-5.5-4L2 18z" />
+    <svg width={17} height={15} viewBox="0 0 20 16" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" aria-hidden>
+      <path d="M1 3l4 4 5-6 5 6 4-4-3 8H4zM4 14h12" />
     </svg>
   )
 }
@@ -586,14 +516,13 @@ function QuotaMetric({
   action,
 }: {
   label: string
-  icon: React.JSX.Element
+  icon: React.JSX.Element | null
   reading: MetricReading | null
   gradient: string
   palette: Palette
   /** Keeps the card on one row: sits next to the count, bar is not drawn. */
   action?: React.ReactNode
 }): React.JSX.Element {
-  const t = useT()
   const [hovered, setHovered] = useState(false)
   const value = reading?.value ?? '—'
   return (
@@ -601,16 +530,16 @@ function QuotaMetric({
       role="presentation"
       style={{
         background: hovered ? palette.metricHover : palette.metric,
-        borderRadius: 12,
+        borderRadius: 13,
         border: `1px solid ${palette.cardBorder}`,
-        padding: 10,
+        padding: '10px 14px',
         boxSizing: 'border-box',
         transition: 'background 0.15s ease',
       }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 12, marginBottom: action ? 0 : 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, fontSize: 14, marginBottom: action ? 0 : 6 }}>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 500, color: palette.text, minWidth: 0 }}>
           {icon}
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</span>
@@ -618,10 +547,9 @@ function QuotaMetric({
         <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
           <span
             style={{
-              fontWeight: 700,
-              color: reading?.ok ? palette.heading : palette.danger,
-              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-              fontSize: 12,
+              fontWeight: 500,
+              color: reading?.ok ? palette.heading : palette.muted,
+              fontSize: 14,
               whiteSpace: 'nowrap',
             }}
             title={reading?.title ?? value}
@@ -689,110 +617,49 @@ export function aiUsageReading(usage: AiUsage | null, t: Translate): MetricReadi
   }
 }
 
-/**
- * Profile header card (prototype): name + plan badge + phone line on the
- * left, an "online" pill on the right. No redundant avatar — the trigger
- * already shows it.
- */
 function ProfileHeaderCard({
-  displayName,
-  packageName,
-  phone,
-  palette,
+  displayName, packageName, phone, avatar, onAvatarError, palette,
 }: {
   displayName: string
   packageName: string | null
   phone: string | null
+  avatar: string | undefined
+  onAvatarError: () => void
   palette: Palette
 }): React.JSX.Element {
   const t = useT()
   return (
-    <div
-      role="presentation"
-      style={{
-        padding: 10,
-        borderRadius: 12,
-        background: palette.card,
-        border: `1px solid ${palette.headerBorder}`,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-        marginBottom: 12,
-        boxSizing: 'border-box',
-      }}
-    >
-      <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <span
-            style={{
-              fontSize: 14,
-              fontWeight: 700,
-              color: palette.heading,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
+    <div role="presentation" style={{ display: 'flex', alignItems: 'flex-start', gap: 10, marginBottom: 20 }}>
+      <span style={{ width: 44, height: 44, flexShrink: 0, borderRadius: '50%', clipPath: 'circle(50%)', overflow: 'hidden', background: palette.avatarBg }}>
+        {avatar ? (
+          <img src={avatar} alt="" onError={onAvatarError} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        ) : (
+          <svg viewBox="0 0 44 44" aria-hidden="true" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round">
+            <circle cx="22" cy="18" r="4.85" />
+            <path d="M13 30.5C13.75 26.85 17.28 25.25 22 25.25C26.72 25.25 30.25 26.85 31 30.5" />
+          </svg>
+        )}
+      </span>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 16, fontWeight: 600, color: palette.heading, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {displayName}
           </span>
-          {packageName ? (
-            <span
-              style={{
-                fontSize: 10,
-                background: palette.badgeBg,
-                color: palette.badgeText,
-                padding: '2px 6px',
-                borderRadius: 4,
-                fontWeight: 500,
-                border: `1px solid ${palette.badgeBorder}`,
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-              }}
-            >
-              {packageName}
-            </span>
-          ) : null}
+          {packageName && <span style={{
+            fontSize: 11, background: palette.badgeBg, color: palette.badgeText,
+            padding: '2px 8px', borderRadius: 6, border: `1px solid ${palette.badgeBorder}`, overflowWrap: 'anywhere',
+          }}>{packageName}</span>}
         </div>
-        {phone ? (
-          <p
-            style={{
-              margin: 0,
-              marginTop: 2,
-              fontSize: 12,
-              color: palette.muted,
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {phone}
-          </p>
-        ) : null}
+        {phone && <div style={{ fontSize: 12.5, color: palette.text, overflowWrap: 'anywhere' }}>{phone}</div>}
       </div>
-      <span
-        style={{
-          fontSize: 10,
-          background: palette.onlineBg,
-          color: palette.online,
-          padding: '2px 8px',
-          borderRadius: 999,
-          fontWeight: 500,
-          border: `1px solid ${palette.onlineBorder}`,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 5,
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ width: 6, height: 6, borderRadius: 6, background: palette.online }} />
+      <span style={{ fontSize: 11.5, color: palette.online, display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+        <span style={{ width: 6, height: 6, borderRadius: '50%', background: palette.online }} />
         {t('subscription.online')}
       </span>
     </div>
   )
 }
 
-/** Full-width red-gradient upgrade button (prototype CTA). */
 function UpgradeButton({
   subscribing,
   palette,
@@ -809,16 +676,14 @@ function UpgradeButton({
       type="button"
       style={{
         width: '100%',
-        marginTop: 10,
-        padding: '9px 12px',
-        borderRadius: 12,
+        marginTop: 14,
+        height: 40,
+        borderRadius: 30,
         border: 'none',
-        background: hovered && !subscribing
-          ? `linear-gradient(90deg, ${palette.primaryHover}, ${palette.ctaHoverEnd})`
-          : `linear-gradient(90deg, ${palette.primary}, ${palette.ctaEnd})`,
+        background: hovered && !subscribing ? palette.primaryHover : palette.primary,
         color: '#ffffff',
-        fontSize: 12,
-        fontWeight: 600,
+        fontSize: 14,
+        fontWeight: 500,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -975,21 +840,20 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
 
   // Anchor the portalled menu to the trigger before paint: the sidebar footer
   // sits at the bottom edge, so the menu grows UPWARD from the trigger's top.
-  // Width is FIXED (320, prototype `w-80`) — the sidebar footer is narrow, so
-  // the popup intentionally overhangs it instead of collapsing to its width.
+  // Clamp the popup to the viewport even when the sidebar is collapsed.
   useLayoutEffect(() => {
     if (!menuOpen || !triggerRef.current) return
     const rect = triggerRef.current.getBoundingClientRect()
+    const height = menuRef.current?.offsetHeight ?? 396
     setMenuStyle({
       ...MENU_BASE,
       background: palette.surface,
-      borderColor: palette.border,
       color: palette.text,
       boxShadow: palette.shadow,
-      left: Math.max(8, Math.round(rect.left)),
-      bottom: Math.max(8, Math.round(window.innerHeight - rect.top + 8)),
+      left: Math.max(8, Math.min(Math.round(rect.left), window.innerWidth - MENU_WIDTH - 8)),
+      bottom: Math.max(8, Math.min(window.innerHeight - height - 8, Math.round(window.innerHeight - rect.top + 8))),
     })
-  }, [menuOpen, avatar, palette])
+  }, [menuOpen, avatar, palette, quota, resetGrants])
 
   // Sit the reminder directly ABOVE the avatar, with a small arrow pointing
   // down at it. Portalled to <body> because the sidebar footer clips overflow.
@@ -1208,9 +1072,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         ) : (
           <HQ_ICON size={ICON_SIZE} />
         )}
-        {showLabel ? (
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
-        ) : null}
+        {showLabel && <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>}
       </button>
 
       {resetReminder && authenticated && showLabel && reminderStyle && !menuOpen
@@ -1270,6 +1132,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
         ? createPortal(
             <div ref={menuRef} role="menu" style={menuStyle}>
               <ProfileHeaderCard
+                avatar={avatar}
+                onAvatarError={() => setAvatarBroken(true)}
                 displayName={displayName ?? t('sidebar.account')}
                 packageName={quota?.gen?.packageName ?? quota?.erc?.packageName ?? null}
                 phone={authState.phone ?? null}
@@ -1281,10 +1145,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                   ...MENU_HEADER_BASE,
                   paddingTop: 0,
                   paddingBottom: 6,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  letterSpacing: 0.4,
-                  textTransform: 'uppercase',
+                  paddingLeft: 2,
+                  fontSize: 12,
                   color: palette.muted,
                 }}
               >
@@ -1293,14 +1155,14 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
               <div role="presentation" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <QuotaMetric
                   label={t('subscription.ai')}
-                  icon={<SparklesIcon color={palette.aiIcon} />}
+                  icon={dark ? null : <SparklesIcon color={palette.aiIcon} />}
                   reading={aiUsageReading(quota?.ai ?? null, t)}
                   gradient={palette.aiGradient}
                   palette={palette}
                 />
                 <QuotaMetric
                   label={t('subscription.resetLabel')}
-                  icon={<ResetIcon />}
+                  icon={dark ? null : <ResetIcon />}
                   reading={{
                     value: resetGrants ? t('subscription.resetCount', { count: resetGrants.count }) : '—',
                     percent: 0,
@@ -1328,19 +1190,11 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                   openSubscription()
                 }}
               />
-              <div
-                role="presentation"
-                style={{
-                  height: 1,
-                  margin: '12px 2px',
-                  background: palette.border,
-                }}
-              />
-              <div role="presentation" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <div role="presentation" style={{ display: 'flex', flexDirection: 'column', marginTop: 14 }}>
                 <MenuItem
                   label={t('menu.profile')}
-                  icon={<UserIcon />}
-                  trailing={<ChevronRightIcon />}
+                  icon={dark ? null : <UserIcon />}
+                  trailing={dark ? null : <ChevronRightIcon />}
                   palette={palette}
                   onSelect={openProfile}
                 />
@@ -1349,13 +1203,13 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                 role="presentation"
                 style={{
                   height: 1,
-                  margin: '12px 2px',
+                  margin: '6px 2px',
                   background: palette.border,
                 }}
               />
               <MenuItem
                 label={t('menu.logout')}
-                icon={<LogoutIcon />}
+                icon={dark ? null : <LogoutIcon />}
                 danger
                 palette={palette}
                 onSelect={() => {

@@ -14,6 +14,7 @@ import orders from './assets/orders.svg'
 import dfm from './assets/dfm.svg'
 
 const railIcons = { schematic, pcb, '3d': threeD, mechanical, review, manufacture, orders, dfm }
+const guideIcons = { design: schematic, mechanical, review, manufacture, orders, mechOrder: threeD, dfm }
 const sidebar = ':is([data-pane="sidebar"], [class*="_sidebarCol"])'
 const frame = '[data-rightbar-col]'
 const shell = `[class*="_frame"]:has(> ${frame})`
@@ -121,9 +122,52 @@ ${dark} ${settings} {
   --dsw-alias-state-warn-label: #ffc174;
   --dsw-alias-state-error-primary: #ff929e;
 }
+${settings}:has([data-hardware-settings]) nav button[aria-current="true"] { border-radius: 30px; }
+${light} ${settings}:has([data-hardware-settings]) {
+  --dsw-alias-bg-layer-2: #eeebe4;
+  border-radius: 16px;
+  --dsw-specific-sidebar-nav-item-active: #fbfaf7;
+}
 ${dark} ${settings} nav > div > button[aria-current="true"] {
   color: #d5e7ff;
 }
+${dark} ${settings}:has([data-hardware-settings]) { border-radius: 18px; }
+${dark} ${settings}:has([data-hardware-settings]) nav button:not([aria-current]) {
+  color: var(--dsw-alias-label-tertiary);
+}
+${light} [data-hardware-settings] {
+  --hq-tool-card: #f9f7f0;
+  --dsw-alias-bg-base: #fefcfa;
+  --dsw-alias-bg-layer-3: #e6e4e0;
+  --dsw-alias-border-l2: #d7d5d3;
+  --dsw-alias-label-primary: #374151;
+  --dsw-alias-label-tertiary: #66737e;
+  --dsw-alias-link: #446cb7;
+  --hq-tool-version: #e8dad0;
+  --hq-tool-version-text: #4f4e4e;
+}
+${dark} [data-hardware-settings] {
+  --hq-tool-card: #232e41;
+  --dsw-alias-bg-base: #101a29;
+  --dsw-alias-bg-layer-3: #3b465b;
+  --dsw-alias-link: #a4c5ff;
+  --hq-tool-version: #314b66;
+  --hq-tool-version-text: #45bfee;
+}
+[data-hardware-settings] [data-hardware-toolchain-pill][data-tone="ok"] {
+  --hq-tool-pill-bg: var(--hq-tool-version);
+  --hq-tool-pill-text: var(--hq-tool-version-text);
+}
+${light} [data-hardware-settings] [data-hardware-toolchain-pill][data-tone="warn"] {
+  --hq-tool-pill-bg: #f7cd8a;
+  --hq-tool-pill-text: #715133;
+}
+${light} [data-hardware-settings] [data-hardware-browse] {
+  --hq-tool-browse: #f3f1ef;
+}
+${dark} [data-hardware-settings] { --hq-tool-link-decoration: none; }
+${dark} [data-hardware-settings] [data-hardware-browse] svg { display: none; }
+[data-hardware-settings] input::placeholder { color: var(--dsw-alias-label-tertiary); }
 ${dark} ${settings} button[class*="_themeCube"][aria-pressed="true"] {
   background: var(--dsw-specific-sidebar-nav-item-active);
   color: #d5e7ff;
@@ -222,6 +266,18 @@ ${dark} [data-composer-card] button[class*="_primary"] {
   box-shadow: inset 0 0 0 1px var(--dsw-alias-border-l2);
 }
 ${sidebar} [aria-current="page"] { box-shadow: inset 3px 0 var(--dsw-alias-brand-primary); }
+.hqpm-nav-icon { color: #6f879a; }
+${dark} .hqpm-nav-icon { color: var(--dsw-alias-label-secondary); }
+[data-ew-guide] path { display: none; }
+[data-ew-guide] {
+  display: block;
+  background: var(--dsw-alias-label-secondary);
+  mask: var(--hq-guide-icon) center / contain no-repeat;
+}
+${dark} [data-ew-guide] { background: var(--dsw-alias-brand-primary); }
+${Object.entries(guideIcons).map(([view, icon]) =>
+  `[data-ew-guide="${view}"] { --hq-guide-icon: url('${icon}'); }`
+).join('\n')}
 .ew-rail button[data-rail-tool] {
   min-height: 61px;
   gap: 7px;

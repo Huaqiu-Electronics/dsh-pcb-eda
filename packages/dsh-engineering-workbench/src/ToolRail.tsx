@@ -1,6 +1,7 @@
 import { useState, useSyncExternalStore } from 'react'
 import { railLabel, t } from './i18n'
 import { useLocale } from './use-locale'
+import type { View } from './pages'
 import type { MountedSession } from './caption-menu'
 
 const tools = {
@@ -16,6 +17,14 @@ const tools = {
 } as const
 export type RailTool = keyof typeof tools
 export type DesignTool = Exclude<RailTool,'review'|'manufacture'|'mechanical'|'orders'|'dfm'>
+export function GuideIcon({ view, size = 22 }: { view: View; size?: number }) {
+  const tool = view === 'design' ? 'schematic' : view === 'mechOrder' ? '3d' : view
+  return <svg data-ew-guide={view} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"
+    fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinejoin="round" strokeLinecap="round">
+    <path d={tools[tool].path}/>
+  </svg>
+}
+
 const designTools: RailTool[] = ['schematic','pcb','3d','mechanical']
 
 // The host's mounted-session observable does not publish tab switches. Read

@@ -223,29 +223,16 @@ describe('HuaqiuAuthSidebarAction (logged in)', () => {
     const container = await renderSettled()
     click(trigger(container))
     const menuEl = menu()!
-    // jsdom serializes hex colors to rgb(). The surface is EXPLICIT, not the
-    // host's `--dsw-alias-bg-overlay` (rgb(97, 102, 107)) the prototype rejects
-    // as the muddy, low-contrast "before" state.
-    expect(menuEl.style.background).toBe('rgb(28, 30, 36)') // #1C1E24
-    expect(menuEl.style.boxShadow).toContain('rgba(0, 0, 0, 0.6)')
-    expect(menuEl.style.boxShadow).toContain('rgba(255, 255, 255, 0.08)')
-
-    // Every painted surface reads from the same dark palette: meter card, CTA,
-    // AI progress bar and track, plus the red-400 logout row.
-    const painted = [...menuEl.querySelectorAll<HTMLElement>('*')]
-      .map((el) => el.style.background)
-      .filter(Boolean)
-    expect(painted).toContain('rgb(37, 40, 49)') // #252831 meter card
-    expect(painted).toContain('linear-gradient(90deg, #FF4D4F, #ef4444)') // brand-dark CTA
-    expect(painted).toContain('linear-gradient(90deg, #06b6d4, #3b82f6)') // cyan → blue bar
-    expect(painted).toContain('rgb(51, 65, 85)') // #334155 track
-    expect(menuItem('退出登录').style.color).toBe('rgb(248, 113, 113)') // red-400
-
-    // And light again: the token-first scheme is unchanged.
-    act(() => {
-      setHostEnv({ dark: false })
-    })
-    expect(menu()?.style.background).toBe('var(--dsw-alias-bg-overlay, #ffffff)')
+    expect(menuEl.style.background).toBe(DARK_PALETTE.surface)
+    expect(menuEl.style.boxShadow).toBe(DARK_PALETTE.shadow)
+    const painted = [...menuEl.querySelectorAll<HTMLElement>('*')].map(el => el.style.background)
+    expect(painted).toContain('rgb(32, 39, 52)')
+    expect(painted).toContain('rgb(31, 151, 194)')
+    expect(painted).toContain(DARK_PALETTE.aiGradient)
+    expect(menuEl.querySelector('img')?.src).toBe('https://cdn.eda.cn/a.png')
+    act(() => { setHostEnv({ dark: false, lang: 'zh-CN' }) })
+    expect(menu()?.style.background).toBe(LIGHT_PALETTE.surface)
+    expect(menuItem('退出登录').style.color).toBe('rgb(46, 58, 69)')
   })
 
   it('「Go to profile」opens the tokenized eda.cn profile page in a new tab and closes the menu', async () => {
@@ -541,40 +528,12 @@ describe('HuaqiuAuthSidebarAction (logged in, no avatar)', () => {
 })
 
 describe('avatar popup color schema', () => {
-  it('pins the prototype deep-slate dark palette and excludes the host overlay token', () => {
-    // docs/prototype/avatar_popup_redesign_prototype.html — "AFTER" card.
-    expect(DARK_PALETTE.surface).toBe('#1C1E24')
-    expect(DARK_PALETTE.border).toBe('rgba(255, 255, 255, 0.10)')
-    expect(DARK_PALETTE.heading).toBe('#ffffff')
-    expect(DARK_PALETTE.text).toBe('#e2e8f0')
-    expect(DARK_PALETTE.muted).toBe('#94a3b8')
-    expect(DARK_PALETTE.hover).toBe('rgba(255, 255, 255, 0.05)')
-    expect(DARK_PALETTE.shadow).toContain('0 16px 36px -4px rgba(0, 0, 0, 0.6)')
-    expect(DARK_PALETTE.card).toBe('transparent')
-    expect(DARK_PALETTE.metric).toBe('#252831')
-    // Alpha-tinted red badge + emerald "Online" pill (the two WCAG fixes).
-    expect(DARK_PALETTE.badgeBg).toBe('rgba(239, 68, 68, 0.20)')
-    expect(DARK_PALETTE.badgeText).toBe('#f87171')
-    expect(DARK_PALETTE.online).toBe('#34d399')
-    expect(DARK_PALETTE.onlineBg).toBe('rgba(16, 185, 129, 0.10)')
-    // Brighter brand red in dark mode; cyan → blue meter, slate track.
-    expect(DARK_PALETTE.primary).toBe('#FF4D4F')
-    expect(DARK_PALETTE.primaryHover).toBe('#FF6B6D')
-    expect(DARK_PALETTE.ctaEnd).toBe('#ef4444')
-    expect(DARK_PALETTE.track).toBe('#334155')
-    expect(DARK_PALETTE.aiIcon).toBe('#22d3ee')
-    expect(DARK_PALETTE.aiGradient).toBe('linear-gradient(90deg, #06b6d4, #3b82f6)')
-    expect(DARK_PALETTE.danger).toBe('#f87171')
-    expect(DARK_PALETTE.dangerHover).toBe('rgba(239, 68, 68, 0.10)')
-    // The muddy gray the prototype replaces must never come back via a token.
-    expect(DARK_PALETTE.surface).not.toContain('--dsw-alias-bg-overlay')
-  })
-
-  it('keeps the light palette token-first and visually unchanged', () => {
-    expect(LIGHT_PALETTE.surface).toBe('var(--dsw-alias-bg-overlay, #ffffff)')
-    expect(LIGHT_PALETTE.primary).toBe('#e62e2d')
-    expect(LIGHT_PALETTE.ctaEnd).toBe('#e11d48')
-    expect(LIGHT_PALETTE.aiGradient).toBe('linear-gradient(90deg, #10b981, #06b6d4)')
+  it('uses the Pixso card and action colors for each theme', () => {
+    expect(DARK_PALETTE.metric).toBe('#202734')
+    expect(DARK_PALETTE.primary).toBe('#1f97c2')
+    expect(DARK_PALETTE.primaryHover).toBe('#4ab9e1')
+    expect(LIGHT_PALETTE.metric).toBe('#faf8f5')
+    expect(LIGHT_PALETTE.primary).toBe('#86412e')
   })
 })
 

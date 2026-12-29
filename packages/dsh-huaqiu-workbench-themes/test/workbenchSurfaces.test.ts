@@ -58,6 +58,18 @@ describe('installWorkbenchSurfaces', () => {
     expect(WORKBENCH_CSS).toContain(':not([data-sidebar-drawer]) > :is([data-pane="sidebar"], [class*="_sidebarCol"])::before')
   })
 
+  it('uses the same masks on Start and the rail', () => {
+    for (const [view, tool] of Object.entries({
+      design: 'schematic', mechanical: 'mechanical', review: 'review', manufacture: 'manufacture',
+      orders: 'orders', mechOrder: '3d', dfm: 'dfm',
+    })) {
+      const guide = WORKBENCH_CSS.split(`[data-ew-guide="${view}"] { --hq-guide-icon: `)[1]?.split('; }')[0]
+      const rail = WORKBENCH_CSS.split(`[data-rail-tool="${tool}"] { --hq-rail-icon: `)[1]?.split('; }')[0]
+      expect(guide).toBeTruthy()
+      expect(guide).toBe(rail)
+    }
+  })
+
   it('no longer styles the panel destination strip', () => {
     // The panel opens one destination per tab; the strip went away. A rule that
     // still targets it is dead weight pretending to be a skin feature.

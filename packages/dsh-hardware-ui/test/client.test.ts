@@ -121,10 +121,10 @@ describe('client slot registrations', () => {
     expect(icons.map(entry => entry.id)).toEqual([HARDWARE_SETTINGS_ID])
     expect(icons.map(entry => entry.component)).toEqual([HardwareSettingsIcon])
     const hardware = renderToStaticMarkup(createElement(HardwareSettingsIcon, { size: 16, active: true }))
-    expect(hardware).toContain('viewBox="0 0 24 24"')
+    expect(hardware).toContain('viewBox="0 0 13 13"')
     expect(hardware).toContain('width="16"')
-    expect(hardware).toContain('stroke="currentColor"')
-    expect(hardware).toContain('stroke-width="1.8"')
+    expect(hardware).toContain('fill="currentColor"')
+    expect(hardware).toContain('fill-rule="evenodd"')
   })
 
   it('registers both document hand-offs and the DFM check on one seat', () => {

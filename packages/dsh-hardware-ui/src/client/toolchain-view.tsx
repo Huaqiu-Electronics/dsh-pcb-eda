@@ -302,6 +302,7 @@ export function ToolchainCard(props: {
 }): ReactNode {
   const { controller, snapshot, variant, tool: id } = props
   const meta = TOOL_META[id]
+  const settings = variant === 'settings'
   const tool = snapshot.status?.[id]
   // Each tool owns its own job: two downloads in flight are two bars, not one.
   const job = snapshot.jobs[id]
@@ -312,6 +313,7 @@ export function ToolchainCard(props: {
   const pill = tool === undefined
     ? { text: COPY.toolchain.statusValidating, tone: 'muted' as const }
     : variant === 'wizard' ? wizardPill(tool, job, check) : statusPill(tool, job)
+  const badgeStyle = pillStyle(pill.tone)
   const entry = tool?.download
   const busy = running || saving
 
@@ -324,17 +326,18 @@ export function ToolchainCard(props: {
     createElement(
       'div',
       { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
-      createElement(LetterBadge, { letter: meta.letter, color: meta.color, size: variant === 'wizard' ? 28 : 24 }),
+      createElement(LetterBadge, { letter: meta.letter, color: settings ? (id === 'kicad' ? '#406bd0' : '#2f72aa') : meta.color, size: settings ? 24 : 28 }),
       createElement(
         'div',
         { style: { display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 } },
         createElement(
           'div',
           { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
-          createElement('span', { style: { fontSize: 13, fontWeight: 600, color: C.text } }, meta.name()),
+          createElement('span', { style: { fontSize: settings ? 14 : 13, fontWeight: settings ? 500 : 600, color: C.text } },
+            settings ? (id === 'kicad' ? COPY.settings.kicadTitle : COPY.settings.solidcraftTitle) : meta.name()),
           ...(meta.code === undefined
             ? []
-            : [createElement('code', { key: 'code', style: { fontSize: 11, fontFamily: MONO, color: meta.accent } }, `(${meta.code})`)]),
+            : [createElement('code', { key: 'code', style: { fontSize: settings ? 12 : 11, fontFamily: settings ? 'inherit' : MONO, color: settings ? C.text3 : meta.accent } }, `(${meta.code})`)]),
           variant === 'wizard'
             ? createElement(Chip, { text: id === 'kicad' ? COPY.wizard.kicadChip : COPY.wizard.solidcraftChip })
             : null,
@@ -345,7 +348,17 @@ export function ToolchainCard(props: {
           : null,
       ),
     ),
-    createElement('span', { style: pillStyle(pill.tone), 'data-hardware-toolchain-pill': id }, pill.text),
+    createElement('span', {
+      style: settings ? {
+        ...badgeStyle,
+        background: 'var(--hq-tool-pill-bg, ' + badgeStyle.background + ')',
+        color: 'var(--hq-tool-pill-text, ' + badgeStyle.color + ')',
+        borderColor: 'var(--hq-tool-pill-border, transparent)',
+        padding: '1px 10px',
+      } : badgeStyle,
+      'data-hardware-toolchain-pill': id,
+      'data-tone': pill.tone,
+    }, pill.text),
   )
 
   const description = variant === 'settings'
@@ -359,7 +372,7 @@ export function ToolchainCard(props: {
     'div',
     { style: { display: 'flex', gap: 8, minWidth: 0 } },
     createElement('input', {
-      style: { ...INPUT, flex: 1, minWidth: 0, fontFamily: MONO, fontSize: 11 },
+      style: { ...INPUT, flex: 1, minWidth: 0, fontFamily: settings ? 'inherit' : MONO, fontSize: settings ? 12 : 11, borderRadius: settings ? 6 : R.md },
       value: draft, spellCheck: false, disabled: busy,
       placeholder: id === 'kicad'
         ? (variant === 'wizard' ? COPY.wizard.kicadPlaceholder : COPY.settings.kicadPlaceholder)
@@ -370,12 +383,17 @@ export function ToolchainCard(props: {
     }),
     createElement('button', {
       type: 'button',
-      style: { ...buttonStyle('secondary', { display: 'flex', alignItems: 'center', gap: 6, flex: '0 0 auto' }), ...disabled(busy) },
+      style: {
+        ...buttonStyle('secondary', { flex: '0 0 auto', fontSize: settings ? 12 : 11, borderRadius: settings ? 6 : R.md }),
+        ...(settings ? { background: 'var(--hq-tool-browse, ' + C.raised + ')' } : {}),
+        ...disabled(busy),
+      },
       disabled: busy,
+      'data-hardware-browse': true,
       title: COPY.toolchain.browseTitle,
       onClick: () => { controller.openPicker(id) },
     },
-    createElement(Icon, { path: TOOLCHAIN_ICONS.folder, color: C.warnLabel }),
+    createElement(Icon, { path: TOOLCHAIN_ICONS.folder, color: settings ? C.text3 : C.warnLabel }),
     variant === 'wizard' ? COPY.wizard.selectFile : COPY.toolchain.browse),
   )
 
@@ -420,7 +438,7 @@ export function ToolchainCard(props: {
     { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', minWidth: 0 } },
     createElement('button', {
       type: 'button',
-      style: { ...buttonStyle('secondary'), ...disabled(busy) },
+      style: { ...buttonStyle('secondary', { fontSize: 12, borderRadius: 6 }), ...disabled(busy) },
       disabled: busy,
       onClick: onSave,
     }, saving ? COPY.settings.validating : COPY.settings.validate),
@@ -435,8 +453,8 @@ export function ToolchainCard(props: {
         target: '_blank',
         rel: 'noreferrer noopener',
         style: {
-          display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 500,
-          color: meta.accent, textDecoration: 'none', padding: '4px 8px', borderRadius: R.sm, whiteSpace: 'nowrap',
+          display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: settings ? 12 : 11, fontWeight: 500,
+          color: settings ? C.link : meta.accent, textDecoration: settings ? 'var(--hq-tool-link-decoration, underline)' : 'none', padding: '4px 8px', borderRadius: R.sm, whiteSpace: 'nowrap',
         },
         onClick: (event?: { preventDefault?: () => void }) => {
           // A download is a plugin-owned job (progress, checksum, promotion) rather
@@ -446,7 +464,7 @@ export function ToolchainCard(props: {
           void controller.install(id)
         },
       },
-      createElement(Icon, { path: TOOLCHAIN_ICONS.download, color: meta.accent }),
+      createElement(Icon, { path: TOOLCHAIN_ICONS.download, color: settings ? C.link : meta.accent }),
       variant === 'settings'
         ? COPY.settings.download(id, entry?.version ?? '?')
         : COPY.wizard.serverDownload)
@@ -488,7 +506,9 @@ export function ToolchainCard(props: {
   const card = createElement(
     'div',
     {
-      style: cardStyle({ gap: variant === 'wizard' ? 10 : 12, padding: variant === 'wizard' ? 14 : 16 }),
+      style: settings
+        ? cardStyle({ gap: 11, padding: '15px 16px', borderRadius: 10, background: 'var(--hq-tool-card, ' + C.inset + ')' })
+        : cardStyle({ gap: 10, padding: 14 }),
       'data-hardware-toolchain-card': id,
       'data-variant': variant,
       // The input's own verdict, exposed for support and for the UI walk that has

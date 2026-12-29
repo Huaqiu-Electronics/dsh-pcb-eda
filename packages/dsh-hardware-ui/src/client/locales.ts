@@ -170,10 +170,10 @@ export const zh = {
 
   // Settings section.
   'settings.title': '硬件工程',
-  'settings.lead': '用于预览、制板打包、一键调用本地程序以及 Agent 环境上下文的本地 EDA / MCAD 可执行文件。',
+  'settings.lead': '用于预览、制板打包、一键调用本地程序以及 Agent 环境下的本地 EDA / MCAD 可执行文件。',
   'settings.kicadTitle': 'KiCad EDA 套件',
   'settings.kicadPlaceholder': '粘贴可执行文件路径，或点「浏览…」选择',
-  'settings.solidcraftTitle': 'SolidCraft 三维 CAD',
+  'settings.solidcraftTitle': 'SolidCraft 3D CAD',
   'settings.solidcraftPlaceholder': 'C:\\Program Files\\SolidCraft\\bin\\SolidCraft.exe',
   'settings.pathField': '{title}路径',
   'settings.validate': '校验并保存',

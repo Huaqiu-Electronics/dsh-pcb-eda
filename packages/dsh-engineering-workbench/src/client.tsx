@@ -9,7 +9,7 @@ import type { MechOrderCategory } from './mech-order/contract'
 import { Dfm } from './Dfm'
 import { DfmCheckBody } from './DfmCheckBody'
 import { DFM_CHECK_TAB_KIND } from '../../dsh-hardware-ui/src/client/document/contract'
-import { ToolRail, type RailReservation, type RailTool } from './ToolRail'
+import { GuideIcon, ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
 import { installProjectDocumentViews, type ProbeRemote, type ProjectDocumentContext } from './document'
@@ -165,7 +165,7 @@ export function apply(ctx:Client) {
     const {id, kind, title} = pages[view]
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id, kind, keepMounted: true, title: () => t(pages[view].title),
-      guide: [{id:'open', order:15+index, title:() => t(pages[view].title), icon:() => <span aria-hidden="true">▤</span>}],
+      guide: [{id:'open', order:15+index, title:() => t(pages[view].title), icon:({size}: {size?:number}) => <GuideIcon view={view} size={size}/>}],
     }), 'engineering tab: ' + view)
     // The chip title is captured at open time by the registry. Register a live
     // title seat so a language switch relabels tabs that were already open.

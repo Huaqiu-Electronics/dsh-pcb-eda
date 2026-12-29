@@ -21,7 +21,7 @@
 import { useEffect, useState, useSyncExternalStore, type ReactElement } from 'react'
 import { detectHostLocale, observeHostLocale, type HostLocale } from '@huaqiu/dsh-sidebar-entry'
 import { MarketPage } from './app'
-import { StoreIcon } from './icons'
+import { MarketIcon } from './icons'
 import { copyFor, formatCopy, type MarketLanguage } from './locales'
 import { getMarketState, loadWorkspace, subscribeMarket } from './state'
 import { STYLE_TEXT } from './styles'
@@ -73,7 +73,7 @@ export function MarketPanelIcon(props: { readonly size?: number; readonly active
   const badgeLabel = formatCopy(copyFor(languageOf(detectHostLocale())).tabUpdatesBadge, { count: String(count) })
   return (
     <span className="hqpm-nav-icon" {...{ [PANEL_ICON_ATTRIBUTE]: '' }}>
-      <StoreIcon size={size} strokeWidth={1.6} />
+      <MarketIcon size={size} />
       {count > 0
         ? <span className="hqpm-nav-badge" aria-label={badgeLabel} title={badgeLabel}>{count}</span>
         : null}

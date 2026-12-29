@@ -1,44 +1,17 @@
-/**
- * Settings navigation glyphs contributed by this plugin.
- *
- * `settings.section.icon` is a list slot keyed by the settings section id, so
- * each registration draws only on the row it names and an unmatched id never
- * renders. Line art follows the prototype
- * (`docs/prototype/ee_studio_settings_icon_prototype.html`): 24-unit Lucide
- * glyphs at 1.8 stroke, inheriting the nav row's `currentColor`.
- */
-import { createElement, type ReactElement, type ReactNode } from 'react'
+import { createElement, type ReactElement } from 'react'
 
-/** Props the settings shell hands every `settings.section.icon` contribution. */
 export interface SettingsNavIconProps {
-  /** Requested square edge in pixels. */
   readonly size?: number
-  /** Whether the icon's section is the selected one. */
   readonly active?: boolean
 }
 
-const STROKE = {
-  fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
-  strokeLinecap: 'round', strokeLinejoin: 'round',
-} as const
-
-function glyph(size: number, children: readonly ReactNode[]): ReactElement {
-  return createElement(
-    'svg',
-    {
-      xmlns: 'http://www.w3.org/2000/svg', width: size, height: size, viewBox: '0 0 24 24',
-      'aria-hidden': true, style: { display: 'block', flex: '0 0 auto' },
-      ...STROKE,
-    },
-    ...children,
-  )
-}
-
-/** Hardware Engineering: the prototype's `Cpu` glyph. */
-export function HardwareSettingsIcon(props: SettingsNavIconProps): ReactElement {
-  return glyph(props.size ?? 16, [
-    createElement('rect', { key: 'die', x: 4, y: 4, width: 16, height: 16, rx: 2 }),
-    createElement('rect', { key: 'core', x: 9, y: 9, width: 6, height: 6, rx: 1 }),
-    createElement('path', { key: 'pins', d: 'M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2' }),
-  ])
+/** Hardware Engineering navigation glyph from the Pixso Settings frame. */
+export function HardwareSettingsIcon({ size = 16 }: SettingsNavIconProps): ReactElement {
+  return createElement('svg', {
+    width: size, height: size, viewBox: '0 0 13 13', 'aria-hidden': true,
+    style: { display: 'block', flex: '0 0 auto' },
+  }, createElement('path', {
+    fill: 'currentColor', fillRule: 'evenodd',
+    d: 'M13 4.35377C13 4.69226 12.7253 4.96698 12.3868 4.96698L11.2524 4.96698L11.2524 8.03302L12.3868 8.03302C12.7253 8.03302 13 8.30774 13 8.64623C13 8.98472 12.7253 9.25943 12.3868 9.25943L11.2517 9.25943C11.2199 10.3454 10.3454 11.2199 9.25943 11.2517L9.25943 12.3868C9.25943 12.7253 8.98472 13 8.64623 13C8.30774 13 8.03302 12.7253 8.03302 12.3868L8.03302 11.2524L4.96698 11.2524L4.96698 12.3868C4.96698 12.7253 4.69226 13 4.35377 13C4.01528 13 3.74057 12.7253 3.74057 12.3868L3.74057 11.2517C2.65458 11.2199 1.78014 10.3454 1.74825 9.25943L0.613208 9.25943C0.274717 9.25943 0 8.98472 0 8.64623C0 8.30774 0.274717 8.03302 0.613208 8.03302L1.74764 8.03302L1.74764 4.96698L0.613208 4.96698C0.274717 4.96698 0 4.69226 0 4.35377C0 4.01528 0.274717 3.74057 0.613208 3.74057L1.74825 3.74057C1.78014 2.65458 2.65458 1.78014 3.74057 1.74825L3.74057 0.613208C3.74057 0.274717 4.01528 0 4.35377 0C4.69226 0 4.96698 0.274717 4.96698 0.613208L4.96698 1.74764L8.03302 1.74764L8.03302 0.613208C8.03302 0.274717 8.30774 0 8.64623 0C8.98472 0 9.25943 0.274717 9.25943 0.613208L9.25943 1.74825C10.3454 1.78014 11.2199 2.65458 11.2517 3.74057L12.3868 3.74057C12.7253 3.74057 13 4.01528 13 4.35377ZM5.05896 3.83255C4.38137 3.83255 3.83255 4.38137 3.83255 5.05896L3.83255 7.94104C3.83255 8.61863 4.38137 9.16745 5.05896 9.16745L7.94104 9.16745C8.61863 9.16745 9.16745 8.61863 9.16745 7.94104L9.16745 5.05896C9.16745 4.38137 8.61863 3.83255 7.94104 3.83255L5.05896 3.83255ZM5.45755 4.81368L7.54245 4.81368C7.89811 4.81368 8.18632 5.10189 8.18632 5.45755L8.18632 7.54245C8.18632 7.89811 7.89811 8.18632 7.54245 8.18632L5.45755 8.18632C5.10189 8.18632 4.81368 7.89811 4.81368 7.54245L4.81368 5.45755C4.81368 5.10189 5.10189 4.81368 5.45755 4.81368Z',
+  }))
 }

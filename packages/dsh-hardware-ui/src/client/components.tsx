@@ -489,7 +489,7 @@ export function HardwareSettingsSection(props: HardwareProps): ReactNode {
     createElement(
       'div',
       { style: { display: 'flex', flexDirection: 'column', gap: 3 } },
-      createElement('h3', { style: { margin: 0, fontSize: 14, fontWeight: 600, color: C.text } }, COPY.settings.title),
+      createElement('h3', { style: { margin: 0, fontSize: 16, fontWeight: 500, color: C.text } }, COPY.settings.title),
       createElement('p', { style: { ...MUTED, margin: 0, lineHeight: 1.6 } }, COPY.settings.lead),
     ),
     createElement(ToolchainCard, { tool: 'kicad', controller: toolchain, snapshot, variant: 'settings' }),
