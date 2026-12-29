@@ -210,6 +210,34 @@ describe('HuaqiuAuthSidebarAction (logged in)', () => {
     expect(menu()?.textContent).toContain('老铁')
   })
 
+  it('shows the user ID and copies it from the profile header', async () => {
+    const originalClipboard = navigator.clipboard
+    const writeText = vi.fn(async () => undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
+    try {
+      const container = await renderSettled()
+      click(trigger(container))
+      expect(menu()?.textContent).toContain('用户ID：u1')
+      const copyButton = menu()?.querySelector<HTMLButtonElement>('[aria-label="点击复制用户 ID"]')
+      expect(copyButton).toBeTruthy()
+      click(copyButton!)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(writeText).toHaveBeenCalledWith('u1')
+      expect(menu()?.querySelector('[aria-label="已复制用户 ID"]')).not.toBeNull()
+      expect(menu()?.querySelector('[role="status"]')?.textContent).toBe('已复制用户 ID')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: originalClipboard,
+      })
+    }
+  })
+
   it('renders the English menu labels when the host is in English', async () => {
     setHostEnv({ lang: 'en' })
     const container = await renderSettled()
@@ -410,6 +438,42 @@ describe('HuaqiuAuthSidebarAction (logged in)', () => {
     const aiSpans = aiCard!.querySelectorAll('span')
     const aiValue = aiSpans[aiSpans.length - 1]!
     expect(aiValue.textContent).toBe('—')
+  })
+
+  it('shows a spinner while AI usage is loading, then renders the result', async () => {
+    let resolveUsage: ((usage: { quotaRemainPercent: number }) => void) | undefined
+    const pendingUsage = new Promise<{ quotaRemainPercent: number }>((resolve) => {
+      resolveUsage = resolve
+    })
+    const container = await renderSettled()
+    const auth = (await import('../src/client/auth-state.js')).getAuth() as unknown as {
+      getSubscriptionQuota: ReturnType<typeof vi.fn>
+      getAiTokenUsage: ReturnType<typeof vi.fn>
+    }
+    auth.getSubscriptionQuota = vi.fn(async () => null)
+    auth.getAiTokenUsage = vi.fn(() => pendingUsage)
+
+    click(trigger(container))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    const usageSpinner = menu()?.querySelector<HTMLElement>('[aria-label="正在加载 AI 用量"]')
+    expect(usageSpinner).not.toBeNull()
+    expect(usageSpinner?.style.width).toBe('14px')
+    expect(usageSpinner?.style.height).toBe('14px')
+    expect(usageSpinner?.style.boxSizing).toBe('border-box')
+    expect(usageSpinner?.tagName).toBe('svg')
+    expect(usageSpinner?.querySelector('circle')).not.toBeNull()
+    const aiCard = [...(menu()?.querySelectorAll('div') ?? [])]
+      .filter((d) => (d.textContent ?? '').includes('AI 用量'))
+      .sort((a, b) => (a.textContent?.length ?? 0) - (b.textContent?.length ?? 0))[0]
+    expect(aiCard?.textContent).not.toContain('—')
+
+    await act(async () => {
+      resolveUsage?.({ quotaRemainPercent: 88.5 })
+      await pendingUsage
+    })
+    expect(menu()?.textContent).toContain('88.5%')
   })
 })
 
@@ -652,6 +716,51 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     expect(acknowledgeResetGrants).toHaveBeenCalledWith(1)
   })
 
+  it('shows a busy state during redemption and reloads AI usage afterward', async () => {
+    const { container, useResetGrant } = await mountWith(
+      [{ count: 2, pendingGrantId: 9 }, { count: 1, pendingGrantId: 10 }],
+      { count: 2, time: Date.now() },
+    )
+    let resolveUse: (() => void) | undefined
+    const pendingUse = new Promise<undefined>((resolve) => {
+      resolveUse = () => resolve(undefined)
+    })
+    useResetGrant.mockImplementation(() => pendingUse)
+
+    const auth = (await import('../src/client/auth-state.js')).getAuth() as unknown as {
+      getSubscriptionQuota: ReturnType<typeof vi.fn>
+      getAiTokenUsage: ReturnType<typeof vi.fn>
+    }
+    auth.getSubscriptionQuota = vi.fn(async () => null)
+    auth.getAiTokenUsage = vi.fn(async () => ({ quotaRemainPercent: 100 }))
+
+    click(trigger(container))
+    const redeem = [...document.body.querySelectorAll('[role="menu"] button')].find(
+      (el) => el.textContent?.trim() === '兑换',
+    )
+    if (!redeem) throw new Error('redeem button not found')
+    click(redeem)
+
+    const dialog = document.body.querySelector('[role="dialog"]')
+    const confirm = [...(dialog?.querySelectorAll('button') ?? [])].find(
+      (el) => el.textContent?.trim() === '确认',
+    ) as HTMLButtonElement | undefined
+    if (!confirm) throw new Error('confirm button not found')
+    click(confirm)
+
+    const busyDialog = document.body.querySelector('[role="dialog"]')
+    expect(busyDialog?.textContent).toContain('正在重置…')
+    const disabledButtons = [...(busyDialog?.querySelectorAll('button[disabled]') ?? [])]
+    expect(disabledButtons.some((button) => button.textContent?.includes('正在重置…'))).toBe(true)
+
+    await act(async () => {
+      resolveUse?.()
+      await pendingUse
+    })
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+    expect(auth.getAiTokenUsage).toHaveBeenCalledTimes(2)
+  })
+
   it('cancels the redemption without consuming a grant', async () => {
     const { container, getResetGrants, useResetGrant } = await mountWith(
       [{ count: 2, pendingGrantId: 9 }, { count: 2, pendingGrantId: 9 }],
@@ -672,5 +781,31 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
     expect(useResetGrant).not.toHaveBeenCalled()
     expect(getResetGrants).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes reset grants from the icon and preserves the count on failure', async () => {
+    const { container, getResetGrants, acknowledgeResetGrants } = await mountWith(
+      [{ count: 1, pendingGrantId: 9 }, { count: 3, pendingGrantId: 11 }, null],
+      { count: 1, time: Date.now() },
+    )
+    click(trigger(container))
+    const refresh = menu()?.querySelector<HTMLButtonElement>('[aria-label="刷新可用重置数量"]')
+    expect(refresh).toBeTruthy()
+
+    click(refresh!)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(menu()?.textContent).toContain('3次')
+    expect(getResetGrants).toHaveBeenCalledTimes(2)
+
+    click(refresh!)
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(menu()?.textContent).toContain('3次')
+    expect(menu()?.textContent).toContain('刷新失败，请稍后重试')
+    expect(getResetGrants).toHaveBeenCalledTimes(3)
+    expect(acknowledgeResetGrants).not.toHaveBeenCalled()
   })
 })
