@@ -20,15 +20,10 @@
  *      name here; `unclassifiedDshPlugins()` makes forgetting that a hard
  *      failure in the publish gate.
  *
- *   - `workspaceDshPlugins()` — every DSH plugin package physically present
- *     (filesystem-driven; used by local dev launch and source scanning).
+ *   - `workspaceDshPlugins()` — workspace DSH plugin packages for source scanning.
  *   - `dshPlugins()` — the hardcoded catalog allowlist, resolved against the
  *     filesystem for paths/versions (used by the release catalog).
  *   - `internalDshPlugins()` — DSH packages shipped but never user-visible.
- *
- * `dsh.bundle.listedByDefault` remains a real DSH profile signal in the
- * affected package.json files; it is no longer used to derive catalog
- * membership.
  *
  * @typedef {{
  *   rel: string,
@@ -57,8 +52,7 @@ export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '
  * here explicitly when (and only when) it is a real end-user plugin.
  *
  * Keep in the same alphabetical order as the catalog. Standalone plugins
- * published from other repos (`@huaqiu/dsh-kicad-drc`,
- * `@huaqiu/dsh-tool-freerouting`) are catalog entries too, but have no
+ * published from other repos (`@huaqiu/dsh-tool-freerouting`) have no
  * workspace package, so they are intentionally absent here and resolved from
  * npm by `scripts/release-manifest.mjs`.
  */
@@ -91,21 +85,12 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  * not standalone plugins. They are still published and version-bumped like
  * every other package here.
  *
- *   - `@huaqiu/hardware-engineering` — the product bundle itself (also marked
- *     `dsh.bundle.listedByDefault: false`);
+ *   - `@huaqiu/hardware-engineering` — the product bundle itself;
  *   - `@huaqiu/hardware-artifacts`  — host-side artifact capability;
  *   - `@huaqiu/dsh-hardware-ui`     — the product's UI shell.
- *   - `@huaqiu/dsh-engineering-workbench`, `@huaqiu/dsh-xiaoqiu` — the
- *                                   workbench and companion surfaces the
- *                                   product bundle composes. Built and released
- *                                   from this repo like every other package
- *                                   (each has `src/` here), but never offered
- *                                   on their own: they assume the desktop
- *                                   product's shell, and the bundle is what
- *                                   installs them.
- *                                   (`@huaqiu/dsh-huaqiu-workbench-themes` is
- *                                   the one theme surface promoted to the
- *                                   end-user catalog.)
+ *   - `@huaqiu/dsh-engineering-workbench` — the Workbench surface installed
+ *     through the product bundle. The Xiaoqiu companion is a pinned external
+ *     dependency of that bundle, outside the workspace package lists.
  *   - `@huaqiu/dsh-plugin-market`   — the product's own plugin-market panel
  *                                   (Discover / Installed / Share), bundled by
  *                                   `@huaqiu/hardware-engineering` now that its
@@ -126,7 +111,6 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/hardware-artifacts',
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
-  '@huaqiu/dsh-xiaoqiu',
   '@huaqiu/dsh-plugin-market',
 ])
 
@@ -223,9 +207,7 @@ export function unclassifiedDshPlugins() {
 
 /** Backwards-compatible name for the profile-selected product bundle set. */
 export function productBundles() {
-  return internalDshPlugins().filter(
-    (p) => p.manifest.dsh?.bundle?.listedByDefault === false,
-  )
+  return internalDshPlugins().filter(p => p.manifest.keywords?.includes('dsh-bundle'))
 }
 
 /**

@@ -326,7 +326,7 @@ preview, submissions/resubmission, localization).
 
 ```bash
 # from the repository root
-pnpm launch-dsh:standalone      # builds the bundle and boots the web profile
+pnpm dev:workbench      # builds the bundle and boots the web profile
 ```
 
 The launcher repoints the dsh *installation*'s copy of

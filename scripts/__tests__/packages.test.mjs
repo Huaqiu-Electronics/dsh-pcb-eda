@@ -24,7 +24,7 @@ import {
 } from '../utils/packages.mjs'
 
 /** Catalog entries published from their own repos, with no workspace package. */
-const STANDALONE_NAMES = ['@huaqiu/dsh-kicad-drc', '@huaqiu/dsh-tool-freerouting']
+const STANDALONE_NAMES = ['@huaqiu/dsh-tool-freerouting']
 
 describe('hardcoded plugin catalog membership', () => {
   it('returns exactly the allowlist from dshPlugins()', () => {
@@ -65,7 +65,7 @@ describe('hardcoded plugin catalog membership', () => {
     }
   })
 
-  it('identifies the product bundle via DSH listedByDefault', () => {
+  it('identifies the product bundle by its dsh-bundle keyword', () => {
     assert.deepEqual(productBundles().map(pkg => pkg.name), ['@huaqiu/hardware-engineering'])
   })
 

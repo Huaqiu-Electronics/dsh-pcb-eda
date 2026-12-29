@@ -37,13 +37,13 @@ Useful repository skills (read the relevant one; do not load every skill for eve
 
 ### Huaqiu product development
 
-The default inner loop for plugin/product work is the official DSH Web profile, driven from this repository:
+The Standalone Hardware Engineering dev loop runs the official DSH Web profile from this repository.
 
 ```sh
-pnpm launch-dsh:standalone
+pnpm dev:workbench
 ```
 
-The bundled launcher builds `hardware-artifacts`, `dsh-hardware-ui`, and `hardware-engineering`, configures the isolated Web profile to mount the local product bundle, installs profile dependencies when needed, frees the development port, and starts `dsh web` at `127.0.0.1:3080`.
+The bundled launcher builds the product packages and linked client plugins, configures the isolated Web profile to mount the local product bundle, installs profile dependencies when needed, frees the development port, and starts `dsh web` at `127.0.0.1:3080`.
 
 Supported options:
 
@@ -53,7 +53,7 @@ Supported options:
 
 Use package-local tests for isolated changes. Rebuild the owning package before testing built output. A node/Host change generally needs a package build and server restart; a browser/client change needs a package build and browser reload (restart if stale assets remain); changes to bundle rows, dependencies, or new plugins require the full standalone launcher.
 
-Do not use the legacy `pnpm launch-dsh` per-plugin launcher for normal bundle development. It can add individual Huaqiu plugins alongside the bundle and create duplicate activation rows. Use it only for a deliberate single-plugin experiment.
+Use `pnpm dev:edge-headless` for HQ Edge integration. The HQ Edge supervisor mounts the release catalog and its own plugins through a host-filtered overlay. Use a separate DSH home for each mode.
 
 ### DSH Web and Desktop platform development
 

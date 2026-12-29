@@ -13,9 +13,8 @@
  *      profile (their `lib/` is what DSH loads).
  *   2. Resets the profile to the two official bundles plus
  *      `@huaqiu/hardware-engineering`, dropping every other `@huaqiu/*`
- *      dependency a previous `launch-dsh` run installed. Those child bundles
- *      insert the same row ids the product bundle inserts, so leaving them in
- *      place fails boot with duplicate-entry errors.
+ *      dependency except the local client links. Individual plugin bundles
+ *      would duplicate rows already provided by the product bundle.
  *   3. `pnpm install` in the profile so the `link:` points at this checkout.
  *   4. Repoints the dsh *installation*'s copy of the bundle at this checkout —
  *      without this the boot composes the published bundle instead (see
@@ -23,11 +22,11 @@
  *   5. Boots `dsh web` (default http://127.0.0.1:3080).
  *
  * Usage:
- *   pnpm launch-dsh:standalone            # build the product packages, then boot
- *   pnpm launch-dsh:standalone --no-build # boot the current lib/ as-is
- *   pnpm launch-dsh:standalone --all      # build every workspace package first
- *   pnpm launch-dsh:standalone --no-install
- *   pnpm launch-dsh:standalone --keep-install-anchor  # leave the pinned copy alone
+ *   pnpm dev:workbench            # build the product packages, then boot
+ *   pnpm dev:workbench --no-build # boot the current lib/ as-is
+ *   pnpm dev:workbench --all      # build every workspace package first
+ *   pnpm dev:workbench --no-install
+ *   pnpm dev:workbench --keep-install-anchor  # leave the pinned copy alone
  */
 
 'use strict'
@@ -233,9 +232,8 @@ function ensureProfile(dir) {
 /**
  * Point the profile at exactly one Huaqiu bundle.
  *
- * A previous `launch-dsh` run adds every workspace plugin as its own bundle;
- * those layers duplicate the product bundle's row ids. Dropping them makes the
- * loop idempotent and bootable no matter what ran before.
+ * Remove individual plugin bundles left by earlier development sessions.
+ * Their rows would collide with the product bundle's rows.
  */
 function selectProductBundle(dir, selectionDir) {
   const manifestPath = path.join(dir, 'package.json')

@@ -173,7 +173,7 @@ variable has to be set at all; the desktop publishes `DSH_KICAD_PYTHON` plus
 ```bash
 DSH_KICAD_PYTHON=/path/to/python-with-kipy \
 DSH_KICAD_PYTHON_SITE_PACKAGES=/path/to/isolated/site-packages \  # only if kipy is not in the interpreter's own site-packages
-  pnpm launch-dsh
+  HQ_TARGET_HOST=kicad pnpm dev:edge-headless
 # then: kicad_ipc_diagnose  ->  kicad_ipc_verify_live  ->  kicad_pcb_create_track
 ```
 

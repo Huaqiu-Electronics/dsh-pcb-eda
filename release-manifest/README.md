@@ -33,8 +33,7 @@ Internal-only packages are classified in `INTERNAL_DSH_PLUGIN_NAMES` there —
 currently the Hardware Engineering product packages
 (`@huaqiu/hardware-engineering`, `@huaqiu/hardware-artifacts`,
 `@huaqiu/dsh-hardware-ui`). They are still version-bumped and published to npm,
-but are deliberately absent from this catalog. `dsh.bundle.listedByDefault`
-remains a DSH profile signal; it no longer decides catalog membership.
+but are deliberately absent from this catalog.
 
 `pnpm check:publish` enforces three rules:
 
@@ -102,6 +101,6 @@ Omitting it preserves the existing list unchanged. A single release object may
 also be supplied as `edgeHeadlessRelease` to upsert by
 `version + platform + arch`.
 
-Standalone plugins (`@huaqiu/dsh-kicad-drc`, `@huaqiu/dsh-tool-freerouting`)
+Standalone plugins (`@huaqiu/dsh-tool-freerouting`)
 are published from their own repositories. Their versions are never inferred
 from this monorepo.

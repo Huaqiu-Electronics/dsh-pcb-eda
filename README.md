@@ -139,7 +139,7 @@ deepseek-harness edge-headless ──► HQ Edge headless runtime
 
 A product feature normally requires changes only in this repository. Work in
 `deepseek-harness` when a Harness-owned capability is missing or when updating
-the Desktop consumer pin / packaging integration. See [Dev loop](#dev-loop-web-profile)
+the Desktop consumer pin / packaging integration. See [Workbench](#standalone-hardware-engineering-workbench)
 for the normal product inner loop and the Desktop integration path.
 
 ### Node half (cordis plugin)
@@ -256,9 +256,9 @@ pnpm -r pack --dry-run # confirm npm-packable output
 pnpm run check:publish # pre-publish integrity gate (entry/client/patch/exports)
 ```
 
-### Dev loop (web profile)
+### Standalone Hardware Engineering (Workbench)
 
-The official DSH **web profile** is the default product inner loop. The isolated
+The Workbench dev loop runs the official DSH **web profile**. The isolated
 `$DSH_HOME/profiles/web` profile links `@huaqiu/hardware-engineering` from this
 checkout with `link:`, so the running server loads the locally built
 `packages/*/lib` output. This exercises the same plugin rows, browser bundle,
@@ -277,29 +277,26 @@ closure uses the published Huaqiu bundle version pinned in Harness
 | Step | Web profile (product inner loop) | DSH Desktop (Harness loop) |
 |---|---|---|
 | Code under test | local product workspace via `link:` | Harness checkout + pinned bundle dependency |
-| Build | three product packages (or none with `--no-build`) | Harness Host, Client, Web, Electron and runtime preparation |
+| Build | product packages and linked clients (or none with `--no-build`) | Harness Host, Client, Web, Electron and runtime preparation |
 | Install | profile `pnpm install`, only when dependencies/links change | disposable Desktop project prepared by the Harness script |
 | Boot | `dsh web` at `127.0.0.1:3080` | Electron via `dev:desktop` / `start:desktop` |
 | Feedback | reload the browser tab; restart server for Host changes | Electron reload/restart; these actions do not rebuild source |
 
 ```bash
-pnpm launch-dsh:standalone             # build the 3 product packages, reset the profile, boot
-pnpm launch-dsh:standalone --no-build  # boot the current lib/ (host untouched, docs/tests)
-pnpm launch-dsh:standalone --all       # rebuild every workspace package
-pnpm launch-dsh:standalone --no-install  # skip the profile install (links already correct)
-DSH_ECAD_SELECTION_DIR=/path/to/dsh-tool-catch/apps/dsh-tool-ecad-selection pnpm launch-dsh:standalone --ecad-selection --no-open
+pnpm dev:workbench             # build product packages and linked clients, reset the profile, boot
+pnpm dev:workbench --no-build  # boot the current lib/ (host untouched, docs/tests)
+pnpm dev:workbench --all       # rebuild every workspace package
+pnpm dev:workbench --no-install  # skip the profile install (links already correct)
+DSH_ECAD_SELECTION_DIR=/path/to/dsh-tool-catch/apps/dsh-tool-ecad-selection pnpm dev:workbench --ecad-selection --no-open
 ```
 
 It requires the Harness repo as a **sibling** (`<code>/deepseek-harness`, normally
 checked out on `master` and exposing `pnpm dsh`), then:
 
-1. builds `hardware-artifacts`, `dsh-hardware-ui`, `hardware-engineering` (the three
-   packages this loop edits; the rest already ship a built `lib/`);
-2. rewrites the profile to exactly `dsh-base` + `dsh-web-app` +
-   `@huaqiu/hardware-engineering` and **removes every other `@huaqiu/*`
-   dependency** — a previous `pnpm launch-dsh` run links each plugin separately,
-   which inserts the bundle's row ids twice and aborts boot;
-3. installs the profile so the `link:` resolves here;
+1. builds the product packages and linked client plugins;
+2. selects `dsh-base`, `dsh-web-app` and `@huaqiu/hardware-engineering` in the
+   web profile, removing stale individual Huaqiu bundle entries;
+3. installs the profile links and points the Harness installation at this checkout;
 4. frees port 3080 (a survivor would serve old code) and starts `dsh web` →
    `http://127.0.0.1:3080`.
 
@@ -309,15 +306,36 @@ What to rebuild after a change:
 |---|---|
 | node half (`src/*.ts`, routes, export/order logic) | build that package, restart the server (rows compose at boot) |
 | browser half (`src/client/*`) | build the package, reload the tab (assets are served `no-cache`; restart if the old bundle persists) |
-| a `cordis.patch.yml` row, a new plugin, a new dependency | full `launch-dsh:standalone` (profile + lockfile change) |
+| a `cordis.patch.yml` row, a new plugin, a new dependency | full `dev:workbench` (profile + lockfile change) |
 | unit-level work | `pnpm --filter ./packages/<pkg> test`, no server |
 
-`scripts/launch-dsh.mjs` (`pnpm launch-dsh`) is the *legacy* per-plugin launcher:
-it `plugin add`s every workspace package into the profile. It still works for a
-single-package experiment, but it pollutes the profile and fights the bundle — the
-bundled launcher is the supported loop.
+### HQ Edge Headless
 
-#### Testing unreleased product code in DSH Desktop
+Build the workspace with `pnpm -r build` and prepare the sibling `hq-edge`
+checkout with `pnpm dist:edge-headless` there. Run from this repository:
+
+```bash
+pnpm dev:edge-headless                       # generic host
+HQ_TARGET_HOST=kicad pnpm dev:edge-headless
+HQ_TARGET_HOST=hq-eda pnpm dev:edge-headless
+```
+
+The launcher validates `release-manifest/edge-headless-release-manifest.json`
+and checks that the companion `plugins-release-manifest.json` belongs to the
+same release package. The first file describes runtime archives. The second
+defines the published plugins and supported hosts. HQ Edge adds its own
+plugins and source pins from `config/hq-edge-build-manifest.json`.
+
+The launcher links local builds and loads the pinned external plugins from
+the Edge distribution. The supervisor applies the host filter and supplies
+the `hqEdge` service. Rebuild the edited package and restart to pick up changes.
+
+Set `HQ_EDGE_ROOT` or `HQ_EDGE_DIST` to override the sibling checkout or its
+`dist/edge-headless` directory. The default home is
+`~/.dsh-edge-headless/<host>`. Use a dedicated `DSH_HOME` for overrides.
+Both loops use DSH port 3080 by default. Set `DSH_PORT` for Edge to run both.
+
+### Testing unreleased product code in DSH Desktop
 
 The normal `dev:desktop` command does not automatically consume this repository's
 uncommitted workspace packages. For a Desktop build that must include unreleased
@@ -454,12 +472,12 @@ From this checkout, use the launcher instead — it links the bundle with `link:
 normalises the profile for you:
 
 ```bash
-pnpm launch-dsh:standalone    # build + link + boot → http://127.0.0.1:3080
+pnpm dev:workbench    # build + link + boot → http://127.0.0.1:3080
 ```
 
 `dsh plugin add ./packages/<pkg>` still exists for isolating a single package, but a
 profile containing both the bundle and a child plugin will fail boot on duplicate
-row ids. See [Dev loop](#dev-loop-web-profile).
+row ids. See [Workbench](#standalone-hardware-engineering-workbench).
 
 ### Login (required for eda.cn-backed tools)
 

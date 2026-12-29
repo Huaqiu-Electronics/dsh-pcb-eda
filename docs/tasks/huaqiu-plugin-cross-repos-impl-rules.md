@@ -30,4 +30,4 @@ These are shared constraints for both Codex tasks. They should be reflected in e
 
 ## NOTE
 
-No need for the packaged DSH desktop verification, it takes too long to build and package, inspect how launch-dsh:standalone works use /Users/admin/code/dsh-pcb-eda/.agents/skills/dsh-web-profile-dev-loop is OK so as to speed up the dev loop. I'll build and package the dsh desktop on Windows then test manually.
+No need for the packaged DSH desktop verification, it takes too long to build and package, inspect how dev:workbench works use /Users/admin/code/dsh-pcb-eda/.agents/skills/dsh-web-profile-dev-loop is OK so as to speed up the dev loop. I'll build and package the dsh desktop on Windows then test manually.
