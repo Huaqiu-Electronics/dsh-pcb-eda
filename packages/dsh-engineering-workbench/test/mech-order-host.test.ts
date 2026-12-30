@@ -158,6 +158,7 @@ describe('mechanical order host', () => {
     const client = { submit } as unknown as MechOrderClient
     await expect(submitMechOrder(host(), selection, undefined, client))
       .rejects.toMatchObject({ status: 401, code: 'unauthorized' })
+    expect(submit).not.toHaveBeenCalled()
   })
 
   it('builds the vendor quote redirect with the token at handoff time', async () => {

@@ -15,6 +15,7 @@ import {
 import { projectKeyOf } from '../src/bom/store'
 import { SESSION_TABLE } from '../src/context/store'
 import { sessionBindingKey } from '../src/context/binding'
+import type { orderToolOutput } from '../../hardware-artifacts/src/order-output'
 
 const A = '/w/a.kicad_pro'
 const B = '/w/b.kicad_pro'
@@ -30,7 +31,12 @@ function hostContext(options: {
   const rows = new Map<string, unknown>()
   const cwd = options.cwd ?? '/w'
   const projects = options.projects ?? [A]
-  const registered = new Map<string, { name: string; description: string; execute(args: unknown, exec: unknown): Promise<unknown> }>()
+  const registered = new Map<string, {
+    name: string
+    description: string
+    output?: typeof orderToolOutput
+    execute(args: unknown, exec: unknown): Promise<unknown>
+  }>()
   const warnings: string[] = []
   const disposers: (() => void)[] = []
   const tools = {
@@ -224,6 +230,15 @@ describe('the agent tools', () => {
     registerBom(host.ctx as never)
     const names = [...host.registered.keys()].filter(name => name.startsWith('bom_')).sort()
     expect(names).toEqual(['bom_apply', 'bom_prepare_order', 'bom_read', 'bom_search', 'bom_submit_order', 'bom_sync'])
+    const submit = toolOf(host, 'bom_submit_order')
+    expect(submit.description).toContain('include the exact orderUrl')
+    const { output } = submit
+    if (!output) throw new Error('Missing order output')
+    const orderUrl = 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom&token=secret'
+    expect(output.presentationMeta({}, { orderUrl })).toEqual({ orderUrl })
+    expect(output.render({}, { orderUrl })[0]?.text).toBe(JSON.stringify({
+      orderUrl: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom',
+    }))
     await closeBom(host.ctx)
   })
 

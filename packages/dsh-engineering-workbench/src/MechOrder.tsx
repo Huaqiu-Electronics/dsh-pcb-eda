@@ -20,6 +20,7 @@ import { t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 import { styles } from './styles'
 import {
+  MAX_QUANTITY,
   MECH_ORDER_EXTENSIONS,
   mechFileGate,
   mechOrderExtension,
@@ -28,8 +29,10 @@ import {
   type MechPreparedOrder,
   type MechPriceResult,
   type MechProcess,
-  type MechProcessOptionNode,
-  type MechProcessParam,
+  buildProcessParams,
+  optionLeaves,
+  pickDefaultOption,
+  type OptionLeaf,
   type MechQuoteSelection,
   type MechSubmittedOrder,
 } from './mech-order/contract'
@@ -62,11 +65,6 @@ interface Failure {
   readonly message: string
 }
 
-interface OptionLeaf {
-  readonly id: string
-  readonly label: string
-}
-
 interface ModelEntry {
   readonly path: string
   readonly name: string
@@ -83,26 +81,6 @@ type PriceState = 'idle' | 'loading' | 'ready' | 'error'
 
 function modeOf(value: unknown): MechOrderCategory {
   return value === 'cnc' ? 'cnc' : '3d-print'
-}
-
-function optionLeaves(nodes: readonly MechProcessOptionNode[]): OptionLeaf[] {
-  const leaves: OptionLeaf[] = []
-  const walk = (node: MechProcessOptionNode): void => {
-    if (node.children.length > 0) {
-      for (const child of node.children) walk(child)
-      return
-    }
-    leaves.push({
-      id: node.id,
-      label: node.propertyValueName ?? node.propertyTypeName ?? node.propertyValueCode ?? node.id,
-    })
-  }
-  for (const node of nodes) walk(node)
-  return leaves
-}
-
-function pickDefaultOption<T extends { readonly id: string; readonly defaultFlag?: number }>(items: readonly T[]): T | undefined {
-  return items.find(item => item.defaultFlag === 1) ?? items[0]
 }
 
 function failureOf(error: unknown): Failure {
@@ -136,23 +114,6 @@ function describeFailure(failure: Failure, mode: MechOrderCategory): string {
     default:
       return translateMessage(failure.message)
   }
-}
-
-function buildProcessParams(
-  processes: readonly MechProcess[],
-  selected: Readonly<Record<string, string>>,
-): MechProcessParam[] {
-  const params: MechProcessParam[] = []
-  for (const process of processes) {
-    const propertyId = selected[process.processId]
-    if (propertyId === undefined) continue
-    params.push({
-      processId: process.processId,
-      processPropertyId: propertyId,
-      value: '',
-    })
-  }
-  return params
 }
 
 function isOrderableModel(name: string): boolean {
@@ -280,7 +241,7 @@ export function MechOrder(props: MechOrderProps) {
     value: Number(quantityFor(model.path)),
   }))
   const invalidQuantityModel = quantityNumbers.find(entry =>
-    !Number.isSafeInteger(entry.value) || entry.value < 1 || entry.value > 100_000)
+    !Number.isSafeInteger(entry.value) || entry.value < 1 || entry.value > MAX_QUANTITY)
   const quantitiesValid = selectedModels.length > 0 && invalidQuantityModel === undefined
   const totalQuantity = quantitiesValid
     ? quantityNumbers.reduce((sum, entry) => sum + entry.value, 0)

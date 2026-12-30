@@ -16,6 +16,7 @@
  */
 
 import {
+  MAX_MODEL_BYTES,
   MECH_ORDER_CATEGORIES,
   MECH_ORDER_MODEL_ROUTE,
   MECH_ORDER_QUOTE_ORIGIN,
@@ -73,7 +74,6 @@ interface HostResponse {
   on(event: 'close', listener: () => void): unknown
 }
 
-const MAX_MODEL_BYTES = 64 * 1024 * 1024
 const MAX_JSON_BYTES = 256 * 1024
 
 function authOf(host: MechOrderHostContext): AuthLike | undefined {
@@ -224,9 +224,10 @@ export async function submitMechOrder(
   }
   if (typeof selection !== 'object' || selection === null) throw failure(400, 'order selection is required')
   const outUserNo = await requireOutUserNo(host)
-  const initDataId = await client.submit(selection, outUserNo, signal === undefined ? {} : { signal })
   const token = await mechAccessToken(host)()
   if (token === undefined) throw failure(401, 'Sign in to Huaqiu before opening the quote page', 'unauthorized')
+  signal?.throwIfAborted()
+  const initDataId = await client.submit(selection, outUserNo, signal === undefined ? {} : { signal })
   return {
     category: selection.category,
     initDataId,

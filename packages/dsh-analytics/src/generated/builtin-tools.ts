@@ -31,6 +31,8 @@ export const BUILTIN_TOOLS = [
   "hardware_bom",
   "hardware_dfm_check",
   "hardware_fabricate",
+  "hardware_place_3d_print_order",
+  "hardware_place_cnc_order",
   "hardware_place_pcb_order",
   "hardware_projects",
   "hardware_quote_pcb",

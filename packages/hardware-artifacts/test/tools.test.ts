@@ -278,6 +278,17 @@ describe('hardware_fabricate', () => {
 })
 
 describe('hardware_place_pcb_order', () => {
+  it('gives the agent a link without credentials and the browser the signed page', async () => {
+    const tool = toolOf(serviceWithFakeCli({ token: 'secret-token' }), 'hardware_place_pcb_order')
+    const args = { path: project().board, confirm: true }
+    const value = await tool.execute(args, EXEC) as { orderUrl: string }
+    expect(tool.description).toContain('include the exact orderUrl')
+    const rendered = JSON.stringify(tool.output.render(args, value))
+    expect(rendered).toContain('id=7')
+    expect(rendered).not.toContain('secret-token')
+    expect(tool.output.presentationMeta?.(args, value)).toEqual({ orderUrl: expect.stringContaining('token=secret-token') })
+  })
+
   it('uploads the package and hands back the order page', async () => {
     const { board } = project()
     const posted: string[] = []

@@ -54,6 +54,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { isAbsolute, resolve } from 'node:path'
 import type { HardwareArtifactService, HardwareProject, QuotePcbResult, QuoteSmtResult } from './service.js'
 import { DFM_SOURCES, dfmError, isDfmSource } from './dfm-export.js'
+import { orderReplyInstruction, orderToolOutput } from './order-output.js'
 
 /** Structural alias of the DSH `JsonValue`. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -549,10 +550,8 @@ export function createHardwareTools(env: HardwareToolEnv) {
         'configured setting (default eda.cn) — there is no region parameter. The PCB order uploads ' +
         'the gerber/drill archive only. Assembly (PCBA) is ordered from the engineering workbench ' +
         'BOM instead: bom_prepare_order then bom_submit_order. ' +
-        'Returns { orderUrl, status, message, facts, archive, validation }. The DSH client opens ' +
-        'orderUrl in its own Browser tab as soon as this result arrives; do not paste the URL or ' +
-        'ask the user to click it. `status` is "ready" — the page is prepared, and nothing is ' +
-        'bought until the user finishes there.',
+        'Returns { orderUrl, status, message, facts, archive, validation }. ' +
+        'The user completes the purchase on the order page. ' + orderReplyInstruction,
       parameters: {
         path: {
           type: 'string' as const,
@@ -571,7 +570,7 @@ export function createHardwareTools(env: HardwareToolEnv) {
           description: 'Board quantity for the order form. Omit to let the endpoint use its default.',
         },
       },
-      output: { schema: { type: 'json' }, render: renderJson },
+      output: { ...orderToolOutput, schema: { type: 'json' } },
       async execute(args: unknown, exec: ToolExecLike): Promise<Json> {
         const a = (args ?? {}) as Record<string, unknown>
         try {

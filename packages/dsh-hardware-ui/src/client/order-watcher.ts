@@ -5,7 +5,7 @@
  * order ends inside a tool result, where the host has no client context. DSH's
  * established way to close that gap is a session-scoped slot: this watcher sits
  * in the session header, renders nothing, and reads the transcript the client
- * already has. When a `hardware_place_*_order` result carrying an `orderUrl`
+ * already has. When an order tool result carrying an `orderUrl`
  * appears, it calls the same opener the panel uses, so the page lands in a
  * Browser tab next to the board instead of in the OS browser.
  *
@@ -31,6 +31,8 @@ interface WatcherProps {
 interface Node {
   readonly kind?: string
   readonly call?: { readonly name?: string }
+  readonly meta?: { readonly orderUrl?: unknown }
+  readonly isError?: boolean
   readonly content?: unknown
   readonly children?: unknown
   readonly nodes?: unknown
@@ -43,7 +45,9 @@ interface Node {
  * `bom_submit_order` is the assembly one: PCBA is ordered from the workbench's
  * stored BOM, so an agent-placed assembly order arrives under that name.
  */
-const ORDER_TOOLS = new Set(['hardware_place_pcb_order', 'bom_submit_order'])
+const ORDER_TOOLS = new Set([
+  'hardware_place_pcb_order', 'bom_submit_order', 'hardware_place_3d_print_order', 'hardware_place_cnc_order',
+])
 
 const EMPTY: readonly unknown[] = []
 const MAX_DEPTH = 100
@@ -54,7 +58,7 @@ export function orderUrlsIn(nodes: readonly unknown[]): string[] {
   const visit = (value: unknown, depth: number): void => {
     if (depth > MAX_DEPTH || value === null || typeof value !== 'object') return
     const node = value as Node
-    if (node.kind === 'tool-result' && node.call?.name !== undefined && ORDER_TOOLS.has(node.call.name)) {
+    if (node.kind === 'tool-result' && !node.isError && node.call?.name !== undefined && ORDER_TOOLS.has(node.call.name)) {
       const url = orderUrlOf(node)
       if (url !== undefined) urls.push(url)
     }
@@ -66,8 +70,10 @@ export function orderUrlsIn(nodes: readonly unknown[]): string[] {
   return [...new Set(urls)]
 }
 
-/** The `orderUrl` field of a tool result, from whichever text block holds it. */
+/** Prefer the signed browser URL. Older transcripts only have the JSON text block. */
 function orderUrlOf(node: Node): string | undefined {
+  const signed = node.meta?.orderUrl
+  if (typeof signed === 'string' && /^https?:\/\//u.test(signed)) return signed
   const blocks = Array.isArray(node.content) ? node.content : []
   for (const block of blocks) {
     const text = (block as { type?: string; text?: unknown }).type === 'text'
@@ -75,8 +81,9 @@ function orderUrlOf(node: Node): string | undefined {
       : undefined
     if (typeof text !== 'string' || !text.includes('orderUrl')) continue
     try {
-      const value = JSON.parse(text) as { orderUrl?: unknown }
-      if (typeof value.orderUrl === 'string' && value.orderUrl.startsWith('http')) return value.orderUrl
+      const value = JSON.parse(text) as { ok?: boolean; orderUrl?: unknown }
+      if (value.ok === false) return undefined
+      if (typeof value.orderUrl === 'string' && /^https?:\/\//u.test(value.orderUrl)) return value.orderUrl
     } catch {
       // A tool result may carry other text blocks; only one of them is JSON.
     }
@@ -87,7 +94,9 @@ function orderUrlOf(node: Node): string | undefined {
 /** Identity of one order, so two mounts cannot open the same page twice. */
 function orderKey(url: string): string {
   try {
-    return new URL(url).searchParams.get('id') ?? url
+    const page = new URL(url)
+    page.searchParams.delete('token')
+    return page.href
   } catch {
     return url
   }

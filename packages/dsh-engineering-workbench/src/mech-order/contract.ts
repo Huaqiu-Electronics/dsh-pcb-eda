@@ -8,6 +8,9 @@
  * API reference: `docs/reports/huaqiu-3d-printing-and-cnc-openapi.md`.
  */
 
+export const MAX_MODEL_BYTES = 64 * 1024 * 1024
+export const MAX_QUANTITY = 100_000
+
 /** The two mechanical order types this workbench places. */
 export type MechOrderCategory = '3d-print' | 'cnc'
 
@@ -337,4 +340,46 @@ export interface MechSubmittedOrder {
   readonly category: MechOrderCategory
   readonly initDataId: string
   readonly quoteUrl: string
+}
+
+export interface OptionLeaf {
+  readonly id: string
+  readonly label: string
+}
+
+export function optionLeaves(nodes: readonly MechProcessOptionNode[]): OptionLeaf[] {
+  const leaves: OptionLeaf[] = []
+  const walk = (node: MechProcessOptionNode): void => {
+    if (node.children.length > 0) {
+      for (const child of node.children) walk(child)
+      return
+    }
+    leaves.push({
+      id: node.id,
+      label: node.propertyValueName ?? node.propertyTypeName ?? node.propertyValueCode ?? node.id,
+    })
+  }
+  for (const node of nodes) walk(node)
+  return leaves
+}
+
+export function pickDefaultOption(items: readonly MechListOption[]): MechListOption | undefined {
+  return items.find(item => item.defaultFlag === 1) ?? items[0]
+}
+
+export function buildProcessParams(
+  processes: readonly MechProcess[],
+  selected: Readonly<Record<string, string>>,
+): MechProcessParam[] {
+  const params: MechProcessParam[] = []
+  for (const process of processes) {
+    const propertyId = selected[process.processId]
+    if (propertyId === undefined) continue
+    params.push({
+      processId: process.processId,
+      processPropertyId: propertyId,
+      value: '',
+    })
+  }
+  return params
 }

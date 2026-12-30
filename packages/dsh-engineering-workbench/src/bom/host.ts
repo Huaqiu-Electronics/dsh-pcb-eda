@@ -14,6 +14,7 @@
 
 import { lstat, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { orderReplyInstruction, orderToolOutput } from '../../../hardware-artifacts/src/order-output'
 import { validSnapshot, type BomSnapshot } from '../bom-snapshot'
 import { readProjectContext } from '../context/host'
 import { samePath } from '../context/paths'
@@ -849,12 +850,14 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
 
   ctx.effect(() => tools.register({
     name: 'bom_submit_order',
-    description: 'Submit a prepared PCBA order snapshot through the existing order flow. The snapshot must still match the current BOM revision; prepare again if it does not. This places a real order.',
+    description: 'Submit a prepared PCBA order snapshot only when the user has explicitly requested the order. '
+      + 'The snapshot must still match the current BOM revision. Prepare again if it changed. '
+      + 'The user completes the purchase on the order page. ' + orderReplyInstruction,
     parameters: { type: 'object', additionalProperties: false, required: ['snapshotId'], properties: {
       snapshotId: { type: 'string', description: 'Snapshot id from bom_prepare_order.' },
       project: { type: 'string' },
     } },
-    output: { schema: {}, render: text },
+    output: orderToolOutput,
     async execute(args: { snapshotId: string; project?: string }, exec: unknown) {
       const session = sessionOf(exec)
       const result = await bomSubmitOrder(ctx, {
@@ -862,7 +865,8 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
         ...(args?.project === undefined ? {} : { project: args.project }),
         snapshotId: args.snapshotId,
       })
-      return result
+      const { orderUrl, status, message, snapshotId } = result
+      return { orderUrl, status, message, snapshotId }
     },
   }), 'bom submit order tool')
 }

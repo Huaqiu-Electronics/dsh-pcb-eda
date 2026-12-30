@@ -39,6 +39,16 @@ pnpm --filter @huaqiu/dsh-engineering-workbench pack --pack-destination ..
 
 `build` 产出 `lib/host.mjs`（宿主侧，含 Gerber 解析与工具）和 `lib/client.js`（浏览器侧）。右侧面板复用 `packages/dsh-hardware-ui` 的文档渲染器与传输层源码：原理图、PCB、3D 模型预览（网格格式与 STEP）和文档标签页用的是同一套实现，因此这里不再单列一份解析与渲染代码。两侧的依赖都在构建时内联，安装包不追加下载。
 
+## Mechanical order tools
+
+The agent can prepare a Huaqiu quote for checkout with `hardware_place_3d_print_order`
+(STL, STEP or STP) or `hardware_place_cnc_order` (STEP or STP). Both require a
+signed-in account, a model `path` in the session workspace and `confirm: true`
+after an explicit order request. The default quantity is one. Use `additionalItems`
+for more models with the same material and finish, each with its own path and quantity.
+Omitted settings use the workbench defaults. The agent reports the selected material,
+quantities and a link to the quote page. The user reviews and completes the order there.
+
 ## Complete viewer integration
 
 `@huaqiu/ecad-renderer` owns `EcadViewer`: the canvas, layer/property

@@ -52,6 +52,17 @@ describe('orderUrlsIn', () => {
     expect(orderUrlsIn(nodes)).toEqual([])
   })
 
+  it('prefers the signed browser URL for both mechanical tools and ignores failed calls', () => {
+    const print = 'https://www.hq3dp.cn/quote?initDataId=42'
+    const cnc = 'https://www.hqcncx.cn/quote?initDataId=42'
+    const nodes = [
+      result('hardware_place_3d_print_order', { orderUrl: print }, { meta: { orderUrl: print + '&token=a' } }),
+      result('hardware_place_cnc_order', { orderUrl: cnc }, { meta: { orderUrl: cnc + '&token=b' } }),
+      result('hardware_place_cnc_order', { orderUrl: cnc }, { isError: true }),
+    ]
+    expect(orderUrlsIn(nodes)).toEqual([print + '&token=a', cnc + '&token=b'])
+  })
+
   it('opens one tab per order even when the URL is repeated', () => {
     const nodes = [
       result('hardware_place_pcb_order', { orderUrl: PCB_URL }),

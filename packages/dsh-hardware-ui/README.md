@@ -33,10 +33,13 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
 - A Hardware Engineering settings section with KiCad and SolidCraft installation
   roots, persisted through DSH's host-backed config forms.
 - Order Placing shows the selected board and its BOM context plus the exact
-  existing agent tool calls (`quote_pcb`, `quote_smt`, `place_pcb_order`, and the
+  existing agent tool calls (`hardware_quote_pcb`, `hardware_quote_smt`, `hardware_place_pcb_order`, and the
   workbench's `bom_prepare_order` → `bom_submit_order` for assembly). A PCB order
   is a gerber upload; a PCBA order is a snapshot of the Workbench BOM document,
   with component positions from the board. Huaqiu validates the submitted order.
+- For PCB, PCBA, 3D printing and CNC orders, the agent reports each order page
+  link without the sign-in token. The session watcher opens the signed page in
+  a Browser tab when a new order result arrives.
 
 All host-side work (discovery, hierarchy resolution, authorized reads, GLB
 generation, installation probing, shell-free process creation) is delegated to

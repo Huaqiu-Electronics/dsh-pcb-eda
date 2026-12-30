@@ -18,6 +18,8 @@
  */
 
 import {
+  MAX_MODEL_BYTES,
+  MAX_QUANTITY,
   MECH_ORDER_CATEGORIES,
   MECH_ORDER_PREFIX,
   buildPriceRequest,
@@ -71,8 +73,6 @@ export interface MechOrderClientOptions {
 const DEFAULT_BASE_URL = 'https://www.eda.cn'
 const DEFAULT_PARSE_ATTEMPTS = 4
 const DEFAULT_PARSE_RETRY_MS = 5_000
-const MAX_MODEL_BYTES = 64 * 1024 * 1024
-const MAX_QUANTITY = 100_000
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

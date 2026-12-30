@@ -20,6 +20,7 @@ import {
 } from './context/host.ts'
 import { registerAgentContext } from './context/agent.ts'
 import { registerMechOrder } from './mech-order/host.ts'
+import { registerMechOrderTools } from './mech-order/tools.ts'
 export { name, inject } from './tool.mjs'
 
 const run = promisify(execFile)
@@ -114,6 +115,7 @@ export function apply(ctx) {
   // the same operations the panel and the agent use.
   registerBom(ctx)
   registerMechOrder(ctx)
+  registerMechOrderTools(ctx)
   ctx.inject(['webServer'], scope => scope.effect(() => scope.webServer.register({
     kind:'exact', path:route, async handler(req,res) {
       if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json')) {
