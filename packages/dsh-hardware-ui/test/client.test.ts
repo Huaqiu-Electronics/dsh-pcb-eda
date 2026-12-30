@@ -560,7 +560,7 @@ describe('empty viewer placeholders', () => {
 })
 
 describe('order page tab', () => {
-  it('opens a placed order in its own tab kind, passing the URL as a parameter', () => {
+  it('opens a placed order in its own tab kind, passing the current signed URL', async () => {
     const opened: { kind: string; params?: Readonly<Record<string, unknown>> }[] = []
     const { context } = fakeContext()
     apply({
@@ -569,9 +569,12 @@ describe('order page tab', () => {
         openTab: (kind, options) => { opened.push({ kind, ...(options?.params === undefined ? {} : { params: options.params }) }) },
       },
     })
-    openOrderPage('https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7')
+    const url = 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7'
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ url: url + '&token=current' }))
+    await openOrderPage(url)
+    fetch.mockRestore()
     expect(opened).toEqual([
-      { kind: 'browser', params: { url: 'https://www.hqpcb.com/mycenter/orders/pcb/quote?id=7' } },
+      { kind: 'browser', params: { url: url + '&token=current' } },
     ])
   })
 })

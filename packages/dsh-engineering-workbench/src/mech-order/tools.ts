@@ -1,5 +1,6 @@
 import { basename } from 'node:path'
 import { orderReplyInstruction, orderToolOutput } from '../../../hardware-artifacts/src/order-output'
+import { orderReference } from '../../../hardware-artifacts/src/order-links'
 import {
   MAX_MODEL_BYTES, MAX_QUANTITY, buildProcessParams, mechFileGate, optionLeaves, pickDefaultOption,
   type MechListOption, type MechOrderCategory, type MechPreparedOrder, type MechQuoteSelection,
@@ -155,7 +156,7 @@ async function placeOrder(host: MechOrderHostContext, category: MechOrderCategor
   if (!config) throw new Error('A model is required')
   const { quoteUrl } = await submitMechOrder(host, { ...config, items }, signal)
   return {
-    ok: true, status: 'ready', orderUrl: quoteUrl, ...config,
+    ok: true, status: 'ready', orderUrl: orderReference(quoteUrl), ...config,
     items: items.map(({ fileName, quantity }) => ({ fileName, quantity })),
   }
 }

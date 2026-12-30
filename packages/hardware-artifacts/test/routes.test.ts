@@ -139,6 +139,49 @@ describe('session workspace as a base, not a boundary', () => {
   })
 })
 
+describe('Desktop order navigation', () => {
+  it.each([
+    'https://www.hqpcb.com/mycenter/orders/pcb/quote?type=PCB&id=7&guid=abc&tid=354',
+    'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom',
+    'https://www.hq3dp.cn/quote?initDataId=print',
+    'https://www.hqcncx.cn/quote?initDataId=cnc',
+  ])('replaces a historical login on every open of %s', async url => {
+    let token: string | null = 'first'
+    const service = new HardwareArtifactService({ authToken: async () => token })
+    const handler = createHardwareHandler(service)
+    const resolve = () => call(handler, '/api/v1/hardware/order/resolve', {
+      method: 'POST', body: { url: url + '&token=old&token=older' },
+    })
+    expect((await resolve()).body.url).toBe(url + '&token=first')
+    token = 'second+/&'
+    expect((await resolve()).body.url).toBe(url + '&token=second%2B%2F%26')
+    token = null
+    expect((await resolve()).status).toBe(401)
+  })
+
+  it('refuses an unrelated destination before reading the login', async () => {
+    const authToken = vi.fn(async () => 'current')
+    const handler = createHardwareHandler(new HardwareArtifactService({ authToken }))
+    const result = await call(handler, '/api/v1/hardware/order/resolve', {
+      method: 'POST', body: { url: 'https://www.hqpcb.com.example/quote?id=7' },
+    })
+    expect(result.status).toBe(400)
+    expect(authToken).not.toHaveBeenCalled()
+  })
+
+  it('sends the current signed page to the system browser on reopen', async () => {
+    const open = vi.fn(() => ({ launched: true as const, command: 'open', url: '' }))
+    const service = new HardwareArtifactService({ authToken: async () => 'new' })
+    vi.spyOn(service, 'openOrderUrl').mockImplementation(open)
+    const url = 'https://www.hqcncx.cn/quote?initDataId=42'
+    const result = await call(createHardwareHandler(service), '/api/v1/hardware/order/open', {
+      method: 'POST', body: { url: url + '&token=old' },
+    })
+    expect(open).toHaveBeenCalledWith(url + '&token=new')
+    expect(result.body).toEqual({ ok: true, command: 'open', launched: true })
+  })
+})
+
 describe('placing an order is one request', () => {
   const stubOrder = {
     kind: 'pcb',

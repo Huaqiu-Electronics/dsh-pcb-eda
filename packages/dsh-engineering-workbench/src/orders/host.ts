@@ -1,9 +1,8 @@
 /**
  * Host half of the Orders page: token resolution, query parsing, one service.
  *
- * The renderer never sees a Huaqiu token (§4.2/§12). It asks this route for
- * normalised orders; the token is read here, placed in an `authorization`
- * header by the providers, and never enters a response.
+ * Providers use the authorization header for order queries. Browser navigation
+ * uses the current token in the vendor URL to synchronize the Desktop login.
  *
  * The token comes from the product's existing authentication, through the same
  * narrow capability the artifact host uses: `huaqiuAuth.auth.getAccessToken()`.
@@ -149,26 +148,13 @@ export async function listHuaqiuOrders(
   return ordersService(host).listOrders({ ...options, ...(signal === undefined ? {} : { signal }) })
 }
 
-/**
- * Whether {@link openHuaqiuOrders} may put the access token in a URL.
- *
- * On by default, because the captured traffic proves the vendor's own pages are
- * opened as `.../list?token=…` and the site consumes the parameter (§4.3). It is
- * still a switch: `HUAQIU_ORDER_SSO=0` (or `false` / `off`) turns the handoff
- * off without a rebuild, and the button then opens the plain list page.
- */
-export function ssoHandoffEnabled(): boolean {
-  const flag = process.env.HUAQIU_ORDER_SSO?.trim().toLowerCase()
-  return flag !== '0' && flag !== 'false' && flag !== 'off'
-}
-
 /** What the handoff route reads. */
 export interface OrdersOpenQuery {
   readonly category?: string | null
 }
 
 /**
- * The vendor URL one order category opens, with the session token when possible.
+ * The vendor URL one order category opens, with the current session token.
  *
  * The destination comes from {@link orderSiteUrl} — a fixed table — and the
  * result is re-checked against the allow-list, so neither a payload nor a query
@@ -189,15 +175,14 @@ export async function openHuaqiuOrders(host: OrdersHostContext, query: OrdersOpe
   if (category === undefined) throw badRequest(t('orders.parameterCategoryIsRequiredPcb'))
 
   const page = orderSiteUrl(category)
-  if (!ssoHandoffEnabled()) return page
-
   const token = await accessToken(host)()
-  if (token === undefined) return page
+  if (token === undefined) throw Object.assign(new Error(t('orders.theHuaqiuAccountIsNot')), { status: 401 })
 
   const target = new URL(page)
   target.searchParams.set(ORDER_TOKEN_PARAM, token)
   const href = target.toString()
-  return isAllowedOrderUrl(href) ? href : page
+  if (!isAllowedOrderUrl(href)) throw badRequest('Invalid Huaqiu order page')
+  return href
 }
 
 /** What the browser route reads. */

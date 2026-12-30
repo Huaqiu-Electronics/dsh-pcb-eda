@@ -6,7 +6,7 @@
  * and the user's access token never becomes text on screen — the header shows
  * the order id only.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { OrderTabBody } from '../src/client/order-tab.js'
@@ -15,6 +15,11 @@ import { OrderTabBody } from '../src/client/order-tab.js'
 
 const URL_WITH_TOKEN =
   'https://www.hqpcb.com/mycenter/orders/pcb/quote?type=PCB&id=4684707&guid=9a8e&tid=354&token=SECRET-TOKEN'
+const CURRENT_URL = URL_WITH_TOKEN.replace('SECRET-TOKEN', 'CURRENT-TOKEN')
+
+vi.mock('../src/client/transport.js', () => ({
+  resolveOrderUrl: async (url: string) => url.replace('SECRET-TOKEN', 'CURRENT-TOKEN'),
+}))
 
 async function render(url: string | undefined): Promise<HTMLElement> {
   const host = document.createElement('div')
@@ -30,7 +35,7 @@ describe('OrderTabBody', () => {
   it('frames the order page with a checkout-capable sandbox', async () => {
     const host = await render(URL_WITH_TOKEN)
     const frame = host.querySelector('iframe')
-    expect(frame?.getAttribute('src')).toBe(URL_WITH_TOKEN)
+    expect(frame?.getAttribute('src')).toBe(CURRENT_URL)
     const sandbox = frame?.getAttribute('sandbox') ?? ''
     for (const flag of ['allow-scripts', 'allow-forms', 'allow-popups', 'allow-downloads', 'allow-modals']) {
       expect(sandbox).toContain(flag)
@@ -42,8 +47,7 @@ describe('OrderTabBody', () => {
   it('never renders the access token as text, only the order id', async () => {
     const host = await render(URL_WITH_TOKEN)
     expect(host.textContent).toContain('4684707')
-    // The href and iframe src must carry the token for the page to authenticate;
-    // nothing the user reads may.
+    // Only the active navigation carries the current login.
     expect(host.textContent).not.toContain('SECRET-TOKEN')
   })
 
@@ -56,7 +60,7 @@ describe('OrderTabBody', () => {
     await act(async () => {
       root.render(createElement(OrderTabBody, { useTabInfo }))
     })
-    expect(host.querySelector('iframe')?.getAttribute('src')).toBe(URL_WITH_TOKEN)
+    expect(host.querySelector('iframe')?.getAttribute('src')).toBe(CURRENT_URL)
   })
 
   it('says so instead of framing nothing when no order is known', async () => {

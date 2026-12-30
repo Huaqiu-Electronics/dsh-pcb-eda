@@ -37,9 +37,11 @@ Hardware Engineering product UI for the Huaqiu DSH Desktop profile.
   workbench's `bom_prepare_order` → `bom_submit_order` for assembly). A PCB order
   is a gerber upload; a PCBA order is a snapshot of the Workbench BOM document,
   with component positions from the board. Huaqiu validates the submitted order.
-- For PCB, PCBA, 3D printing and CNC orders, the agent reports each order page
-  link without the sign-in token. The session watcher opens the signed page in
-  a Browser tab when a new order result arrives.
+- For PCB, PCBA, 3D printing and CNC orders, the agent reports the stable order
+  link. Desktop resolves the current login through `POST /api/v1/hardware/order/resolve`
+  before opening a Browser tab. The same flow handles automatic opens, clicks in
+  old conversations and manual reopens. Each navigation carries the current
+  `token` in the vendor URL.
 
 All host-side work (discovery, hierarchy resolution, authorized reads, GLB
 generation, installation probing, shell-free process creation) is delegated to

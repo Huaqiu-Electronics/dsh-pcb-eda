@@ -290,12 +290,12 @@ Use the Authorization header for API calls.
 
 Do not:
 
-- Put the token into renderer-visible state.
+- Store the token in renderer state or a session transcript. The Desktop browser receives the signed navigation URL described in §4.3.
 - Store it in localStorage.
 - Print it in logs.
 - Include it in error messages.
 - Include it in analytics.
-- Persist token-bearing URLs.
+- Persist token-bearing URLs in messages, tool results or presentation metadata.
 
 Treat browser cookies as optional until verified.
 
@@ -303,27 +303,31 @@ If a provider requires additional cookies, implement that requirement explicitly
 
 ### 4.3 Browser SSO
 
-The following browser entry points have been observed:
+Desktop synchronizes the Huaqiu login through the `token` query parameter.
+Always use the current login when opening a quote or an order list. This
+handoff is required even if the browser already has a Huaqiu session.
+The Desktop application owns the navigation and resolves the token again
+on every open. A signed URL belongs to that navigation only.
 
-- `https://www.hqpcb.com/mycenter/order/pcb/list?token=...`
-- `https://www.hqpcb.com/mycenter/order/pcba/list/new?token=...`
-- `https://www.hq3dp.cn/hq3dp/customer/hqsafe/order/query/queryPageOrder?token=...` is NOT an established browser page. Discover the actual 3D printing order page separately.
+| Category | Quote page | Order list |
+| --- | --- | --- |
+| PCB | `www.hqpcb.com/mycenter/orders/pcb/quote` | `www.hqpcb.com/mycenter/order/pcb/list` |
+| PCBA | `www.hqpcb.com/mycenter/orders/smt/quote` | `www.hqpcb.com/mycenter/order/pcba/list/new` |
+| 3D printing | `www.hq3dp.cn/quote` | `www.hqpcb.com/mycenter/order/3dprint/list` |
+| CNC | `www.hqcncx.cn/quote` | `www.hqcncx.cn/mycenter/order/cnc/list` |
 
-The captured website URLs establish that PCB and PCBA pages accept a token query parameter. The 3D printing browser SSO behavior remains unverified.
+Agent messages and tool results contain a reusable HTTPS link with the vendor
+order identifiers. A click in Desktop calls `POST /api/v1/hardware/order/resolve`
+with that reference. The host validates the destination and sets `token` to
+the current value, replacing any token in a legacy link. The Browser tab
+opens the resulting URL. The system browser uses the same rule through
+`/api/v1/hardware/order/open`. Workbench list redirects and system browser
+launches resolve the current token in `openHuaqiuOrders`.
 
-Implement browser SSO only after verifying:
-
-1. Whether the URL token establishes a persistent authenticated session.
-2. Whether subsequent navigation works without the token.
-3. Whether authentication is shared across the three service domains.
-4. Whether token expiration invalidates existing cookies.
-5. Whether redirect URLs leak the token.
-
-Use a dedicated Huaqiu Electron session partition where applicable.
-
-Strip the token from the browser URL after successful session establishment if the website supports it.
-
-Never assume cross-domain SSO works simply because the same token is accepted by multiple APIs.
+An expired or missing login requires sign-in before navigation. A link may
+outlive the session that created it. Reopening it must work after token
+rotation without another upload or submission. The vendor determines access
+to the referenced order for the current account.
 
 ### 4.4 Credential failure
 

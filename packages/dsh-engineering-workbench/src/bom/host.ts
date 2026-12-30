@@ -15,6 +15,7 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { orderReplyInstruction, orderToolOutput } from '../../../hardware-artifacts/src/order-output'
+import { orderReference } from '../../../hardware-artifacts/src/order-links'
 import { validSnapshot, type BomSnapshot } from '../bom-snapshot'
 import { readProjectContext } from '../context/host'
 import { samePath } from '../context/paths'
@@ -866,7 +867,7 @@ function registerTools(ctx: HostContext & { tools?: RegistryLike; effect: Functi
         snapshotId: args.snapshotId,
       })
       const { orderUrl, status, message, snapshotId } = result
-      return { orderUrl, status, message, snapshotId }
+      return { orderUrl: orderReference(orderUrl), status, message, snapshotId }
     },
   }), 'bom submit order tool')
 }

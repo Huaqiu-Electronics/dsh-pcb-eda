@@ -1,16 +1,5 @@
-/**
- * The signed-in handoff to the vendor's own order list.
- *
- * The one thing these tests protect is *where the token goes*: it may travel in
- * the redirect to `www.hqpcb.com` (the URL shape the captured traffic came from,
- * §4.3), it may never steer that redirect elsewhere, and it may be switched off
- * without a rebuild.
- *
- * @module
- */
-
 import { afterEach, expect, it, vi } from 'vitest'
-import { openHuaqiuExternally, openHuaqiuOrders, ssoHandoffEnabled } from '../src/orders/host'
+import { openHuaqiuExternally, openHuaqiuOrders } from '../src/orders/host'
 import { isAllowedOrderUrl } from '../src/orders/sites'
 import { orderOpenUrl } from '../src/orders/client'
 
@@ -48,20 +37,16 @@ it('resolves the token from the auth service when the environment has none', asy
   expect(url.searchParams.get('token')).toBe('from-auth-service')
 })
 
-it('opens the plain list page when nobody is signed in', async () => {
+it('requires a login instead of navigating to a signed-out list', async () => {
   vi.stubEnv('HUAQIU_ACCESS_TOKEN', '')
-  const href = await openHuaqiuOrders(host(), { category: 'pcb' })
-  expect(href).toBe('https://www.hqpcb.com/mycenter/order/pcb/list')
-  expect(href).not.toContain('token=')
+  await expect(openHuaqiuOrders(host(), { category: 'pcb' })).rejects.toMatchObject({ status: 401 })
 })
 
-it('can be switched off without a rebuild', async () => {
-  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'secret-token')
+it('always signs the list page even with the old switch set', async () => {
+  vi.stubEnv('HUAQIU_ACCESS_TOKEN', 'current-token')
   vi.stubEnv('HUAQIU_ORDER_SSO', '0')
-  expect(ssoHandoffEnabled()).toBe(false)
   const href = await openHuaqiuOrders(host(), { category: '3d-print' })
-  expect(href).toBe('https://www.hqpcb.com/mycenter/order/3dprint/list')
-  expect(href).not.toContain('secret-token')
+  expect(href).toBe('https://www.hqpcb.com/mycenter/order/3dprint/list?token=current-token')
 })
 
 it('encodes a token that carries reserved characters', async () => {

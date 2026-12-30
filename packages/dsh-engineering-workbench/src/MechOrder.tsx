@@ -11,7 +11,7 @@
  * share one material / finish configuration. Geometry, option catalogues and
  * live prices come from the host (`/mech-order/model` and `/mech-order`
  * operations). Submission returns the official quote page URL, opened in the
- * built-in browser; the renderer never sees the vendor token.
+ * built-in browser with the current Huaqiu login.
  */
 
 import { useEffect, useMemo, useState } from 'react'

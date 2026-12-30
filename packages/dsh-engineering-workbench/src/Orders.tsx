@@ -16,9 +16,8 @@
  *  - Nothing here mutates an order. The two outgoing actions are opening the
  *    vendor's own order list in the user's browser, and downloading one of its
  *    files. Both go through this plugin's own routes: the host adds the session
- *    token on the way out, so the user does not have to sign in twice, and this
- *    renderer never holds a token (or a token-bearing URL) in its own state
- *    (§4.2/§4.3).
+ *    token on the way out, so the user does not have to sign in twice. The
+ *    order list itself holds only the category and the order data.
  *
  * @module
  */
@@ -42,6 +41,7 @@ import {
   providerStateText,
   openInSystemBrowser,
   orderOpenUrl,
+  orderSiteUrl,
   paymentText,
   statusText,
   statusTone,
@@ -161,7 +161,7 @@ async function browse(category: HuaqiuOrderCategory): Promise<void> {
   try {
     await openInSystemBrowser(category)
   } catch {
-    openOrderPage(orderOpenUrl(category))
+    await openOrderPage(orderSiteUrl(category))
   }
 }
 

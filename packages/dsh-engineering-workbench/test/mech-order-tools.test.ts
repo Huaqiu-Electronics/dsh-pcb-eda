@@ -74,9 +74,8 @@ describe('mechanical order tools', () => {
     const text = print.output.render(args, value)[0]!.text
     expect(text).not.toContain('secret-token')
     expect(JSON.parse(text)).toMatchObject({ status: 'ready', orderUrl: 'https://www.hq3dp.cn/quote?initDataId=INIT-1' })
-    expect(print.output.presentationMeta(args, value)).toEqual({
-      orderUrl: 'https://www.hq3dp.cn/quote?token=secret-token&initDataId=INIT-1',
-    })
+    expect(JSON.stringify(value)).not.toContain('secret-token')
+    expect(print.output).not.toHaveProperty('presentationMeta')
   })
 
   it('uses CNC defaults and the CNC quote page', async () => {

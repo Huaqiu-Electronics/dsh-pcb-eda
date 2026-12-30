@@ -1,5 +1,10 @@
 # Huaqiu orders in the engineering workbench
 
+> This report describes the original release. The current Desktop login
+> policy is in [the order integration specification](../tasks/huaqiu-orders-integration.md#43-browser-sso).
+> Desktop now signs every order navigation with the current token, including
+> historical links. The former `HUAQIU_ORDER_SSO` switch has been retired.
+
 Date: 2026-12-10
 Scope: `packages/dsh-engineering-workbench` (new `orders/` module + `Orders` page),
 `scripts/huaqiu-order-discovery*` (dev tooling)

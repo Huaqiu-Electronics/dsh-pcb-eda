@@ -30,15 +30,13 @@ export { ORDER_SITE_HOSTS, ORDER_SITE_PAGES, isAllowedOrderUrl, orderSiteUrl } f
 export { ORDERS_BROWSER_ROUTE, ORDERS_DOWNLOAD_ROUTE, ORDERS_OPEN_ROUTE, ORDERS_ROUTE }
 
 /**
- * The link the `在华秋查看` button opens.
+ * The handoff used to establish the vendor session for downloads.
  *
  * It points at this plugin's own handoff route rather than at the vendor, so the
- * token is attached by the host on the way out and never becomes part of this
- * renderer's state. The answer is a `302`, which the browser tab follows.
+ * token is attached by the host on the way out. The answer is a `302`.
  *
  * A panel served from somewhere the route cannot be resolved against (a null
- * origin, a `file://` URL) falls back to the plain vendor page: the button still
- * takes the user to their orders, they just sign in there as before.
+ * origin, a `file://` URL) falls back to the vendor page reference.
  *
  * @param category - which order list to open.
  * @param base - document URL to resolve against; defaults to the current page.

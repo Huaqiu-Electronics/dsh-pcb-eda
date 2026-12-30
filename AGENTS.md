@@ -98,6 +98,23 @@ For normal releases, publish the coordinated Huaqiu package set and update the b
 - Keep DSH-managed session/profile data under the configured `DSH_HOME`; do not repurpose it as an arbitrary plugin cache root. HQ Edge-specific persistent data may use its documented `HQ_EDGE_HOME` / `.hq-edge` contract only when the consuming runtime is HQ Edge. Do not apply HQ Edge storage conventions indiscriminately to Desktop.
 - Do not add compatibility reads, fallback writes, or automatic migrations for obsolete package-installation data paths unless the task explicitly requires a migration. Update documentation and tests when storage ownership changes.
 
+## Desktop Huaqiu order links
+
+Desktop uses the `token` query parameter to synchronize its login with Huaqiu
+order pages. This is an intentional product requirement for PCB, PCBA, 3D
+printing and CNC quotes and order lists. Always include the current token in
+the final vendor URL, including when opening an old order or using the system
+browser. Keep this handoff enabled. If the login is missing, prompt the user
+to sign in before opening the page.
+
+The session stores the stable order reference in the tool result and the
+agent's link. A user can sign in again or change accounts between visits.
+Resolve the login on every open and replace any old `token` from a historical
+link. Preserve the vendor order identifiers and other query parameters. Use
+`HardwareArtifactService.resolveOrderUrl` for Desktop navigation and
+`openHuaqiuOrders` for the workbench order-list handoff. Test token rotation
+and verify that reopening an order never submits it again.
+
 ## Change and verification discipline
 
 - Prefer the smallest complete change. Avoid unrelated cleanup, broad renames, speculative frameworks, and drive-by refactors.

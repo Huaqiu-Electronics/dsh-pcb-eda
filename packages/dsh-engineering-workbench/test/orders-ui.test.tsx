@@ -228,11 +228,9 @@ it('falls back to the in-app order tab when no browser can be started', async ()
   const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
   fireEvent.click(within(card).getByRole('button', { name: '在华秋查看 ↗' }))
   await waitFor(() => { expect(openOrderPage).toHaveBeenCalledTimes(1) })
-  // The fallback still goes through the handoff route, never straight to the
-  // vendor: the token stays on the host side here too.
+  // The in-app opener resolves the vendor page against the current login.
   const target = new URL(openOrderPage.mock.calls[0]?.[0] as string)
-  expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/open')
-  expect(target.searchParams.get('category')).toBe('pcb')
+  expect(target.href).toBe('https://www.hqpcb.com/mycenter/order/pcb/list')
 })
 
 it('filters to one category through the host route', async () => {

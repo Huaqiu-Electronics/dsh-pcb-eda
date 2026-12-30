@@ -26,9 +26,9 @@ export interface HardwareHandlerOptions {
   readonly toolchain?: ToolchainManager
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
+function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   const text = JSON.stringify(body)
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text) })
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(text), ...headers })
   res.end(text)
 }
 
@@ -412,7 +412,7 @@ export function createHardwareHandler(
           }
           return
         }
-        if (req.method === 'POST' && p === `${HARDWARE_ROUTE_PREFIX}/order/open`) {
+        if (req.method === 'POST' && (p === `${HARDWARE_ROUTE_PREFIX}/order/resolve` || p === `${HARDWARE_ROUTE_PREFIX}/order/open`)) {
           const body = await readJson(req) as Record<string, unknown>
           const orderUrl = asString(body.url)
           if (orderUrl === undefined) {
@@ -420,8 +420,14 @@ export function createHardwareHandler(
             return
           }
           try {
-            const opened = service.openOrderUrl(orderUrl)
-            sendJson(res, 200, { ok: true, ...opened })
+            const target = await service.resolveOrderUrl(orderUrl)
+            const headers = { 'cache-control': 'no-store' }
+            if (p.endsWith('/resolve')) {
+              sendJson(res, 200, { ok: true, url: target }, headers)
+            } else {
+              const opened = service.openOrderUrl(target)
+              sendJson(res, 200, { ok: true, launched: opened.launched, command: opened.command }, headers)
+            }
           } catch (error) {
             const { status, body: failureBody } = failure(error)
             sendJson(res, status, failureBody)

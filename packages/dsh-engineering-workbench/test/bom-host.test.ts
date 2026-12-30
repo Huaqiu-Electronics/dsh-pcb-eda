@@ -77,7 +77,7 @@ function hostContext(options: {
               projects: (explicit === undefined ? projects : projects.filter(path => path === explicit))
                 .map(path => ({ path, name: path.split('/').pop()?.replace(/\.kicad_pro$/u, '') })),
             }),
-            placeOrder: async () => ({ orderUrl: 'https://order.example/smt/1', status: 'ready', message: 'ok' }),
+            placeOrder: async () => ({ orderUrl: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom&token=secret', status: 'ready', message: 'ok' }),
           }
         case 'storageDomain':
           return {
@@ -230,15 +230,25 @@ describe('the agent tools', () => {
     registerBom(host.ctx as never)
     const names = [...host.registered.keys()].filter(name => name.startsWith('bom_')).sort()
     expect(names).toEqual(['bom_apply', 'bom_prepare_order', 'bom_read', 'bom_search', 'bom_submit_order', 'bom_sync'])
+    await closeBom(host.ctx)
+  })
+
+  it('keeps the PCBA reference in the tool result and resolves the login on open', async () => {
+    const host = hostContext()
+    await host.seed()
+    registerBom(host.ctx as never)
     const submit = toolOf(host, 'bom_submit_order')
     expect(submit.description).toContain('include the exact orderUrl')
     const { output } = submit
     if (!output) throw new Error('Missing order output')
-    const orderUrl = 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom&token=secret'
-    expect(output.presentationMeta({}, { orderUrl })).toEqual({ orderUrl })
-    expect(output.render({}, { orderUrl })[0]?.text).toBe(JSON.stringify({
-      orderUrl: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom',
-    }))
+    const store = bomStore(host.ctx as never)
+    const snapshot = await store.prepareOrder({ projectId: projectKeyOf(A), projectPath: A }, { board: '/w/a.kicad_pcb' },
+      { positions: async () => [] })
+    const args = { snapshotId: snapshot.snapshotId }
+    const value = await submit.execute(args, { agent: { id: 'live' } })
+    expect(value).toMatchObject({ orderUrl: 'https://www.hqpcb.com/mycenter/orders/smt/quote?id=99&source=bom' })
+    expect(output.render(args, value)[0]?.text).not.toContain('secret')
+    expect(output).not.toHaveProperty('presentationMeta')
     await closeBom(host.ctx)
   })
 

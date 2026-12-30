@@ -42,7 +42,7 @@ import { installDocumentPreviews } from './document/index.js'
 import { OpenInApplicationAction, type ApplicationActionInjected } from './document/OpenInApplicationAction.js'
 import { DfmCheckAction, type DfmCheckActionInjected } from './document/DfmCheckAction.js'
 import { DOCUMENT_ACTION_SLOT, DFM_CHECK_TAB_KIND, type DfmCheckTabParams } from './document/contract.js'
-import { setOrderPageOpener } from './order-page.js'
+import { installOrderLinks, setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
 import { OrderWatcher } from './order-watcher.js'
 import type { DocumentClientContext, WorkspaceFilesRemote } from './document/contract.js'
@@ -471,7 +471,10 @@ export function apply(ctx: ClientContext): void {
     if (tabs === undefined) return false
     tabs.openTab('browser', { params: { url } })
     return true
-  })
+  }, message => toolchain.toast('error', message))
+  if (typeof document !== 'undefined') {
+    effect(() => installOrderLinks(document), 'hardware-ui: order links')
+  }
 
   // Agent-driven orders end in a tool result, which no client code sees. The
   // watcher reads the transcript and opens the page through the same opener.

@@ -199,7 +199,7 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
         }, undefined)
       setPlaced(result)
       // The order exists from here on; show it where the user is working.
-      openOrderPage(result.orderUrl)
+      await openOrderPage(result.orderUrl)
     } catch (error) {
       setMessage(messageOf(error))
     } finally {
@@ -267,7 +267,7 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
     setReopening(true)
     setMessage(undefined)
     try {
-      openOrderPage(placed.orderUrl)
+      if (!await openOrderPage(placed.orderUrl)) return
       setPlaced({ ...placed, launched: true, status: 'launched' })
     } catch (error) {
       setMessage(messageOf(error))
@@ -397,7 +397,7 @@ export function OrderPanel(props: OrderPanelProps): ReactNode {
       // stays in DSH's Browser tab instead of opening a separate browser window.
       onClick: (event: { preventDefault: () => void }) => {
         event.preventDefault()
-        openOrderPage(placed.orderUrl)
+        void openOrderPage(placed.orderUrl)
       },
     }, placed.orderUrl),
     createElement('p', { style: { ...MUTED, fontSize: 10 } }, COPY.order.resultNote),

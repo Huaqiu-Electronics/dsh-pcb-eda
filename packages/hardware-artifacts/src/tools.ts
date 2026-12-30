@@ -55,6 +55,7 @@ import { isAbsolute, resolve } from 'node:path'
 import type { HardwareArtifactService, HardwareProject, QuotePcbResult, QuoteSmtResult } from './service.js'
 import { DFM_SOURCES, dfmError, isDfmSource } from './dfm-export.js'
 import { orderReplyInstruction, orderToolOutput } from './order-output.js'
+import { orderReference } from './order-links.js'
 
 /** Structural alias of the DSH `JsonValue`. */
 type Json = string | number | boolean | null | Json[] | { [key: string]: Json }
@@ -164,7 +165,7 @@ function placedOrderJson(placed: {
   return asJson({
     ok: true,
     kind: placed.kind,
-    orderUrl: placed.orderUrl,
+    orderUrl: orderReference(placed.orderUrl),
     status: placed.status,
     message: placed.message,
     launched: placed.launched,

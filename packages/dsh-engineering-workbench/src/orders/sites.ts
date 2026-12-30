@@ -2,9 +2,8 @@
  * Where an order lives on the vendor's own site, and the routes this plugin
  * answers for it.
  *
- * Shared by both halves on purpose: the host half builds the signed-in handoff
- * redirect and is the only side that ever holds a token, while the browser half
- * only names the route. Nothing here imports a Node API, so the module is safe
+ * Shared by both halves on purpose: the host builds the signed-in handoff
+ * redirect and the browser names the route. Nothing here imports a Node API, so the module is safe
  * in either bundle.
  *
  * The vendor pages are a fixed table rather than data from a response: a
@@ -25,9 +24,7 @@ export const ORDERS_ROUTE = '/api/v1/engineering-workbench/orders'
  * The route that sends the user to the vendor's own order list, signed in.
  *
  * It answers with a `302` to {@link ORDER_SITE_PAGES}, carrying the session as a
- * query token when one is available (the URL shape the captured traffic came
- * from, §4.3). The browser half links to *this* route, never to the vendor, so
- * the token is added by the host and never enters renderer state (§4.2).
+ * query token from the current login. The host adds the token on every request.
  */
 export const ORDERS_OPEN_ROUTE = '/api/v1/engineering-workbench/orders/open'
 

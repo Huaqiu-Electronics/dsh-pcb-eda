@@ -537,6 +537,7 @@ export const COPY = {
     get 'invalid-application'(): string { return translateCopy('errors.invalid-application') },
     get 'confirmation-required'(): string { return translateCopy('errors.confirmation-required') },
     get 'invalid-order-url'(): string { return translateCopy('errors.invalid-order-url') },
+    get 'order-sign-in'(): string { return translateCopy('errors.order-sign-in') },
     get 'order-unreachable'(): string { return translateCopy('errors.order-unreachable') },
     get 'order-rejected'(): string { return translateCopy('errors.order-rejected') },
     get 'quote-unreachable'(): string { return translateCopy('errors.quote-unreachable') },
@@ -567,6 +568,7 @@ const KEEPS_DETAIL = new Set([
   'quote-unreachable',
   'quote-unreadable',
   'invalid-order-url',
+  'order-sign-in',
   'internal',
 ])
 

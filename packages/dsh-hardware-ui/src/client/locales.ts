@@ -190,6 +190,7 @@ export const zh = {
 
   // Host error sentences, keyed by the stable route `code`.
   'errors.unauthorized': '没有权限访问该产物：它不在当前会话的工作区授权范围内。',
+  'errors.order-sign-in': '请先登录华秋账号，再打开订单。',
   'errors.forbidden': '没有权限执行该操作。',
   'errors.missing-artifact': '该产物不存在。',
   'errors.unsupported-artifact': '不支持该产物类型。',
@@ -613,6 +614,7 @@ export const en: Record<HardwareCopyKey, string> = {
   'settings.hostRejected': 'The host rejected the {application} setting.',
 
   'errors.unauthorized': 'No permission to access this artifact: it is outside the workspace authorized for this session.',
+  'errors.order-sign-in': 'Sign in to Huaqiu to open this order.',
   'errors.forbidden': 'No permission to perform this operation.',
   'errors.missing-artifact': 'This artifact does not exist.',
   'errors.unsupported-artifact': 'This artifact type is not supported.',

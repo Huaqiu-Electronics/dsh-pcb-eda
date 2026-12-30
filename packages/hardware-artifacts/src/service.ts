@@ -19,6 +19,7 @@ import {
   smtOrderUrl, smtOrderUrlFromBackend, zipPackage,
   type BoardFacts, type PcbOrderCreateEvent,
 } from './order.js'
+import { isOrderPage } from './order-links.js'
 import { isKicadInput, KICAD_INPUT_FORMATS } from './kicad-inputs.js'
 import { kicadOpenPocArgs, resolveKicadOpenPocTarget } from './kicad-open-poc.js'
 import type { NativeToolName, NativeToolRegistry, ServerHostContext } from '@huaqiu/dsh-plugin-utils'
@@ -1818,6 +1819,20 @@ export class HardwareArtifactService {
     } catch {
       return undefined
     }
+  }
+
+  /** Every Desktop navigation uses the current login, including links from older sessions. */
+  async resolveOrderUrl(raw: string): Promise<string> {
+    const page = new URL(externalUrlTarget(raw))
+    if (!isOrderPage(page, new URL(this.orderSettings().pageBase).origin)) {
+      throw errorWithCode('Unknown Huaqiu order page', 'invalid-order-url', 400)
+    }
+    const token = await this.orderToken()
+    if (token === undefined) {
+      throw errorWithCode('Sign in to Huaqiu to open this order', 'order-sign-in', 401)
+    }
+    page.searchParams.set('token', token)
+    return page.href
   }
 
   /**

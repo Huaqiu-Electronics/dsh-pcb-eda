@@ -19,6 +19,7 @@
  */
 import { useEffect, useRef } from 'react'
 import { openOrderPage } from './order-page.js'
+import { orderReference } from '../../../hardware-artifacts/src/order-links.js'
 
 /** Transcript hooks the host injects into session-scoped slots. */
 type UseNodes = <T>(selector: (snapshot: { nodes?: unknown[]; legacy?: { nodes?: unknown[] } } | undefined) => T) => T
@@ -60,7 +61,7 @@ export function orderUrlsIn(nodes: readonly unknown[]): string[] {
     const node = value as Node
     if (node.kind === 'tool-result' && !node.isError && node.call?.name !== undefined && ORDER_TOOLS.has(node.call.name)) {
       const url = orderUrlOf(node)
-      if (url !== undefined) urls.push(url)
+      if (url !== undefined && URL.canParse(url)) urls.push(orderReference(url))
     }
     for (const list of [node.children, node.nodes, node.subCalls]) {
       if (Array.isArray(list)) for (const child of list) visit(child, depth + 1)
@@ -70,10 +71,8 @@ export function orderUrlsIn(nodes: readonly unknown[]): string[] {
   return [...new Set(urls)]
 }
 
-/** Prefer the signed browser URL. Older transcripts only have the JSON text block. */
+/** Older transcripts can carry the signed URL in presentation metadata. */
 function orderUrlOf(node: Node): string | undefined {
-  const signed = node.meta?.orderUrl
-  if (typeof signed === 'string' && /^https?:\/\//u.test(signed)) return signed
   const blocks = Array.isArray(node.content) ? node.content : []
   for (const block of blocks) {
     const text = (block as { type?: string; text?: unknown }).type === 'text'
@@ -88,18 +87,8 @@ function orderUrlOf(node: Node): string | undefined {
       // A tool result may carry other text blocks; only one of them is JSON.
     }
   }
-  return undefined
-}
-
-/** Identity of one order, so two mounts cannot open the same page twice. */
-function orderKey(url: string): string {
-  try {
-    const page = new URL(url)
-    page.searchParams.delete('token')
-    return page.href
-  } catch {
-    return url
-  }
+  const legacy = node.meta?.orderUrl
+  return typeof legacy === 'string' && /^https?:\/\//u.test(legacy) ? legacy : undefined
 }
 
 const opened = new Set<string>()
@@ -120,14 +109,13 @@ export function OrderWatcher(props: WatcherProps): null {
     if (!baselined.current) {
       baselined.current = true
       // Remember what was already on screen: these are history, not new orders.
-      for (const url of urls) opened.add(orderKey(url))
+      for (const url of urls) opened.add(url)
       return
     }
     for (const url of urls) {
-      const key = orderKey(url)
-      if (opened.has(key)) continue
-      opened.add(key)
-      openOrderPage(url)
+      if (opened.has(url)) continue
+      opened.add(url)
+      void openOrderPage(url)
     }
   }, [nodes])
 

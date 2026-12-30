@@ -1,5 +1,6 @@
 /** Same-origin calls to the `@huaqiu/hardware-artifacts` Host routes. */
 import { describeHostError } from './copy.js'
+import { orderReference } from '../../../hardware-artifacts/src/order-links.js'
 import type {
   DiscoveryInfo, HardwareProjectInfo, InstallationsInfo, NativeApplication,
 } from './model.js'
@@ -395,6 +396,18 @@ async function bomCall<T>(
     throw Object.assign(new Error(message), { code: payload?.code })
   }
   return payload as T
+}
+
+/** Resolve a quote or order list against the current Desktop login on every open. */
+export async function resolveOrderUrl(url: string): Promise<string> {
+  const result = await request<{ url: string }>('/order/resolve', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: orderReference(url) }),
+    cache: 'no-store',
+  })
+  if (!new URL(result.url).searchParams.get('token')) throw new Error(describeHostError('order-sign-in', ''))
+  return result.url
 }
 
 /** Hand an already-created order page back to the OS default browser. */
