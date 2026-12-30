@@ -518,6 +518,8 @@ describe('statusForError', () => {
     expect(statusForError(new InstallError('compatibility', 'x')).status).toBe(409)
     expect(statusForError(new InstallError('verify', 'x'))).toMatchObject({ status: 502, code: 'install_verify' })
     expect(statusForError(new InstallError('register', 'x')).status).toBe(500)
+    expect(statusForError(new InstallError('register', 'x', 'private diagnostic', 'restored')))
+      .toMatchObject({ status: 500, code: 'install_register', params: { recovery: 'restored' } })
 
     expect(statusForError(new ShareError('unresolved', 'x')).status).toBe(404)
     expect(statusForError(new ShareError('unresolved', 'x', 'skill'))).toMatchObject({

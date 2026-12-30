@@ -148,6 +148,11 @@ export function errorText(error: unknown, copy: MarketCopy): string {
   const message = error.message
   const params = error.params ?? {}
   const status = error instanceof ApiError ? error.status : typeof error.status === 'number' ? error.status : undefined
+  if (code === 'install_register') {
+    if (params.recovery === 'preserved') return copy.errorInstallRollbackPreserved
+    if (params.recovery === 'restored') return copy.errorInstallRollbackRestored
+    if (params.recovery === 'failed') return copy.errorInstallRollbackFailed
+  }
   if (code === 'not_eligible') {
     const reason = params.reasonCode === undefined
       ? copy.errorNotEligibleGeneric

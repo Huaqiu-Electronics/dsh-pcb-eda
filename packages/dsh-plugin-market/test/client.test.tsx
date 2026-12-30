@@ -1685,6 +1685,13 @@ describe('My Submissions tab', () => {
 })
 
 describe('host message i18n', () => {
+  it('distinguishes a blocked update, a restored plugin, and an unconfirmed rollback', () => {
+    const en = copyFor('en')
+    expect(errorText(new ApiError(500, 'install_register', 'x', { recovery: 'preserved' }), en)).toBe(en.errorInstallRollbackPreserved)
+    expect(errorText(new ApiError(500, 'install_register', 'x', { recovery: 'restored' }), en)).toBe(en.errorInstallRollbackRestored)
+    expect(errorText(new ApiError(500, 'install_register', 'x', { recovery: 'failed' }), en)).toBe(en.errorInstallRollbackFailed)
+  })
+
   it('translates Host-written sentences by code and falls back verbatim', () => {
     const zh = copyFor('zh')
     const reason = errorText(
