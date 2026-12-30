@@ -14,11 +14,10 @@ and `kicad-part-selection` to prepare design inputs. The
 `kicad-schematic-generation` skill can delegate drawing through
 `generate_kicad_schematic`. The legacy generator has been retired.
 
-For saved designs, `kicad-erc-review` and `kicad-pcb-review` publish findings
-to the review tab. The ERC package lives in `dsh-kicad-schematic-review`
-and its package name is `@huaqiu/dsh-kicad-erc`. Finding navigation requires
-the active project and a matching model revision. Close the focused view
-to resume the standard viewer.
+The unfinished ERC and PCB review plugins are not part of this product
+bundle. They remain standalone packages for explicit testing; the workbench
+review surface and its finding navigation remain available to installed
+review plugins.
 
 This integration uses local workspace dependencies. The workflow, generation
 and review packages are published to npm and listed as standalone plugins in
@@ -94,6 +93,7 @@ The edges that matter:
 | `@huaqiu/dsh-tool-plugin-update` | Update discovery/install is HQ Edge-owned business logic with no DSH-native equivalent. |
 | `@huaqiu/dsh-hqsch` | Teaches TypeScript against HQ EDA; outside this product's workflow. |
 | `@huaqiu/dsh-pcb-initial-placement` | Standalone skill plugin: HQ Edge bundles it from the release catalog, while this desktop bundle leaves it opt-in. |
+| `@huaqiu/dsh-kicad-erc`, `@huaqiu/dsh-kicad-pcb-review` | Not ready for the product bundle; standalone packages remain available for testing. |
 
 ## Verification
 

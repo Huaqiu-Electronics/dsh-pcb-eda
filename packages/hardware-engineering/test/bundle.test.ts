@@ -116,14 +116,22 @@ describe('bundle identity', () => {
 })
 
 describe('patch ↔ ledger', () => {
-  it('mounts the split workflow and both reviews without the legacy generator', () => {
+  it('mounts the split workflow without the legacy generator', () => {
     const names = mounted.map(row => row.name)
     expect(names).not.toContain('@huaqiu/dsh-tool-kicad-schematic-gen')
     expect(names).toEqual(expect.arrayContaining([
       '@huaqiu/dsh-hardware-design-workflow', '@huaqiu/dsh-kicad-schematic-generation',
       '@huaqiu/dsh-tool-eda-module-search', '@huaqiu/dsh-tool-part-search',
-      '@huaqiu/dsh-kicad-erc', '@huaqiu/dsh-kicad-pcb-review',
     ]))
+  })
+
+  it('keeps unfinished ERC and PCB review packages standalone, not installed or mounted by the bundle', () => {
+    for (const name of ['@huaqiu/dsh-kicad-erc', '@huaqiu/dsh-kicad-pcb-review']) {
+      expect(workspacePackages().has(name)).toBe(true)
+      expect(mounted.map(row => row.name)).not.toContain(name)
+      expect(HARDWARE_ENGINEERING_PLUGIN_NAMES).not.toContain(name)
+      expect(manifest.dependencies).not.toHaveProperty(name)
+    }
   })
 
   it('mounts exactly the ledger rows, in the same order', () => {

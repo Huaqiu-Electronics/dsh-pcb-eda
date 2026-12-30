@@ -45,8 +45,6 @@
     "@huaqiu/dsh-hardware-design-workflow": "workspace:*",
     "@huaqiu/dsh-tool-eda-module-search": "workspace:*",
     "@huaqiu/dsh-kicad-schematic-generation": "workspace:*",
-    "@huaqiu/dsh-kicad-erc": "workspace:*",
-    "@huaqiu/dsh-kicad-pcb-review": "workspace:*",
     "@huaqiu/dsh-tool-part-search": "workspace:*",
     "@huaqiu/dsh-tool-symbol-footprint": "workspace:*",
     "@huaqiu/dsh-engineering-workbench": "workspace:*",
