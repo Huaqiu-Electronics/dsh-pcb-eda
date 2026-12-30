@@ -68,6 +68,7 @@ const zh = {
   'subscription.resetCancel': '取消',
   'subscription.resetBusy': '正在重置…',
   'subscription.resetFailed': '重置失败，请稍后重试',
+  'subscription.resetUnconfirmed': '无法继续确认原重置卡。重置卡可能已使用或暂时无法核实，请关闭对话框并核对额度。如需兑换另一张卡，请重新确认。',
   // Turn-error quota CTA (rendered inside the Chat turn-error card when the
   // huaqiu gateway reports `insufficient_user_quota`).
   'turnError.aiQuotaCta': '升级获取更多 AI 额度',
@@ -161,6 +162,7 @@ const en: Record<AuthCopyKey, string> = {
   'subscription.resetCancel': 'Cancel',
   'subscription.resetBusy': 'Resetting…',
   'subscription.resetFailed': 'Reset failed, please try again',
+  'subscription.resetUnconfirmed': 'The original reset card may have been used or cannot be verified. Close this dialog and check your quota. Confirm again before redeeming a different card.',
   // Turn-error quota CTA (rendered inside the Chat turn-error card when the
   // huaqiu gateway reports `insufficient_user_quota`).
   'turnError.aiQuotaCta': 'Upgrade for more AI tokens',

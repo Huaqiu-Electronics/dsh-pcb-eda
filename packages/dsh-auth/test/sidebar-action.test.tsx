@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { DARK_PALETTE, HuaqiuAuthSidebarAction, LIGHT_PALETTE } from '../src/client/ui/sidebar-action.jsx'
 import { disposeAuth, getAuthState, registerAuth, registerHqEdgeGetter } from '../src/client/auth-state.js'
-import { buildProfileUrl } from '../src/client/lib.js'
+import { buildProfileUrl, type ResetUseResultVO } from '../src/client/lib.js'
 import { DARK_ATTRIBUTE, disposeUiEnv, syncUiEnv } from '../src/client/ui-env.js'
 
 // React 19 wants the act environment flag set before any render.
@@ -608,7 +608,7 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
   function grantsStub(views: Array<GrantView | null>, record?: { count: number; time: number }) {
     const base = stubAuth({ id: 'u1', token: 'tok', nickname: '老铁' }, false, null, record ?? null)
     const getResetGrants = vi.fn(async () => views.shift() ?? null)
-    const useResetGrant = vi.fn(async () => undefined)
+    const useResetGrant = vi.fn(async (grantId: number): Promise<ResetUseResultVO | null> => ({ grantId }))
     return {
       stub: { ...base, getResetGrants, useResetGrant } as never,
       getResetGrants,
@@ -722,8 +722,8 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
       { count: 2, time: Date.now() },
     )
     let resolveUse: (() => void) | undefined
-    const pendingUse = new Promise<undefined>((resolve) => {
-      resolveUse = () => resolve(undefined)
+    const pendingUse = new Promise<ResetUseResultVO>((resolve) => {
+      resolveUse = () => resolve({ grantId: 9 })
     })
     useResetGrant.mockImplementation(() => pendingUse)
 
@@ -759,6 +759,59 @@ describe('HuaqiuAuthSidebarAction (quota-reset reminder)', () => {
     })
     expect(document.body.querySelector('[role="dialog"]')).toBeNull()
     expect(auth.getAiTokenUsage).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([null, { grantId: 99 }])('reports an unacknowledged or mismatched redemption (%j) and retries only the original card', async (result) => {
+    const { container, useResetGrant } = await mountWith(
+      [{ count: 2, pendingGrantId: 9 }, { count: 2, pendingGrantId: 9 }, { count: 1, pendingGrantId: 10 }],
+      { count: 2, time: Date.now() },
+    )
+    useResetGrant.mockResolvedValueOnce(result)
+    click(trigger(container))
+    click([...document.body.querySelectorAll('[role="menu"] button')].find(
+      (el) => el.textContent?.trim() === '兑换',
+    )!)
+    const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((el) => el.textContent?.trim() === '确认')!
+    click(confirm())
+    await act(async () => { await Promise.resolve() })
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('重置失败，请稍后重试')
+    expect(confirm().disabled).toBe(false)
+    click(confirm())
+    await act(async () => { await Promise.resolve() })
+    expect(useResetGrant.mock.calls).toEqual([[9], [9]])
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('requires a fresh confirmation for another card after a lost response and changed inventory', async () => {
+    const { container, useResetGrant, acknowledgeResetGrants } = await mountWith(
+      [{ count: 2, pendingGrantId: 9 }, { count: 1, pendingGrantId: 10 }, { count: 0, pendingGrantId: null }],
+      { count: 2, time: Date.now() },
+    )
+    useResetGrant.mockRejectedValueOnce(new Error('lost response'))
+    click(trigger(container))
+    const redeem = () => [...document.body.querySelectorAll('[role="menu"] button')]
+      .find((el) => el.textContent?.trim() === '兑换')!
+    const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((el) => el.textContent?.trim() === '确认')!
+    click(redeem())
+    click(confirm())
+    await act(async () => { await Promise.resolve() })
+    expect(useResetGrant.mock.calls).toEqual([[9]])
+    expect(acknowledgeResetGrants).toHaveBeenCalledWith(1)
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('无法继续确认原重置卡')
+    expect(confirm().disabled).toBe(true)
+    click(confirm())
+    await act(async () => { await Promise.resolve() })
+    expect(useResetGrant.mock.calls).toEqual([[9]])
+
+    click([...document.body.querySelectorAll('[role="dialog"] button')]
+      .find((el) => el.textContent?.trim() === '取消')!)
+    click(redeem())
+    click(confirm())
+    await act(async () => { await Promise.resolve() })
+    expect(useResetGrant.mock.calls).toEqual([[9], [10]])
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
   })
 
   it('cancels the redemption without consuming a grant', async () => {

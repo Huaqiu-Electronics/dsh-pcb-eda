@@ -26,6 +26,7 @@ import { getAuth, getAuthState, subscribeAuth } from '../auth-state.js'
 import { useT } from '../i18n.js'
 import type { ResetGrantsView } from '../lib.js'
 import { useIsDark, useLocale } from '../ui-env.js'
+import { redeemResetGrant } from './reset-redemption.js'
 
 /** Structural view of the durable turn-error node this entry receives. */
 export interface TurnErrorCtaNode {
@@ -167,7 +168,7 @@ export const HuaqiuTurnErrorSubscribeAction = memo(function HuaqiuTurnErrorSubsc
   const [notice, setNotice] = useState<{ readonly key: string; readonly text: string } | null>(null)
   const [resetGrants, setResetGrants] = useState<ResetGrantsView | null>(null)
   const [resetGrantsLoaded, setResetGrantsLoaded] = useState(false)
-  const [resetDialogOpen, setResetDialogOpen] = useState(false)
+  const [confirmedGrantId, setConfirmedGrantId] = useState<number | null>(null)
   const [resetBusy, setResetBusy] = useState(false)
   const [resetFailure, setResetFailure] = useState(false)
 
@@ -195,11 +196,13 @@ export const HuaqiuTurnErrorSubscribeAction = memo(function HuaqiuTurnErrorSubsc
   useEffect(() => {
     if (!isQuotaFailure || !authState.authenticated || !auth) {
       setResetGrants(null)
+      setConfirmedGrantId(null)
       setResetGrantsLoaded(true)
       return
     }
     if (typeof auth.getResetGrants !== 'function') {
       setResetGrants(null)
+      setConfirmedGrantId(null)
       setResetGrantsLoaded(true)
       return
     }
@@ -265,58 +268,41 @@ export const HuaqiuTurnErrorSubscribeAction = memo(function HuaqiuTurnErrorSubsc
 
   const openResetDialog = useCallback(() => {
     const grantId = resetGrants?.pendingGrantId
-    if (resetBusy || grantId === null || grantId === undefined) {
+    if (resetBusy || confirmedGrantId !== null || grantId === null || grantId === undefined) {
       return
     }
     setNotice(null)
     setResetFailure(false)
-    setResetDialogOpen(true)
-  }, [resetBusy, resetGrants?.pendingGrantId])
+    setConfirmedGrantId(grantId)
+  }, [resetBusy, confirmedGrantId, resetGrants?.pendingGrantId])
+
+  // A refreshed inventory must never retarget an already-open dialog.
+  const resetBlocked = confirmedGrantId !== null
+    && (resetGrants?.pendingGrantId !== confirmedGrantId || resetGrants.count <= 0 || !authState.authenticated)
 
   const confirmReset = useCallback(async () => {
-    const grantId = resetGrants?.pendingGrantId
-    if (!auth || resetBusy) {
-      return
-    }
-    if (grantId === null || grantId === undefined) {
-      return
-    }
+    const grantId = confirmedGrantId
+    if (!auth || resetBusy || resetBlocked || grantId === null) return
 
     setResetBusy(true)
     setResetFailure(false)
-    let resetSucceeded = false
-    let refreshed = false
-
-    try {
-      const result = await auth.useResetGrant(grantId)
-      resetSucceeded = result !== null
-    } catch {
-      resetSucceeded = false
-    }
-
-    try {
-      const grants = await auth.getResetGrants()
-      setResetGrants(grants)
-      refreshed = grants !== null
-    } catch {
-      refreshed = false
-    }
+    const { redeemed, grants } = await redeemResetGrant(auth, grantId)
+    setResetGrants(grants)
 
     try {
       await auth.getAiTokenUsage()
     } catch {
-      // The reset result remains authoritative even if the follow-up usage
-      // snapshot is temporarily unavailable.
+      // Acknowledged redemption is authoritative even if the usage read fails.
     }
 
-    if (resetSucceeded && refreshed) {
-      setResetDialogOpen(false)
+    if (redeemed) {
+      setConfirmedGrantId(null)
       setNotice({ key: nodeKey, text: t('turnError.aiQuotaResetSuccess') })
     } else {
       setResetFailure(true)
     }
     setResetBusy(false)
-  }, [auth, nodeKey, resetBusy, resetGrants?.pendingGrantId, t])
+  }, [auth, nodeKey, resetBusy, resetBlocked, confirmedGrantId, t])
 
   if (!isQuotaFailure) return null
 
@@ -365,24 +351,24 @@ export const HuaqiuTurnErrorSubscribeAction = memo(function HuaqiuTurnErrorSubsc
         ) : null}
       </div>
       {visibleNotice === null ? null : <span style={noticeStyle} aria-live="polite">{visibleNotice}</span>}
-      {resetDialogOpen ? (
+      {confirmedGrantId !== null ? (
         <div style={resetDialogBackdropStyle} role="presentation">
           <div style={resetDialogStyle} role="dialog" aria-modal="true" aria-labelledby="huaqiu-reset-confirm">
             <div id="huaqiu-reset-confirm">{t('subscription.resetConfirm')}</div>
-            {resetFailure ? <div style={noticeStyle} role="alert">{t('subscription.resetFailed')}</div> : null}
+            {!resetBusy && (resetFailure || resetBlocked) ? <div style={noticeStyle} role="alert">{t(resetBlocked ? 'subscription.resetUnconfirmed' : 'subscription.resetFailed')}</div> : null}
             <div style={resetDialogActionsStyle}>
               <button
                 type="button"
                 style={{ ...ctaStyle, marginTop: 0, borderColor: 'transparent', color: 'inherit' }}
                 disabled={resetBusy}
-                onClick={() => setResetDialogOpen(false)}
+                onClick={() => setConfirmedGrantId(null)}
               >
                 {t('subscription.resetCancel')}
               </button>
               <button
                 type="button"
-                style={{ ...ctaStyle, marginTop: 0, ...(resetBusy ? stopStyle : {}) }}
-                disabled={resetBusy}
+                style={{ ...ctaStyle, marginTop: 0, ...(resetBusy || resetBlocked ? stopStyle : {}) }}
+                disabled={resetBusy || resetBlocked}
                 aria-busy={resetBusy}
                 onClick={() => {
                   void confirmReset()

@@ -210,7 +210,7 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
     click(resetCta!)
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('确认使用一次重置机会')
 
-    const confirm = Array.from(container.querySelectorAll('[role="dialog"] button'))
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
       .find((candidate) => candidate.textContent === '确认')
     click(confirm!)
     expect(container.textContent).toContain('正在重置…')
@@ -227,10 +227,10 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
     expect(container.textContent).toContain('额度已重置，请重新发送')
   })
 
-  it('keeps the confirmation open and shows failure copy when reset fails', async () => {
+  it.each([null, { grantId: 99 }])('keeps confirmation open on an unacknowledged or mismatched result (%j)', async (result) => {
     const auth = stubAuth({
       resetGrants: async () => ({ count: 1, pendingGrantId: 11 }),
-      useResetGrant: async () => null,
+      useResetGrant: async () => result,
     })
     registerAuth(auth as never)
     const container = await render(quotaNode)
@@ -239,7 +239,7 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
     const resetCta = Array.from(container.querySelectorAll('button'))
       .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))
     click(resetCta!)
-    const confirm = Array.from(container.querySelectorAll('[role="dialog"] button'))
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
       .find((candidate) => candidate.textContent === '确认')
     click(confirm!)
     await flush()
@@ -247,6 +247,89 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
 
     expect(container.querySelector('[role="dialog"]')).not.toBeNull()
     expect(container.textContent).toContain('重置失败，请稍后重试')
+  })
+
+  it('never redeems the next grant under an earlier confirmation after a lost response', async () => {
+    const views: ResetGrantsView[] = [
+      { count: 2, pendingGrantId: 11 },
+      { count: 1, pendingGrantId: 12 },
+      { count: 0, pendingGrantId: null },
+    ]
+    const auth = stubAuth({
+      resetGrants: async () => views.shift() ?? null,
+      useResetGrant: async (grantId) => {
+        if (grantId === 11) throw new Error('lost response')
+        return { grantId }
+      },
+    })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+    const resetButton = () => Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))!
+    const confirmButton = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '确认')!
+    click(resetButton())
+    click(confirmButton())
+    await flush()
+    expect(auth.useResetGrant.mock.calls).toEqual([[11]])
+    expect(confirmButton().disabled).toBe(true)
+    expect(container.textContent).toContain('无法继续确认原重置卡')
+    click(confirmButton())
+    await flush()
+    expect(auth.useResetGrant.mock.calls).toEqual([[11]])
+
+    const cancel = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '取消')!
+    click(cancel)
+    click(resetButton())
+    click(confirmButton())
+    await flush()
+    expect(auth.useResetGrant.mock.calls).toEqual([[11], [12]])
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+  })
+
+  it('invalidates the pending grant after an unsuccessful redemption and unavailable refresh', async () => {
+    const views: Array<ResetGrantsView | null> = [{ count: 2, pendingGrantId: 11 }, null]
+    const auth = stubAuth({
+      resetGrants: async () => views.shift() ?? null,
+      useResetGrant: async () => null,
+    })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+    click(Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))!)
+    const confirm = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '确认')!
+    click(confirm)
+    await flush()
+    expect(confirm.disabled).toBe(true)
+    expect(container.textContent).toContain('无法继续确认原重置卡')
+    expect(container.textContent).not.toContain('使用重置卡重置额度')
+    click(confirm)
+    await flush()
+    expect(auth.useResetGrant.mock.calls).toEqual([[11]])
+  })
+
+  it('treats an acknowledged redemption as successful even when inventory refresh fails', async () => {
+    const views: Array<ResetGrantsView | null> = [{ count: 2, pendingGrantId: 11 }, null]
+    const auth = stubAuth({
+      resetGrants: async () => views.shift() ?? null,
+      useResetGrant: async (grantId) => ({ grantId }),
+    })
+    registerAuth(auth as never)
+    const container = await render(quotaNode)
+    await flush()
+    click(Array.from(container.querySelectorAll('button'))
+      .find((candidate) => candidate.textContent?.includes('使用重置卡重置额度'))!)
+    click(Array.from(container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'))
+      .find((candidate) => candidate.textContent === '确认')!)
+    await flush()
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+    expect(container.textContent).toContain('额度已重置，请重新发送')
+    expect(container.textContent).not.toContain('使用重置卡重置额度')
+    expect(auth.useResetGrant.mock.calls).toEqual([[11]])
   })
 
   it('offers login instead of the dialog when signed out', async () => {

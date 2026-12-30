@@ -26,6 +26,7 @@ import { buildProfileUrl, ERC_PRODUCT_CODE, GEN_PRODUCT_CODE, type AiUsage, type
 import { useIsDark, useLocale } from '../ui-env.js'
 import { useT, type Translate } from '../i18n.js'
 import { HQ_ICON } from './hq-icon.jsx'
+import { redeemResetGrant } from './reset-redemption.js'
 
 export interface SidebarFooterActionOwnerProps {
   wide?: boolean
@@ -830,7 +831,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
   const [resetFailed, setResetFailed] = useState(false)
   const [resetRefreshing, setResetRefreshing] = useState(false)
   const [resetRefreshFailed, setResetRefreshFailed] = useState(false)
-  const [resetDialogOpen, setResetDialogOpen] = useState(false)
+  const [confirmedGrantId, setConfirmedGrantId] = useState<number | null>(null)
+  const resetDialogOpen = confirmedGrantId !== null
   // Avatar reminder: only the bubble's × acknowledges it, never the menu.
   const [resetReminder, setResetReminder] = useState(false)
   const [copiedUserId, setCopiedUserId] = useState(false)
@@ -888,7 +890,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
   useEffect(() => {
     if (!authenticated) {
       setMenuOpen(false)
-      setResetDialogOpen(false)
+      setConfirmedGrantId(null)
     }
   }, [authenticated])
 
@@ -1033,11 +1035,11 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
   useEffect(() => {
     if (!resetDialogOpen) return
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setResetDialogOpen(false)
+      if (event.key === 'Escape' && !resetBusy) setConfirmedGrantId(null)
     }
     document.addEventListener('keydown', onKeyDown)
     return () => { document.removeEventListener('keydown', onKeyDown) }
-  }, [resetDialogOpen])
+  }, [resetDialogOpen, resetBusy])
 
   if (!auth) return null
 
@@ -1094,42 +1096,31 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
    * Confirmation lives in a styled body-level dialog — the menu itself never
    * renders a prompt, a failure hint or a busy label.
    */
+  const resetBlocked = confirmedGrantId !== null
+    && (resetGrants?.pendingGrantId !== confirmedGrantId || resetGrants.count <= 0 || !authenticated)
+
   const useResetGrant = async (): Promise<void> => {
-    const grantId = resetGrants?.pendingGrantId
-    if (grantId === null || grantId === undefined || resetBusy) return
+    const grantId = confirmedGrantId
+    if (grantId === null || resetBusy || resetBlocked || !auth) return
     setResetBusy(true)
     setResetFailed(false)
+    const { redeemed, grants } = await redeemResetGrant(auth, grantId)
+    setResetGrants(grants)
+    // A fresh count is useful even when the redemption response was lost.
+    if (grants) void auth.acknowledgeResetGrants?.(grants.count).catch(() => {})
 
-    let failed = false
     try {
-      await auth?.useResetGrant?.(grantId)
+      await reloadQuota()
     } catch {
-      failed = true
-    } finally {
-      try {
-        const fresh = await auth?.getResetGrants?.()
-        setResetGrants(fresh ?? null)
-        // Keep the acknowledged baseline in step with the redemption. Without
-        // this, a later increase would be compared against a stale, higher
-        // count and never raise the reminder.
-        if (fresh) void auth?.acknowledgeResetGrants?.(fresh.count)
-      } catch {
-        failed = true
-      }
-
-      try {
-        await reloadQuota()
-      } catch {
-        failed = true
-      }
-
-      if (failed) {
-        setResetFailed(true)
-      } else {
-        setResetDialogOpen(false)
-      }
-      setResetBusy(false)
+      // A successful POST stays successful if a later quota read fails.
     }
+
+    if (redeemed) {
+      setConfirmedGrantId(null)
+    } else {
+      setResetFailed(true)
+    }
+    setResetBusy(false)
   }
 
   const refreshResetGrants = async (): Promise<void> => {
@@ -1194,6 +1185,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
     && resetGrants.count > 0
     && resetGrants.pendingGrantId !== null
     && !resetBusy
+    && !resetRefreshing
+    && !resetDialogOpen
 
   return (
     <div style={{ position: 'relative', width: '100%' }}>
@@ -1398,8 +1391,10 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                         disabled={!canUseReset}
                         style={resetButtonStyle(palette, !canUseReset)}
                         onClick={() => {
+                          const grantId = resetGrants?.pendingGrantId
+                          if (grantId === null || grantId === undefined || !canUseReset) return
                           setResetFailed(false)
-                          setResetDialogOpen(true)
+                          setConfirmedGrantId(grantId)
                         }}
                       >
                         {t('subscription.resetUse')}
@@ -1457,7 +1452,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
             <div
               style={CONFIRM_OVERLAY_BASE}
               onClick={(event) => {
-                if (event.target === event.currentTarget) setResetDialogOpen(false)
+                if (event.target === event.currentTarget && !resetBusy) setConfirmedGrantId(null)
               }}
             >
               <div
@@ -1493,16 +1488,16 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                     {t('subscription.resetConfirm')}
                   </span>
                 </div>
-                {resetFailed ? (
+                {!resetBusy && (resetFailed || resetBlocked) ? (
                   <div role="status" style={{ marginTop: 12, color: palette.danger, fontSize: 12 }}>
-                    {t('subscription.resetFailed')}
+                    {t(resetBlocked ? 'subscription.resetUnconfirmed' : 'subscription.resetFailed')}
                   </div>
                 ) : null}
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
                   <button
                     type="button"
                     disabled={resetBusy}
-                    onClick={() => { setResetDialogOpen(false) }}
+                    onClick={() => { setConfirmedGrantId(null) }}
                     style={{
                       padding: '6px 14px',
                       border: `1px solid ${palette.border}`,
@@ -1522,8 +1517,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                   </button>
                   <button
                     type="button"
-                    disabled={resetBusy}
-                    style={resetButtonStyle(palette, resetBusy)}
+                    disabled={resetBusy || resetBlocked}
+                    style={resetButtonStyle(palette, resetBusy || resetBlocked)}
                     onClick={() => {
                       void useResetGrant()
                     }}
