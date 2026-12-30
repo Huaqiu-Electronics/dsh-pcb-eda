@@ -53,7 +53,7 @@ Supported options:
 
 Use package-local tests for isolated changes. Rebuild the owning package before testing built output. A node/Host change generally needs a package build and server restart; a browser/client change needs a package build and browser reload (restart if stale assets remain); changes to bundle rows, dependencies, or new plugins require the full standalone launcher.
 
-Use `pnpm dev:edge-headless` for HQ Edge integration. The HQ Edge supervisor mounts the release catalog and its own plugins through a host-filtered overlay. Use a separate DSH home for each mode.
+Use `pnpm dev:edge-headless` to test local HQ Edge catalog plugins individually in the sibling Harness web profile. It skips plugins requiring `hqEdge` and defaults to `~/.dsh-edge-headless`. Use a separate DSH home for Workbench.
 
 ### DSH Web and Desktop platform development
 

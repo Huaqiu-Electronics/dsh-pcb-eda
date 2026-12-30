@@ -65,9 +65,9 @@ on `master`, `<code>/dsh-pcb-eda`) and exposing `pnpm dsh`; Node ≥ 22; pnpm 11
 
 Rules of thumb:
 
-- **Never** `dsh plugin add ./packages/...` into the web profile for dev. It
-  duplicates bundle rows. For HQ Edge integration use `pnpm dev:edge-headless`
-  with its own DSH home and the HQ Edge supervisor's host-filtered overlay.
+- Keep individual plugins out of the Workbench profile to avoid duplicate rows.
+  `pnpm dev:edge-headless` uses `pnpm dsh plugin --profile web add` in a separate
+  home for local catalog plugins that can run without the `hqEdge` service.
 - **`--no-build` serves whatever is in `lib/`.** If a change "didn't take", check
   the file timestamp before debugging the code.
 - Restart when in doubt about host state (routes, rows, settings): the web server is

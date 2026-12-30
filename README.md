@@ -71,7 +71,7 @@ Three plugin shapes:
 
 ### Product composition: one bundle, many plugins
 
-A profile never lists the individual plugins. It selects **one** bundle:
+The Workbench profile selects **one** Huaqiu bundle:
 
 ```jsonc
 // $DSH_HOME/profiles/<profile>/package.json
@@ -309,31 +309,26 @@ What to rebuild after a change:
 | a `cordis.patch.yml` row, a new plugin, a new dependency | full `dev:workbench` (profile + lockfile change) |
 | unit-level work | `pnpm --filter ./packages/<pkg> test`, no server |
 
-### HQ Edge Headless
+### HQ Edge plugin development in local DSH
 
-Build the workspace with `pnpm -r build` and prepare the sibling `hq-edge`
-checkout with `pnpm dist:edge-headless` there. Run from this repository:
+With the sibling `deepseek-harness` checkout ready, build the workspace plugins
+and start the local web profile:
 
 ```bash
-pnpm dev:edge-headless                       # generic host
-HQ_TARGET_HOST=kicad pnpm dev:edge-headless
-HQ_TARGET_HOST=hq-eda pnpm dev:edge-headless
+pnpm -r build
+pnpm dev:edge-headless
 ```
 
-The launcher validates `release-manifest/edge-headless-release-manifest.json`
-and checks that the companion `plugins-release-manifest.json` belongs to the
-same release package. The first file describes runtime archives. The second
-defines the published plugins and supported hosts. HQ Edge adds its own
-plugins and source pins from `config/hq-edge-build-manifest.json`.
+The launcher runs `pnpm dsh plugin --profile web add` with local package paths
+and starts `pnpm dsh web` on port 3080. It uses the same workspace allowlist
+as the HQ Edge plugin catalog (`CATALOG_PLUGIN_NAMES` in `scripts/utils/packages.mjs`).
+It includes plugins for both KiCad and HQ EDA. Standalone DSH skips entries
+that require the `hqEdge` service, and the launcher only links workspace packages.
+The HQ Edge checkout and distribution are unnecessary.
 
-The launcher links local builds and loads the pinned external plugins from
-the Edge distribution. The supervisor applies the host filter and supplies
-the `hqEdge` service. Rebuild the edited package and restart to pick up changes.
-
-Set `HQ_EDGE_ROOT` or `HQ_EDGE_DIST` to override the sibling checkout or its
-`dist/edge-headless` directory. The default home is
-`~/.dsh-edge-headless/<host>`. Use a dedicated `DSH_HOME` for overrides.
-Both loops use DSH port 3080 by default. Set `DSH_PORT` for Edge to run both.
+The default home is `~/.dsh-edge-headless`. Set `DSH_HOME` to use another
+dedicated home. Rebuild the edited package and restart the launcher to pick
+up changes. Use `--no-open` to skip opening a browser.
 
 ### Testing unreleased product code in DSH Desktop
 
