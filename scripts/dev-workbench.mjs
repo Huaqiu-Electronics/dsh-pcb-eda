@@ -19,7 +19,7 @@
  *   4. Repoints the dsh *installation*'s copy of the bundle at this checkout —
  *      without this the boot composes the published bundle instead (see
  *      `pointInstallAnchorAtWorkspace`).
- *   5. Boots `dsh web` (default http://127.0.0.1:3080).
+ *   5. Boots `dsh web` (default http://127.0.0.1:3080), using ~/.dsh-workbench.
  *
  * Usage:
  *   pnpm dev:workbench            # build the product packages, then boot
@@ -33,10 +33,9 @@
 
 import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertHarness, HARNESS_DIR, startWeb } from './utils/dev-web.mjs'
+import { assertHarness, assertPortAvailable, claimDevHome, devConfig, HARNESS_DIR, startWeb } from './utils/dev-web.mjs'
 
 const PROFILE = 'web'
 const PRODUCT_BUNDLE = '@huaqiu/hardware-engineering'
@@ -151,9 +150,7 @@ function prepareRenderer() {
 }
 
 function dshHome() {
-  return process.env.DSH_HOME && process.env.DSH_HOME !== ''
-    ? path.resolve(process.env.DSH_HOME)
-    : path.join(os.homedir(), '.dsh')
+  return process.env.DSH_HOME
 }
 
 function profileDir() {
@@ -302,8 +299,12 @@ function pointInstallAnchorAtWorkspace() {
   console.log(`  (restore with \`pnpm install\` in ${HARNESS_DIR})`)
 }
 
-function main() {
+async function main() {
+  const config = devConfig('workbench')
+  await assertPortAvailable(config.port)
   assertHarness()
+  claimDevHome(config)
+  process.env.DSH_HOME = config.home
   const dir = profileDir()
   console.log(`Using local dsh from: ${HARNESS_DIR}`)
   console.log(`Profile: ${dir}`)
@@ -331,7 +332,10 @@ function main() {
     )
   }
 
-  startWeb(args.has('--no-open'))
+  await startWeb(config.port, args.has('--no-open'))
 }
 
-main()
+main().catch(error => {
+  console.error(error.message)
+  process.exitCode = 1
+})

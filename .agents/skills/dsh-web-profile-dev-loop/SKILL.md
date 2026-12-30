@@ -31,6 +31,10 @@ pnpm dev:workbench --all       # rebuild every workspace package
 pnpm dev:workbench --no-install  # skip the profile pnpm install (links already correct)
 ```
 
+Default Workbench home is `~/.dsh-workbench`, port 3080.
+Edge uses `~/.dsh-edge-headless`, port 3081. Set `DSH_HOME` and `DSH_PORT`
+for dedicated custom instances; never share the home between modes.
+
 What the launcher does, in order:
 
 1. Builds the product packages and the linked client plugins. Use `--all`
@@ -47,8 +51,8 @@ What the launcher does, in order:
    copy of every row — edits to a row, a route or a host half are silently
    discarded. `--keep-install-anchor` opts out; `pnpm install` in the harness
    restores the pin.
-5. Frees port 3080 (a survivor would keep serving the old code) and starts
-   `dsh web`.
+5. Starts `dsh web --port 3080` (or `DSH_PORT`). An occupied port is rejected
+   before profile changes and rechecked before launch; stop the old server manually.
 
 Prerequisites: the harness repo checked out **as a sibling** (`<code>/deepseek-harness`
 on `master`, `<code>/dsh-pcb-eda`) and exposing `pnpm dsh`; Node ≥ 22; pnpm 11.
@@ -67,7 +71,8 @@ Rules of thumb:
 
 - Keep individual plugins out of the Workbench profile to avoid duplicate rows.
   `pnpm dev:edge-headless` uses `pnpm dsh plugin --profile web add` in a separate
-  home for local catalog plugins that can run without the `hqEdge` service.
+  home on port 3081 for local catalog plugins that can run without the
+  `hqEdge` service.
 - **`--no-build` serves whatever is in `lib/`.** If a change "didn't take", check
   the file timestamp before debugging the code.
 - Restart when in doubt about host state (routes, rows, settings): the web server is
@@ -96,11 +101,11 @@ checks are safe and fast:
 | Symptom | Cause | Fix |
 |---|---|---|
 | a new row never activates, a route answers `401 unauthorized`, and a rebuilt `lib/` changes nothing | the boot resolved the bundle from the installation anchor (the published `@huaqiu/hardware-engineering` pinned in `<harness>/apps/cli/package.json`), not from the profile `link:` | rerun the launcher (it repoints the anchor) or check `readlink <harness>/apps/cli/node_modules/@huaqiu/hardware-engineering` |
-| boot aborts, duplicate ids | profile still links individual plugins | rerun without `--no-install` (the launcher purges them) |
+| boot aborts, duplicate ids | profile still links individual plugins | use the dedicated Workbench home; the launcher rejects an Edge profile |
 | `412 not-configured` from `/bom`, `/3d`, `/order` | `kicad-cli` not configured in settings | expected gate; configure a KiCad root or skip that stage |
 | one test file fails on macOS only | `/var` vs `/private/var` symlink | canonicalize fixture roots with `realpathSync` |
 | viewer fixture resolves the wrong board | stray `.kicad_prl` in the fixture dir | remove it; project state must be fixture-owned |
-| page served from an old build | `--no-build` after edits, or a server survived the restart | rebuild, then confirm the port was actually freed |
+| page served from an old build | `--no-build` after edits, or a server survived the restart | rebuild, stop the old server, then restart on the configured port |
 | `unauthorized: artifact is outside the authorized workspace` after switching sessions | host authorized against one process-wide "last discovery", so the other session's workspace replaced it | authorize per `session` (resolved from the session header), keep roots additive, and never send a `.kicad_pro` where a workspace root belongs |
 | a full-screen modal "flashes" on load or refresh | it rendered on pre-hydration facts — `configForm` snapshot `status: 'loading'` reads as "not completed", and a store field that is still `undefined` reads as `false` | gate first paint on the sync status (`status !== 'loading'`) **and** on a settled probe; render nothing until both answered |
 | panel still shows DSH's "Start" page, or a panel edit "didn't take" | panel chrome lives in the harness (`packages/client/ui-sidebar-right`), and only `lib/client.js` ships | rebuild that package (`pnpm --filter @deepseek-ai/dsh-client-ui-sidebar-right bundle`), then reload; the profile serves `lib/` from disk |

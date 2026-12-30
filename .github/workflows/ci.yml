@@ -15,6 +15,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Development launcher regression tests
+        run: node --test scripts/__tests__/dev-web.test.mjs scripts/__tests__/dev-edge-headless.test.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build      
       - run: pnpm -r typecheck

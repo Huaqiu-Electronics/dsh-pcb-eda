@@ -20,15 +20,26 @@ test('relaunch removes stale local bundles and reactivates disabled catalog link
   const plugins = selectPlugins()
   const profile = {
     dependencies: {
-      '@huaqiu/hardware-engineering': 'link:' + join(repoRoot, 'packages/hardware-engineering'),
+      '@huaqiu/dsh-tool-plugin-update': 'link:' + join(repoRoot, 'packages/dsh-tool-plugin-update'),
       '@huaqiu/dsh-auth': 'link:' + join(repoRoot, 'packages/dsh-auth'),
     },
     dsh: { profile: { bundles: [
       '@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app',
-      '@huaqiu/hardware-engineering', '@huaqiu/dsh-kicad',
+      '@huaqiu/dsh-tool-plugin-update', '@huaqiu/dsh-kicad',
     ] } },
   }
-  assert.deepEqual(stalePlugins(profile, plugins), ['@huaqiu/hardware-engineering', '@huaqiu/dsh-auth'])
+  assert.deepEqual(stalePlugins(profile, plugins), ['@huaqiu/dsh-tool-plugin-update', '@huaqiu/dsh-auth'])
   profile.dsh.profile.bundles.push('other-plugin')
+  assert.throws(() => stalePlugins(profile, plugins), /separate DSH_HOME/)
+})
+
+test('Edge Headless refuses a Workbench bundle, including a disabled one', () => {
+  const plugins = selectPlugins()
+  const profile = {
+    dependencies: { '@huaqiu/hardware-engineering': 'link:' + join(repoRoot, 'packages/hardware-engineering') },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@huaqiu/hardware-engineering'] } },
+  }
+  assert.throws(() => stalePlugins(profile, plugins), /separate DSH_HOME/)
+  profile.dsh.profile.bundles.pop()
   assert.throws(() => stalePlugins(profile, plugins), /separate DSH_HOME/)
 })
