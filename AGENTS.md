@@ -43,7 +43,7 @@ The Standalone Hardware Engineering dev loop runs the official DSH Web profile f
 pnpm dev:workbench
 ```
 
-The bundled launcher builds the product packages and linked client plugins, configures the isolated Web profile to mount the local product bundle, installs profile dependencies when needed, frees the development port, and starts `dsh web` at `127.0.0.1:3080`.
+The bundled launcher builds the product packages and linked client plugins, configures the isolated Web profile to mount the local product bundle, installs profile dependencies when needed, and starts `dsh web` at `127.0.0.1:3080` with default `DSH_HOME=~/.dsh-workbench`.
 
 Supported options:
 
@@ -53,7 +53,7 @@ Supported options:
 
 Use package-local tests for isolated changes. Rebuild the owning package before testing built output. A node/Host change generally needs a package build and server restart; a browser/client change needs a package build and browser reload (restart if stale assets remain); changes to bundle rows, dependencies, or new plugins require the full standalone launcher.
 
-Use `pnpm dev:edge-headless` to test local HQ Edge catalog plugins individually in the sibling Harness web profile. It skips plugins requiring `hqEdge` and defaults to `~/.dsh-edge-headless`. Use a separate DSH home for Workbench.
+Use `pnpm dev:edge-headless` to test local HQ Edge catalog plugins individually in the sibling Harness web profile. It skips plugins requiring `hqEdge` and defaults to `~/.dsh-edge-headless` on port 3081. Both launchers support `DSH_HOME` and `DSH_PORT` overrides, reject the other mode's home, and fail safely if the port is occupied. Stop an old server manually; never kill another process by port.
 
 ### DSH Web and Desktop platform development
 

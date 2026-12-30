@@ -297,8 +297,8 @@ checked out on `master` and exposing `pnpm dsh`), then:
 2. selects `dsh-base`, `dsh-web-app` and `@huaqiu/hardware-engineering` in the
    web profile, removing stale individual Huaqiu bundle entries;
 3. installs the profile links and points the Harness installation at this checkout;
-4. frees port 3080 (a survivor would serve old code) and starts `dsh web` →
-   `http://127.0.0.1:3080`.
+4. starts `dsh web` at `http://127.0.0.1:3080`, using the dedicated
+   `~/.dsh-workbench` home by default.
 
 What to rebuild after a change:
 
@@ -320,15 +320,28 @@ pnpm dev:edge-headless
 ```
 
 The launcher runs `pnpm dsh plugin --profile web add` with local package paths
-and starts `pnpm dsh web` on port 3080. It uses the same workspace allowlist
+and starts `pnpm dsh web` at `http://127.0.0.1:3081`. It uses the same workspace allowlist
 as the HQ Edge plugin catalog (`CATALOG_PLUGIN_NAMES` in `scripts/utils/packages.mjs`).
 It includes plugins for both KiCad and HQ EDA. Standalone DSH skips entries
 that require the `hqEdge` service, and the launcher only links workspace packages.
 The HQ Edge checkout and distribution are unnecessary.
 
-The default home is `~/.dsh-edge-headless`. Set `DSH_HOME` to use another
-dedicated home. Rebuild the edited package and restart the launcher to pick
-up changes. Use `--no-open` to skip opening a browser.
+The default home is `~/.dsh-edge-headless`. Workbench and Edge can run
+simultaneously:
+
+| Launcher | Default `DSH_HOME` | Default URL |
+|---|---|---|
+| `pnpm dev:workbench` | `~/.dsh-workbench` | `http://127.0.0.1:3080` |
+| `pnpm dev:edge-headless` | `~/.dsh-edge-headless` | `http://127.0.0.1:3081` |
+
+Both use the `web` profile inside their own home. Override `DSH_HOME` and
+`DSH_PORT` as needed, but never share a home between modes. Each launcher
+rejects the other mode's profile before modifying it. If the port is occupied,
+the launcher exits with a diagnostic; stop the old server manually or select
+another port. No process is killed automatically. The previous Workbench
+`~/.dsh` home is left untouched; explicitly select it only if it is dedicated
+to Workbench. Rebuild the edited package and restart to pick up changes.
+Use `--no-open` to skip opening a browser.
 
 ### Testing unreleased product code in DSH Desktop
 

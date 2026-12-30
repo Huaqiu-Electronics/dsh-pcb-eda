@@ -2,10 +2,9 @@
 /** Run the local HQ Edge plugin catalog in the sibling Harness web profile. */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { assertHarness, HARNESS_DIR, startWeb } from './utils/dev-web.mjs'
+import { assertHarness, assertPortAvailable, claimDevHome, devConfig, HARNESS_DIR, startWeb } from './utils/dev-web.mjs'
 import { dshPlugins, pluginEntryInjects, repoRoot } from './utils/packages.mjs'
 
 // HQ Edge consumes the catalog allowlist. Standalone DSH has no bridge to
@@ -39,6 +38,9 @@ export function stalePlugins(profile, plugins) {
   const official = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
   const stale = []
   const bundles = profile.dsh?.profile?.bundles ?? []
+  if (bundles.includes('@huaqiu/hardware-engineering') || Object.hasOwn(profile.dependencies ?? {}, '@huaqiu/hardware-engineering')) {
+    throw new Error('Workbench bundle found. Use a separate DSH_HOME for Edge Headless.')
+  }
   for (const name of bundles) {
     if (official.includes(name) || selected.has(name)) continue
     const spec = profile.dependencies?.[name]
@@ -58,10 +60,12 @@ export function stalePlugins(profile, plugins) {
   return stale
 }
 
-function main() {
+async function main() {
+  const config = devConfig('edge-headless')
+  await assertPortAvailable(config.port)
   assertHarness()
-  const home = process.env.DSH_HOME?.trim() || path.join(homedir(), '.dsh-edge-headless')
-  process.env.DSH_HOME = path.resolve(home)
+  claimDevHome(config)
+  process.env.DSH_HOME = config.home
   const file = path.join(process.env.DSH_HOME, 'profiles', 'web', 'package.json')
   const plugins = selectPlugins()
   const profile = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
@@ -70,7 +74,12 @@ function main() {
   console.log(`Registering ${plugins.length} local plugins in ${path.dirname(file)}`)
   if (stale.length) pluginCommand('remove', stale)
   pluginCommand('add', plugins.map(pkg => pkg.dir))
-  startWeb(process.argv.includes('--no-open'))
+  await startWeb(config.port, process.argv.includes('--no-open'))
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch(error => {
+    console.error(error.message)
+    process.exitCode = 1
+  })
+}
