@@ -38,6 +38,7 @@
     "@huaqiu/dsh-artifacts": "workspace:*",
     "@huaqiu/dsh-auth": "workspace:*",
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
+    "@huaqiu/dsh-chatgpt-plan": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
     "@huaqiu/dsh-plugin-market": "workspace:*",
     "@huaqiu/dsh-tool-ecad-selection": "0.4.1",

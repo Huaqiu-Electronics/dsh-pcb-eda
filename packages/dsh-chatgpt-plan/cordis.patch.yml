@@ -1,0 +1,7 @@
+# dsh bundle patch: inserts this plugin into a profile's layer stack.
+# Node half mounts the same-origin host routes; the browser half registers the
+# Settings section and the composer billing-path indicator.
+- insert:
+    - id: dsh-chatgpt-plan
+      name: '@huaqiu/dsh-chatgpt-plan'
+      inject: ['webServer']

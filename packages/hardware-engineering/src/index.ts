@@ -119,6 +119,7 @@ export const HARDWARE_ENGINEERING_PLUGINS: readonly HardwareEngineeringPlugin[] 
   Object.freeze({ id: 'huaqiu-workbench-themes', name: '@huaqiu/dsh-huaqiu-workbench-themes', inject: [], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'huaqiu-xiaoqiu', name: '@huaqiu/dsh-xiaoqiu', inject: ['webServer'], provides: [], role: 'presentation' }),
   Object.freeze({ id: 'dsh-huaqiu-about', name: '@huaqiu/dsh-huaqiu-about', inject: [], provides: [], role: 'presentation' }),
+  Object.freeze({ id: 'dsh-chatgpt-plan', name: '@huaqiu/dsh-chatgpt-plan', inject: ['webServer'], provides: [], role: 'presentation' }),
 
   // The market drives DSH's plugin manager; it provides no service of its own.
   Object.freeze({

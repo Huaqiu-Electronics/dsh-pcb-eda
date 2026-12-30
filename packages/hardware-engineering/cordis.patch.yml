@@ -126,6 +126,15 @@
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'
 
+    # Experimental opt-in ChatGPT plan billing path: Settings -> ChatGPT section
+    # and the composer billing-path indicator. Its node half reads the host-owned
+    # `chatgptPlan` capability when the experimental DSH build provides it, and
+    # reports the capability missing otherwise. Never enabled by default in a
+    # release profile; this experiment branch mounts it only in the local pair.
+    - id: dsh-chatgpt-plan
+      name: '@huaqiu/dsh-chatgpt-plan'
+      inject: ['webServer']
+
     # Huaqiu Plugin Market: discover approved plugins, install their ZIP
     # artifacts locally, and share an installed plugin as a distributable
     # artifact. It drives DSH's own plugin manager (installed/enabled truth stays

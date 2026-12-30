@@ -91,6 +91,10 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
  *   - `@huaqiu/dsh-engineering-workbench` — the Workbench surface installed
  *     through the product bundle. The Xiaoqiu companion is a pinned external
  *     dependency of that bundle, outside the workspace package lists.
+ *   - `@huaqiu/dsh-chatgpt-plan`    — the experimental ChatGPT plan
+ *                                   presentation plugin (settings section +
+ *                                   composer billing indicator); local
+ *                                   experiment only, never a catalog entry.
  *   - `@huaqiu/dsh-plugin-market`   — the product's own plugin-market panel
  *                                   (Discover / Installed / Share), bundled by
  *                                   `@huaqiu/hardware-engineering` now that its
@@ -112,6 +116,7 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
   '@huaqiu/dsh-plugin-market',
+  '@huaqiu/dsh-chatgpt-plan',
 ])
 
 /**

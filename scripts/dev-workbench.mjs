@@ -50,6 +50,7 @@ const PRODUCT_PACKAGES = [
   'hardware-artifacts',
   'dsh-hardware-ui',
   'dsh-plugin-market',
+  'dsh-chatgpt-plan',
   'hardware-engineering',
 ]
 /**
@@ -66,6 +67,7 @@ const PRODUCT_PACKAGES = [
  */
 const PRODUCT_PLUGIN_LINKS = [
   'dsh-engineering-workbench', 'dsh-huaqiu-workbench-themes', 'dsh-plugin-market',
+  'dsh-chatgpt-plan',
 ]
 const pluginName = dir => JSON.parse(readFileSync(path.join(REPO_ROOT, 'packages', dir, 'package.json'), 'utf8')).name
 
