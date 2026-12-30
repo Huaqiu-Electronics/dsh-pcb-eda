@@ -22,6 +22,10 @@ let contextCalls: string[]
 let projectBoards: string[]
 let selectionBoard: string | undefined
 
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect
+}
+
 function dataset(id: string) {
   const found = datasets.find(item => item.datasetId === id)
   if (found !== undefined) return found
@@ -196,6 +200,29 @@ describe('Dfm workbench view with bundled HQDFM', () => {
     view.unmount()
     await waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(releaseIds).toContain(firstId))
+  })
+
+  it('reports the resting bounds while the right sidebar is sliding open', async () => {
+    const computed = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(el => {
+      if (el instanceof HTMLElement && el.dataset.slide === 'opening') {
+        return { transform: 'matrix(1, 0, 0, 1, 1173, 0)', translate: 'none',
+          visibility: 'visible', display: 'block' } as CSSStyleDeclaration
+      }
+      return computed(el)
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.dfmArea !== undefined) {
+        return rect(1406, 40, 1173, 800)
+      }
+      return rect(10, 20, 800, 600)
+    })
+
+    const { container } = render(<div data-slide="opening"><Dfm {...propsFor()} /></div>)
+    await waitFor(() => expect(container.querySelector('[data-hardware-dfm]')?.getAttribute('data-dfm-phase')).toBe('ready'))
+    const startArg = bridge.start.mock.calls[0]![0] as { bounds: Record<string, unknown> }
+    expect(startArg.bounds).toMatchObject({ x: 233, y: 40, width: 1173, height: 800 })
+    expect(bridge.setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 233, y: 40 }))
   })
 
   it('hides without stopping when switching away and releases on unmount', async () => {
