@@ -38,6 +38,8 @@
 #                                 standalone skill plugin: HQ Edge ships it
 #                                 from the release catalog, while this desktop
 #                                 bundle deliberately leaves it out (opt-in).
+#   @huaqiu/dsh-kicad-erc and @huaqiu/dsh-kicad-pcb-review
+#                                 unfinished review plugins; standalone only.
 #
 # ── Do not also list the child bundles in the profile ──────────────────────
 # Listing e.g. `@huaqiu/dsh-kicad` in `dsh.profile.bundles` *as well as* this
@@ -80,14 +82,6 @@
     - id: dsh-kicad-schematic-generation
       name: '@huaqiu/dsh-kicad-schematic-generation'
       inject: ['skills']
-
-    - id: huaqiu-dsh-kicad-erc
-      name: '@huaqiu/dsh-kicad-erc'
-      inject: ['tools', 'skills', 'fs', 'sandboxPolicy']
-
-    - id: huaqiu-dsh-kicad-pcb-review
-      name: '@huaqiu/dsh-kicad-pcb-review'
-      inject: ['tools', 'skills', 'fs', 'sandboxPolicy']
 
     - id: huaqiu-tool-part-search
       name: '@huaqiu/dsh-tool-part-search'

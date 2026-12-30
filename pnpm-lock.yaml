@@ -766,12 +766,6 @@ importers:
       '@huaqiu/dsh-kicad':
         specifier: workspace:*
         version: link:../dsh-kicad
-      '@huaqiu/dsh-kicad-erc':
-        specifier: workspace:*
-        version: link:../dsh-kicad-schematic-review
-      '@huaqiu/dsh-kicad-pcb-review':
-        specifier: workspace:*
-        version: link:../dsh-kicad-pcb-review
       '@huaqiu/dsh-kicad-schematic-generation':
         specifier: workspace:*
         version: link:../dsh-kicad-schematic-generation
