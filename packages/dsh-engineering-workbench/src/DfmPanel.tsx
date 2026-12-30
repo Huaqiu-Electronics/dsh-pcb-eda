@@ -38,6 +38,42 @@ function dfmBridge(): DfmBridge | undefined {
   return desktop?.dfm?.supported === true ? desktop.dfm : undefined
 }
 
+// HQDFM's acknowledgement has no request ID. The bridge also combines
+// explicit native rejections and transport failures into one error string,
+// and stop() may resolve after a force-kill attempt rather than confirmed
+// process exit. Quarantine that bridge for the rest of this desktop session;
+// reopening on the same host could accept a late reply for the wrong board.
+const quarantined = new WeakMap<DfmBridge, string>()
+const quarantineKey = 'huaqiu.dfm.restartRequired'
+
+function quarantineDetail(bridge: DfmBridge): string | undefined {
+  const detail = quarantined.get(bridge)
+  if (detail !== undefined) return detail
+  // A renderer reload or plugin HMR is not a desktop process restart.
+  try { if (window.sessionStorage.getItem(quarantineKey) !== null) return '' } catch { /* storage unavailable */ }
+  return undefined
+}
+
+async function quarantineNative(bridge: DfmBridge, detail: string): Promise<never> {
+  quarantined.set(bridge, detail)
+  try { window.sessionStorage.setItem(quarantineKey, '1') } catch { /* in-memory guard remains */ }
+  try { bridge.setVisible(false) } catch { /* still attempt to stop */ }
+  try { await bridge.stop() } catch { /* remain quarantined even if stop failed */ }
+  throw new DfmProblem(t('dfm.restartRequired', { detail }))
+}
+
+async function loadNative(bridge: DfmBridge, running: boolean, directory: string, bounds: DfmBounds): Promise<void> {
+  let result: DfmResult
+  try {
+    result = running
+      ? await bridge.openGerber(directory)
+      : await bridge.start({ gerberPath: directory, bounds })
+  } catch (cause) {
+    return quarantineNative(bridge, messageOf(cause))
+  }
+  if (!result.ok) return quarantineNative(bridge, result.error ?? 'HQDFM rejected the session')
+}
+
 /** A failure whose message is already user copy, not a raw host error. */
 class DfmProblem extends Error {}
 
@@ -59,7 +95,6 @@ let dfmTabSerial = 0
 
 const styles = `
 .ew-dfm{flex:1 1 auto;display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111);font:13px/1.5 system-ui,sans-serif}
-.ew-dfm-notice{flex:0 0 auto;padding:6px 10px;font-size:12px;background:var(--dsw-alias-bg-layer-2,#fff6dc);border-bottom:1px solid var(--dsw-alias-border-l2,#d8c58a)}
 .ew-dfm-area{position:relative;flex:1 1 auto;min-height:0;min-width:0;overflow:hidden}
 .ew-dfm-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;color:var(--dsw-alias-label-secondary,#555)}
 .ew-dfm-placeholder button{appearance:none;padding:4px 14px;border:1px solid var(--dsw-alias-border-l2,#9aa);border-radius:4px;background:var(--dsw-alias-bg-layer-1,#f5f5f5);color:inherit;font:inherit;cursor:pointer}
@@ -91,7 +126,6 @@ export function DfmPanel(props: DfmPanelProps & { perBoard: boolean }) {
   const areaRef = useRef<HTMLDivElement | null>(null)
   const [phase, setPhase] = useState<Phase>('idle')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const mountedRef = useRef(true)
   const visibleRef = useRef(visible)
   /** This tab’s last accepted dataset; another owner may currently be displaying its own. */
@@ -130,7 +164,7 @@ export function DfmPanel(props: DfmPanelProps & { perBoard: boolean }) {
       dfmOwnership.release(ownerId)
       return
     }
-    setError(''); setNotice('')
+    setError('')
     enter('exporting')
     let owned: GerberDatasetInfo | undefined
     /** This call alone may show the HWND, after its dataset is acknowledged. */
@@ -144,6 +178,8 @@ export function DfmPanel(props: DfmPanelProps & { perBoard: boolean }) {
       enter('ready')
     }
     try {
+      const previousFailure = quarantineDetail(bridge)
+      if (previousFailure !== undefined) throw new DfmProblem(t('dfm.restartRequired', { detail: previousFailure }))
       let dataset: GerberDatasetInfo
       if (reclaim && loadedRef.current !== undefined && loadedKeyRef.current === key) {
         dataset = loadedRef.current
@@ -198,26 +234,7 @@ export function DfmPanel(props: DfmPanelProps & { perBoard: boolean }) {
       // Reuse the single running HQDFM process whenever possible: `start()` on
       // an already-running host delegates to `openGerber` anyway, but deciding
       // here keeps the reload path explicit and avoids a `ready` wait.
-      const result = status.running
-        ? await bridge.openGerber(dataset.directory)
-        : await bridge.start({ gerberPath: dataset.directory, bounds })
-      if (!result.ok) {
-        if (stale()) return
-        // An ordinary in-tab reload can preserve its prior preview, but only
-        // after HQDFM explicitly acknowledges reopening that tab's dataset.
-        // A failed handoff never shows whichever board happens to be loaded.
-        const previous = loadedRef.current
-        if (!reclaim && status.running && previous !== undefined && previous.datasetId !== dataset.datasetId) {
-          const restored = await bridge.openGerber(previous.directory)
-          if (stale()) return
-          if (restored.ok) {
-            setNotice(t('dfm.reloadFailed', { detail: result.error ?? '' }))
-            present(bounds)
-            return
-          }
-        }
-        throw new Error(result.error ?? 'HQDFM rejected the session')
-      }
+      await loadNative(bridge, status.running, dataset.directory, bounds)
       // A successful native load can still be cached for this tab when
       // another tab took ownership during the await. It cannot be shown.
       if (seq !== seqRef.current || !mountedRef.current) return
@@ -349,14 +366,15 @@ export function DfmPanel(props: DfmPanelProps & { perBoard: boolean }) {
       : phase === 'error' || phase === 'unavailable' ? error
         : ''
   const failed = phase === 'error' || phase === 'unavailable'
+  const currentBridge = dfmBridge()
+  const restartRequired = currentBridge !== undefined && quarantineDetail(currentBridge) !== undefined
 
   return <section className="ew-dfm" data-hardware-dfm data-dfm-check-body={perBoard ? true : undefined} data-dfm-phase={phase} aria-label={t('dfm.tabTitle')}>
     <style>{styles}</style>
-    {notice !== '' && <div className="ew-dfm-notice" role="status" data-dfm-notice>{notice}</div>}
     <div ref={areaRef} className="ew-dfm-area" data-dfm-area>
       {phase !== 'ready' && <div className="ew-dfm-placeholder" data-dfm-placeholder>
         {status !== '' && <span role={failed ? 'alert' : 'status'}>{status}</span>}
-        {phase === 'error' && <button type="button" data-dfm-retry onClick={() => { activate() }}>{t('dfm.retry')}</button>}
+        {phase === 'error' && !restartRequired && <button type="button" data-dfm-retry onClick={() => { activate() }}>{t('dfm.retry')}</button>}
       </div>}
     </div>
   </section>
