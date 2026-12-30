@@ -12,6 +12,7 @@ import {
   DEFAULT_HOST_AUTH_PATH,
   resolveAiEndpointsForConfig,
   resolveHostConfig,
+  resolveHostGatewayMigrationTarget,
   type HuaqiuAuthConfig,
 } from './host.js'
 import {
@@ -23,6 +24,7 @@ import {
 import { HuaqiuStandaloneCredentialBridge } from './standaloneCredentials.js'
 import {
   ensureHuaqiuGatewayProvider,
+  migrateHuaqiuGatewayProvider,
   type ProviderLogger,
   type SettingsPort,
 } from './provider.js'
@@ -32,8 +34,9 @@ import { AUTH_ROUTE_PREFIX, createAuthHandler } from './routes.js'
 const log = getLogger('dsh-auth')
 
 /**
- * How many 500 ms retries the standalone gateway seed makes while the
- * `llm-pi-ai` row is still mounting (see the seeding effect in `apply`).
+ * How many 500 ms retries the gateway settings maintenance makes while the
+ * `llm-pi-ai` row is still mounting (see the settings effect in `apply`).
+ * Shared by standalone provisioning and the HQ Edge host-mode migration.
  */
 const SEED_RETRIES = 40
 
@@ -52,10 +55,14 @@ export {
   HUAQIU_AI_API_KEY_REF,
   HUAQIU_WORKBENCH_AUTO_MODEL_ID,
   HUAQIU_AI_PROVIDER_ID,
+  LEGACY_PROD_AI_GATEWAY_BASE_URL,
+  PROD_AI_GATEWAY_BASE_URL,
   joinEndpointUrl,
   managedGatewayBaseUrls,
+  normalizeGatewayBaseUrl,
   parseAiEnvironment,
   resolveAiEndpoints,
+  trimGatewayBaseUrl,
   type AiEndpoints,
   type AiEnvironment,
 } from './gateway.js'
@@ -65,10 +72,15 @@ export {
   ensureHuaqiuGatewayProvider,
   huaqiuProviderEntry,
   isManagedGatewayBaseUrl,
+  migrateHuaqiuGatewayProvider,
+  type HostGatewayMigrationAction,
   type ProviderAction,
   type SettingsPort,
 } from './provider.js'
-export { resolveAiEndpointsForConfig } from './host.js'
+export {
+  resolveAiEndpointsForConfig,
+  resolveHostGatewayMigrationTarget,
+} from './host.js'
 export type { HuaqiuAuthConfig } from './host.js'
 
 export const name = '@huaqiu/dsh-auth'
@@ -165,17 +177,17 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
       return () => sync.dispose()
     })
   } else {
-    // 1. Browser login → `HUAQIU_API_KEY` (in memory).
+    // Browser login → `HUAQIU_API_KEY` (in memory).
     //
-    //    Mounted under `inject(['credentials'])` rather than immediately: this
-    //    `apply()` runs as soon as `webServer` exists, while the credentials
-    //    provider — a `Service` whose async init reads `.credentials.yaml` — can
-    //    still be activating, and `ctx.get('credentials')` answers `undefined`
-    //    until its fiber is ACTIVE. After a DSH restart the bridge's initial
-    //    read is the ONLY chance to restore the mirror (the browser half just
-    //    reads `/session`; it never pushes again), so a mount that raced
-    //    activation left the operator signed in but every turn failing
-    //    `MISSING_CREDENTIAL` until the next manual login.
+    // Mounted under `inject(['credentials'])` rather than immediately: this
+    // `apply()` runs as soon as `webServer` exists, while the credentials
+    // provider — a `Service` whose async init reads `.credentials.yaml` — can
+    // still be activating, and `ctx.get('credentials')` answers `undefined`
+    // until its fiber is ACTIVE. After a DSH restart the bridge's initial
+    // read is the ONLY chance to restore the mirror (the browser half just
+    // reads `/session`; it never pushes again), so a mount that raced
+    // activation left the operator signed in but every turn failing
+    // `MISSING_CREDENTIAL` until the next manual login.
     ctx.inject(['credentials'], (scoped) => {
       scoped.effect(() => {
         const bridge = new HuaqiuStandaloneCredentialBridge(service.auth, storeProvider, syncLog)
@@ -183,50 +195,68 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
         return () => bridge.dispose()
       })
     })
-    // 2. `huaqiu` provider + default model, seeded from `HQ_AI_ENV`.
-    //
-    //    Both rows must already be mounted before their settings sections can
-    //    be edited: `describe()` only reports ACTIVE entries, and this plugin
-    //    activates before `llm-pi-ai` in the composed tree. So the seed waits
-    //    for the loader to settle and retries until the row appears (bounded),
-    //    instead of racing the composition and silently doing nothing.
-    ctx.inject(['settings'], (scoped) => {
-      const settings = (scoped as unknown as { settings?: SettingsPort }).settings
-      if (settings === undefined) return
-      const endpoints = resolveAiEndpointsForConfig(config)
-      scoped.effect(() => {
-        let disposed = false
-        const timers = new Set<ReturnType<typeof setTimeout>>()
-        const schedule = (fn: () => void): void => {
-          const timer = setTimeout(() => {
-            timers.delete(timer)
-            if (!disposed) fn()
-          }, 500)
-          timers.add(timer)
-        }
-        const attempt = (tryNumber: number): void => {
-          if (disposed) return
-          void ensureHuaqiuGatewayProvider(settings, endpoints, log as unknown as ProviderLogger)
-            .then((action) => {
-              // Rows still mounting: try again shortly. Any other outcome is
-              // final — either it wrote, or the composition has no gateway.
-              if (action === 'skipped-no-pi-ai-row' && tryNumber < SEED_RETRIES) schedule(() => attempt(tryNumber + 1))
-            })
-            .catch((error: unknown) => {
-              // Provisioning is best-effort: a composition without the two rows
-              // simply has no gateway to offer, and must never fail the boot.
-              log.warn('huaqiu gateway provider provisioning skipped', { error: String(error) })
-            })
-        }
-        attempt(0)
-        return () => {
-          disposed = true
-          for (const timer of timers) clearTimeout(timer)
-          timers.clear()
-        }
-      })
-    })
   }
+
+  // Gateway settings maintenance — mounted in BOTH credential modes.
+  //
+  // Standalone: seed the `huaqiu` provider + default model from `HQ_AI_ENV`
+  // and re-point a managed gateway. HQ Edge host mode: migration-only — repair
+  // a persisted legacy PROD provider row through the same settings seam so an
+  // updated plugin can migrate an install whose old HQ Edge executable still
+  // writes the retired URL (and does so again on every restart). Host mode
+  // never seeds a provider/default model (HQ Edge owns those and uses
+  // `auto-model`), and a TEST or custom provider is left alone.
+  //
+  // The rows must already be mounted before their settings sections can be
+  // edited: `describe()` only reports ACTIVE entries, and this plugin
+  // activates before `llm-pi-ai` in the composed tree. So the work waits for
+  // the loader to settle and retries until the row appears (bounded), instead
+  // of racing the composition and silently doing nothing.
+  ctx.inject(['settings'], (scoped) => {
+    const settings = (scoped as unknown as { settings?: SettingsPort }).settings
+    if (settings === undefined) return
+    const hostMigrationTarget = service.hostMode
+      ? resolveHostGatewayMigrationTarget(config)
+      : null
+    const endpoints = service.hostMode ? null : resolveAiEndpointsForConfig(config)
+    scoped.effect(() => {
+      let disposed = false
+      const timers = new Set<ReturnType<typeof setTimeout>>()
+      const schedule = (fn: () => void): void => {
+        const timer = setTimeout(() => {
+          timers.delete(timer)
+          if (!disposed) fn()
+        }, 500)
+        timers.add(timer)
+      }
+      const attempt = (tryNumber: number): void => {
+        if (disposed) return
+        const work = hostMigrationTarget !== null
+          ? migrateHuaqiuGatewayProvider(settings, hostMigrationTarget, log as unknown as ProviderLogger)
+              .then(action => action === 'skipped-no-pi-ai-row')
+          : ensureHuaqiuGatewayProvider(settings, endpoints!, log as unknown as ProviderLogger)
+              .then(action => action === 'skipped-no-pi-ai-row')
+        void work
+          .then((rowMissing) => {
+            // Rows still mounting: try again shortly. Any other outcome is
+            // final — either it reconciled/wrote, or the composition has no
+            // gateway (or the write was rejected and already warned about).
+            if (rowMissing && tryNumber < SEED_RETRIES) schedule(() => attempt(tryNumber + 1))
+          })
+          .catch((error: unknown) => {
+            // Maintenance is best-effort: a composition without the two rows
+            // simply has no gateway to offer, and must never fail the boot.
+            log.warn('huaqiu gateway settings maintenance skipped', { error: String(error) })
+          })
+      }
+      attempt(0)
+      return () => {
+        disposed = true
+        for (const timer of timers) clearTimeout(timer)
+        timers.clear()
+      }
+    })
+  })
 
   log.info('dsh-auth node half ready', { routes: AUTH_ROUTE_PREFIX, hostMode: service.hostMode })
 

@@ -20,18 +20,35 @@ Huaqiu account plugin: browser↔node credential flow for the Huaqiu PCB EDA too
 - **Huaqiu AI gateway, out of the box (standalone).** After a browser login the node
   half mirrors the EDA token into `HUAQIU_API_KEY` through the in-memory credential
   channel (`src/standaloneCredentials.ts`), and seeds the `llm-pi-ai` provider `huaqiu`
-  (OpenAI-compatible, `auto-model`, 1M/256k, text+image) plus `agent-default-model`
-  into the settings document (`src/provider.ts`). Endpoints come from the same
-  `HQ_AI_ENV` selector HQ Edge uses — `prod` → `www.eda.cn`, `test` →
-  `fdatasheets.com`, gateway root `/user-rest/ai/v1` — overridable per endpoint with
-  `HQ_AI_GATEWAY_URL` / `HQ_AI_SUBSCRIPTION_BALANCES_URL` /
-  `HQ_AI_SUBSCRIPTION_ORIGIN` / `HQ_AI_PROFILE_URL`. The SAME selector also drives the
-  subscription-balance endpoint, the subscription origin the browser uses for GEN/ERC
-  and the「Go to profile」URL (`GET /api/v1/huaqiu/auth/config` reports all three),
-  so a `test` build never mixes a test gateway with a prod quota page. Host mode keeps
-  HQ Edge as the owner: the supervisor writes those rows and concrete URLs, and this
-  plugin only mirrors the token.
+  (OpenAI-compatible, `workbench-auto-model`, 1M/256k, text+image) plus
+  `agent-default-model` into the settings document (`src/provider.ts`). Endpoints come
+  from the same `HQ_AI_ENV` selector HQ Edge uses — `prod` has account origin
+  `www.eda.cn` with the explicit inference gateway `https://ai.eda.cn/api/ai/v1`,
+  `test` is `fdatasheets.com` with `http://www.fdatasheets.com/user-rest/ai/v1` —
+  overridable per endpoint with `HQ_AI_GATEWAY_URL` /
+  `HQ_AI_SUBSCRIPTION_BALANCES_URL` / `HQ_AI_SUBSCRIPTION_ORIGIN` /
+  `HQ_AI_PROFILE_URL`. The gateway base URL is independent of the account origin and
+  ends at `/v1` (the adapter appends `/chat/completions`). The SAME selector also drives
+  the subscription-balance endpoint, the subscription origin the browser uses for
+  GEN/ERC and the「Go to profile」URL (`GET /api/v1/huaqiu/auth/config` reports all
+  three), so a `test` build never mixes a test gateway with a prod quota page.
+- **Gateway URL normalization and migration (both modes).** Gateway values are trimmed
+  and trailing slashes are stripped; only an exact match for the retired production URL
+  `https://www.eda.cn/user-rest/ai/v1` is mapped to `https://ai.eda.cn/api/ai/v1`.
+  Arbitrary explicit gateways (TEST, self-hosted proxies) are preserved. Standalone
+  treats the new PROD, TEST and legacy PROD URLs as managed: an existing managed
+  provider's `baseURL` is re-pointed to the resolved gateway with a sparse update,
+  while custom provider URLs and explicit default-model choices are never overwritten.
+  In HQ Edge host mode the plugin is **migration-only**: it inspects the effective
+  `providers.huaqiu.baseURL` and, only when the provider exists and is exactly the
+  retired PROD URL, makes a revision-guarded sparse `baseURL` update to the concrete
+  gateway from the overlay / explicit `HQ_AI_GATEWAY_URL` (or the new PROD gateway when
+  an old HQ Edge overlay supplies neither). It never seeds a provider or default model
+  in host mode and leaves TEST or custom host providers untouched. This reconciles the
+  persisted settings on every activation, so an old HQ Edge executable that rewrites
+  the legacy URL on each boot is repaired again without restarting Harness; the next
+  inference request reads the updated provider profile.
 - Phase 0A POC. The chosen browser→host channel is a `webServer` route
   (`apiProxy`'s dispatch table is closed — see `docs/tasks/phase0-implementation-spec.md` §7).
-- Status: host mode + persistence + standalone gateway provisioning implemented
+- Status: host mode + persistence + standalone gateway provisioning + gateway URL migration implemented
   (spec `docs/tasks/dsh-auth-artifact.md`).

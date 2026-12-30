@@ -2,17 +2,21 @@
  * Tests for the standalone endpoint table (`gateway.ts`).
  *
  * The two environments are the contract with HQ Edge's
- * `apps/server/src/config/aiEndpoints.ts`: prod is `www.eda.cn`, test is
- * `fdatasheets.com`, both serve the gateway at `/user-rest/ai/v1`. A change
- * here that is not mirrored there makes a Desktop build talk to a different
- * environment than the host product would — hence the explicit assertions.
+ * `apps/server/src/config/aiEndpoints.ts`: prod's account origin is
+ * `www.eda.cn` with the explicit inference gateway `https://ai.eda.cn/api/ai/v1`,
+ * test is `fdatasheets.com` with `/user-rest/ai/v1`. A change here that is not
+ * mirrored there makes a Desktop build talk to a different environment than the
+ * host product would — hence the explicit assertions.
  */
 import { describe, expect, it, vi } from 'vitest'
 import {
   AI_ENV_KEYS,
+  LEGACY_PROD_AI_GATEWAY_BASE_URL,
+  PROD_AI_GATEWAY_BASE_URL,
   hostOf,
   joinEndpointUrl,
   managedGatewayBaseUrls,
+  normalizeGatewayBaseUrl,
   parseAiEnvironment,
   resolveAiEndpoints,
 } from '../src/gateway.js'
@@ -48,15 +52,17 @@ describe('parseAiEnvironment', () => {
 })
 
 describe('resolveAiEndpoints', () => {
-  it('resolves prod by default', () => {
+  it('resolves prod by default with the explicit gateway', () => {
     const endpoints = resolveAiEndpoints(undefined, {})
     expect(endpoints.environment).toBe('prod')
-    expect(endpoints.gatewayBaseUrl).toBe('https://www.eda.cn/user-rest/ai/v1')
+    expect(endpoints.gatewayBaseUrl).toBe('https://ai.eda.cn/api/ai/v1')
     expect(endpoints.subscriptionOrigin).toBe('https://gen.eda.cn')
     expect(endpoints.subscriptionBalancesUrl).toBe(
       'https://www.eda.cn/sub-api/subscriptions/balances/current',
     )
     expect(endpoints.profileUrl).toBe('https://www.eda.cn/account/profile')
+    // The gateway is the explicit PROD constant, not joined onto the account host.
+    expect(endpoints.gatewayBaseUrl).toBe(PROD_AI_GATEWAY_BASE_URL)
   })
 
   it('resolves test from the same table', () => {
@@ -66,6 +72,27 @@ describe('resolveAiEndpoints', () => {
     expect(endpoints.subscriptionOrigin).toBe('http://gen.fdatasheets.com')
     // TEST serves the account page one level higher.
     expect(endpoints.profileUrl).toBe('http://www.fdatasheets.com/account')
+  })
+
+  it('normalizes the exact legacy PROD gateway from the environment', () => {
+    for (const raw of [
+      LEGACY_PROD_AI_GATEWAY_BASE_URL,
+      `${LEGACY_PROD_AI_GATEWAY_BASE_URL}/`,
+      `  ${LEGACY_PROD_AI_GATEWAY_BASE_URL}//  `,
+    ]) {
+      const endpoints = resolveAiEndpoints('prod', { [AI_ENV_KEYS.gateway]: raw })
+      expect(endpoints.gatewayBaseUrl).toBe('https://ai.eda.cn/api/ai/v1')
+      expect(endpoints.subscriptionBalancesUrl).toBe(
+        'https://www.eda.cn/sub-api/subscriptions/balances/current',
+      )
+    }
+    // Only an exact match is mapped: other paths on the same host and custom
+    // gateways (including trailing slash normalization) stay explicit.
+    expect(normalizeGatewayBaseUrl('https://www.eda.cn/sub-api')).toBe('https://www.eda.cn/sub-api')
+    expect(normalizeGatewayBaseUrl('https://www.eda.cn/user-rest/ai/v1/custom'))
+      .toBe('https://www.eda.cn/user-rest/ai/v1/custom')
+    expect(resolveAiEndpoints('test', { [AI_ENV_KEYS.gateway]: 'https://custom.example/v1/' })
+      .gatewayBaseUrl).toBe('https://custom.example/v1')
   })
 
   it('honours per-endpoint env overrides', () => {
@@ -90,17 +117,18 @@ describe('resolveAiEndpoints', () => {
 })
 
 describe('managedGatewayBaseUrls', () => {
-  it('lists one URL per environment so a boot can tell its own value apart', () => {
+  it('lists the new PROD, TEST and the retired PROD URL explicitly', () => {
     expect(managedGatewayBaseUrls()).toEqual([
-      'https://www.eda.cn/user-rest/ai/v1',
+      'https://ai.eda.cn/api/ai/v1',
       'http://www.fdatasheets.com/user-rest/ai/v1',
+      'https://www.eda.cn/user-rest/ai/v1',
     ])
   })
 })
 
 describe('hostOf', () => {
   it('never returns a full URL', () => {
-    expect(hostOf('https://www.eda.cn/user-rest/ai/v1?token=secret')).toBe('www.eda.cn')
+    expect(hostOf('https://ai.eda.cn/api/ai/v1?token=secret')).toBe('ai.eda.cn')
     expect(hostOf('not a url')).toBe('<invalid-url>')
   })
 })

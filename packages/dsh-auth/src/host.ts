@@ -21,7 +21,13 @@
  */
 
 import { getLogger, type PluginLogger } from '@huaqiu/dsh-plugin-log'
-import { AI_ENV_KEYS, resolveAiEndpoints, type AiEndpoints } from './gateway.js'
+import {
+  AI_ENV_KEYS,
+  PROD_AI_GATEWAY_BASE_URL,
+  normalizeGatewayBaseUrl,
+  resolveAiEndpoints,
+  type AiEndpoints,
+} from './gateway.js'
 
 // Lazy so test suites that `vi.mock('@deepseek-ai/dsh-home-paths', …)` before
 // the test's TMP constant is initialised don't trigger `dshHomePath('logs')` at
@@ -175,8 +181,10 @@ export function resolveHostConfig(
  *
  * Precedence: overlay `aiGatewayBaseUrl` (HQ Edge injected a concrete URL) >
  * explicit `HQ_AI_GATEWAY_URL` > the `HQ_AI_ENV` preset table (`prod` /
- * `test`). The subscription URLs stay on their own keys above so a host that
- * only injects the gateway still keeps the deployment's other endpoints.
+ * `test`). The overlay value is normalized like every other gateway input:
+ * trim/trailing slashes, and the exact retired PROD URL maps to the current
+ * PROD gateway. The subscription URLs stay on their own keys above so a host
+ * that only injects the gateway still keeps the deployment's other endpoints.
  */
 export function resolveAiEndpointsForConfig(
   config?: Partial<HuaqiuAuthConfig> | null,
@@ -185,8 +193,31 @@ export function resolveAiEndpointsForConfig(
   const resolved = resolveAiEndpoints(env[AI_ENV_KEYS.selector], env, (value) => {
     log().warn('invalid HQ_AI_ENV — falling back to prod', { value })
   })
-  const overlay = (config?.aiGatewayBaseUrl ?? '').trim().replace(/\/+$/, '')
-  return overlay.length === 0 ? resolved : { ...resolved, gatewayBaseUrl: overlay }
+  const overlayRaw = (config?.aiGatewayBaseUrl ?? '').trim()
+  if (overlayRaw.length === 0) return resolved
+  return { ...resolved, gatewayBaseUrl: normalizeGatewayBaseUrl(overlayRaw) }
+}
+
+/**
+ * Target for the host-mode migration of an existing legacy PROD provider row.
+ *
+ * Only two concrete inputs are trusted: the upgraded supervisor's overlay
+ * `aiGatewayBaseUrl`, or a non-blank explicit process `HQ_AI_GATEWAY_URL`.
+ * Neither exists under an old HQ Edge plugin set (its overlay predates
+ * `aiGatewayBaseUrl`), so the fallback is simply the known current PROD
+ * gateway — old host mode never infers TEST from `HQ_AI_ENV` or account URLs
+ * and performs no standalone environment seeding. Exact legacy values are
+ * normalized to the current PROD URL; arbitrary explicit gateways are kept.
+ */
+export function resolveHostGatewayMigrationTarget(
+  config?: Partial<HuaqiuAuthConfig> | null,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const overlay = (config?.aiGatewayBaseUrl ?? '').trim()
+  if (overlay.length > 0) return normalizeGatewayBaseUrl(overlay)
+  const explicit = (env[AI_ENV_KEYS.gateway] ?? '').trim()
+  if (explicit.length > 0) return normalizeGatewayBaseUrl(explicit)
+  return PROD_AI_GATEWAY_BASE_URL
 }
 
 export interface HostSession {

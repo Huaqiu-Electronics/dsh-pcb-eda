@@ -176,6 +176,9 @@ function makeCtx() {
     get() {
       return undefined
     },
+    inject() {
+      return {}
+    },
     webServer: {
       register() {
         return { dispose() {} }

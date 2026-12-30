@@ -8,9 +8,10 @@
  * Desktop distribution) has no HQ Edge to do that, so this module carries the
  * SAME environment knowledge for that one mode:
  *
- *   - the presets (`prod` / `test`) and the path composition are a copy of the
- *     HQ Edge table, kept identical on purpose — `prod` is `www.eda.cn`,
- *     `test` is `fdatasheets.com`, and the gateway root is `/user-rest/ai/v1`;
+ *   - the presets (`prod` / `test`) and the endpoint URLs are a copy of the
+ *     HQ Edge table, kept identical on purpose — `prod` is `www.eda.cn` with
+ *     the standalone inference gateway at `https://ai.eda.cn/api/ai/v1`,
+ *     `test` is `fdatasheets.com` with `/user-rest/ai/v1`;
  *   - the per-endpoint env overrides (`HQ_AI_GATEWAY_URL`, …) match HQ Edge's
  *     keys, so an operator can move one host without a rebuild;
  *   - an invalid selector is NOT fatal here. HQ Edge refuses to boot rather
@@ -28,11 +29,20 @@
 
 export type AiEnvironment = 'prod' | 'test'
 
-/** One environment's endpoint preset: ONE host plus relative API paths. */
+/**
+ * Retired PROD inference gateway. Existing profiles and an obsolete runtime.env
+ * may still carry it; the exact value is recognized and migrated, never used
+ * for new resolutions.
+ */
+export const LEGACY_PROD_AI_GATEWAY_BASE_URL = 'https://www.eda.cn/user-rest/ai/v1'
+/** Current PROD inference gateway (explicit full base URL, independent of the account origin). */
+export const PROD_AI_GATEWAY_BASE_URL = 'https://ai.eda.cn/api/ai/v1'
+
+/** One environment's endpoint preset: account origin plus explicit endpoints. */
 interface AiEndpointPreset {
   readonly baseUrl: string
   readonly subscriptionOrigin: string
-  readonly gatewayPath: string
+  readonly gatewayBaseUrl: string
   readonly subscriptionBalancesPath: string
   readonly profilePath: string
 }
@@ -41,14 +51,14 @@ const AI_PRESETS: Record<AiEnvironment, AiEndpointPreset> = {
   prod: {
     baseUrl: 'https://www.eda.cn',
     subscriptionOrigin: 'https://gen.eda.cn',
-    gatewayPath: '/user-rest/ai/v1',
+    gatewayBaseUrl: PROD_AI_GATEWAY_BASE_URL,
     subscriptionBalancesPath: '/sub-api/subscriptions/balances/current',
     profilePath: '/account/profile',
   },
   test: {
     baseUrl: 'http://www.fdatasheets.com',
     subscriptionOrigin: 'http://gen.fdatasheets.com',
-    gatewayPath: '/user-rest/ai/v1',
+    gatewayBaseUrl: 'http://www.fdatasheets.com/user-rest/ai/v1',
     subscriptionBalancesPath: '/sub-api/subscriptions/balances/current',
     // TEST serves the account page one level higher than PROD.
     profilePath: '/account',
@@ -121,6 +131,23 @@ function pick(override: string | undefined, fallback: string): string {
 }
 
 /**
+ * Normalize a gateway value only: trim whitespace/trailing slash(es) and map
+ * the exact retired PROD URL to the current PROD URL. Arbitrary explicit
+ * gateways (TEST, a custom proxy, a host overlay) are preserved; this never
+ * rewrites any other endpoint or a prefix/substring occurrence of the legacy
+ * URL.
+ */
+export function normalizeGatewayBaseUrl(value: string): string {
+  const normalized = value.trim().replace(/\/+$/, '')
+  return normalized === LEGACY_PROD_AI_GATEWAY_BASE_URL ? PROD_AI_GATEWAY_BASE_URL : normalized
+}
+
+/** Gateway value after trim/trailing-slash handling, before legacy remapping. */
+export function trimGatewayBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
+/**
  * Resolve the effective AI endpoints for standalone DSH.
  *
  * @param environmentRaw - `HQ_AI_ENV` value (absent → `prod`).
@@ -137,7 +164,7 @@ export function resolveAiEndpoints(
   const preset = AI_PRESETS[environment]
   return {
     environment,
-    gatewayBaseUrl: pick(env[AI_ENV_KEYS.gateway], joinEndpointUrl(preset.baseUrl, preset.gatewayPath)),
+    gatewayBaseUrl: normalizeGatewayBaseUrl(pick(env[AI_ENV_KEYS.gateway], preset.gatewayBaseUrl)),
     subscriptionBalancesUrl: pick(
       env[AI_ENV_KEYS.subscriptionBalances],
       joinEndpointUrl(preset.baseUrl, preset.subscriptionBalancesPath),
@@ -154,8 +181,11 @@ export function resolveAiEndpoints(
  * when `HQ_AI_ENV` changes between boots.
  */
 export function managedGatewayBaseUrls(): string[] {
-  return (Object.keys(AI_PRESETS) as AiEnvironment[])
-    .map(environment => joinEndpointUrl(AI_PRESETS[environment].baseUrl, AI_PRESETS[environment].gatewayPath))
+  const current = (Object.keys(AI_PRESETS) as AiEnvironment[])
+    .map(environment => AI_PRESETS[environment].gatewayBaseUrl)
+  // Keep recognizing the retired PROD URL so an existing standalone provider
+  // seeded before the migration is still treated as managed and re-pointed.
+  return [...current, LEGACY_PROD_AI_GATEWAY_BASE_URL]
 }
 
 /** host:port only — safe for logs, never a complete URL. */

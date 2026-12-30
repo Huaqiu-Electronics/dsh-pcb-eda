@@ -3,7 +3,12 @@ import { join } from 'node:path'
 import { rmSync, existsSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InMemoryHuaqiuAuthService } from '../src/service.js'
-import { HostSessionResolver, normalizeHostUser, resolveHostConfig } from '../src/host.js'
+import {
+  HostSessionResolver,
+  normalizeHostUser,
+  resolveHostConfig,
+  resolveHostGatewayMigrationTarget,
+} from '../src/host.js'
 import { authFetch } from './helpers.js'
 
 // Redirect the persisted-session directory to a temp dir so the disk round-trip
@@ -57,7 +62,7 @@ describe('resolveHostConfig', () => {
   it('resolves every AI endpoint from HQ_AI_ENV in standalone (prod default)', () => {
     const c = resolveHostConfig(undefined, {})
     expect(c.aiEnvironment).toBe('prod')
-    expect(c.aiGatewayBaseUrl).toBe('https://www.eda.cn/user-rest/ai/v1')
+    expect(c.aiGatewayBaseUrl).toBe('https://ai.eda.cn/api/ai/v1')
     expect(c.subscriptionBalancesUrl).toBe('https://www.eda.cn/sub-api/subscriptions/balances/current')
     expect(c.subscriptionOrigin).toBe('https://gen.eda.cn')
     expect(c.profileUrl).toBe('https://www.eda.cn/account/profile')
@@ -92,6 +97,35 @@ describe('resolveHostConfig', () => {
     expect(c.subscriptionBalancesUrl).toBe('')
     expect(c.subscriptionOrigin).toBe('')
     expect(c.profileUrl).toBe('')
+  })
+
+  it('normalizes a legacy PROD gateway in the host overlay without filling account injections', () => {
+    const c = resolveHostConfig(
+      {
+        hqEdgeBaseUrl: 'http://localhost:18080',
+        aiGatewayBaseUrl: '  https://www.eda.cn/user-rest/ai/v1/  ',
+      },
+      { HQ_AI_ENV: 'test' },
+    )
+    expect(c.aiGatewayBaseUrl).toBe('https://ai.eda.cn/api/ai/v1')
+    // Host-mode account injections stay absent — never derived from the gateway.
+    expect(c.subscriptionBalancesUrl).toBe('')
+    expect(c.subscriptionOrigin).toBe('')
+    expect(c.profileUrl).toBe('')
+  })
+
+  it('normalizes a legacy env gateway override and keeps custom overlays', () => {
+    const fromEnv = resolveHostConfig(
+      { hqEdgeBaseUrl: 'http://localhost:18080' },
+      { HQ_AI_GATEWAY_URL: 'https://www.eda.cn/user-rest/ai/v1/' },
+    )
+    expect(fromEnv.aiGatewayBaseUrl).toBe('https://ai.eda.cn/api/ai/v1')
+
+    const custom = resolveHostConfig(
+      { hqEdgeBaseUrl: 'http://localhost:18080', aiGatewayBaseUrl: 'https://proxy.local/v1/' },
+      { HQ_AI_GATEWAY_URL: 'https://ignored.example/v1' },
+    )
+    expect(custom.aiGatewayBaseUrl).toBe('https://proxy.local/v1')
   })
 
   it('prefers a non-empty per-endpoint env override over the preset', () => {
@@ -282,5 +316,31 @@ describe('InMemoryHuaqiuAuthService node-side persistence', () => {
     svc.invalidate()
     expect(existsSync(file)).toBe(false)
     expect(await svc.auth.getUserInfo()).toBeNull()
+  })
+})
+
+
+describe('resolveHostGatewayMigrationTarget', () => {
+  it('uses the overlay, then explicit HQ_AI_GATEWAY_URL, then the new PROD gateway', () => {
+    expect(resolveHostGatewayMigrationTarget(
+      { aiGatewayBaseUrl: ' https://www.eda.cn/user-rest/ai/v1/ ' },
+      { HQ_AI_GATEWAY_URL: 'https://ignored.example/v1' },
+    )).toBe('https://ai.eda.cn/api/ai/v1')
+
+    expect(resolveHostGatewayMigrationTarget(
+      { hqEdgeBaseUrl: 'http://localhost:18080' },
+      { HQ_AI_GATEWAY_URL: 'https://custom.example/v1/' },
+    )).toBe('https://custom.example/v1')
+
+    // An old HQ Edge overlay has no aiGatewayBaseUrl at all; TEST/account
+    // variables must never make host migration infer TEST.
+    expect(resolveHostGatewayMigrationTarget(
+      { hqEdgeBaseUrl: 'http://localhost:18080' },
+      {
+        HQ_AI_ENV: 'test',
+        HQ_AI_SUBSCRIPTION_BALANCES_URL:
+          'http://www.fdatasheets.com/sub-api/subscriptions/balances/current',
+      },
+    )).toBe('https://ai.eda.cn/api/ai/v1')
   })
 })

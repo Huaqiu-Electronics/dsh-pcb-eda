@@ -14,7 +14,27 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { apply } from '../src/index.js'
+import { HuaqiuApiKeySync } from '../src/apiKeySync.js'
 import { HuaqiuStandaloneCredentialBridge } from '../src/standaloneCredentials.js'
+import {
+  LEGACY_PROD_AI_GATEWAY_BASE_URL,
+  PROD_AI_GATEWAY_BASE_URL,
+} from '../src/gateway.js'
+import {
+  DEFAULT_MODEL_SETTINGS_NS,
+  PROVIDER_SETTINGS_NS,
+  type SettingsDescriptorView,
+  type SettingsPort,
+} from '../src/provider.js'
+
+const { loggerMock } = vi.hoisted(() => ({
+  loggerMock: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+  },
+}))
+vi.mock('@huaqiu/dsh-plugin-log', () => ({ getLogger: () => loggerMock }))
 
 // Isolate the persisted-session directory: the bridge's initial read falls back
 // to `~/.dsh/auth/session.json`, which must never be this machine's real one.
@@ -34,6 +54,7 @@ interface FakeContext {
   inject(deps: readonly string[], callback: (context: FakeContext) => void): unknown
   on(): () => void
   webServer: { register(): () => void }
+  settings?: SettingsPort
   readonly services: Map<string, unknown>
   readonly injections: Injection[]
   readonly disposers: (() => void)[]
@@ -86,8 +107,76 @@ function credentialStore(value = vi.fn().mockResolvedValue(undefined)) {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
+  loggerMock.debug.mockReset()
+  loggerMock.info.mockReset()
+  loggerMock.warn.mockReset()
 })
+
+/** Let queued promise callbacks settle without relying on real timers. */
+async function flushMicrotasks(times = 8): Promise<void> {
+  for (let i = 0; i < times; i += 1) await Promise.resolve()
+}
+
+function providerRow(providers: Record<string, unknown>, revision = 0): SettingsDescriptorView {
+  return {
+    ns: PROVIDER_SETTINGS_NS,
+    value: { providers },
+    user: { providers },
+    revision,
+  }
+}
+
+function defaultRow(): SettingsDescriptorView {
+  return {
+    ns: DEFAULT_MODEL_SETTINGS_NS,
+    value: { provider: 'huaqiu', model: 'auto-model' },
+    user: { provider: 'huaqiu', model: 'auto-model' },
+    revision: 0,
+  }
+}
+
+/** Settings store whose provider row can be read/updated and externally rewritten. */
+function settingsStore(initialProviders: Record<string, unknown>) {
+  let providers = initialProviders
+  let revision = 0
+  const update = vi.fn(async (ns: string, patch: object, expectedRevision?: number) => {
+    if (expectedRevision !== undefined && expectedRevision !== revision) {
+      const error = new Error('conflict') as Error & { code?: string }
+      error.code = 'SETTINGS_CONFLICT'
+      throw error
+    }
+    if (ns === PROVIDER_SETTINGS_NS) {
+      const incoming = (patch as { providers: Record<string, Record<string, unknown>> }).providers
+      const next = { ...providers }
+      for (const [key, value] of Object.entries(incoming)) {
+        next[key] = { ...(next[key] as Record<string, unknown>), ...value }
+      }
+      providers = next
+      revision += 1
+    }
+  })
+  const settings: SettingsPort = {
+    describe: () => [providerRow(providers, revision), defaultRow()],
+    update,
+  }
+  return {
+    settings,
+    update,
+    get providers() { return providers },
+    overwrite(next: Record<string, unknown>) {
+      providers = next
+      revision += 1
+    },
+  }
+}
+
+function runSettingsInjection(ctx: FakeContext): void {
+  const injection = ctx.injections.find(entry => entry.deps.includes('settings'))
+  expect(injection).toBeDefined()
+  injection!.run(ctx)
+}
 
 describe('apply() mounting the standalone bridge', () => {
   it('waits for the credentials service instead of running the bridge immediately', () => {
@@ -130,5 +219,202 @@ describe('apply() mounting the standalone bridge', () => {
     expect(ctx.injections.some(entry => entry.deps.includes('credentials'))).toBe(false)
     expect(start).not.toHaveBeenCalled()
     for (const dispose of ctx.disposers) dispose()
+  })
+})
+
+
+describe('apply() gateway settings maintenance', () => {
+  it('host mode migrates a legacy PROD provider through settings, repeatedly, without seeding defaults', async () => {
+    const syncStart = vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+    const store = settingsStore({
+      huaqiu: {
+        displayName: '华秋 AI',
+        apiKeyEnv: 'HUAQIU_API_KEY',
+        api: 'openai-completions',
+        baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL,
+        models: [{ id: 'auto-model', name: 'auto-model', contextWindow: 1_000_000 }],
+        customKnob: true,
+      },
+      other: { baseURL: 'https://other.example/v1' },
+    })
+
+    // Old HQ Edge overlay: host mode configured, but no aiGatewayBaseUrl field.
+    const ctx = fakeContext()
+    ctx.settings = store.settings
+    apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    expect(syncStart).toHaveBeenCalledTimes(1)
+    expect(ctx.injections.some(entry => entry.deps.includes('settings'))).toBe(true)
+    runSettingsInjection(ctx)
+    await flushMicrotasks()
+
+    expect(store.update).toHaveBeenCalledTimes(1)
+    expect(store.update.mock.calls[0]![0]).toBe(PROVIDER_SETTINGS_NS)
+    expect(store.update.mock.calls[0]![1]).toEqual({
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+    })
+    expect(store.update.mock.calls.filter(call => call[0] === DEFAULT_MODEL_SETTINGS_NS)).toHaveLength(0)
+    expect(store.providers.huaqiu).toMatchObject({
+      displayName: '华秋 AI',
+      apiKeyEnv: 'HUAQIU_API_KEY',
+      api: 'openai-completions',
+      baseURL: PROD_AI_GATEWAY_BASE_URL,
+      customKnob: true,
+      models: [{ id: 'auto-model', name: 'auto-model', contextWindow: 1_000_000 }],
+    })
+    expect(store.providers.other).toEqual({ baseURL: 'https://other.example/v1' })
+    for (const dispose of ctx.disposers) dispose()
+
+    // Simulate an old HQ Edge supervisor rewriting the retired URL on restart.
+    store.overwrite({
+      ...store.providers,
+      huaqiu: { ...(store.providers.huaqiu as Record<string, unknown>), baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL },
+    })
+    const ctx2 = fakeContext()
+    ctx2.settings = store.settings
+    apply(ctx2 as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx2)
+    await flushMicrotasks()
+    expect(store.update).toHaveBeenCalledTimes(2)
+    expect(store.update.mock.calls[1]![1]).toEqual({
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+    })
+    expect((store.providers.huaqiu as Record<string, unknown>).baseURL).toBe(PROD_AI_GATEWAY_BASE_URL)
+    for (const dispose of ctx2.disposers) dispose()
+  })
+
+  it('host mode uses an explicit concrete overlay gateway for the migration target', async () => {
+    vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+    const store = settingsStore({
+      huaqiu: { baseURL: `${LEGACY_PROD_AI_GATEWAY_BASE_URL}/` },
+    })
+    const ctx = fakeContext()
+    ctx.settings = store.settings
+    apply(ctx as never, {
+      hqEdgeBaseUrl: 'http://127.0.0.1:9',
+      aiGatewayBaseUrl: 'https://gateway.example.com/api/ai/v1',
+    })
+    runSettingsInjection(ctx)
+    await flushMicrotasks()
+    expect(store.update.mock.calls[0]![1]).toEqual({
+      providers: { huaqiu: { baseURL: 'https://gateway.example.com/api/ai/v1' } },
+    })
+    for (const dispose of ctx.disposers) dispose()
+  })
+
+  it('host mode leaves a TEST or custom provider untouched and never writes when the provider is absent', async () => {
+    vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+    for (const providers of [
+      { huaqiu: { baseURL: 'http://www.fdatasheets.com/user-rest/ai/v1' } },
+      { huaqiu: { baseURL: 'https://custom.example/v1' } },
+      { other: { baseURL: 'https://other.example/v1' } },
+    ]) {
+      const store = settingsStore(providers)
+      const ctx = fakeContext()
+      ctx.settings = store.settings
+      apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+      runSettingsInjection(ctx)
+      await flushMicrotasks()
+      expect(store.update).not.toHaveBeenCalled()
+      for (const dispose of ctx.disposers) dispose()
+    }
+  })
+
+  it('waits for the late-mounted pi-ai row within the bounded retry and disposes its timer', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+    let rows: SettingsDescriptorView[] = [defaultRow()]
+    const update = vi.fn(async (ns: string, patch: object) => {
+      if (ns === PROVIDER_SETTINGS_NS) {
+        const baseURL = (patch as { providers: { huaqiu: { baseURL: string } } })
+          .providers.huaqiu.baseURL
+        rows = [providerRow({ huaqiu: { baseURL } }), defaultRow()]
+      }
+    })
+    const settings: SettingsPort = {
+      describe: () => rows,
+      update,
+    }
+    const ctx = fakeContext()
+    ctx.settings = settings
+    apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx)
+    await flushMicrotasks()
+    expect(update).not.toHaveBeenCalled()
+
+    // The adapter row mounts later: the next bounded retry migrates it.
+    rows = [providerRow({ huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL } }), defaultRow()]
+    await vi.advanceTimersByTimeAsync(500)
+    await flushMicrotasks()
+    expect(update).toHaveBeenCalledTimes(1)
+    expect(update.mock.calls[0]![1]).toEqual({
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+    })
+    for (const dispose of ctx.disposers) dispose()
+
+    // Disposal before the retry timer fires leaves no update behind.
+    let disposedRows: SettingsDescriptorView[] = [defaultRow()]
+    const disposedUpdate = vi.fn(async () => {})
+    const ctx2 = fakeContext()
+    ctx2.settings = { describe: () => disposedRows, update: disposedUpdate }
+    apply(ctx2 as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx2)
+    await flushMicrotasks()
+    for (const dispose of ctx2.disposers) dispose()
+    disposedRows = [providerRow({ huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL } }), defaultRow()]
+    await vi.advanceTimersByTimeAsync(1_000)
+    await flushMicrotasks()
+    expect(disposedUpdate).not.toHaveBeenCalled()
+  })
+
+  it('skips safely when the settings service is unavailable', () => {
+    vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+    const ctx = fakeContext()
+    apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    expect(() => runSettingsInjection(ctx)).not.toThrow()
+    for (const dispose of ctx.disposers) dispose()
+  })
+
+  it('warns and reports no success when a host-mode write is rejected or remains stale', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
+
+    // Rejected write.
+    const rejectedUpdate = vi.fn(async () => { throw new Error('read-only config') })
+    const ctx = fakeContext()
+    ctx.settings = {
+      describe: () => [providerRow({ huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL } })],
+      update: rejectedUpdate,
+    }
+    apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx)
+    await flushMicrotasks()
+    expect(rejectedUpdate).toHaveBeenCalledTimes(1)
+    expect(loggerMock.warn).toHaveBeenCalledWith(
+      'Huaqiu AI gateway migration write was rejected',
+      expect.objectContaining({ ns: PROVIDER_SETTINGS_NS }),
+    )
+    // No indefinite retry after a rejected write.
+    await vi.advanceTimersByTimeAsync(5_000)
+    await flushMicrotasks()
+    expect(rejectedUpdate).toHaveBeenCalledTimes(1)
+    for (const dispose of ctx.disposers) dispose()
+
+    // Stale write: update resolves but the effective route is still legacy.
+    loggerMock.warn.mockReset()
+    const staleUpdate = vi.fn(async () => {})
+    const ctx2 = fakeContext()
+    ctx2.settings = {
+      describe: () => [providerRow({ huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL } })],
+      update: staleUpdate,
+    }
+    apply(ctx2 as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx2)
+    await flushMicrotasks()
+    expect(staleUpdate).toHaveBeenCalledTimes(1)
+    expect(loggerMock.warn).toHaveBeenCalledWith(
+      'Huaqiu AI gateway migration write did not take effect',
+      expect.objectContaining({ ns: PROVIDER_SETTINGS_NS }),
+    )
+    for (const dispose of ctx2.disposers) dispose()
   })
 })
