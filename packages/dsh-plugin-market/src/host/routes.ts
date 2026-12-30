@@ -212,7 +212,7 @@ export function statusForError(error: unknown): {
     const status = error.stage === 'compatibility' ? 409
       : error.stage === 'register' || error.stage === 'enable' || error.stage === 'manifest' ? 500
         : 502
-    return { status, code: `install_${error.stage}`, message: error.message }
+    return { status, code: `install_${error.stage}`, message: error.message, ...(error.recovery === undefined ? {} : { params: { recovery: error.recovery } }) }
   }
   if (error instanceof ShareError) {
     const status = error.kind === 'unresolved' ? 404 : error.kind === 'too-large' ? 413 : 409

@@ -159,6 +159,15 @@ describe('verifyArtifact', () => {
   })
 })
 
+async function previousPlugin(dir: string, version = '1.0.0'): Promise<string> {
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'package.json'), JSON.stringify({
+    name: '@fixture/plugin', version, dsh: { bundle: { patch: './cordis.patch.yml' } },
+  }))
+  await writeFile(join(dir, 'cordis.patch.yml'), '- insert: []\n')
+  return dir
+}
+
 describe('install plugin', () => {
   it('downloads, verifies, extracts and registers one version through the plugin manager', async () => {
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.0' })
@@ -311,6 +320,7 @@ describe('install plugin', () => {
   })
 
   it('replaces an installed plugin when DSH refuses the dependency as already installed (HMR)', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
     const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
     const manager = fakePluginManager([{
       name: '@fixture/plugin',
@@ -320,6 +330,7 @@ describe('install plugin', () => {
       enabled: false,
       removable: true,
       version: '1.0.0',
+      source,
       rows: [],
     }])
     manager.setHmrMode(true)
@@ -345,8 +356,7 @@ describe('install plugin', () => {
 
   it('restores the previous version when the replacement is refused after removal', async () => {
     const previousDir = join(home.home.packages, 'fixture__plugin', '1.0.0')
-    await mkdir(previousDir, { recursive: true })
-    await writeFile(join(previousDir, 'package.json'), JSON.stringify({ name: '@fixture/plugin', version: '1.0.0' }))
+    await previousPlugin(previousDir)
     await home.installed.upsert({
       type: 'plugin',
       name: '@fixture/plugin',
@@ -363,6 +373,7 @@ describe('install plugin', () => {
       enabled: true,
       removable: true,
       version: '1.0.0',
+      source: `file:${previousDir}`,
       rows: [],
     }])
     manager.setHmrMode(true)
@@ -388,6 +399,146 @@ describe('install plugin', () => {
     expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(false)
     expect(await home.installed.find('plugin', '@fixture/plugin')).toMatchObject({ version: '1.0.0' })
     await expectStagingEmpty()
+  })
+
+  it('preserves the disabled state for a non-HMR update without removing the old dependency', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: false, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    expect(await installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .toMatchObject({ version: '1.0.1', enabled: false })
+    expect(manager.calls).toHaveLength(1)
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.1', enabled: false })
+  })
+
+  it('does not remove an old plugin whose local source no longer matches its installed version', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'), '0.9.0')}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: true, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    manager.setHmrMode(true)
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ recovery: 'preserved' })
+    expect(manager.calls).toEqual([])
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.0', enabled: true })
+  })
+
+  it('does not touch a manually installed registry plugin when no recoverable local source exists', async () => {
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: true, removable: true, version: '1.0.0',
+      source: '@fixture/plugin@^1.0.0', rows: [],
+    }])
+    manager.setHmrMode(true)
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ stage: 'register', recovery: 'preserved', detail: expect.stringContaining('cannot verify') })
+    expect(manager.calls).toEqual([])
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.0', enabled: true, source: '@fixture/plugin@^1.0.0' })
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(false)
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toBeNull()
+  })
+
+  it('restores a manually installed local plugin after the replacement throws, preserving the disabled state', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: false, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    manager.setHmrMode(true)
+    const install = manager.installBundle.bind(manager)
+    manager.installBundle = async (spec, options) => {
+      if (!manager.installed.has('@fixture/plugin') && /1\.0\.1$/.test(spec)) {
+        throw new Error('replacement installation threw')
+      }
+      return install(spec, options)
+    }
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ stage: 'register', recovery: 'restored', detail: expect.stringContaining('replacement installation threw; restored 1.0.0') })
+    expect(manager.calls).toContain('remove:@fixture/plugin')
+    expect(manager.calls.at(-1)).toBe(`install:${source}`)
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ source, version: '1.0.0', enabled: false })
+    expect(await home.installed.find('plugin', '@fixture/plugin')).toBeNull()
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(false)
+  })
+
+  it('restores the old selection when removal refuses after disabling the plugin', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: true, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    manager.setHmrMode(true)
+    manager.removeBundle = async (name) => {
+      await manager.setBundleEnabled(name, false)
+      return { changed: true, application: 'failed', error: { code: 'bundle-in-use' } }
+    }
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ stage: 'register', recovery: 'restored', detail: expect.stringContaining('bundle-in-use') })
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ source, version: '1.0.0', enabled: true })
+    expect(manager.calls.at(-1)).toBe('enable:@fixture/plugin:true')
+  })
+
+  it('removes a partially installed replacement before restoring the original source', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: true, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    manager.setHmrMode(true)
+    const install = manager.installBundle.bind(manager)
+    manager.installBundle = async (spec, options) => {
+      const result = await install(spec, options)
+      if (result.application === 'applied' && /1\.0\.1$/.test(spec)) {
+        return { changed: true, application: 'failed', error: { code: 'operation-error', diagnostic: 'activation failed' } }
+      }
+      return result
+    }
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ recovery: 'restored' })
+    expect(manager.calls.filter(call => call === 'remove:@fixture/plugin')).toHaveLength(2)
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ source, version: '1.0.0', enabled: true })
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(false)
+  })
+
+  it('preserves the replacement artifact if the failed activation leaves it installed and rollback fails', async () => {
+    const source = `file:${await previousPlugin(join(home.root, 'manual-old'))}`
+    const bytes = pluginArtifact({ name: '@fixture/plugin', version: '1.0.1' })
+    const manager = fakePluginManager([{
+      name: '@fixture/plugin', official: false, availability: 'profile',
+      installed: true, enabled: true, removable: true, version: '1.0.0', source, rows: [],
+    }])
+    manager.setHmrMode(true)
+    const remove = manager.removeBundle.bind(manager)
+    manager.removeBundle = async (name) => manager.installed.get(name)?.version === '1.0.1'
+      ? { changed: false, application: 'failed', error: { code: 'bundle-in-use' } }
+      : remove(name)
+    const install = manager.installBundle.bind(manager)
+    manager.installBundle = async (spec, options) => {
+      const result = await install(spec, options)
+      if (result.application === 'applied' && /1\.0\.1$/.test(spec)) throw new Error('activation threw')
+      return result
+    }
+    const installer = installerFor(metadataFor(bytes, { version: '1.0.1' }), manager, fakeFetch({ [PLUGIN_URL]: { body: bytes } }))
+    await expect(installer.install({ type: 'plugin', artifactId: 'art_plugin', version: '1.0.1' }))
+      .rejects.toMatchObject({ recovery: 'failed', detail: expect.stringContaining('restoring 1.0.0 failed') })
+    expect(manager.installed.get('@fixture/plugin')).toMatchObject({ version: '1.0.1' })
+    expect(await hasVersion(home.home, '@fixture/plugin', '1.0.1')).toBe(true)
+    expect(await readFile(join(source.slice(5), 'package.json'), 'utf8')).toContain('1.0.0')
   })
 
   it('does not remove an installed plugin the profile marks as not replaceable', async () => {

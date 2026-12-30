@@ -12,9 +12,9 @@
  *
  * @module @huaqiu/dsh-plugin-market/host/install-service
  */
-import { mkdir, readFile, rename, rm, stat } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rename, rm, stat } from 'node:fs/promises'
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto'
-import { join } from 'node:path'
+import { isAbsolute, join, normalize, sep } from 'node:path'
 import type {
   ArtifactType,
   DisplayNotice,
@@ -65,11 +65,13 @@ export class InstallError extends Error {
   override readonly name = 'InstallError'
   readonly stage: InstallStage
   readonly detail: string | undefined
+  readonly recovery: 'preserved' | 'restored' | 'failed' | undefined
 
-  constructor(stage: InstallStage, message: string, detail?: string) {
+  constructor(stage: InstallStage, message: string, detail?: string, recovery?: InstallError['recovery']) {
     super(message)
     this.stage = stage
     this.detail = detail
+    this.recovery = recovery
   }
 }
 
@@ -275,7 +277,7 @@ async function exists(path: string): Promise<boolean> {
 /** Validate the staged plugin manifest against installation metadata. */
 async function readStagedPluginManifest(
   staging: string,
-  metadata: MarketInstallationMetadata,
+  metadata: Pick<MarketInstallationMetadata, 'name' | 'version'>,
 ): Promise<Record<string, unknown>> {
   const path = join(staging, 'package.json')
   const info = await stat(path).catch(() => null)
@@ -312,6 +314,7 @@ async function readStagedPluginManifest(
 interface PluginInstallerDeps {
   readonly home: PluginHome
   readonly pluginManager: PluginManagerPort
+  readonly profileDir?: string
 }
 
 function changeDetail(change: ChangeResultLike): string | undefined {
@@ -323,75 +326,211 @@ function refused(change: ChangeResultLike): boolean {
   return change.application === 'failed' || change.application === 'cancelled'
 }
 
-function registerError(metadata: MarketInstallationMetadata, detail: string | undefined): InstallError {
+function registerError(metadata: MarketInstallationMetadata, detail: string | undefined, recovery?: InstallError['recovery']): InstallError {
   return new InstallError(
     'register',
     `DSH refused to register ${metadata.name}@${metadata.version}`,
     detail,
+    recovery,
   )
+}
+
+async function readBundle(deps: PluginInstallerDeps, name: string): Promise<BundleInfoLike | undefined> {
+  return (await deps.pluginManager.listBundles()).find((item) => item.name === name)
 }
 
 async function listBundle(deps: PluginInstallerDeps, name: string): Promise<BundleInfoLike | undefined> {
   try {
-    return (await deps.pluginManager.listBundles()).find((item) => item.name === name)
+    return await readBundle(deps, name)
   } catch {
     return undefined
   }
 }
 
+interface RollbackPlan {
+  readonly spec: string
+  readonly version: string
+  readonly enabled: boolean
+}
+
+function localPath(spec: string | undefined): string | undefined {
+  if (spec === undefined) return undefined
+  const path = spec.replace(/^(file|link):/, '')
+  return isAbsolute(path) ? normalize(path) : undefined
+}
+
+function sameSource(a: string | undefined, b: string): boolean {
+  return a === b || (a !== undefined && a.split(':', 1)[0] === b.split(':', 1)[0] &&
+    localPath(a) !== undefined && localPath(a) === localPath(b))
+}
+
 /**
- * Register an extracted version. While DSH is reloading a profile live (HMR),
- * `installBundle` refuses a package the profile already depends on with
- * `already-installed`; a marketplace update therefore removes the previous
- * version first, installs the new one with the previous enablement, and puts
- * the previous version back when the new one is refused. Older profiles
- * without HMR replace the dependency in place and report the restart.
+ * Save the actual native version and selection, not just the market ledger.
+ * A recoverable local source must still contain the exact package and its
+ * bundle patch. An old marketplace record is a fallback only when the native
+ * manager supplies no source. Never guess an npm version for a Git/local
+ * plugin, or assume a mutable registry spec is recoverable.
+ */
+async function prepareRollback(
+  deps: PluginInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  before: BundleInfoLike,
+  previousVersion: string | null,
+  committedDir: string,
+  committedAlreadyPresent: boolean,
+): Promise<RollbackPlan> {
+  const version = before.version
+  let spec = before.source
+  if (spec === undefined && version !== undefined && previousVersion === version &&
+      await hasVersion(deps.home, metadata.name, version)) {
+    spec = `file:${versionDir(deps.home, metadata.name, version)}`
+  }
+  const dir = localPath(spec)
+  try {
+    if (version === undefined || spec === undefined || dir === undefined ||
+        (!committedAlreadyPresent && dir === normalize(committedDir))) {
+      throw new Error('no verified previous local package')
+    }
+    const actual = await realpath(dir)
+    if (!committedAlreadyPresent && actual === await realpath(committedDir)) throw new Error('the previous source was not present before extraction')
+    // pnpm can remove the profile's dependency tree during uninstall; a link
+    // into that tree is not a backup.
+    if (deps.profileDir !== undefined) {
+      const dependencies = normalize(join(deps.profileDir, 'node_modules'))
+      const actualDependencies = await realpath(dependencies).catch(() => dependencies)
+      if ([dir, actual].some(path => [dependencies, actualDependencies].some(root =>
+        path === root || path.startsWith(root + sep)))) {
+        throw new Error('previous source is in the profile dependency tree')
+      }
+    }
+    await readStagedPluginManifest(actual, { name: metadata.name, version })
+    return { spec, version, enabled: before.enabled }
+  } catch {
+    throw registerError(metadata, 'already-installed; cannot verify a recoverable previous plugin source; the installed version was left unchanged', 'preserved')
+  }
+}
+
+function isPrevious(bundle: BundleInfoLike | undefined, plan: RollbackPlan): boolean {
+  return bundle?.installed === true && bundle.availability === 'profile' && bundle.version === plan.version &&
+    (bundle.source === undefined || sameSource(bundle.source, plan.spec))
+}
+
+/** An install can fail at enable after the new dependency has been written.
+ * Reconcile native state before restoring; never remove an unrelated bundle.
+ */
+async function restorePrevious(
+  deps: PluginInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  committedDir: string,
+  plan: RollbackPlan,
+): Promise<void> {
+  const name = metadata.name
+  const current = await readBundle(deps, name)
+  if (current !== undefined && isPrevious(current, plan)) {
+    if (current.enabled !== plan.enabled) {
+      const change = await deps.pluginManager.setBundleEnabled(name, plan.enabled)
+      if (refused(change)) throw new Error(changeDetail(change) ?? change.application)
+    }
+  } else {
+    if (current?.installed === true) {
+      const targetSource = `file:${committedDir}`
+      // Only remove the known failed replacement, never a concurrent or
+      // otherwise unidentified installation.
+      if (!sameSource(current.source, targetSource) ||
+          (current.version !== undefined && current.version !== metadata.version)) {
+        throw new Error('the current installation is not the failed replacement')
+      }
+      const removal = await deps.pluginManager.removeBundle(name)
+      if (refused(removal)) throw new Error(changeDetail(removal) ?? removal.application)
+    }
+    const restore = await deps.pluginManager.installBundle(plan.spec, {
+      enabled: plan.enabled,
+      saveExact: false,
+    })
+    if (refused(restore)) throw new Error(changeDetail(restore) ?? restore.application)
+  }
+  const restored = await readBundle(deps, name)
+  if (!isPrevious(restored, plan) || restored?.enabled !== plan.enabled) {
+    throw new Error('the restored version or selection could not be confirmed')
+  }
+}
+
+async function rollbackFailure(
+  deps: PluginInstallerDeps,
+  metadata: MarketInstallationMetadata,
+  committedDir: string,
+  plan: RollbackPlan,
+  detail: string,
+): Promise<never> {
+  try {
+    await restorePrevious(deps, metadata, committedDir, plan)
+  } catch (error) {
+    throw registerError(metadata, `${detail}; restoring ${plan.version} failed: ${messageOf(error)}`, 'failed')
+  }
+  throw registerError(metadata, `${detail}; restored ${plan.version}`, 'restored')
+}
+
+/**
+ * Native updateBundle in the supported Harness accepts registry names and
+ * versions, not verified marketplace file artifacts. Use installBundle first
+ * (the non-HMR manager can replace in place); if HMR refuses an existing
+ * dependency, remove only with a verified recovery plan.
  */
 async function registerPlugin(
   deps: PluginInstallerDeps,
   metadata: MarketInstallationMetadata,
   committedDir: string,
   previousVersion: string | null,
+  committedAlreadyPresent: boolean,
 ): Promise<ChangeResultLike> {
-  let change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
-    enabled: true,
+  const before = await readBundle(deps, metadata.name)
+  let plan: RollbackPlan | undefined
+  if (before?.installed === true) {
+    if (!before.removable || before.official || before.readOnlyReason !== undefined) {
+      throw registerError(metadata, 'already-installed (the installed version cannot be replaced)')
+    }
+    plan = await prepareRollback(deps, metadata, before, previousVersion, committedDir, committedAlreadyPresent)
+  }
+  const install = () => deps.pluginManager.installBundle(`file:${committedDir}`, {
+    enabled: plan?.enabled ?? true,
     saveExact: false,
   })
-  if (!refused(change) || change.error?.code !== 'already-installed') return change
 
-  const before = await listBundle(deps, metadata.name)
-  if (before === undefined || !before.removable || before.readOnlyReason !== undefined) {
-    throw registerError(metadata, `${changeDetail(change) ?? 'already-installed'} (the installed version cannot be replaced)`)
+  let change: ChangeResultLike
+  try {
+    change = await install()
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'already-installed') {
+      change = { changed: false, application: 'failed', error: { code: 'already-installed' } }
+    } else {
+      if (plan !== undefined) return rollbackFailure(deps, metadata, committedDir, plan, messageOf(error))
+      throw error
+    }
   }
-  const enabled = before.enabled
-  const removal = await deps.pluginManager.removeBundle(metadata.name)
-  if (refused(removal)) {
-    throw registerError(metadata, `remove previous version: ${changeDetail(removal) ?? removal.application}`)
-  }
-  change = await deps.pluginManager.installBundle(`file:${committedDir}`, {
-    enabled,
-    saveExact: false,
-  })
   if (!refused(change)) return change
-
   const failedDetail = changeDetail(change) ?? change.application
-  const restoreVersion = previousVersion ?? before.version ?? null
-  if (restoreVersion !== null && await hasVersion(deps.home, metadata.name, restoreVersion)) {
-    let restore: ChangeResultLike
-    try {
-      restore = await deps.pluginManager.installBundle(`file:${versionDir(deps.home, metadata.name, restoreVersion)}`, {
-        enabled,
-        saveExact: false,
-      })
-    } catch (error) {
-      throw registerError(metadata, `${failedDetail}; restoring ${restoreVersion} failed: ${messageOf(error)}`)
-    }
-    if (refused(restore)) {
-      throw registerError(metadata, `${failedDetail}; restoring ${restoreVersion} failed: ${changeDetail(restore) ?? restore.application}`)
-    }
-    throw registerError(metadata, `${failedDetail}; restored ${restoreVersion}`)
+  if (plan === undefined) return change
+  if (change.error?.code !== 'already-installed') {
+    return rollbackFailure(deps, metadata, committedDir, plan, failedDetail)
   }
-  throw registerError(metadata, `${failedDetail}; previous version ${restoreVersion ?? 'unknown'} could not be restored`)
+
+  // The refusal itself must not have changed the original bundle, and another
+  // actor must not have replaced it while we prepared the target.
+  const current = await readBundle(deps, metadata.name)
+  if (!isPrevious(current, plan) || current?.enabled !== plan.enabled) {
+    throw registerError(metadata, 'the installed version changed before removal; retry the update')
+  }
+  try {
+    const removal = await deps.pluginManager.removeBundle(metadata.name)
+    if (refused(removal)) throw new Error(`remove previous version: ${changeDetail(removal) ?? removal.application}`)
+    change = await install()
+    if (refused(change)) throw new Error(changeDetail(change) ?? change.application)
+    return change
+  } catch (error) {
+    // Both a returned refusal and a rejected promise must restore the old
+    // source. A refused removal may already have disabled the old bundle.
+    return rollbackFailure(deps, metadata, committedDir, plan, messageOf(error))
+  }
 }
 
 async function installPlugin(
@@ -422,7 +561,7 @@ async function installPlugin(
 
   let application: ChangeResultLike['application']
   try {
-    const change = await registerPlugin(deps, metadata, committedDir, previousVersion)
+    const change = await registerPlugin(deps, metadata, committedDir, previousVersion, committedAlreadyPresent)
     application = change.application
     if (refused(change)) throw registerError(metadata, changeDetail(change))
     if (change.application === 'restart-required') {
@@ -442,7 +581,19 @@ async function installPlugin(
       )
     }
   } catch (error) {
-    if (!committedAlreadyPresent) await removeVersion(deps.home, metadata.name, metadata.version).catch(() => undefined)
+    if (!committedAlreadyPresent) {
+      // A failed activation or failed rollback can leave a dependency pointing
+      // to the new artifact. Keep its files unless native state proves it is
+      // no longer referenced; unknown state is not permission to delete.
+      try {
+        const current = await readBundle(deps, metadata.name)
+        if (current?.installed !== true ||
+            (current.version !== undefined && current.version !== metadata.version &&
+              !sameSource(current.source, `file:${committedDir}`))) {
+          await removeVersion(deps.home, metadata.name, metadata.version)
+        }
+      } catch { /* keep the artifact for repair */ }
+    }
     if (error instanceof InstallError) throw error
     throw new InstallError('register', messageOf(error), detailOf(error))
   }
@@ -720,7 +871,7 @@ export function createInstallService(
     // ── 6. Dispatch ────────────────────────────────────────────────────────
     const outcome = metadata.type === 'plugin'
       ? await installPlugin(
-          { home, pluginManager },
+          { home, pluginManager, ...(options.profileDir === undefined ? {} : { profileDir: options.profileDir }) },
           metadata,
           archive,
           existingInstalled?.version ?? null,

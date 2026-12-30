@@ -887,6 +887,19 @@ describe('update', () => {
     })
   })
 
+  it('includes the recovery outcome in a failed update result', async () => {
+    const h = await harness({ installed: [artifact()], bundles: [bundle()] })
+    h.client.checkUpdates.mockResolvedValueOnce([update()])
+    await h.service.checkUpdates()
+    h.installer.install.mockRejectedValueOnce(new InstallError('register', 'registration failed', 'restored 1.0.0', 'restored'))
+    await expect(h.service.update('plugin', '@fixture/plugin')).resolves.toMatchObject({
+      status: 'failed',
+      installedVersion: '1.0.0',
+      error: { code: 'install_register', params: { recovery: 'restored' } },
+    })
+    expect((await h.service.status()).availableUpdates).toBe(1)
+  })
+
   it('refuses unknown artifacts and artifacts without an available update', async () => {
     const h = await harness({ installed: [artifact()], bundles: [bundle()] })
     await expect(h.service.update('plugin', '@fixture/missing')).rejects.toMatchObject({ code: 'not_installed' })

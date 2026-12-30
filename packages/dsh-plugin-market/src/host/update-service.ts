@@ -72,7 +72,7 @@ function hostErrorOf(error: unknown): HostError {
   }
   if (error instanceof Error && 'stage' in error && typeof (error as { stage?: unknown }).stage === 'string') {
     const install = error as InstallError
-    return { code: `install_${install.stage}`, message: install.message }
+    return { code: `install_${install.stage}`, message: install.message, ...(install.recovery === undefined ? {} : { params: { recovery: install.recovery } }) }
   }
   if (error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string') {
     return { code: (error as { code: string }).code, message: error.message }

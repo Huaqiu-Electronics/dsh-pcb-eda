@@ -202,6 +202,36 @@ reported clearly. The plugin never writes DSH profile manifests or enabled
 state. Where a failure cannot be proven to leave the previous version intact,
 the actual outcome is reported rather than claiming a rollback.
 
+### Safe plugin update
+
+The community [dsh-market](https://github.com/dsh-market/dsh-market) prefers
+the native Harness `updateBundle` for supported registry updates. The
+Harness version used here accepts registry package versions only, while this
+market installs digest-verified ZIP artifacts from local `file:` directories.
+We therefore use the existing native install/remove APIs for this workflow,
+with an explicit rollback preflight before changing an installed bundle.
+
+- Read the current native package's source, exact version and enabled state;
+  the marketplace ledger alone is not authoritative.
+- Verify that the old local package and its bundle patch still exist and
+  match that version. A manually installed local directory can be restored
+  from its original source, even if the marketplace cache has no old version.
+  If a local recovery source cannot be verified (for example a registry or
+  Git install without a verified local source), leave the existing plugin
+  unchanged and report the refusal instead of guessing a replacement. Use
+  native registry updates for registry-to-registry upgrades.
+- On the HMR `already-installed` refusal, remove the old bundle only after
+  the recovery check. Preserve its enabled state in the replacement.
+- If removal or installation refuses, is cancelled, or throws, inspect the
+  actual native state. Recover the original selection or reinstall the old
+  source, removing a known partially installed replacement first if necessary.
+  Verify the restored version and enabled state. The market only records a
+  new installed version on success; a failed update does not delete files
+  that may still be referenced by the manager.
+- Show whether the old plugin was preserved, restored, or recovery could
+  not be confirmed. This handles returned and thrown operational failures;
+  it is not a durable crash-recovery journal.
+
 ### Skill installer
 
 Skills are installed into `$DSH_HOME/skills/<skill-name>/` only after:
