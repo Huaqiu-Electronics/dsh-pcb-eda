@@ -2,6 +2,7 @@
 import { cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Dfm, type DfmProps } from '../src/Dfm'
+import { dfmOwnership } from '../src/dfm-ownership'
 
 interface BridgeMock {
   supported: boolean
@@ -107,8 +108,9 @@ beforeEach(() => {
   }))
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await dfmOwnership.enqueue(async () => {})
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete (window as unknown as { dshDesktop?: unknown }).dshDesktop
@@ -146,6 +148,7 @@ describe('Dfm workbench view with bundled HQDFM', () => {
       const view = render(<Dfm {...propsFor({ params: item.params })} />)
       await waitFor(() => expect(view.container.querySelector('[data-hardware-dfm]')?.getAttribute('data-dfm-phase')).toBe('ready'))
       view.unmount()
+      await waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(cases.indexOf(item) + 1))
     }
     expect(exportBodies.map(body => body.source)).toEqual(cases.map(c => c.source))
     expect(contextCalls).toHaveLength(0)

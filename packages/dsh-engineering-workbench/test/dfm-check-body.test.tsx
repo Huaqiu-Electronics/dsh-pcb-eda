@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, waitFor } from '@testing-library/react'
+import { act, cleanup, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DfmCheckBody, type DfmCheckBodyProps } from '../src/DfmCheckBody'
+import { Dfm } from '../src/Dfm'
+import { dfmOwnership } from '../src/dfm-ownership'
 
 interface BridgeMock {
   supported: boolean
@@ -87,8 +89,9 @@ beforeEach(() => {
   }))
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await dfmOwnership.enqueue(async () => {})
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete (window as unknown as { dshDesktop?: unknown }).dshDesktop
@@ -118,24 +121,171 @@ describe('DfmCheckBody: per-board DFM check tab', () => {
     expect(exportBodies).toHaveLength(0)
   })
 
-  it('reuses the running HQDFM process across multiple adopted DFM tabs', async () => {
-    const tab = (id: string, visible: boolean) => <DfmCheckBody {...propsFor({
-      visible,
+  it('reloads A before showing its window when visible check B closes; only the current owner moves the HWND', async () => {
+    let current = ''
+    let visible = false
+    let aX = 10
+    let bX = 400
+    const shown: string[] = []
+    const events: string[] = []
+    bridge.start.mockImplementation(async ({ gerberPath }: { gerberPath: string }) => {
+      current = gerberPath
+      return { ok: true }
+    })
+    bridge.openGerber.mockImplementation(async (directory: string) => {
+      expect(visible).toBe(false)
+      events.push(`open:${directory}`)
+      current = directory
+      return { ok: true }
+    })
+    bridge.setVisible.mockImplementation((isVisible: boolean) => {
+      visible = isVisible
+      events.push(`visible:${isVisible}`)
+      if (visible) shown.push(current)
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return rect(this.closest('[data-test-pane="b"]') ? bX : aX, 20, 300, 600)
+    })
+    const tab = (id: string) => <div data-test-pane={id}><DfmCheckBody {...propsFor({
       params: adoptedParams(`ds-${id}`, `C:/ws/${id}.kicad_pcb`),
-    })} />
-    const first = render(tab('a', true))
-    await waitFor(() => expect(first.container.querySelector('[data-dfm-check-body]')?.getAttribute('data-dfm-phase')).toBe('ready'))
+    })} /></div>
+    const first = render(tab('a'))
+    await waitFor(() => expect(shown).toEqual(['C:/cache/dfm/ds-a']))
     bridge.status.mockResolvedValue({ running: true })
-    const second = render(tab('b', true))
-    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-b'))
+    const second = render(tab('b'))
+    await waitFor(() => expect(shown).toEqual(['C:/cache/dfm/ds-a', 'C:/cache/dfm/ds-b']))
+
+    // Both panels listen for transform transitionend, but only B owns the HWND.
+    bridge.setBounds.mockClear()
+    aX = 30
+    bX = 450
+    const event = new Event('transitionend')
+    Object.defineProperty(event, 'propertyName', { value: 'transform' })
+    document.dispatchEvent(event)
+    expect(bridge.setBounds).toHaveBeenCalledTimes(1)
+    expect(bridge.setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 450 }))
+
+    let finishReload!: (value: { ok: boolean }) => void
+    bridge.openGerber.mockImplementationOnce(async (directory: string) => {
+      expect(visible).toBe(false)
+      events.push(`open:${directory}`)
+      const result = await new Promise<{ ok: boolean }>(resolve => { finishReload = resolve })
+      if (result.ok) current = directory
+      return result
+    })
+    second.unmount()
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenLastCalledWith('C:/cache/dfm/ds-a'))
+    expect(visible).toBe(false)
+    expect(shown).toEqual(['C:/cache/dfm/ds-a', 'C:/cache/dfm/ds-b'])
+    await act(async () => finishReload({ ok: true }))
+    await waitFor(() => expect(shown).toEqual(['C:/cache/dfm/ds-a', 'C:/cache/dfm/ds-b', 'C:/cache/dfm/ds-a']))
+    expect(bridge.setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 30 }))
+    expect(events.lastIndexOf('open:C:/cache/dfm/ds-a')).toBeLessThan(events.lastIndexOf('visible:true'))
     expect(exportBodies).toHaveLength(0)
     expect(bridge.start).toHaveBeenCalledTimes(1)
     expect(bridge.stop).not.toHaveBeenCalled()
-
-    second.unmount()
     await waitFor(() => expect(releaseIds).toContain('ds-b'))
     expect(releaseIds).not.toContain('ds-a')
+    first.unmount()
+    await waitFor(() => expect(releaseIds).toContain('ds-a'))
+  })
+
+  it('leaves the HWND hidden if the inherited dataset reload fails', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(second.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.openGerber.mockResolvedValueOnce({ ok: false, error: 'reclaim rejected' })
+    bridge.setVisible.mockClear()
+    second.unmount()
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    expect(bridge.openGerber).toHaveBeenLastCalledWith('C:/cache/dfm/ds-a')
+    expect(bridge.setVisible).not.toHaveBeenCalledWith(true)
+    expect(bridge.setVisible).toHaveBeenLastCalledWith(false)
+  })
+
+  it('serializes native loads when B closes during an in-flight open; stale B cannot show', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    let finishB!: (value: { ok: boolean }) => void
+    bridge.openGerber.mockImplementationOnce(() => new Promise<{ ok: boolean }>(resolve => { finishB = resolve }))
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-b'))
+    bridge.setVisible.mockClear()
+    second.unmount()
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    expect(bridge.setVisible).not.toHaveBeenCalledWith(true)
+    await act(async () => finishB({ ok: true }))
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-a'))
+    await waitFor(() => expect(bridge.setVisible).toHaveBeenLastCalledWith(true))
+    expect(bridge.setVisible.mock.calls.filter(([visible]) => visible === true)).toHaveLength(1)
+    expect(bridge.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not show a superseded but still-visible check when its native open resolves late', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    let finishB!: (value: { ok: boolean }) => void
+    bridge.openGerber.mockImplementationOnce(() => new Promise<{ ok: boolean }>(resolve => { finishB = resolve }))
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-b'))
+    const third = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-c') })} />)
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    bridge.setVisible.mockClear()
+    await act(async () => finishB({ ok: true }))
+    await waitFor(() => expect(third.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    expect(bridge.openGerber).toHaveBeenLastCalledWith('C:/cache/dfm/ds-c')
+    expect(bridge.setVisible.mock.calls.filter(([visible]) => visible === true)).toHaveLength(1)
+    expect(second.container.querySelector('[data-dfm-phase="ready"]')).toBeNull()
+    expect(releaseIds).not.toContain('ds-b')
+  })
+
+  it('releases a document-header adoption even when the check closes before its activation starts', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    let finishB!: (value: { ok: boolean }) => void
+    bridge.openGerber.mockImplementationOnce(() => new Promise<{ ok: boolean }>(resolve => { finishB = resolve }))
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-b'))
+    const third = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-c') })} />)
+    third.unmount()
+    await act(async () => finishB({ ok: true }))
+    await waitFor(() => expect(releaseIds).toContain('ds-c'))
+    expect(releaseIds.filter(id => id === 'ds-c')).toHaveLength(1)
+    expect(bridge.openGerber).not.toHaveBeenCalledWith('C:/cache/dfm/ds-c')
+  })
+
+  it('shares ownership between the workbench destination and a per-board check', async () => {
+    const workbench = render(<Dfm {...propsFor({ params: { path: 'C:/ws/a.brd', source: 'allegro' } })} />)
+    await waitFor(() => expect(workbench.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    const workbenchOwner = dfmOwnership.activeOwner
+    bridge.status.mockResolvedValue({ running: true })
+    const check = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(check.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    expect(dfmOwnership.activeOwner).not.toBe(workbenchOwner)
+    check.unmount()
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenLastCalledWith('C:/cache/dfm/ds-fallback'))
+    await waitFor(() => expect(workbench.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    expect(dfmOwnership.activeOwner).toBe(workbenchOwner)
+    expect(exportBodies).toHaveLength(1)
     expect(bridge.stop).not.toHaveBeenCalled()
+  })
+
+  it('does not stop the shared process when closing the workbench while a check remains visible', async () => {
+    const workbench = render(<Dfm {...propsFor({ params: { path: 'C:/ws/a.brd', source: 'allegro' } })} />)
+    await waitFor(() => expect(workbench.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    const check = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(check.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.setVisible.mockClear()
+    workbench.unmount()
+    await waitFor(() => expect(releaseIds).toContain('ds-fallback'))
+    expect(bridge.stop).not.toHaveBeenCalled()
+    expect(bridge.setVisible).not.toHaveBeenCalled()
   })
 
   it('reports the resting bounds while the right sidebar is sliding open', async () => {

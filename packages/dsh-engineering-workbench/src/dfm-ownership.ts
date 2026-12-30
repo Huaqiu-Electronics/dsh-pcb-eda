@@ -15,6 +15,8 @@ export interface DfmOwner {
   readonly id: string
   /** Whether this tab is currently on screen. */
   visible(): boolean
+  /** Hide the native window before changing the desired owner. */
+  conceal(): void
   /** Called when this tab inherits the HWND after the previous holder hid. */
   reclaim(): void
 }
@@ -23,30 +25,42 @@ export interface DfmOwner {
 export class DfmOwnership {
   private readonly owners = new Map<string, DfmOwner>()
   private activeId: string | undefined
+  /** All native requests share one queue, regardless of which tab issued them. */
+  private chain: Promise<void> = Promise.resolve()
+
+  enqueue(task: () => Promise<void>): Promise<void> {
+    const next = this.chain.then(task, task)
+    this.chain = next.catch(() => {})
+    return next
+  }
 
   /** Join the arbitration; returns the leave function for unmount. */
   join(owner: DfmOwner): () => void {
     this.owners.set(owner.id, owner)
     return () => {
-      this.owners.delete(owner.id)
       this.release(owner.id)
+      this.owners.delete(owner.id)
     }
   }
 
-  /** Record that `ownerId` now holds the HWND. */
+  /** Select the desired owner, hiding any previous dataset until activation succeeds. */
   claim(ownerId: string): void {
+    const previous = this.activeId === undefined ? undefined : this.owners.get(this.activeId)
+    const concealed = previous ?? this.owners.get(ownerId)
+    concealed?.conceal()
     this.activeId = ownerId
   }
 
   /**
    * Release the HWND when `ownerId` goes off screen or fails.
    *
-   * If another DFM tab is still visible, it inherits the claim immediately so
-   * switching between docked/split panes never leaves the native window blank.
+   * If another DFM tab is still visible, it inherits the desired claim
+   * immediately; its dataset must reload before the window becomes visible.
    * @returns `true` when another visible owner reclaimed the HWND.
    */
   release(ownerId: string): boolean {
     if (this.activeId !== ownerId) return false
+    this.owners.get(ownerId)?.conceal()
     this.activeId = undefined
     const next = [...this.owners.values()].find(owner => owner.id !== ownerId && owner.visible())
     if (next !== undefined) {
