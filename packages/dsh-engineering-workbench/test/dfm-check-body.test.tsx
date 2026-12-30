@@ -92,6 +92,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   await dfmOwnership.enqueue(async () => {})
+  window.sessionStorage.removeItem('huaqiu.dfm.restartRequired')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete (window as unknown as { dshDesktop?: unknown }).dshDesktop
@@ -222,6 +223,53 @@ describe('DfmCheckBody: per-board DFM check tab', () => {
     await waitFor(() => expect(bridge.setVisible).toHaveBeenLastCalledWith(true))
     expect(bridge.setVisible.mock.calls.filter(([visible]) => visible === true)).toHaveLength(1)
     expect(bridge.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for the failed host to stop and quarantines the queued owner after an uncorrelated timeout', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    let finishB!: (result: { ok: boolean; error: string }) => void
+    bridge.openGerber.mockImplementationOnce(() => new Promise(resolve => { finishB = resolve }))
+    let finishStop!: () => void
+    bridge.stop.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finishStop = resolve })
+      bridge.status.mockResolvedValue({ running: false })
+    })
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(bridge.openGerber).toHaveBeenCalledWith('C:/cache/dfm/ds-b'))
+    second.unmount()
+    bridge.setVisible.mockClear()
+    await act(async () => finishB({ ok: false, error: "timed out after 1000ms waiting for HQDFM 'gerber-opened'" }))
+    await waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(1))
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    expect(bridge.start).toHaveBeenCalledTimes(1)
+    expect(bridge.setVisible).not.toHaveBeenCalledWith(true)
+    await act(async () => finishStop())
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    expect(first.container.querySelector('[role="alert"]')?.textContent).toMatch(/Restart the desktop application|重启桌面应用/)
+    expect(first.container.querySelector('[data-dfm-retry]')).toBeNull()
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    expect(bridge.start).toHaveBeenCalledTimes(1)
+    expect(bridge.setVisible).not.toHaveBeenCalledWith(true)
+  })
+
+  it('quarantines a thrown transport failure even when stop fails, and blocks newly opened checks', async () => {
+    const first = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-a') })} />)
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="ready"]')).not.toBeNull())
+    bridge.status.mockResolvedValue({ running: true })
+    bridge.openGerber.mockRejectedValueOnce(new Error('IPC disconnected'))
+    bridge.stop.mockRejectedValueOnce(new Error('IPC disconnected'))
+    const second = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-b') })} />)
+    await waitFor(() => expect(second.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    await waitFor(() => expect(first.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    const third = render(<DfmCheckBody {...propsFor({ params: adoptedParams('ds-c') })} />)
+    await waitFor(() => expect(third.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    expect(bridge.start).toHaveBeenCalledTimes(1)
+    expect(bridge.stop).toHaveBeenCalledTimes(1)
+    expect(bridge.setVisible).toHaveBeenLastCalledWith(false)
+    expect(third.container.querySelector('[data-dfm-retry]')).toBeNull()
   })
 
   it('does not show a superseded but still-visible check when its native open resolves late', async () => {

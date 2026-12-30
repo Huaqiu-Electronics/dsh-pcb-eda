@@ -111,6 +111,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   await dfmOwnership.enqueue(async () => {})
+  window.sessionStorage.removeItem('huaqiu.dfm.restartRequired')
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
   delete (window as unknown as { dshDesktop?: unknown }).dshDesktop
@@ -184,7 +185,7 @@ describe('Dfm workbench view with bundled HQDFM', () => {
     expect(releaseIds.filter(id => id === secondId)).toHaveLength(1)
   })
 
-  it('keeps the loaded dataset and shows a notice when reload fails, releasing only the rejected export', async () => {
+  it('hides the previous dataset and requires desktop restart when reload fails', async () => {
     const view = render(<Dfm {...propsFor({ params: { path: 'C:/ws/first.PcbDoc' } })} />)
     await waitFor(() => expect(view.container.querySelector('[data-hardware-dfm]')?.getAttribute('data-dfm-phase')).toBe('ready'))
     const firstId = datasets[0]!.datasetId
@@ -194,14 +195,18 @@ describe('Dfm workbench view with bundled HQDFM', () => {
     bridge.openGerber.mockResolvedValueOnce({ ok: false, error: 'reload rejected' })
     view.rerender(<Dfm {...propsFor({ params: { path: 'C:/ws/second.PcbDoc' } })} />)
 
-    await waitFor(() => expect(view.container.querySelector('[data-dfm-notice]')).not.toBeNull())
+    await waitFor(() => expect(view.container.querySelector('[data-dfm-phase="error"]')).not.toBeNull())
+    expect(view.container.querySelector('[role="alert"]')?.textContent).toMatch(/Restart the desktop application|重启桌面应用/)
+    expect(view.container.querySelector('[data-dfm-retry]')).toBeNull()
     await waitFor(() => expect(releaseIds).toContain(datasets[1]!.datasetId))
-    expect(view.container.querySelector('[data-hardware-dfm]')?.getAttribute('data-dfm-phase')).toBe('ready')
+    expect(bridge.setVisible).toHaveBeenLastCalledWith(false)
     expect(releaseIds).not.toContain(firstId)
-    expect(bridge.stop).not.toHaveBeenCalled()
+    expect(bridge.stop).toHaveBeenCalledTimes(1)
+    expect(bridge.openGerber).toHaveBeenCalledTimes(1)
+    expect(bridge.start).toHaveBeenCalledTimes(1)
 
     view.unmount()
-    await waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(bridge.stop).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(releaseIds).toContain(firstId))
   })
 
