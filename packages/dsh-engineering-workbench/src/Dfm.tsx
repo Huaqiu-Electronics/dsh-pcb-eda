@@ -15,19 +15,12 @@ import {
   exportDfmGerber, messageOf, releaseDfmGerber, type GerberDatasetInfo,
 } from '../../dsh-hardware-ui/src/client/transport'
 import { loadProjectContext } from './context/transport'
+import { measureDfmBounds, sameDfmBounds, type DfmBounds } from './dfm-bounds'
 import { classifyDfmInput, isDirectDfmHintPath } from './dfm-input'
 import { filesOf, matches } from './files'
 import { t } from './i18n'
 import { useLocale } from './use-locale'
 import type { Selection } from './Workbench'
-
-interface DfmBounds {
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
-  readonly devicePixelRatio: number
-}
 
 interface DfmResult {
   readonly ok: boolean
@@ -74,23 +67,6 @@ const styles = `
 .ew-dfm-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:16px;text-align:center;color:var(--dsw-alias-label-secondary,#555)}
 .ew-dfm-placeholder button{appearance:none;padding:4px 14px;border:1px solid var(--dsw-alias-border-l2,#9aa);border-radius:4px;background:var(--dsw-alias-bg-layer-1,#f5f5f5);color:inherit;font:inherit;cursor:pointer}
 `
-
-function measure(element: HTMLElement | null): DfmBounds | undefined {
-  if (element === null) return undefined
-  const rect = element.getBoundingClientRect()
-  if (!(rect.width > 0) || !(rect.height > 0)) return undefined
-  return {
-    x: Math.round(rect.left),
-    y: Math.round(rect.top),
-    width: Math.round(rect.width),
-    height: Math.round(rect.height),
-    devicePixelRatio: window.devicePixelRatio > 0 ? window.devicePixelRatio : 1,
-  }
-}
-
-function sameBounds(a: DfmBounds, b: DfmBounds): boolean {
-  return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height && a.devicePixelRatio === b.devicePixelRatio
-}
 
 /** Delete an expired temporary Gerber dataset; cleanup failures must never surface as UI errors. */
 async function releaseQuietly(datasetId: string): Promise<void> {
@@ -179,7 +155,7 @@ export function Dfm(props: DfmProps) {
       owned = dataset
       if (stale()) return
       enter('starting')
-      const bounds = boundsRef.current ?? measure(areaRef.current)
+      const bounds = measureDfmBounds(areaRef.current) ?? boundsRef.current
       if (bounds === undefined) throw new DfmProblem(t('dfm.failed', { detail: 'the DFM area has no size' }))
       const status = await bridge.status()
       if (stale()) return
@@ -207,7 +183,7 @@ export function Dfm(props: DfmProps) {
       if (previous !== undefined && previous.datasetId !== dataset.datasetId) void releaseQuietly(previous.datasetId)
       // The host may have been hidden while we were exporting; follow the tab's current visibility.
       const show = visibleRef.current
-      const latest = boundsRef.current ?? bounds
+      const latest = measureDfmBounds(areaRef.current) ?? boundsRef.current ?? bounds
       bridge.setBounds(latest)
       bridge.setVisible(show)
       shownRef.current = show
@@ -259,19 +235,27 @@ export function Dfm(props: DfmProps) {
     const element = areaRef.current
     if (element === null) return
     const sync = () => {
-      const next = measure(element)
+      const next = measureDfmBounds(element)
       if (next === undefined) return
       const previous = boundsRef.current
-      if (previous !== undefined && sameBounds(previous, next)) return
+      if (previous !== undefined && sameDfmBounds(previous, next)) return
       boundsRef.current = next
       const bridge = dfmBridge()
       if (bridge !== undefined && shownRef.current) bridge.setBounds(next)
     }
+    const onTransitionEnd = (event: Event) => {
+      if ((event as TransitionEvent).propertyName === 'transform') sync()
+    }
     const observer = new ResizeObserver(sync)
     observer.observe(element)
     window.addEventListener('resize', sync)
+    document.addEventListener('transitionend', onTransitionEnd)
     sync()
-    return () => { observer.disconnect(); window.removeEventListener('resize', sync) }
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', sync)
+      document.removeEventListener('transitionend', onTransitionEnd)
+    }
   }, [])
 
   // Closing the tab (or the workbench going away) unmounts this body: stop HQDFM and

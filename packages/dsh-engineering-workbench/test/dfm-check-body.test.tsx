@@ -35,6 +35,10 @@ function propsFor(overrides: Partial<DfmCheckBodyProps> & {
   } as DfmCheckBodyProps
 }
 
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect
+}
+
 function adoptedParams(id: string, path = 'C:/ws/board.kicad_pcb') {
   return {
     path,
@@ -132,6 +136,27 @@ describe('DfmCheckBody: per-board DFM check tab', () => {
     await waitFor(() => expect(releaseIds).toContain('ds-b'))
     expect(releaseIds).not.toContain('ds-a')
     expect(bridge.stop).not.toHaveBeenCalled()
+  })
+
+  it('reports the resting bounds while the right sidebar is sliding open', async () => {
+    const computed = window.getComputedStyle.bind(window)
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(el => {
+      if (el instanceof HTMLElement && el.dataset.slide === 'opening') {
+        return { transform: 'matrix(1, 0, 0, 1, 1173, 0)', translate: 'none',
+          visibility: 'visible', display: 'block' } as CSSStyleDeclaration
+      }
+      return computed(el)
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.dataset.dfmArea !== undefined) return rect(1406, 40, 1173, 800)
+      return rect(10, 20, 800, 600)
+    })
+
+    const { container } = render(<div data-slide="opening"><DfmCheckBody {...propsFor({ params: adoptedParams('ds-slide') })} /></div>)
+    await waitFor(() => expect(container.querySelector('[data-dfm-check-body]')?.getAttribute('data-dfm-phase')).toBe('ready'))
+    const startArg = bridge.start.mock.calls[0]![0] as { bounds: Record<string, unknown> }
+    expect(startArg.bounds).toMatchObject({ x: 233, y: 40, width: 1173, height: 800 })
+    expect(bridge.setBounds).toHaveBeenCalledWith(expect.objectContaining({ x: 233, y: 40 }))
   })
 
   it('hides on tab switch and reuses openGerber on re-entry instead of restarting HQDFM', async () => {
