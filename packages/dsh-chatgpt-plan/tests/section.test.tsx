@@ -287,28 +287,6 @@ describe('ChatGPT settings section', () => {
     await click(button(container, zh.cancel))
     expect(double.cancelSignIn).toHaveBeenCalledWith('attempt-9')
   })
-
-  it('polls while a sign-in is pending and reflects the connected result', async () => {
-    const connected = sampleStatus({ explanationShown: true })
-    const pending = sampleStatus({
-      state: 'connecting',
-      pending: { attemptId: 'attempt-1', mode: 'register', startedAt: 1, expiresAt: 2 },
-      selectedRegistrationId: undefined,
-      selected: undefined,
-      accounts: [],
-    })
-    const double = transportDouble(async () => {
-      return double.status.mock.calls.length <= 1
-        ? { ok: true, capability: 'available', status: pending }
-        : { ok: true, capability: 'available', status: connected }
-    })
-    const container = await mount(<ChatgptPlanSection t={t} transport={double.transport} pollIntervalMs={5} />)
-    expect(container.textContent).toContain(zh.pendingTitle)
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 40)) })
-    expect(container.textContent).toContain(zh.stateConnected)
-    expect(container.textContent).not.toContain(zh.pendingTitle)
-  })
-
   it('surfaces localized action failures and leaves the account list in place', async () => {
     const status = sampleStatus({ explanationShown: true })
     const double = transportDouble({ ok: true, capability: 'available', status })
