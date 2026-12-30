@@ -7,8 +7,8 @@ describe('shared HQDFM window ownership', () => {
     let aVisible = true
     const reclaimB = vi.fn()
     const reclaimA = vi.fn()
-    const leaveA = arbiter.join({ id: 'a', visible: () => aVisible, reclaim: reclaimA })
-    const leaveB = arbiter.join({ id: 'b', visible: () => true, reclaim: reclaimB })
+    const leaveA = arbiter.join({ id: 'a', visible: () => aVisible, conceal: vi.fn(), reclaim: reclaimA })
+    const leaveB = arbiter.join({ id: 'b', visible: () => true, conceal: vi.fn(), reclaim: reclaimB })
 
     arbiter.claim('a')
     expect(arbiter.activeOwner).toBe('a')
@@ -32,8 +32,8 @@ describe('shared HQDFM window ownership', () => {
   it('hands the claim to another visible tab when the holder unmounts', () => {
     const arbiter = new DfmOwnership()
     const reclaim = vi.fn()
-    const leaveA = arbiter.join({ id: 'a', visible: () => true, reclaim: vi.fn() })
-    arbiter.join({ id: 'b', visible: () => true, reclaim })
+    const leaveA = arbiter.join({ id: 'a', visible: () => true, conceal: vi.fn(), reclaim: vi.fn() })
+    arbiter.join({ id: 'b', visible: () => true, conceal: vi.fn(), reclaim })
     arbiter.claim('a')
 
     leaveA()
@@ -43,9 +43,9 @@ describe('shared HQDFM window ownership', () => {
 
   it('keeps the claim empty when no other tab is visible', () => {
     const arbiter = new DfmOwnership()
-    const leaveA = arbiter.join({ id: 'a', visible: () => true, reclaim: vi.fn() })
+    const leaveA = arbiter.join({ id: 'a', visible: () => true, conceal: vi.fn(), reclaim: vi.fn() })
     const reclaimB = vi.fn()
-    arbiter.join({ id: 'b', visible: () => false, reclaim: reclaimB })
+    arbiter.join({ id: 'b', visible: () => false, conceal: vi.fn(), reclaim: reclaimB })
     arbiter.claim('a')
 
     leaveA()

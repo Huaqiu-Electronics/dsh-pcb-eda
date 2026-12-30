@@ -188,7 +188,7 @@ export function apply(ctx:Client) {
   // Gerber dataset already exported by the document-header action. `keepMounted`
   // matches the original DFM destination: switching tabs only hides the native
   // window, never stops/restarts HQDFM (which costs 15s+ and can hit the host's
-  // `ready` timeout). `DfmCheckBody` is standalone so `Dfm.tsx` stays untouched.
+  // `ready` timeout). Both entry points share the native DFM lifecycle.
   if (nativeEmbedding) {
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id: DFM_CHECK_TAB_KIND,
