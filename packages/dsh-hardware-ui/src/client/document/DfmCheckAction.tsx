@@ -2,11 +2,12 @@
  * `DFM 检查` — a document-header action for `.kicad_pcb` documents.
  *
  * Unlike `Open in KiCad`, this action stays inside DSH: it asks the Host to
- * export a fresh Gerber dataset with `kicad-cli` and then opens a new,
- * multi-instance DFM tab which adopts that dataset and renders it with the
- * embedded HQDFM window. The export happens exactly once here; the tab must
- * not run `kicad-cli` again, because every export creates its own cache
- * directory and only one owner may release it.
+ * export a fresh Gerber dataset with `kicad-cli` and then navigates the single
+ * DFM tab to adopt that dataset and render it with the embedded HQDFM window.
+ * Repeated clicks replace the tab's dataset instead of opening another tab, so
+ * the shared HQDFM HWND and Gerber cache never pile up. The export happens
+ * exactly once here; the tab must not run `kicad-cli` again, because every
+ * export creates its own cache directory and only one owner may release it.
  *
  * The button shares the same header slot and availability conventions as
  * `OpenInApplicationAction`: an unavailable action is drawn muted with its

@@ -8,10 +8,13 @@ import { MechOrder } from './MechOrder'
 import type { MechOrderCategory } from './mech-order/contract'
 import { Dfm } from './Dfm'
 import { DfmCheckBody } from './DfmCheckBody'
-import { DFM_CHECK_TAB_KIND } from '../../dsh-hardware-ui/src/client/document/contract'
+import {
+  DFM_CHECK_TAB_KIND, extraDfmCheckTabIds, findDfmCheckTabId,
+} from '../../dsh-hardware-ui/src/client/document/contract'
 import { GuideIcon, ToolRail, type RailReservation, type RailTool } from './ToolRail'
 import type { Selection } from './Workbench'
 import { requestsIn } from './navigation.mjs'
+import { dfmChecksIn } from './dfm-check-navigation.mjs'
 import { installProjectDocumentViews, type ProbeRemote, type ProjectDocumentContext } from './document'
 import { DOCUMENT_ACTION_SLOT } from '../../dsh-hardware-ui/src/client/document/contract'
 import { EcadThemeAction } from '../../dsh-hardware-ui/src/client/document/EcadThemeAction'
@@ -76,6 +79,25 @@ function ConversationNavigation({sessionId,useChat,useSession,open}:HeaderProps)
   }}>{t('client.viewOnTheRight')}</button>
 }
 
+interface DfmCheckNavProps {
+  sessionId:string; useChat?:UseNodes; useSession?:UseNodes
+  onDfmCheck:(sessionId:string,check:{inputPath:string;source:string;requestId:string;issuedAt:number})=>void
+}
+/** Opens the Gerber behind a successful `hardware_dfm_check` in the embedded DFM tab. */
+function ConversationDfmCheckNavigation({sessionId,useChat,useSession,onDfmCheck}:DfmCheckNavProps) {
+  const chat=useChat?.(s=>s?.legacy?.nodes??EMPTY)??EMPTY
+  const nodes=useSession?.(s=>s?.nodes??EMPTY)??EMPTY
+  const since=useRef(Date.now())
+  const seen=useRef(new Set<string>())
+  useEffect(()=>{
+    const checks=dfmChecksIn([...chat,...nodes]).filter(c=>c.issuedAt>=since.current&&!seen.current.has(c.requestId))
+    for(const c of checks)seen.current.add(c.requestId)
+    const last=checks.at(-1)
+    if(last)onDfmCheck(sessionId,last)
+  },[chat,nodes,sessionId,onDfmCheck])
+  return null
+}
+
 interface LayoutFace {
   reserve?: (reservation: { owner: string; edge: 'left' | 'right' | 'top' | 'bottom'; size: number }) => () => void
   reservations?: { getSnapshot(): readonly { owner: string; edge: string; size: number }[]; subscribe(fn: () => void): () => void }
@@ -86,7 +108,12 @@ interface Client {
   layout?:LayoutFace
   slots:{inject:(name:string,cb:()=>()=>void)=>()=>void;register:(spec:Record<string,unknown>,body:unknown)=>()=>void}
   sidebarRightTabs:{register:(def:Record<string,unknown>)=>()=>void}
-  sidebarRight:{mounted:MountedSession;openTab:(kind:string,opts:Record<string,unknown>)=>void}
+  sidebarRight:{
+    mounted:MountedSession
+    openTab:(kind:string,opts:Record<string,unknown>)=>void
+    close?:(tabId:string)=>void
+    openTabs?:{getSnapshot():readonly{sessionId:string;tabId:string;kind:string}[]}
+  }
   remote?:{workspaceFiles:WorkspaceModels}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
@@ -184,16 +211,18 @@ export function apply(ctx:Client) {
         :view==='orders'?{}:{open,view,selectionFor,files:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
   }
-  // Each `DFM 检查` click on a `.kicad_pcb` document opens its own tab with the
-  // Gerber dataset already exported by the document-header action. `keepMounted`
-  // matches the original DFM destination: switching tabs only hides the native
-  // window, never stops/restarts HQDFM (which costs 15s+ and can hit the host's
-  // `ready` timeout). Both entry points share the native DFM lifecycle.
+  // Every `DFM 检查` click on a `.kicad_pcb` document and every successful
+  // headless `hardware_dfm_check` navigates this one tab to the newly exported
+  // Gerber dataset. Without `multiple` the tab address is stable per Session,
+  // so `tabDomain.navigate` updates params and bumps revision in place; the
+  // body then adopts the new dataset, releases the previous one and calls
+  // `bridge.openGerber` on the same HQDFM HWND. `keepMounted` keeps switching
+  // tabs from stopping/restarting HQDFM (which costs 15s+ and can hit the
+  // host's `ready` timeout).
   if (nativeEmbedding) {
     ctx.effect(() => ctx.sidebarRightTabs.register({
       id: DFM_CHECK_TAB_KIND,
       kind: DFM_CHECK_TAB_KIND,
-      multiple: true,
       keepMounted: true,
       title: () => t('dfm.checkTabTitle'),
     }), 'engineering tab: dfm-check')
@@ -207,6 +236,29 @@ export function apply(ctx:Client) {
       key: DFM_CHECK_TAB_KIND,
       inject: () => ({ selectionFor }),
     }, DfmCheckBody)), 'engineering page: dfm-check')
+    // A successful headless `hardware_dfm_check` hands back the original board /
+    // Gerber artifact. Open it in the same single DFM check tab shared with the
+    // document-header button, so repeated checks from either entry point never
+    // pile up tabs competing for the one native HQDFM HWND.
+    const openTabsOf = ctx.sidebarRight.openTabs?.getSnapshot.bind(ctx.sidebarRight.openTabs)
+    const tabsOf = (): readonly { sessionId: string; tabId: string; kind: string }[] => openTabsOf?.() ?? []
+    const openDfmCheck = (sessionId: string, check: { inputPath: string; source: string; requestId: string; issuedAt: number }) => {
+      if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) return
+      const inventory = tabsOf()
+      const replaceTab = findDfmCheckTabId(inventory, sessionId)
+      for (const extra of extraDfmCheckTabIds(inventory, sessionId)) ctx.sidebarRight.close?.(extra)
+      ctx.sidebarRight.openTab(DFM_CHECK_TAB_KIND, {
+        params: { path: check.inputPath, source: check.source, fromAgent: true, navigationRevision: check.requestId },
+        revealIfOpened: true,
+        ...(replaceTab === undefined ? {} : { replaceTab }),
+      })
+    }
+    ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+      name: 'conversation.session.header.actions',
+      id: 'engineering-workbench-dfm-check-navigation',
+      order: 61,
+      inject: () => ({ onDfmCheck: openDfmCheck }),
+    }, (p: DfmCheckNavProps) => <ConversationDfmCheckNavigation key={p.sessionId} {...p} />)), 'engineering dfm-check navigation')
   }
   // The Windows caption is a desktop-shell surface: in a browser the installer
   // would watch for a menubar that can never appear. The shell fact says which

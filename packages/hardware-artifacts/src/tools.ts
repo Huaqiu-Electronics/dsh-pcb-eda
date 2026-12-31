@@ -51,6 +51,7 @@
  */
 
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { randomUUID } from 'node:crypto'
 import { isAbsolute, resolve } from 'node:path'
 import type { HardwareArtifactService, HardwareProject, QuotePcbResult, QuoteSmtResult } from './service.js'
 import { DFM_SOURCES, dfmError, isDfmSource } from './dfm-export.js'
@@ -682,6 +683,8 @@ export function createHardwareDfmCheckTool(env: HardwareToolEnv): unknown {
         if (a.generateReport !== undefined && typeof a.generateReport !== 'boolean') {
           throw dfmError('generateReport must be a boolean when supplied', 'invalid-input', 400)
         }
+        const requestId = randomUUID()
+        const issuedAt = Date.now()
         const result = await env.service.runDfmAnalysis({
           source: a.source,
           inputPath,
@@ -690,7 +693,18 @@ export function createHardwareDfmCheckTool(env: HardwareToolEnv): unknown {
           ...(a.boardThickness === undefined ? {} : { boardThickness: a.boardThickness }),
           ...(a.generateReport === undefined ? {} : { generateReport: a.generateReport }),
         }, exec.signal)
-        return asJson({ ok: result.status === 'completed', ...result })
+        // `inputPath` is the original board/Gerber artifact that produced this
+        // report. The client uses it (plus `source` and the identity below) to
+        // open the matching Gerber in the embedded DFM tab without touching the
+        // headless run's temporary directory, which is deleted on completion.
+        return asJson({
+          ok: result.status === 'completed',
+          ...result,
+          source: a.source,
+          inputPath,
+          requestId,
+          issuedAt,
+        })
       } catch (error) {
         return failure(error)
       }

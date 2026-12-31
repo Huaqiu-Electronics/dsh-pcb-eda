@@ -56,12 +56,16 @@ interface Registration {
 function fakeContext(): {
   registrations: Registration[]
   tabTypes: unknown[]
-  opens: { kind: string; options?: { params?: Record<string, unknown>; revealIfOpened?: boolean } }[]
+  opens: { kind: string; options?: { params?: Record<string, unknown>; revealIfOpened?: boolean; replaceTab?: string } }[]
+  closes: string[]
+  setInventory: (next: { sessionId: string; tabId: string; kind: string }[]) => void
   context: Parameters<typeof apply>[0]
 } {
   const registrations: Registration[] = []
   const tabTypes: unknown[] = []
-  const opens: { kind: string; options?: { params?: Record<string, unknown>; revealIfOpened?: boolean } }[] = []
+  const opens: { kind: string; options?: { params?: Record<string, unknown>; revealIfOpened?: boolean; replaceTab?: string } }[] = []
+  const closes: string[] = []
+  let inventory: { sessionId: string; tabId: string; kind: string }[] = []
   const context = {
     slots: {
       inject: (_key: string, callback: () => () => void) => callback(),
@@ -79,13 +83,23 @@ function fakeContext(): {
     sidebarRight: {
       // Same option shape the real service takes, so the recorded calls read
       // like the panel's own behaviour.
-      openTab: (kind: string, options?: { params?: Record<string, unknown>; revealIfOpened?: boolean }) => {
+      mounted: { getSnapshot: () => 'sess-1' },
+      openTabs: { getSnapshot: () => inventory },
+      openTab: (kind: string, options?: { params?: Record<string, unknown>; revealIfOpened?: boolean; replaceTab?: string }) => {
         opens.push({ kind, options })
+        const replaceTab = options?.replaceTab
+        const existing = inventory.find(tab => tab.sessionId === 'sess-1'
+          && (replaceTab !== undefined ? tab.tabId === replaceTab : tab.kind === kind))
+        if (existing === undefined) inventory = [...inventory, { sessionId: 'sess-1', tabId: `tab-${inventory.length + 1}`, kind }]
+      },
+      close: (tabId: string) => {
+        closes.push(tabId)
+        inventory = inventory.filter(tab => tab.tabId !== tabId)
       },
     },
     effect: (fn: () => (() => void) | void) => { fn() },
   }
-  return { registrations, tabTypes, opens, context }
+  return { registrations, tabTypes, opens, closes, setInventory: (next: typeof inventory) => { inventory = next }, context }
 }
 
 describe('client slot registrations', () => {
@@ -155,18 +169,24 @@ describe('client slot registrations', () => {
     }
   })
 
-  it('opens a multi-instance DFM check tab carrying the exported dataset', () => {
-    const { registrations, opens, context } = fakeContext()
+  it('navigates one DFM check tab with the exported dataset and closes legacy duplicates', () => {
+    const { registrations, opens, closes, setInventory, context } = fakeContext()
+    setInventory([
+      { sessionId: 'sess-1', tabId: 'legacy-1', kind: DFM_CHECK_TAB_KIND },
+      { sessionId: 'sess-1', tabId: 'legacy-2', kind: DFM_CHECK_TAB_KIND },
+      { sessionId: 'sess-2', tabId: 'other', kind: DFM_CHECK_TAB_KIND },
+    ])
     apply(context)
     const face = registrations.find(entry => entry.id === DFM_CHECK_ACTION_ID)?.inject?.() as Record<string, unknown>
     expect(face.exportGerber).toBeTypeOf('function')
     expect(face.canDfm).toBeTypeOf('function')
     expect(face.releaseGerber).toBeTypeOf('function')
-    ;(face.openDfmTab as (path: string, dataset: { datasetId: string; directory: string }) => void)(
-      'C:/ws/main.kicad_pcb', { datasetId: 'dfm-1', directory: 'C:/cache/dfm/dfm-1' },
-    )
+    const openDfmTab = face.openDfmTab as (path: string, dataset: { datasetId: string; directory: string }) => void
+    openDfmTab('C:/ws/main.kicad_pcb', { datasetId: 'dfm-1', directory: 'C:/cache/dfm/dfm-1' })
+    expect(closes).toEqual(['legacy-2'])
     expect(opens).toHaveLength(1)
     expect(opens[0]?.kind).toBe(DFM_CHECK_TAB_KIND)
+    expect(opens[0]?.options?.replaceTab).toBe('legacy-1')
     expect(opens[0]?.options?.params).toMatchObject({
       path: 'C:/ws/main.kicad_pcb',
       source: 'kicad',
@@ -174,6 +194,11 @@ describe('client slot registrations', () => {
       gerberDirectory: 'C:/cache/dfm/dfm-1',
       navigationRevision: 1,
     })
+    // A second click keeps the same tab and updates its dataset.
+    openDfmTab('C:/ws/main.kicad_pcb', { datasetId: 'dfm-2', directory: 'C:/cache/dfm/dfm-2' })
+    expect(opens).toHaveLength(2)
+    expect(opens[1]?.options?.replaceTab).toBe('legacy-1')
+    expect(opens[1]?.options?.params).toMatchObject({ datasetId: 'dfm-2', navigationRevision: 2 })
   })
 
   it('delivers the controller verbatim instead of a hooks compartment', () => {

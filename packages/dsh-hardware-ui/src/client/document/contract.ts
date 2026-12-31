@@ -203,13 +203,51 @@ export interface DocumentActionOwner {
 }
 
 /**
- * Multi-instance tab kind for a DFM check opened from a `.kicad_pcb` document.
+ * Single-instance tab kind for a DFM check opened from a `.kicad_pcb` document.
  *
  * Shared by the document-header action (which opens the tab) and the engineering
  * workbench (which registers the tab type and its body/title seats), so the two
- * halves of the product cannot drift on the kind string.
+ * halves of the product cannot drift on the kind string. Repeated checks — from
+ * the document header or from `hardware_dfm_check` — navigate this one tab
+ * instead of creating another, so the shared HQDFM HWND and its Gerber dataset
+ * do not accumulate across clicks.
  */
 export const DFM_CHECK_TAB_KIND = 'huaqiu-engineering-workbench-dfm-check'
+
+/** One open tab entry in DSH's `sidebarRight.openTabs` inventory. */
+export interface DfmCheckTabEntry {
+  readonly sessionId: string
+  readonly tabId: string
+  readonly kind: string
+}
+
+/**
+ * The tab to navigate when opening a DFM check in a session, if any.
+ *
+ * Passing it as `replaceTab` makes the host update that tab in place even when
+ * it lives in a floating panel or another docked pane, which keeps the total
+ * number of DFM check tabs at one per session.
+ */
+export function findDfmCheckTabId(
+  tabs: readonly DfmCheckTabEntry[],
+  sessionId: string,
+): string | undefined {
+  return tabs.find(tab => tab.sessionId === sessionId && tab.kind === DFM_CHECK_TAB_KIND)?.tabId
+}
+
+/**
+ * Extra DFM check tabs left over from an earlier multi-instance layout.
+ * Closed on the next check so the single-instance rule also holds after an upgrade.
+ */
+export function extraDfmCheckTabIds(
+  tabs: readonly DfmCheckTabEntry[],
+  sessionId: string,
+): string[] {
+  return tabs
+    .filter(tab => tab.sessionId === sessionId && tab.kind === DFM_CHECK_TAB_KIND)
+    .slice(1)
+    .map(tab => tab.tabId)
+}
 
 /**
  * Navigation params carried from the document action to its DFM check tab.
