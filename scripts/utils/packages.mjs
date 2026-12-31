@@ -62,6 +62,7 @@ export const CATALOG_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-auth',
   '@huaqiu/dsh-eda-host',
   '@huaqiu/dsh-eda-selection',
+  '@huaqiu/dsh-feedback',
   '@huaqiu/dsh-hardware-design-workflow',
   '@huaqiu/dsh-hqsch',
   '@huaqiu/dsh-huaqiu-about',
@@ -112,7 +113,6 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
   '@huaqiu/dsh-plugin-market',
-  '@huaqiu/dsh-feedback',
 ])
 
 /**

@@ -13,6 +13,7 @@ test('the local launcher selects exactly the workspace catalog entries usable wi
   assert.deepEqual(actual.sort(), expected.sort())
   assert.ok(actual.includes('@huaqiu/dsh-kicad'))
   assert.ok(actual.includes('@huaqiu/dsh-hqsch'))
+  assert.ok(actual.includes('@huaqiu/dsh-feedback'))
   assert.ok(!actual.includes('@huaqiu/hardware-engineering'))
 })
 

@@ -18,6 +18,7 @@ and [Branch topology](#branch-topology-product-mainline-and-harness-consumers).
 | Package | Shape | What it does | Status |
 |---|---|---|---|
 | `@huaqiu/dsh-auth` | dual-face | eda.cn login HIT (embedded `auth.eda.cn` iframe) + sidebar login; node `huaqiuAuth` credential cache | Phase 0A — working |
+| `@huaqiu/dsh-feedback` | dual-face | Help & feedback, independent email verification, feedback history and agent drafts | Web and Desktop bundle, HQ Edge catalog |
 | `@huaqiu/dsh-artifacts` | node + routes | filesystem artifact store + HTTP preview routes; `huaqiuArtifacts` service | Phase 0B — working |
 | `@huaqiu/dsh-huaqiu-workbench-themes` | browser Catalog | EE Studio light and dark workbench themes | working |
 | `@huaqiu/dsh-tool-part-search` | node only | 4 part-search tools wrapping the published `@huaqiu/part-search` library | Phase 1 — **published v0.1.0** |
@@ -325,6 +326,11 @@ as the HQ Edge plugin catalog (`CATALOG_PLUGIN_NAMES` in `scripts/utils/packages
 It includes plugins for both KiCad and HQ EDA. Standalone DSH skips entries
 that require the `hqEdge` service, and the launcher only links workspace packages.
 The HQ Edge checkout and distribution are unnecessary.
+
+For `@huaqiu/dsh-feedback`, the launcher loads the plugin's own patch.
+`pnpm dev:workbench` loads the product bundle's feedback row. HQ Edge packaging
+uses the published `@huaqiu/dsh-plugin-release-manifest`, so a catalog change
+reaches packaging when the new manifest version is published.
 
 The default home is `~/.dsh-edge-headless`. Workbench and Edge can run
 simultaneously:

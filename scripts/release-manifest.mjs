@@ -374,6 +374,7 @@ export function buildEdgeHeadlessCatalog({
  */
 export function buildCandidateCatalog({
   previous,
+  localPlugins = {},
   candidates = {},
   standaloneVersions = {},
   setVersion = undefined,
@@ -398,8 +399,11 @@ export function buildCandidateCatalog({
     const standaloneVersion = standaloneVersions[name]
     const version = candidateVersion ?? standaloneVersion
     if (version === undefined) continue
+    // A first release needs the workspace metadata, but only verified candidates
+    // may introduce new entries. Existing published metadata takes precedence.
+    const initialEntry = candidateVersion ? localPlugins[name] : undefined
     catalog.plugins[name] = {
-      ...(catalog.plugins[name] ?? { hosts: ['all'], requiresHqEdge: false }),
+      ...(catalog.plugins[name] ?? initialEntry ?? { hosts: ['all'], requiresHqEdge: false }),
       version,
     }
   }
@@ -554,7 +558,7 @@ export async function run(argv = process.argv.slice(2), deps = {}) {
   const readLocal = (file) => {
     const fullPath = join(MANIFEST_DIR, file)
     const value = JSON.parse(readFileSync(fullPath, 'utf8'))
-    console.log(`bootstrap: using local seed catalog from ${fullPath}`)
+    console.log(`loaded local catalog from ${fullPath}`)
     return value
   }
   const readPublished = async (file) => {
@@ -611,6 +615,7 @@ export async function run(argv = process.argv.slice(2), deps = {}) {
   })
   const catalog = buildCandidateCatalog({
     previous,
+    localPlugins: opts.bootstrap ? previous.plugins : readLocal(CATALOG_FILE).plugins,
     candidates: verified,
     standaloneVersions: standalone,
     setVersion,

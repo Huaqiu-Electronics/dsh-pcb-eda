@@ -83,11 +83,19 @@ and you only go there when a harness-side fix or a release pin is involved — o
    Plugins maintained outside this repo are the exception: `@huaqiu/dsh-tool-ecad-selection`
    and `@huaqiu/dsh-hqpcb-lite` are pinned to exact registry versions, and their
    row `id`/`inject` must mirror the installed plugin's own `cordis.patch.yml`.
-4. **Run the contract test** — it parses the patch and compares it to the ledger:
+4. **Classify the plugin for HQ Edge.** For a user-facing plugin, add its name to
+   `CATALOG_PLUGIN_NAMES` in `scripts/utils/packages.mjs` and its entry to
+   `release-manifest/plugins-release-manifest.json`. For a product-only package,
+   use `INTERNAL_DSH_PLUGIN_NAMES` instead. Keep the lists disjoint.
+   `@huaqiu/dsh-feedback` ships through both the product bundle and the HQ Edge
+   catalog. Its own patch injects `webServer` and `tools`, so it supports both
+   hosts and runs in `pnpm dev:edge-headless`. Keep its product row for Web and
+   Desktop and mount it only once per profile.
+5. **Run the contract test** — it parses the patch and compares it to the ledger:
    `pnpm --filter @huaqiu/hardware-engineering test`.
-5. **Boot the web profile** (see the `dsh-web-profile-dev-loop` skill) and check
+6. **Boot the web profile** (see the `dsh-web-profile-dev-loop` skill) and check
    the log for `pending` / `did not activate` / duplicate ids.
-6. **Gate + release**: `pnpm -r typecheck && pnpm -r test`,
+7. **Gate + release**: `pnpm -r typecheck && pnpm -r test`,
    `node scripts/check-publish.mjs`, then `scripts/bump.mjs` → commit → tag.
 
 ## Failure modes, and what they actually mean

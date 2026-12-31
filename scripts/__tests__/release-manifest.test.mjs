@@ -279,6 +279,21 @@ describe('catalog visibility', () => {
     assert.deepEqual(validateCandidateCatalog(realCatalog()), [])
   })
 
+  it('adds feedback for both hosts only after verification and retains its first-release metadata', () => {
+    const localPlugins = realCatalog().plugins
+    const name = '@huaqiu/dsh-feedback'
+    const input = { previous: previous(), localPlugins, manifestVersion: '1.0.1' }
+    assert.equal(buildCandidateCatalog(input).plugins[name], undefined)
+
+    const merged = buildCandidateCatalog({ ...input, candidates: { [name]: '1.0.1' } })
+    const feedback = merged.plugins[name]
+    assert.deepEqual(feedback.hosts, ['all'])
+    assert.equal(feedback.requiresHqEdge, false)
+    assert.ok(feedback.displayName)
+    assert.deepEqual(feedback, { ...localPlugins[name], version: '1.0.1' })
+    assert.deepEqual(merged.plugins['@huaqiu/dsh-auth'], input.previous.plugins['@huaqiu/dsh-auth'])
+  })
+
   it('rejects a candidate catalog that adds an internal-only plugin', () => {
     const catalog = realCatalog()
     catalog.plugins['@huaqiu/dsh-hardware-ui'] = {
