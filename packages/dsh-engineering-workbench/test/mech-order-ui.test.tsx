@@ -428,7 +428,7 @@ describe('3D printing / CNC order configurator', () => {
     await confirmUpload()
     await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1))
     expect(mocks.prepareMechOrderModel.mock.calls[0]![0]).toBe('cnc')
-    fireEvent.click(screen.getByRole('button', { name: '3D 打印', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: '3D 打印' }))
     await screen.findByRole('button', { name: '确认上传 1 个模型并解析' })
     expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1)
     await confirmUpload()
