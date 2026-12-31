@@ -167,6 +167,7 @@ export function FeedbackWorkspace({ copy: t, requestId, initialMode = 'submit', 
       <button type="button" role="tab" aria-selected={mode === 'list'} aria-pressed={mode === 'list'} onClick={() => switchMode('list')}>{t.mine}</button>
 
     </nav>
+    <div className="hqfb-body">
     {requestId && !loaded ? <p role="status">{t.cardLoading}</p> : <>
       {error && <div role="alert" className="hqfb-error">{error}</div>}
       {notice && <p role="status" className="hqfb-notice">{notice}</p>}
@@ -204,5 +205,6 @@ export function FeedbackWorkspace({ copy: t, requestId, initialMode = 'submit', 
         </>}
       </div>}
     </>}
+    </div>
   </section>
 }
