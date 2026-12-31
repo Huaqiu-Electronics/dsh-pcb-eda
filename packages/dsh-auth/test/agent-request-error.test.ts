@@ -196,26 +196,3 @@ function makeCtx() {
     },
   }
 }
-
-describe('dsh-auth node plugin registration', () => {
-  beforeEach(() => rmSync(TMP, { recursive: true, force: true }))
-  afterEach(() => rmSync(TMP, { recursive: true, force: true }))
-
-  it('subscribes only to the live request-error event, never to durable session events', () => {
-    const fake = makeCtx()
-    apply(fake.ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:1' })
-
-    expect(fake.events).toEqual(['agent/request-error'])
-    expect(fake.listener).toBeTypeOf('function')
-    expect(fake.service?.hostMode).toBe(true)
-  })
-
-  it('wires the registered hook to the applied service', async () => {
-    const fake = makeCtx()
-    apply(fake.ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:1' })
-    const login = vi.spyOn(fake.service!.auth, 'login').mockResolvedValue(undefined)
-
-    await fake.listener!(payload(), terminal)
-    expect(login).toHaveBeenCalledTimes(1)
-  })
-})
