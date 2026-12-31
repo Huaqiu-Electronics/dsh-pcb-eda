@@ -9,6 +9,8 @@ import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credent
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { getLogger, type PluginLogger } from '@huaqiu/dsh-plugin-log'
 import type { AiEndpoints } from './gateway.js'
+import { optionalServerHostOf } from '@huaqiu/dsh-plugin-utils/server'
+import { resolveNewApiSource, type NewApiHeaderContext } from './newapi-source.js'
 import {
   DEFAULT_HOST_AUTH_PATH,
   resolveAiEndpointsForConfig,
@@ -257,6 +259,20 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
         timers.clear()
       }
     })
+  })
+
+  // This inference-only seam excludes discovery and all unrelated HTTP calls.
+  const newApiHeaders = ctx as unknown as NewApiHeaderContext
+  newApiHeaders.on('llm-pi-ai/request-headers', (request, headers, next) => {
+    if (request.provider !== 'huaqiu') return next()
+    const edge = ctx.get('hqEdge') as { context?: { getTargetHost?(): string } } | undefined
+    const source = resolveNewApiSource(
+      service.hostMode,
+      optionalServerHostOf({ get: name => ctx.get(name) })?.deployment,
+      edge?.context?.getTargetHost?.(),
+    )
+    if (source !== undefined) headers.set('X-Client-Source', source)
+    return next()
   })
 
   // Register the managed Huaqiu route with the harness admission/circuit seam
