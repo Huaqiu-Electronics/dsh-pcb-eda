@@ -57,8 +57,12 @@ function workspaceFiles(bytes = new Uint8Array([1, 2, 3])): WorkspaceModels {
   }
 }
 
-function tabInfo(params: { mode: string; path: string; name: string; session?: string }) {
-  return () => ({ tab: { navigation: { params: { ...params, session: 'sess' } } } })
+function tabInfo(params: { mode: string; path?: string; name?: string; session?: string; models?: {path:string;name:string}[]; requestId?: string }) {
+  return () => ({ tab: { navigation: { params: { session: 'sess', ...params } } } })
+}
+
+async function confirmUpload(count = 1) {
+  fireEvent.click(await screen.findByRole('button', { name: `确认上传 ${count} 个模型并解析` }))
 }
 
 const geometry = { width: '8.00', length: '10.06', height: '1.74', volume: '22.09', surfaceArea: '311.52' }
@@ -119,6 +123,7 @@ describe('3D printing / CNC order configurator', () => {
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={openPage} />)
 
     expect(await screen.findByRole('heading', { name: '3D 打印下单设置' })).toBeTruthy()
+    await confirmUpload()
     await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledWith('3d-print', 'part.stl', expect.any(Uint8Array), expect.anything()))
     expect((await screen.findByRole('button', { name: '树脂' })).getAttribute('aria-pressed')).toBe('true')
 
@@ -204,6 +209,7 @@ describe('3D printing / CNC order configurator', () => {
     render(<MechOrder files={workspaceFiles()} useTabInfo={tabInfo({ mode: 'cnc', path: 'mechanical/bracket.step', name: 'bracket.step' })} openPage={openPage} />)
 
     expect(await screen.findByRole('heading', { name: 'CNC 机加工下单设置' })).toBeTruthy()
+    await confirmUpload()
     const roughness = (await screen.findByLabelText(/表面粗糙度/)) as HTMLSelectElement
     const tolerance = screen.getByLabelText(/公差/) as HTMLSelectElement
     expect(roughness.value).toBe('R1')
@@ -243,6 +249,7 @@ describe('3D printing / CNC order configurator', () => {
     expect(screen.getByRole('button', { name: '全选' }).hasAttribute('disabled')).toBe(true)
     expect(mocks.prepareMechOrderModel).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '切换到 3D 打印' }))
+    await confirmUpload()
     await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1))
     expect(mocks.prepareMechOrderModel.mock.calls[0]!.slice(0, 2)).toEqual(['3d-print', 'part.stl'])
     expect(await screen.findByRole('heading', { name: '3D 打印下单设置' })).toBeTruthy()
@@ -292,6 +299,7 @@ describe('3D printing / CNC order configurator', () => {
     expect((partCheckbox as HTMLInputElement).checked).toBe(true)
     expect((bracketCheckbox as HTMLInputElement).checked).toBe(false)
     expect(screen.queryByRole('checkbox', { name: 'notes.txt' })).toBeNull()
+    await screen.findByRole('button', { name: '确认上传 1 个模型并解析' })
 
     const checkAll = screen.getByRole('button', { name: '全选' })
     fireEvent.click(checkAll)
@@ -313,6 +321,8 @@ describe('3D printing / CNC order configurator', () => {
       expect((partCheckbox as HTMLInputElement).checked).toBe(true)
       expect((bracketCheckbox as HTMLInputElement).checked).toBe(true)
     })
+    expect(mocks.prepareMechOrderModel).not.toHaveBeenCalled()
+    await confirmUpload(2)
     const summary = screen.getByTestId('mech-order-summary')
     await waitFor(() => {
       expect(summary.textContent).toContain('part.stl × 1')
@@ -340,6 +350,92 @@ describe('3D printing / CNC order configurator', () => {
     }), expect.anything()))
   })
 
+  it('never reads or uploads any of five distinct models until the exact selection is confirmed', async () => {
+    const names = ['a.step', 'b.stl', 'c.stp', 'd-draft.step', 'e-old.stl']
+    const models = names.map(name => ({ name, path: 'mechanical/' + name }))
+    const bytesByPath = new Map(models.map((model, index) => [model.path, new Uint8Array([index + 1])]))
+    const readBytes = vi.fn<WorkspaceModels['readBytes']>(async (_session, path) =>
+      ({ ok: true, value: { data: bytesByPath.get(path)!, eof: true } }))
+    const files: WorkspaceModels = {
+      list: async (_session, path) => ({ ok: true, value: {
+        entries: path === '.' ? [{ name: 'mechanical', type: 'directory' }]
+          : path === 'mechanical' ? names.map(name => ({ name, type: 'file' })) : [],
+        truncated: false,
+      } }),
+      readBytes,
+    }
+    mocks.prepareMechOrderModel.mockImplementation(async (category, name) => ({
+      ...prepared3d, category, file: { fileId: name, fileName: name },
+    }))
+    mocks.queryMechOrderOptions.mockResolvedValue({ materials: [], processes: [] })
+
+    // Reproduce the previous Fab handoff with every path already selected.
+    const { rerender } = render(<MechOrder files={files} useTabInfo={tabInfo({
+      mode: '3d-print', models, requestId: 'first',
+    })} />)
+    await screen.findByRole('button', { name: '确认上传 5 个模型并解析' })
+    for (const model of models) {
+      expect(screen.getByText(model.path)).toBeTruthy()
+      expect((screen.getByRole('checkbox', { name: model.name }) as HTMLInputElement).checked).toBe(true)
+    }
+    expect(readBytes).not.toHaveBeenCalled()
+    expect(mocks.prepareMechOrderModel).not.toHaveBeenCalled()
+    expect(mocks.priceMechOrder).not.toHaveBeenCalled()
+
+    // Selecting/unselecting files (including select-all) does not send bytes.
+    fireEvent.click(screen.getByRole('button', { name: '取消全选' }))
+    fireEvent.click(screen.getByRole('button', { name: '全选' }))
+    for (const name of names.slice(2)) fireEvent.click(screen.getByRole('checkbox', { name }))
+    expect(readBytes).not.toHaveBeenCalled()
+    expect(mocks.prepareMechOrderModel).not.toHaveBeenCalled()
+    await confirmUpload(2)
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(2))
+    expect(readBytes.mock.calls.map(call => call[1])).toEqual(models.slice(0, 2).map(model => model.path))
+    expect(mocks.prepareMechOrderModel.mock.calls.map(call => [call[1], [...call[2]]])).toEqual([
+      ['a.step', [1]], ['b.stl', [2]],
+    ])
+
+    // Adding a file requires fresh confirmation; removing it again must not revive consent.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'd-draft.step' }))
+    await screen.findByRole('button', { name: '确认上传 3 个模型并解析' })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'd-draft.step' }))
+    await screen.findByRole('button', { name: '确认上传 2 个模型并解析' })
+    expect(readBytes).toHaveBeenCalledTimes(2)
+    expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(2)
+
+    // Confirm the original selection again, then reopen the tab while it is approved.
+    await confirmUpload(2)
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(4))
+
+    // A fresh navigation (including a reused tab) cannot inherit the old approval.
+    rerender(<MechOrder files={files} useTabInfo={tabInfo({
+      mode: '3d-print', models: [models[4]!], requestId: 'second',
+    })} />)
+    await screen.findByRole('button', { name: '确认上传 1 个模型并解析' })
+    expect(readBytes).toHaveBeenCalledTimes(4)
+    expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(4)
+    await confirmUpload(1)
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(5))
+    expect(readBytes.mock.calls[4]![1]).toBe(models[4]!.path)
+    expect(mocks.prepareMechOrderModel.mock.calls[4]!.slice(0, 3)).toEqual(['3d-print', 'e-old.stl', new Uint8Array([5])])
+  })
+
+  it('requires confirmation again when switching manufacturing services for the same STEP file', async () => {
+    const files = workspaceFiles()
+    mocks.prepareMechOrderModel.mockResolvedValue(preparedCnc)
+    mocks.queryMechOrderOptions.mockResolvedValue({ materials: [], processes: [] })
+    render(<MechOrder files={files} useTabInfo={tabInfo({ mode: 'cnc', path: 'mechanical/bracket.step', name: 'bracket.step' })} />)
+    await confirmUpload()
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1))
+    expect(mocks.prepareMechOrderModel.mock.calls[0]![0]).toBe('cnc')
+    fireEvent.click(screen.getByRole('button', { name: '3D 打印', exact: true }))
+    await screen.findByRole('button', { name: '确认上传 1 个模型并解析' })
+    expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(1)
+    await confirmUpload()
+    await waitFor(() => expect(mocks.prepareMechOrderModel).toHaveBeenCalledTimes(2))
+    expect(mocks.prepareMechOrderModel.mock.calls[1]![0]).toBe('3d-print')
+  })
+
   it('shows a localized English shell and explains read failures', async () => {
     document.documentElement.lang = 'en-US'
     const files: WorkspaceModels = {
@@ -349,6 +445,7 @@ describe('3D printing / CNC order configurator', () => {
     render(<MechOrder files={files} useTabInfo={tabInfo({ mode: '3d-print', path: 'mechanical/part.stl', name: 'part.stl' })} openPage={vi.fn()} />)
     expect(await screen.findByRole('heading', { name: '3D Printing Order Setup' })).toBeTruthy()
     expect(screen.getByText('Order Summary')).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm upload and parse 1 model(s)' }))
     expect((await screen.findByRole('alert')).textContent).toContain('The model file could not be read.')
     expect(screen.getByRole('button', { name: 'Continue to Quote on Huaqiu ↗' }).hasAttribute('disabled')).toBe(true)
   })

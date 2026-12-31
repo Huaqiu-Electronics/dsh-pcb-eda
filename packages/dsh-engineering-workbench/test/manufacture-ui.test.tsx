@@ -483,6 +483,25 @@ it('keeps mechanical files in one shared, capped picker strip and shares the sel
   expect(screen.getByText('已选 6 / 6')).toBeTruthy()
 })
 
+it.each([4, 5])('starts with no selected files when %i mechanical models overflow the picker', async count => {
+  fakeHost(documentWith([]))
+  const names = ['a.step', 'b.stp', 'c.stl', 'd-draft.step', 'e-old.stl'].slice(0, count)
+  const files = workspaceFiles({
+    '.': [{name: 'mechanical', type: 'directory'}],
+    'mechanical': names.map(name => ({name, type: 'file'})),
+  })
+  const openOrder = vi.fn()
+  render(<Manufacture {...props} tab="order" openMech={vi.fn()} openOrder={openOrder} files={files} projectName="fan" />)
+  expect(await screen.findByText(`已选 0 / ${count}`)).toBeTruthy()
+  const group = screen.getByRole('group', {name: '选择模型文件（可多选）'})
+  expect(group.querySelectorAll('.ew-mech-pill[aria-pressed=true]')).toHaveLength(0)
+  expect(screen.getAllByRole('button', {name: '请在上方勾选文件'}).every(button => (button as HTMLButtonElement).disabled)).toBe(true)
+  fireEvent.click(within(group).getByRole('button', {name:'a.step'}))
+  fireEvent.click(screen.getByRole('button', {name:'下单 3D 打印 →'}))
+  expect(openOrder).toHaveBeenCalledExactlyOnceWith('3d-print', [{path:'mechanical/a.step',name:'a.step'}], 'SLA')
+  expect(files.readBytes).not.toHaveBeenCalled()
+})
+
 it('auto-selects every mechanical file in small projects and toggles them from the strip', async () => {
   fakeHost(documentWith([]))
   const files = workspaceFiles({

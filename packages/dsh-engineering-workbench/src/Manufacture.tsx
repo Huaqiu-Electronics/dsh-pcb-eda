@@ -35,8 +35,6 @@ type Model = {path:string; name:string}
 const MECH_PART_EXTENSIONS=new Set(['stl','step','stp'])
 /** Pills rendered in the collapsed shared picker strip. */
 const MECH_PILL_CAP = 3
-/** Projects with at most this many models start with every file selected. */
-const MECH_AUTO_SELECT_LIMIT = 5
 /** Count orderable mechanical models (.stl/.step/.stp) across the session workspace. */
 async function findMechanicalParts(files:WorkspaceModels,session:string,signal:AbortSignal):Promise<Model[]>{
   const models:Model[]=[]
@@ -567,9 +565,9 @@ function purchaseOf(part: Candidate, entry: BomViewRow) {
   }
 }
 
-/** Small projects auto-select every model; larger ones start cleared. */
+/** Only preselect when every model is visible in the collapsed picker. */
 function defaultMechanicalSelection(models: Model[]): Set<string> {
-  return models.length <= MECH_AUTO_SELECT_LIMIT ? new Set(models.map(model => model.path)) : new Set()
+  return models.length <= MECH_PILL_CAP ? new Set(models.map(model => model.path)) : new Set()
 }
 
 /**
@@ -597,7 +595,7 @@ function MechanicalOrder({models,openOrder,onSelectedChange}:{models:Model[];ope
   const visible = expanded ? models : models.slice(0, MECH_PILL_CAP)
   const hasOverflow = total > MECH_PILL_CAP
   const hiddenCount = total - MECH_PILL_CAP
-  const isLarge = total > MECH_AUTO_SELECT_LIMIT
+  const isLarge = total > MECH_PILL_CAP
   function toggle(path: string) {
     setSelected(previous => {
       const next = new Set(previous)
