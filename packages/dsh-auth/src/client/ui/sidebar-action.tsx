@@ -1345,7 +1345,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
               <div role="presentation" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <QuotaMetric
                   label={t('subscription.ai')}
-                  icon={dark ? null : <SparklesIcon color={palette.aiIcon} />}
+                  icon={<SparklesIcon color={palette.aiIcon} />}
                   reading={aiUsageReading(quota?.ai ?? null, t)}
                   loading={quotaLoading}
                   loadingLabel={t('subscription.aiUsageLoading')}
@@ -1354,7 +1354,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                 />
                 <QuotaMetric
                   label={t('subscription.resetLabel')}
-                  icon={dark ? null : <ResetIcon />}
+                  icon={<ResetIcon />}
                   reading={{
                     value: resetGrants ? t('subscription.resetCount', { count: resetGrants.count }) : '—',
                     percent: 0,
@@ -1423,8 +1423,8 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
               <div role="presentation" style={{ display: 'flex', flexDirection: 'column', marginTop: 14 }}>
                 <MenuItem
                   label={t('menu.profile')}
-                  icon={dark ? null : <UserIcon />}
-                  trailing={dark ? null : <ChevronRightIcon />}
+                  icon={<UserIcon />}
+                  trailing={<ChevronRightIcon />}
                   palette={palette}
                   onSelect={openProfile}
                 />
@@ -1445,7 +1445,7 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
               />
               <MenuItem
                 label={t('menu.logout')}
-                icon={dark ? null : <LogoutIcon />}
+                icon={<LogoutIcon />}
                 danger
                 palette={palette}
                 onSelect={() => {

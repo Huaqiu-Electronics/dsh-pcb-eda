@@ -274,6 +274,13 @@ describe('HuaqiuAuthSidebarAction (logged in)', () => {
     expect(painted).toContain('rgb(31, 151, 194)')
     expect(painted).toContain(DARK_PALETTE.aiGradient)
     expect(menuEl.querySelector('img')?.src).toBe('https://cdn.eda.cn/a.png')
+    // Icons stay visible in dark mode: profile (user + chevron), help, logout,
+    // AI-usage glyph, reset metric glyph, reset refresh button and the crown on
+    // the upgrade button (plus a loading spinner while quota is in flight).
+    expect(menuItem('个人中心').querySelectorAll('svg')).toHaveLength(2)
+    expect(menuItem('帮助与反馈').querySelectorAll('svg')).toHaveLength(1)
+    expect(menuItem('退出登录').querySelectorAll('svg')).toHaveLength(1)
+    expect(menuEl.querySelectorAll('svg').length).toBeGreaterThanOrEqual(8)
     act(() => { setHostEnv({ dark: false, lang: 'zh-CN' }) })
     expect(menu()?.style.background).toBe(LIGHT_PALETTE.surface)
     expect(menuItem('退出登录').style.color).toBe('rgb(46, 58, 69)')
