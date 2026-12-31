@@ -98,6 +98,22 @@
         "多选状态同步修复"
       ]
     },
+    "@huaqiu/dsh-feedback": {
+      "version": "0.9.8",
+      "hosts": [
+        "all"
+      ],
+      "requiresHqEdge": false,
+      "minHqEdge": null,
+      "maxHqEdge": null,
+      "minDsh": null,
+      "displayName": "帮助与反馈",
+      "description": "提交用户反馈、查看反馈历史并确认 AI 起草的反馈内容",
+      "changes": [
+        "新增独立邮箱验证、反馈提交和历史查询",
+        "支持在对话中编辑并确认反馈草稿"
+      ]
+    },
     "@huaqiu/dsh-hardware-design-workflow": {
       "version": "0.9.8",
       "hosts": [

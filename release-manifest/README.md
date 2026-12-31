@@ -47,6 +47,12 @@ entry to this catalog. To add an internal package, add its name to
 `INTERNAL_DSH_PLUGIN_NAMES` only. Standalone plugins (below) are the sole
 catalog entries without a workspace package.
 
+`@huaqiu/dsh-feedback` is available to both HQ EDA and KiCad through this
+catalog. HQ Edge packages it from the published catalog and reads its own
+patch for activation. Web and Desktop use the feedback row in
+`@huaqiu/hardware-engineering`. Keep the two entries in sync with the plugin's
+`webServer` and `tools` requirements.
+
 `manifestPackageVersion` in every JSON file must equal this package's
 `version`. `pnpm bump` keeps this package and both stamps on the same lockstep
 version as the workspace, and `pnpm publish:local` publishes this package last
@@ -76,12 +82,17 @@ both JSON files here. `pnpm bump` keeps the package version, both
 `manifestPackageVersion` stamps, the plugin entries and `pluginSetVersion`
 aligned with the lockstep workspace version.
 
-A candidates file may contain:
+For a first release, include the new plugin in the candidates file. After
+artifact verification, the command uses the checked-in entry for its initial
+metadata and the verified candidate for its version. Existing entries retain
+their published metadata.
+
+A candidates file may contain the following.
 
 ```json
 {
-  "plugins": { "@huaqiu/dsh-auth": "0.6.30" },
-  "setVersion": "0.6.30",
+  "plugins": { "@huaqiu/dsh-feedback": "0.9.8" },
+  "setVersion": "0.9.8",
   "edgeHeadless": {
     "releases": [
       {

@@ -63,11 +63,12 @@ automatically polled; the list refreshes whenever its tab is clicked and has a l
 
 ## Development
 
-Run `pnpm --filter @huaqiu/dsh-feedback test`, `typecheck` and `build`. The
-product bundle activates the package through its dependency, patch row and
-machine-readable ledger. Use the repository's standalone Web launcher for
-local activation. Desktop still consumes its pinned product bundle until the
-documented local tarball integration or release procedure is performed.
+Run `pnpm --filter @huaqiu/dsh-feedback test`, `typecheck` and `build`.
+Use `pnpm dev:workbench` to exercise the Web and Desktop product bundle's
+feedback row. Use `pnpm dev:edge-headless` to exercise the plugin's own patch.
+HQ Edge packages feedback for HQ EDA and KiCad from the published
+`@huaqiu/dsh-plugin-release-manifest`. The Host imports the version resolver
+from the cataloged `@huaqiu/dsh-huaqiu-about` package.
 
 
 当前入口：个人中心菜单中的“帮助与反馈”，打开提交反馈 / 反馈历史弹窗。普通反馈仅填写问题描述，提交时需要独立邮箱验证。
