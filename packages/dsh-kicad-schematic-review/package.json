@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-kicad-erc",
-  "version": "0.9.7",
+  "version": "0.9.8",
   "description": "Local KiCad netlist-based circuit and datasheet review for DeepSeek Harness.",
   "type": "module",
   "main": "./lib/index.mjs",
