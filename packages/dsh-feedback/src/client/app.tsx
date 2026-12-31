@@ -198,7 +198,7 @@ export function FeedbackWorkspace({ copy: t, requestId, initialMode = 'submit', 
           {posts?.length === 0 && <p>{t.empty}</p>}
           {posts?.map((post) => <article key={post.number}><div className="hqfb-post-head"><h3>#{post.number} {post.title}</h3><span className="hqfb-status">{status(post)}</span></div>
             {post.response?.text && <div className="hqfb-response"><strong>{t.response}</strong><p>{post.response.text}</p></div>}
-            <details><summary>{t.detail}</summary><MarkdownPreview text={post.description ?? ''} />{post.createdAt && <time dateTime={post.createdAt}>{post.createdAt.slice(0, 10)}</time>}</details>
+            <details><summary>{t.detail}</summary><MarkdownPreview text={post.description ?? ''} baseUrl={auth?.baseUrl} />{post.createdAt && <time dateTime={post.createdAt}>{post.createdAt.slice(0, 10)}</time>}</details>
           </article>)}
           {hasMore && <button disabled={historyLoading} onClick={() => void loadPosts(limit + 30)}>{t.more}</button>}
         </>}

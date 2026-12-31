@@ -3,21 +3,38 @@ import type { ImageAttachment } from '../service.js'
 import type { Copy } from './locales.js'
 
 // React escapes text; raw HTML is never interpreted, and URLs are allowlisted.
-function inline(text: string): ReactNode[] {
+function imageUrl(href: string, baseUrl: string): string | undefined {
+  let value = href
+  if (value.startsWith('fider-image:')) {
+    const key = value.slice('fider-image:'.length)
+    if (!/^[a-zA-Z0-9_/.-]+$/.test(key) || key.includes('..')) return undefined
+    value = '/static/images/' + key
+  }
+  if (!/^https?:\/\//i.test(value) && !value.startsWith('/static/images/')) return undefined
+  try {
+    const url = new URL(value, baseUrl)
+    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return undefined
+    return url.href
+  } catch { return undefined }
+}
+function inline(text: string, baseUrl: string): ReactNode[] {
   const result: ReactNode[] = []
-  const pattern = /(!?\[[^\]]*\]\([^\s)]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g
+  const pattern = /(!?\[[^\]]*\]\([^\s)]+\)|\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|https?:\/\/[^\s<>()]+)/g
   let start = 0
   for (const match of text.matchAll(pattern)) {
     result.push(text.slice(start, match.index))
     const token = match[0], key = match.index
     if (token.startsWith('**')) result.push(<strong key={key}>{token.slice(2, -2)}</strong>)
     else if (token.startsWith('*')) result.push(<em key={key}>{token.slice(1, -1)}</em>)
-    else if (token.startsWith('`')) result.push(<code key={key}>{token.slice(1, -1)}</code>)
+    else if (token.startsWith(String.fromCharCode(96))) result.push(<code key={key}>{token.slice(1, -1)}</code>)
     else {
-      const link = /^(!?)\[([^\]]*)\]\(([^\s)]+)\)$/.exec(token)!
-      if (/^https?:\/\//i.test(link[3]!)) {
-        result.push(link[1] ? <img key={key} src={link[3]} alt={link[2]} referrerPolicy="no-referrer" /> : <a key={key} href={link[3]} target="_blank" rel="noopener noreferrer">{link[2]}</a>)
-      } else result.push(token)
+      const link = /^(!?)\[([^\]]*)\]\(([^\s)]+)\)$/.exec(token)
+      const href = link?.[3] ?? token, label = link?.[2] ?? token
+      const url = imageUrl(href, baseUrl)
+      const isImage = url && (link?.[1] === '!' || /\.(?:png|jpe?g|gif|webp|bmp|avif)$/i.test(new URL(url).pathname))
+      if (isImage) result.push(<a key={key} href={url} target="_blank" rel="noopener noreferrer"><img src={url} alt={link?.[2] || 'Image'} loading="lazy" referrerPolicy="no-referrer" /></a>)
+      else if (/^https?:\/\//i.test(href)) result.push(<a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>)
+      else result.push(token)
     }
     start = match.index! + token.length
   }
@@ -25,7 +42,7 @@ function inline(text: string): ReactNode[] {
   return result
 }
 
-export function MarkdownPreview({ text }: { text: string }): ReactElement {
+export function MarkdownPreview({ text, baseUrl = 'https://feedback.eda.cn' }: { text: string; baseUrl?: string }): ReactElement {
   const lines = text.replace(/\r\n/g, '\n').split('\n'), blocks: ReactNode[] = []
   for (let i = 0; i < lines.length;) {
     const line = lines[i]!, key = i
@@ -36,15 +53,15 @@ export function MarkdownPreview({ text }: { text: string }): ReactElement {
       i++; blocks.push(<pre key={key}><code>{code.join('\n')}</code></pre>); continue
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
-    if (heading) { blocks.push(<h4 key={key}>{inline(heading[2]!)}</h4>); i++; continue }
+    if (heading) { blocks.push(<h4 key={key}>{inline(heading[2]!, baseUrl)}</h4>); i++; continue }
     if (/^\s*([-*+] |\d+\. )/.test(line)) {
       const ordered = /^\s*\d+\. /.test(line), items: ReactNode[] = []
       const marker = ordered ? /^\s*\d+\. / : /^\s*[-*+] /
-      while (i < lines.length && marker.test(lines[i]!)) items.push(<li key={i}>{inline(lines[i++]!.replace(marker, ''))}</li>)
+      while (i < lines.length && marker.test(lines[i]!)) items.push(<li key={i}>{inline(lines[i++]!.replace(marker, ''), baseUrl)}</li>)
       blocks.push(ordered ? <ol key={key}>{items}</ol> : <ul key={key}>{items}</ul>); continue
     }
-    if (line.startsWith('> ')) { blocks.push(<blockquote key={key}>{inline(line.slice(2))}</blockquote>); i++; continue }
-    blocks.push(<p key={key}>{inline(line)}</p>); i++
+    if (line.startsWith('> ')) { blocks.push(<blockquote key={key}>{inline(line.slice(2), baseUrl)}</blockquote>); i++; continue }
+    blocks.push(<p key={key}>{inline(line, baseUrl)}</p>); i++
   }
   return <div className="hqfb-markdown">{blocks}</div>
 }
@@ -92,6 +109,7 @@ export function MarkdownEditor({ copy: t, value, onChange, images, onImagesChang
       <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={event => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
     </div>
     {preview ? <div className="hqfb-preview">{value ? <MarkdownPreview text={value} /> : <p className="hqfb-notice">{t.noPreview}</p>}</div> : <textarea ref={textarea} name="description" aria-label={t.description} rows={8} value={value} placeholder={t.placeholder} onChange={event => onChange(event.target.value)} onPaste={event => { const files = Array.from(event.clipboardData.files); if (files.length) { event.preventDefault(); void addFiles(files) } }} onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault() }} onDrop={event => { if (event.dataTransfer.files.length) { event.preventDefault(); void addFiles(Array.from(event.dataTransfer.files)) } }} />}
+    <p className="hqfb-markdown-hint">{t.markdownHint}</p>
     {error && <p className="hqfb-error" role="alert">{error}</p>}
     {images.length > 0 && <div className="hqfb-images">{images.map((image, index) => <figure key={`${index}-${image.fileName}`}><img src={`data:${image.contentType};base64,${image.content}`} alt={image.fileName} /><figcaption><span>{image.fileName}</span><button type="button" onClick={() => onImagesChange(images.filter((_, i) => i !== index))}>{t.remove}</button></figcaption></figure>)}</div>}
   </div>

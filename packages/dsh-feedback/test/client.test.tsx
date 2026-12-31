@@ -386,3 +386,21 @@ it.each([true, false])('shows only a spinner while sending and restores the butt
     expect(host.textContent).toContain('发送失败')
   }
 })
+
+const historyImage = 'https://feedback.eda.cn/static/images/attachments/RM7Sd89dByvjhLswqOVBtf126rui9ztOVfAWx96fZi42lqT4GoxnODEQ7AcB80Vv-sample-symbol.png'
+it.each([historyImage, `[截图](${historyImage})`, `![截图](${historyImage})`, '![](fider-image:attachments/sample.png)', '![](/static/images/attachments/sample.png)'])('renders history attachment %s as a viewable image', async text => {
+  await act(async () => root.render(<MarkdownPreview text={text} baseUrl="https://feedback.eda.cn" />))
+  const img = host.querySelector('img')!
+  expect(img).not.toBeNull()
+  expect(img.src).toMatch(/^https:\/\/feedback\.eda\.cn\/static\/images\/attachments\//)
+  expect(img.closest('a')?.href).toBe(img.src)
+})
+it.each(['![](fider-image:../../secret.png)', '![](javascript:alert)', '![](data:image/png;base64,abc)', '`https://example.com/code.png`', '```\nhttps://example.com/code.png\n```'])('does not turn unsafe or code content into an image: %s', async text => {
+  await act(async () => root.render(<MarkdownPreview text={text} />))
+  expect(host.querySelector('img')).toBeNull()
+})
+it('shows a persistent hint that images can be pasted in the feedback editor', async () => {
+  vi.stubGlobal('fetch', mockApi())
+  await act(async () => root.render(<FeedbackWorkspace copy={zh} />))
+  expect(host.querySelector('.hqfb-markdown-hint')?.textContent).toContain('粘贴')
+})
