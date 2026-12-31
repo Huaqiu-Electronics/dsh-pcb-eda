@@ -1,0 +1,1029 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EE Studio Mechanical File Overflow Prototype</title>
+  <!-- Load Tailwind CSS for responsive styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Inter + Noto Sans SC for crisp UI typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Fallback CSS tokens so custom hq-* colors and hidden states work if Tailwind CDN loads late or fails -->
+  <style>
+    :root {
+      --hq-teal: #0E6B56;
+      --hq-teal-dark: #0A5544;
+      --hq-teal-soft: #EBF5F2;
+      --hq-teal-border: #BFE0D6;
+      --hq-charcoal: #1F2524;
+      --hq-charcoal-hover: #111615;
+      --hq-canvas: #F4F4F1;
+      --hq-surface: #FFFFFF;
+      --hq-border: #E5E7E4;
+      --hq-amber-bg: #FEF6E7;
+      --hq-amber-border: #F5D693;
+      --hq-amber-text: #A86200;
+    }
+    .hidden { display: none; }
+    .bg-hq-teal { background-color: var(--hq-teal); }
+    .hover\:bg-hq-tealDark:hover { background-color: var(--hq-teal-dark); }
+    .bg-hq-tealSoft { background-color: var(--hq-teal-soft); }
+    .bg-hq-charcoal { background-color: var(--hq-charcoal); }
+    .hover\:bg-hq-charcoalHover:hover { background-color: var(--hq-charcoal-hover); }
+    .bg-hq-canvas { background-color: var(--hq-canvas); }
+    .bg-hq-surface { background-color: var(--hq-surface); }
+    .bg-hq-amberBg { background-color: var(--hq-amber-bg); }
+    .text-hq-teal { color: var(--hq-teal); }
+    .hover\:text-hq-teal:hover { color: var(--hq-teal); }
+    .hover\:text-hq-tealDark:hover { color: var(--hq-teal-dark); }
+    .text-hq-amberText { color: var(--hq-amber-text); }
+    .border-hq-teal { border-color: var(--hq-teal); }
+    .border-hq-tealDark { border-color: var(--hq-teal-dark); }
+    .border-hq-tealBorder { border-color: var(--hq-teal-border); }
+    .hover\:border-hq-tealBorder:hover { border-color: var(--hq-teal-border); }
+    .border-hq-charcoal { border-color: var(--hq-charcoal); }
+    .border-hq-border { border-color: var(--hq-border); }
+    .border-hq-amberBorder { border-color: var(--hq-amber-border); }
+  </style>
+  <!-- Configure custom design tokens safely (guards against missing/async Tailwind CDN) -->
+  <script>
+    (function () {
+      let configured = false;
+
+      /**
+       * Applies custom Huaqiu EE Studio theme tokens to Tailwind once window.tailwind exists.
+       * Returns true when applied successfully, false otherwise.
+       */
+      function applyTailwindConfig() {
+        if (configured || typeof window.tailwind === 'undefined' || !window.tailwind) {
+          return false;
+        }
+        try {
+          window.tailwind.config = {
+            theme: {
+              extend: {
+                fontFamily: {
+                  sans: ['"Inter"', '"Noto Sans SC"', 'system-ui', '-apple-system', 'sans-serif'],
+                  mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
+                },
+                colors: {
+                  hq: {
+                    teal: '#0E6B56',
+                    tealDark: '#0A5544',
+                    tealSoft: '#EBF5F2',
+                    tealBorder: '#BFE0D6',
+                    charcoal: '#1F2524',
+                    charcoalHover: '#111615',
+                    canvas: '#F4F4F1',
+                    surface: '#FFFFFF',
+                    border: '#E5E7E4',
+                    amberBg: '#FEF6E7',
+                    amberBorder: '#F5D693',
+                    amberText: '#A86200',
+                  }
+                }
+              }
+            }
+          };
+          configured = true;
+          return true;
+        } catch (err) {
+          console.warn('Failed to apply Tailwind config:', err);
+          return false;
+        }
+      }
+
+      // 1. Apply immediately if the CDN script executed synchronously
+      if (!applyTailwindConfig()) {
+        // 2. Otherwise wait for the Tailwind CDN script element to finish loading or fail
+        const tailwindScript = document.querySelector('script[src*="cdn.tailwindcss.com"]');
+        if (tailwindScript) {
+          tailwindScript.addEventListener('load', applyTailwindConfig);
+          tailwindScript.addEventListener('error', function () {
+            console.warn('Tailwind CDN failed to load; falling back to built-in CSS tokens.');
+          });
+        }
+        // 3. Re-check on window load in case the preview sandbox rewrote the script tag
+        window.addEventListener('load', applyTailwindConfig, { once: true });
+      }
+    })();
+  </script>
+</head>
+<body class="bg-hq-canvas text-slate-800 font-sans antialiased min-h-screen flex flex-col overflow-x-hidden">
+
+  <!-- ==================== Prototype Control Header (Reviewer Toolbar) ==================== -->
+  <header class="bg-slate-900 text-slate-100 border-b border-slate-800 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <!-- Prototype Identity -->
+      <div class="flex items-center justify-between lg:justify-start gap-3">
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-600 text-white text-xs font-bold shadow-inner">UX</span>
+          <div>
+            <h1 class="text-xs sm:text-sm font-semibold tracking-tight leading-tight text-white">EE Studio · Mechanical File Overflow Prototype</h1>
+            <p class="text-[11px] text-slate-400 leading-tight hidden sm:block">Simple &amp; fast: 1 shared strip + CSS truncate + cap at 3 + fixed-height scroll</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Scenario & View Mode Controls -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Scenario Switcher -->
+        <div class="inline-flex items-center bg-slate-800 p-1 rounded-lg border border-slate-700/80" role="group" aria-label="File count scenario">
+          <button type="button" data-scenario="clean" class="scenario-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer">
+            1 file <span class="hidden sm:inline text-slate-400 font-normal">(MiniFan)</span>
+          </button>
+          <button type="button" data-scenario="medium" class="scenario-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer">
+            5 files <span class="hidden sm:inline text-slate-400 font-normal">(Enclosure)</span>
+          </button>
+          <button type="button" data-scenario="cluttered" class="scenario-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer">
+            34 files <span class="hidden sm:inline text-slate-400 font-normal">(KiCad + Mech)</span>
+          </button>
+        </div>
+
+        <!-- Before / After A/B Comparison Switch -->
+        <div class="inline-flex items-center bg-slate-800 p-1 rounded-lg border border-slate-700/80" role="group" aria-label="UI comparison mode">
+          <button type="button" data-mode="legacy" class="mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer">
+            Before (Legacy)
+          </button>
+          <button type="button" data-mode="proposed" class="mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer">
+            After (Simple)
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== Simulated EE Studio Workbench Shell ==================== -->
+  <main class="flex-1 w-full max-w-6xl mx-auto px-2 sm:px-5 py-3 sm:py-5 flex flex-col">
+
+    <!-- Subtle hint explaining current state -->
+    <div id="prototype-callout" class="mb-3 px-3.5 py-2 rounded-xl bg-white/80 border border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 shadow-sm">
+      <div class="flex items-center gap-2">
+        <span id="callout-dot" class="w-2 h-2 rounded-full bg-hq-teal shrink-0"></span>
+        <span id="callout-text">Showing proposed UX for 34 detected files (32 real PCB models from your screenshot + 2 enclosure files).</span>
+      </div>
+      <span id="callout-badge" class="px-2 py-0.5 rounded-full text-[11px] font-medium bg-hq-tealSoft text-hq-teal border border-hq-tealBorder">Layer 1–3 Active</span>
+    </div>
+
+    <!-- Simulated App Window Frame (Echoing EE Studio Right Panel + Tool Rail) -->
+    <div class="bg-hq-surface border border-hq-border rounded-2xl shadow-sm flex overflow-hidden min-h-[600px]">
+
+      <!-- Main Manufacturing Pane -->
+      <div class="flex-1 min-w-0 flex flex-col bg-[#FAFBF9]">
+
+        <!-- EE Studio Top Document Tabs -->
+        <div class="h-10 bg-white border-b border-hq-border px-3 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1 min-w-0 overflow-x-auto">
+            <span class="px-2.5 py-1 text-xs text-slate-500 rounded-md whitespace-nowrap">电路设计</span>
+            <span class="px-2.5 py-1 text-xs text-slate-500 rounded-md whitespace-nowrap hidden sm:inline">结构设计</span>
+            <span class="px-2.5 py-1 text-xs font-medium text-slate-900 bg-slate-100/90 rounded-md flex items-center gap-2 whitespace-nowrap border border-slate-200/60">
+              制造
+              <span class="text-slate-400 text-[11px]">×</span>
+            </span>
+            <span class="px-2 py-1 text-slate-400 text-sm leading-none">+</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-slate-400 shrink-0">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+            <svg class="w-4 h-4 hidden sm:block" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 00-2 2v3m18 0V5a2 2 0 00-2-2h-3m0 18h3a2 2 0 002-2v-3M3 16v3a2 2 0 002 2h3"/></svg>
+          </div>
+        </div>
+
+        <!-- Project Path Bar -->
+        <div class="bg-white border-b border-hq-border px-3 sm:px-4 py-2 flex items-center gap-2">
+          <div class="flex-1 min-w-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50/70 text-xs text-slate-600">
+            <span id="workspace-path" class="truncate font-mono text-[11px]">video · C:\code\kicad-hq-dev\build\out\shar</span>
+            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z"/></svg>
+          </div>
+          <button type="button" id="refresh-scan-btn" class="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 active:scale-[0.98] text-xs font-medium text-slate-700 transition cursor-pointer shrink-0">
+            刷新
+          </button>
+        </div>
+
+        <!-- Manufacturing Sub-tabs (BOM / Gerber / 坐标文件 / 下单) -->
+        <div class="bg-white border-b border-hq-border px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 overflow-x-auto">
+            <span class="px-3 py-1 rounded-full border border-slate-200 text-xs text-slate-600 bg-white whitespace-nowrap">BOM</span>
+            <span class="px-3 py-1 rounded-full border border-slate-200 text-xs text-slate-600 bg-white whitespace-nowrap">Gerber</span>
+            <span class="px-3 py-1 rounded-full border border-slate-200 text-xs text-slate-600 bg-white whitespace-nowrap">坐标文件</span>
+            <span class="px-3 py-1 rounded-full bg-hq-teal text-white text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shadow-sm">
+              下单
+              <span class="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] leading-4">4</span>
+            </span>
+          </div>
+          <span class="px-2.5 py-0.5 rounded-full bg-hq-amberBg border border-hq-amberBorder text-hq-amberText text-[11px] font-medium whitespace-nowrap">待匹配</span>
+        </div>
+
+        <!-- Scrollable Manufacturing Body -->
+        <div class="flex-1 p-3 sm:p-5 space-y-4">
+
+          <!-- Compact Electronics Manufacturing Summary (Context matching MiniFan screenshot) -->
+          <section class="bg-white border border-hq-border rounded-xl p-3 sm:p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="text-slate-600">生产套数</span>
+                <span class="inline-flex items-center px-2.5 py-1 border border-slate-200 rounded-md font-medium text-slate-800 bg-slate-50 tabular-nums">5</span>
+                <span class="text-slate-500">套</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span class="px-2.5 py-1 rounded-lg border border-hq-tealBorder bg-white text-hq-teal text-[11px] sm:text-xs font-medium">匹配 BOM 物料 (0/7)</span>
+                <span class="px-2.5 py-1 rounded-lg bg-hq-teal text-white text-[11px] sm:text-xs font-medium">查询华秋价格</span>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs">
+                <span class="font-semibold text-slate-800">电子制造</span>
+                <span id="pcb-filename" class="text-slate-400 font-mono text-[11px]">video.kicad_pcb · 32 models</span>
+              </div>
+              <button type="button" id="toggle-elec-btn" class="text-[11px] text-hq-teal hover:underline font-medium cursor-pointer">展开电子下单项 ▾</button>
+            </div>
+
+            <!-- Collapsible mini preview of PCB/PCBA cards -->
+            <div id="elec-cards-preview" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div class="border border-hq-border rounded-xl p-3 bg-slate-50/40 flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">PCB</span>
+                    <span class="text-xs font-semibold text-slate-800">PCB 裸板</span>
+                  </div>
+                  <span class="text-xs font-medium text-slate-500">待查询</span>
+                </div>
+                <p class="text-[11px] text-slate-400">Gerber · 5 pcs</p>
+                <div class="w-full py-1.5 rounded-lg bg-hq-teal/90 text-white text-center text-xs font-medium">下单 PCB</div>
+              </div>
+              <div class="border border-hq-border rounded-xl p-3 bg-slate-50/40 flex flex-col justify-between gap-2">
+                <div class="flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <span class="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[10px] font-semibold">PCBA</span>
+                    <span class="text-xs font-semibold text-slate-800">SMT 贴装</span>
+                  </div>
+                  <span class="text-xs font-medium text-slate-500">待查询</span>
+                </div>
+                <p class="text-[11px] text-slate-400">坐标文件 · 5 套 · 含 7 行待匹配</p>
+                <div class="w-full py-1.5 rounded-lg bg-hq-teal/90 text-white text-center text-xs font-medium">下单贴片</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ==================== STRUCTURAL / MECHANICAL MANUFACTURING SECTION (Core Demo) ==================== -->
+          <section id="mech-section" class="space-y-3">
+            <!-- Section Header -->
+            <div class="flex items-center justify-between gap-2 px-0.5">
+              <div class="flex items-center gap-2">
+                <h2 class="text-sm font-semibold text-slate-900">结构件制造</h2>
+                <span id="mech-header-pill" class="hidden px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200"></span>
+              </div>
+              <button type="button" id="view-cad-link" class="text-xs text-hq-teal hover:text-hq-tealDark font-medium hover:underline cursor-pointer">
+                在结构设计中查看 →
+              </button>
+            </div>
+
+            <!-- Dynamic Unified Status / Selector Bar (Hidden in Legacy mode to mirror before state) -->
+            <div id="unified-bar-container"></div>
+
+            <!-- Dynamic Process Cards Grid (3D Printing & CNC Machining) -->
+            <div id="process-cards-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
+              <!-- Populated dynamically via render() -->
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+      <!-- Simulated EE Studio Right-Edge Tool Rail (Visible on lg+) -->
+      <aside class="hidden lg:flex w-14 border-l border-hq-border bg-white flex-col items-center py-3 gap-3 text-[10px] text-slate-500 select-none shrink-0">
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+          <span>原理图</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="9" r="1.5"/><circle cx="15" cy="15" r="1.5"/></svg>
+          <span>PCB</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>
+          <span>3D</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M4 8l8-4 8 4-8 4-8-4z"/><path d="M4 16l8 4 8-4"/></svg>
+          <span>结构件</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="9"/></svg>
+          <span>DFM</span>
+        </div>
+        <div class="w-11 py-1.5 rounded-lg bg-hq-tealSoft text-hq-teal flex flex-col items-center gap-0.5 font-medium border border-hq-tealBorder/70">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M3 21h18M5 21V9l6 3V9l8 4v8"/></svg>
+          <span>制造</span>
+        </div>
+        <div class="flex flex-col items-center gap-0.5 opacity-75">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24"><path d="M6 4h12v16H6z"/><path d="M9 9h6M9 13h6M9 17h4"/></svg>
+          <span>订单</span>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <!-- ==================== Quote Confirmation Modal (Replaces alert/confirm) ==================== -->
+  <div id="quote-modal-backdrop" class="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px] z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span id="quote-modal-tag" class="px-2 py-0.5 rounded text-[11px] font-semibold">3DP</span>
+          <h3 id="quote-modal-title" class="text-sm font-semibold text-slate-900">提交人工报价预览</h3>
+        </div>
+        <button type="button" id="quote-modal-close" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer" aria-label="关闭弹窗">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="px-5 py-4 space-y-3 text-xs">
+        <div id="quote-modal-warning" class="hidden p-2.5 rounded-lg bg-hq-amberBg border border-hq-amberBorder text-hq-amberText leading-relaxed"></div>
+        <div class="flex items-center justify-between py-1.5 border-b border-slate-100">
+          <span class="text-slate-500">工艺与材料</span>
+          <span id="quote-modal-material" class="font-semibold text-slate-800"></span>
+        </div>
+        <div>
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-slate-500">即将提交的文件</span>
+            <span id="quote-modal-count" class="font-medium text-slate-700 tabular-nums"></span>
+          </div>
+          <ul id="quote-modal-files" class="max-h-44 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-slate-50/50"></ul>
+        </div>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+        <button type="button" id="quote-modal-cancel" class="px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 cursor-pointer">返回修改</button>
+        <button type="button" id="quote-modal-confirm" class="px-4 py-2 rounded-lg bg-hq-teal hover:bg-hq-tealDark text-white text-xs font-medium cursor-pointer shadow-sm">确认提交报价单</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== Toast Notification Container ==================== -->
+  <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 pointer-events-none px-4 w-full max-w-md"></div>
+
+  <!-- ==================== Application Logic ==================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // ============================================================
+      // 1. Realistic Mock Datasets (Using exact filenames from user screenshots)
+      // ============================================================
+
+      const KICAD_COMPONENT_FILES = [
+        { name: '3x4x2 tact button.step', size: '184 KB', path: '3dmodels/switches/', ref: 'SW1' },
+        { name: 'BM4B-SRSS-TB.step', size: '312 KB', path: '3dmodels/connectors/', ref: 'J3' },
+        { name: 'BM6B-SRSS-TB.step', size: '405 KB', path: '3dmodels/connectors/', ref: 'J4' },
+        { name: 'hailo8_m.2_key_m_2242_et_m2b_3d_model_2.1.STEP', size: '3.8 MB', path: 'packages3d/modules/', ref: 'U12' },
+        { name: 'B3U-3000PM-B.stp', size: '128 KB', path: '3dmodels/switches/', ref: 'SW2' },
+        { name: 'M.2-B.step', size: '642 KB', path: 'packages3d/connectors/', ref: 'J1' },
+        { name: 'SHTC3-TR-10KS.stp', size: '96 KB', path: '3dmodels/sensors/', ref: 'U5' },
+        { name: 'WE-RJ45LAN-7498111120AR (rev1).stp', size: '1.9 MB', path: '3dmodels/connectors/', ref: 'J2' },
+        { name: '10164227-1001a1rlf.stp', size: '518 KB', path: '3dmodels/connectors/', ref: 'J5' },
+        { name: '471511051.stp', size: '422 KB', path: '3dmodels/connectors/', ref: 'J6' },
+        { name: 'BM04B-SRSS-TB.STEP', size: '290 KB', path: '3dmodels/connectors/', ref: 'J7' },
+        { name: 'FH12-22S-0.5SH.stp', size: '615 KB', path: '3dmodels/connectors/', ref: 'J8' },
+        { name: 'MTSSD03-67MSW337.STEP', size: '780 KB', path: 'packages3d/storage/', ref: 'U8' },
+        { name: 'SRP5030CC.stp', size: '140 KB', path: '3dmodels/inductors/', ref: 'L1' },
+        { name: 'TRJG0926HENL.stp', size: '1.5 MB', path: '3dmodels/magnetics/', ref: 'T1' },
+        { name: 'USB3stacked.STEP', size: '2.1 MB', path: '3dmodels/connectors/', ref: 'J9' },
+        { name: 'ESP32-C6-WROOM v3.step', size: '2.7 MB', path: 'packages3d/rf/', ref: 'U1' },
+        { name: 'Hold_18650-3p_smd.stp', size: '840 KB', path: '3dmodels/battery/', ref: 'BT1' },
+        { name: 'HRO_TYPE-C-31-M-12.step', size: '460 KB', path: '3dmodels/usb/', ref: 'J10' },
+        { name: 'SW_Push_1P1T_NO_Vertical_Wuerth_434133025816.STEP', size: '355 KB', path: '3dmodels/switches/', ref: 'SW3' },
+        { name: 'USB_C_Receptacle_HRO_TYPE-C-31-M-12.STEP', size: '472 KB', path: '3dmodels/usb/', ref: 'J11' },
+        { name: 'Texas_RGY_R-PVQFN-N16_EP2.05x2.55mm.STEP', size: '108 KB', path: 'packages3d/qfn/', ref: 'U4' },
+        { name: 'Winbond_USON-8-1EP_3x2mm_P0.5mm_EP0.2x1.6mm.STEP', size: '94 KB', path: 'packages3d/memory/', ref: 'U2' },
+        { name: 'APHB1608.step', size: '68 KB', path: '3dmodels/leds/', ref: 'D1' },
+        { name: 'Crystal_SMD_4P_2520.step', size: '88 KB', path: '3dmodels/crystals/', ref: 'Y1' },
+        { name: 'JST_SH_SM04B-SRSS-TB.STEP', size: '276 KB', path: '3dmodels/connectors/', ref: 'J12' },
+        { name: 'TDFN-8_1.5x2mm_Fused-Lead_MO-252-W2015D.step', size: '82 KB', path: 'packages3d/ic/', ref: 'U6' },
+        { name: '418121270808.stp', size: '165 KB', path: '3dmodels/hardware/', ref: 'H1' },
+        { name: '434121025816.step', size: '214 KB', path: '3dmodels/switches/', ref: 'SW4' },
+        { name: '632723130112.step', size: '398 KB', path: '3dmodels/connectors/', ref: 'J13' },
+        { name: '632723300011.step', size: '410 KB', path: '3dmodels/connectors/', ref: 'J14' },
+        { name: 'USB4500-03-0-A_REVA.step', size: '520 KB', path: '3dmodels/usb/', ref: 'J15' },
+      ];
+
+      function getExtension(filename) {
+        const parts = String(filename).split('.');
+        return parts.length > 1 ? parts.pop().toLowerCase() : '';
+      }
+
+      function buildScenarioFiles(scenarioKey) {
+        if (scenarioKey === 'clean') {
+          return [
+            {
+              id: 'm1',
+              name: 'HQ_G0036013.step',
+              ext: 'step',
+              size: '1.2 MB',
+              path: 'MiniFan/',
+              category: 'mechanical',
+              reason: '位于项目根目录',
+              selected3dp: true,
+              selectedCnc: true,
+            },
+          ];
+        }
+
+        if (scenarioKey === 'medium') {
+          return [
+            {
+              id: 'med1',
+              name: 'shell_top_enclosure_v2.step',
+              ext: 'step',
+              size: '1.8 MB',
+              path: 'mech/',
+              category: 'mechanical',
+              reason: '位于 mech/ 目录',
+              selected3dp: true,
+              selectedCnc: false,
+            },
+            {
+              id: 'med2',
+              name: 'shell_bottom_plate_rev3.stp',
+              ext: 'stp',
+              size: '1.4 MB',
+              path: 'mech/',
+              category: 'mechanical',
+              reason: '位于 mech/ 目录',
+              selected3dp: false,
+              selectedCnc: true,
+            },
+            {
+              id: 'med3',
+              name: 'fan_shroud_airduct_40mm.stl',
+              ext: 'stl',
+              size: '3.1 MB',
+              path: 'mech/',
+              category: 'mechanical',
+              reason: '位于 mech/ 目录',
+              selected3dp: true,
+              selectedCnc: false,
+            },
+            {
+              id: 'med4',
+              name: 'mounting_bracket_left_al6061.step',
+              ext: 'step',
+              size: '620 KB',
+              path: 'enclosure/',
+              category: 'mechanical',
+              reason: '位于 enclosure/ 目录',
+              selected3dp: false,
+              selectedCnc: true,
+            },
+            {
+              id: 'med5',
+              name: 'USB_C_Receptacle_HRO_TYPE-C-31-M-12.STEP',
+              ext: 'step',
+              size: '472 KB',
+              path: '3dmodels/usb/',
+              category: 'component',
+              reason: '匹配 .kicad_pcb (J11)',
+              selected3dp: false,
+              selectedCnc: false,
+            },
+          ];
+        }
+
+        // Default: cluttered (2 realistic mech parts + 32 exact screenshot PCB models)
+        const mechFiles = [
+          {
+            id: 'cl-mech-1',
+            name: 'enclosure_shell_top_rev2.step',
+            ext: 'step',
+            size: '2.4 MB',
+            path: 'mech/',
+            category: 'mechanical',
+            reason: '位于 mech/ 目录',
+            selected3dp: false,
+            selectedCnc: false,
+          },
+          {
+            id: 'cl-mech-2',
+            name: 'enclosure_bottom_plate_v2.stl',
+            ext: 'stl',
+            size: '1.9 MB',
+            path: 'mech/',
+            category: 'mechanical',
+            reason: '位于 mech/ 目录',
+            selected3dp: false,
+            selectedCnc: false,
+          },
+        ];
+
+        const componentFiles = KICAD_COMPONENT_FILES.map((item, idx) => ({
+          id: 'cl-cmp-' + (idx + 1),
+          name: item.name,
+          ext: getExtension(item.name),
+          size: item.size,
+          path: item.path,
+          category: 'component',
+          reason: `匹配 .kicad_pcb (${item.ref})`,
+          selected3dp: false,
+          selectedCnc: false,
+        }));
+
+        return [...mechFiles, ...componentFiles];
+      }
+
+      // ============================================================
+      // 2. Minimal Application State (No parsing, no drawer, no search)
+      // ============================================================
+
+      const PILL_CAP = 3; // Only render 3 pills when collapsed
+
+      function defaultSelectedIds(files) {
+        // Simple O(1) guard: auto-select only small projects (<= 5 files)
+        return files.length <= 5 ? new Set(files.map(f => f.id)) : new Set();
+      }
+
+      const initialFiles = buildScenarioFiles('cluttered');
+      const state = {
+        scenario: 'cluttered',        // 'clean' | 'medium' | 'cluttered'
+        mode: 'proposed',             // 'legacy' | 'proposed'
+        files: initialFiles,
+        selectedIds: defaultSelectedIds(initialFiles),
+        expanded: false,              // Toggle between 3 pills and fixed-height scroll box
+        materials: {
+          '3dp': '树脂 (SLA)',
+          'cnc': 'AL6061',
+        },
+        elecExpanded: false,
+      };
+
+      const MATERIAL_OPTIONS = {
+        '3dp': ['树脂 (SLA)', '尼龙 (SLS)', 'PLA (FDM)'],
+        'cnc': ['AL6061', 'AL7075', 'SUS304'],
+      };
+
+      // ============================================================
+      // 3. Minimal Helpers (Pure CSS handles truncation — no string math)
+      // ============================================================
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function showToast(message, tone = 'success') {
+        const container = document.getElementById('toast-container');
+        if (!container) return;
+        const el = document.createElement('div');
+        const toneClasses = tone === 'warning'
+          ? 'bg-hq-amberBg text-hq-amberText border-hq-amberBorder'
+          : tone === 'neutral'
+            ? 'bg-slate-900 text-white border-slate-700'
+            : 'bg-hq-teal text-white border-hq-tealDark';
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl border shadow-lg text-xs font-medium flex items-center gap-2 transition-all duration-200 opacity-0 translate-y-2 ${toneClasses}`;
+        el.textContent = message;
+        container.appendChild(el);
+        requestAnimationFrame(() => {
+          el.classList.remove('opacity-0', 'translate-y-2');
+        });
+        setTimeout(() => {
+          el.classList.add('opacity-0', 'translate-y-2');
+          setTimeout(() => el.remove(), 220);
+        }, 2600);
+      }
+
+      function getSelectedFiles() {
+        return state.files.filter(f => state.selectedIds.has(f.id));
+      }
+
+      // ============================================================
+      // 4. Main UI Rendering
+      // ============================================================
+
+      function renderHeaderControls() {
+        document.querySelectorAll('.scenario-btn').forEach(btn => {
+          const active = btn.dataset.scenario === state.scenario;
+          btn.className = active
+            ? 'scenario-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer bg-white text-slate-900 shadow-sm'
+            : 'scenario-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-700/70';
+        });
+
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+          const active = btn.dataset.mode === state.mode;
+          if (btn.dataset.mode === 'legacy') {
+            btn.className = active
+              ? 'mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer bg-amber-500 text-slate-950 shadow-sm'
+              : 'mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-700/70';
+          } else {
+            btn.className = active
+              ? 'mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer bg-emerald-500 text-slate-950 shadow-sm'
+              : 'mode-btn px-2.5 py-1.5 text-[11px] sm:text-xs font-medium rounded-md transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-700/70';
+          }
+        });
+
+        const pathEl = document.getElementById('workspace-path');
+        const pcbEl = document.getElementById('pcb-filename');
+        const dotEl = document.getElementById('callout-dot');
+        const calloutText = document.getElementById('callout-text');
+        const calloutBadge = document.getElementById('callout-badge');
+
+        if (state.scenario === 'clean') {
+          pathEl.textContent = 'MiniFan · /Users/admin/Documents/deepseek/MiniFan';
+          pcbEl.textContent = 'MiniFan.kicad_pcb · 17';
+        } else if (state.scenario === 'medium') {
+          pathEl.textContent = 'AirModule · /Users/admin/Projects/AirModule';
+          pcbEl.textContent = 'AirModule.kicad_pcb · 42';
+        } else {
+          pathEl.textContent = 'video · C:\\code\\kicad-hq-dev\\build\\out\\shar';
+          pcbEl.textContent = 'video.kicad_pcb · 32 models';
+        }
+
+        const total = state.files.length;
+        if (state.mode === 'legacy') {
+          dotEl.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
+          calloutText.textContent = `Before (Legacy): Duplicates all ${total} pills in BOTH cards with awkward wrapping.`;
+          calloutBadge.textContent = `${total * 2} DOM pills`;
+          calloutBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-hq-amberBg text-hq-amberText border border-hq-amberBorder tabular-nums';
+        } else {
+          const renderedCount = state.expanded ? total : Math.min(total, PILL_CAP);
+          dotEl.className = 'w-2 h-2 rounded-full bg-hq-teal shrink-0';
+          calloutText.textContent = state.expanded
+            ? `After (Expanded): One shared fixed-height scroll box (max-h: 144px) — buttons below never move.`
+            : `After (Simple): One shared strip, CSS truncate, capped at ${PILL_CAP} pills + "+N 更多". Zero parsing or drawer.`;
+          calloutBadge.textContent = `${renderedCount} DOM pills`;
+          calloutBadge.className = 'px-2 py-0.5 rounded-full text-[11px] font-medium bg-hq-tealSoft text-hq-teal border border-hq-tealBorder tabular-nums';
+        }
+      }
+
+      /**
+       * Shared file strip — literally ~35 lines of UI logic:
+       * 1. Deduplicates the list above the two cards
+       * 2. Shows at most 3 single-line CSS-truncated pills + "+N 更多"
+       * 3. Expands in-place inside a fixed max-height scroll container
+       * 4. Click any pill to toggle inclusion
+       */
+      function renderUnifiedBar() {
+        const container = document.getElementById('unified-bar-container');
+        const headerPill = document.getElementById('mech-header-pill');
+        const total = state.files.length;
+
+        if (state.mode === 'legacy') {
+          container.innerHTML = `
+            <div class="px-3 py-2 rounded-lg bg-hq-tealSoft/60 border border-hq-tealBorder/70 text-xs text-slate-600 flex items-center justify-between gap-2">
+              <span>已检测到 <strong>${total}</strong> 个结构件 位于项目目录 (.stl / .step / .stp)</span>
+              <span class="text-[11px] text-amber-700 font-medium">旧版：双卡重复平铺</span>
+            </div>
+          `;
+          headerPill.classList.add('hidden');
+          return;
+        }
+
+        // Preserve scroll offset inside the expanded box when toggling pills
+        const prevScrollBox = document.getElementById('pill-scroll-box');
+        const prevScrollTop = prevScrollBox ? prevScrollBox.scrollTop : 0;
+
+        headerPill.textContent = `已选 ${state.selectedIds.size} / ${total}`;
+        headerPill.classList.remove('hidden');
+
+        const visibleFiles = state.expanded ? state.files : state.files.slice(0, PILL_CAP);
+        const hiddenCount = total - PILL_CAP;
+        const hasOverflow = total > PILL_CAP;
+        const isLarge = total > 5;
+
+        const pillsHtml = visibleFiles.map(file => {
+          const isSelected = state.selectedIds.has(file.id);
+          return `
+            <button
+              type="button"
+              data-toggle-pill="${file.id}"
+              title="${escapeHtml(file.path + file.name)}"
+              class="inline-flex items-center gap-1 max-w-[190px] sm:max-w-[215px] px-2.5 py-1 rounded-full text-xs font-medium border transition cursor-pointer ${
+                isSelected
+                  ? 'bg-hq-teal text-white border-hq-teal hover:bg-hq-tealDark'
+                  : 'bg-white text-slate-600 border-slate-200 hover:border-hq-tealBorder hover:text-hq-teal'
+              }"
+            >
+              <span class="truncate">${escapeHtml(file.name)}</span>
+            </button>
+          `;
+        }).join('');
+
+        container.innerHTML = `
+          <div class="rounded-xl bg-hq-tealSoft/60 border border-hq-tealBorder/80 p-3 space-y-2.5">
+            <!-- Lightweight Top Bar -->
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-slate-700">
+                  检测到 <strong class="text-slate-900 tabular-nums">${total}</strong> 个文件 (.stl / .step / .stp)
+                </span>
+                ${isLarge && state.selectedIds.size === 0 ? `
+                  <span class="px-1.5 py-0.5 rounded bg-hq-amberBg border border-hq-amberBorder text-hq-amberText text-[10px] font-medium">文件较多，请手动勾选</span>
+                ` : ''}
+              </div>
+
+              <!-- Simple Select All / Clear + Expand Toggle -->
+              <div class="flex items-center gap-2.5 shrink-0 text-[11px] font-medium">
+                ${total > 1 ? `
+                  <button type="button" data-action="select-all" class="text-hq-teal hover:underline cursor-pointer">全选</button>
+                  <button type="button" data-action="clear-all" class="text-slate-500 hover:text-red-600 cursor-pointer">清空</button>
+                ` : ''}
+                ${hasOverflow ? `
+                  <button type="button" data-action="toggle-expand" class="px-2 py-0.5 rounded-full bg-white border border-hq-tealBorder text-hq-teal hover:bg-hq-tealSoft transition cursor-pointer tabular-nums">
+                    ${state.expanded ? '收起 ▴' : `展开全部 ${total} 个 ▾`}
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+
+            <!-- Capped Pills OR Fixed-Height Scroll Box (max-h-36 = 144px) -->
+            <div
+              id="pill-scroll-box"
+              class="flex flex-wrap items-center gap-1.5 ${state.expanded ? 'max-h-36 overflow-y-auto pr-1 pt-0.5' : ''}"
+            >
+              ${pillsHtml}
+              ${!state.expanded && hasOverflow ? `
+                <button
+                  type="button"
+                  data-action="toggle-expand"
+                  class="px-2.5 py-1 rounded-full bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium transition cursor-pointer tabular-nums"
+                >
+                  +${hiddenCount} 更多
+                </button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+
+        if (state.expanded && prevScrollTop > 0) {
+          const nextScrollBox = document.getElementById('pill-scroll-box');
+          if (nextScrollBox) nextScrollBox.scrollTop = prevScrollTop;
+        }
+      }
+
+      function renderProcessCard(processKey) {
+        const is3dp = processKey === '3dp';
+        const tag = is3dp ? '3DP' : 'CNC';
+        const title = is3dp ? '3D 打印' : 'CNC 加工';
+        const ctaLabel = is3dp ? '下单 3D 打印 →' : '下单 CNC 加工 →';
+        const tagClass = is3dp
+          ? 'bg-hq-tealSoft text-hq-teal border-hq-tealBorder/80'
+          : 'bg-slate-100 text-slate-700 border-slate-200';
+        const activeMatClass = is3dp
+          ? 'bg-hq-teal text-white border-hq-teal shadow-xs'
+          : 'bg-hq-charcoal text-white border-hq-charcoal shadow-xs';
+        const ctaClass = is3dp
+          ? 'bg-hq-teal hover:bg-hq-tealDark text-white'
+          : 'bg-hq-charcoal hover:bg-hq-charcoalHover text-white';
+
+        const materials = MATERIAL_OPTIONS[processKey];
+        const currentMat = state.materials[processKey];
+
+        // ---- Legacy Mode: Reproduce giant duplicate green pill pile ----
+        if (state.mode === 'legacy') {
+          const allPills = state.files.map(file => {
+            const isExtraLong = file.name.length > 42;
+            return `<span class="inline-block px-3 py-1.5 rounded-full bg-hq-teal text-white text-[11px] font-semibold leading-snug ${isExtraLong ? 'text-center w-full' : ''}">${escapeHtml(file.name)}</span>`;
+          }).join('');
+
+          return `
+            <div class="bg-white border border-hq-border rounded-2xl p-4 flex flex-col gap-3 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-md border text-[11px] font-bold ${tagClass}">${tag}</span>
+                  <h3 class="text-sm font-semibold text-slate-900">${title}</h3>
+                </div>
+                <span class="text-xs text-slate-400">人工报价</span>
+              </div>
+
+              <div class="flex flex-wrap gap-1.5">${allPills}</div>
+
+              <div class="flex flex-wrap gap-1.5 pt-1">
+                ${materials.map(m => `
+                  <button type="button" data-mat-proc="${processKey}" data-mat-val="${escapeHtml(m)}" class="px-3 py-1 rounded-full border text-xs font-medium transition cursor-pointer ${currentMat === m ? activeMatClass : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${escapeHtml(m)}</button>
+                `).join('')}
+              </div>
+
+              <button type="button" data-order-proc="${processKey}" class="w-full py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition active:scale-[0.99] cursor-pointer ${ctaClass}">
+                ${ctaLabel}
+              </button>
+            </div>
+          `;
+        }
+
+        // ---- Simple Mode: Lean card showing count only (files live once above) ----
+        const count = state.selectedIds.size;
+        const disabled = count === 0;
+
+        return `
+          <div class="bg-white border border-hq-border rounded-2xl p-4 flex flex-col justify-between gap-3.5 shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-md border text-[11px] font-bold ${tagClass}">${tag}</span>
+                <h3 class="text-sm font-semibold text-slate-900">${title}</h3>
+              </div>
+              <span class="text-xs tabular-nums ${disabled ? 'text-slate-400' : 'text-slate-600 font-medium'}">
+                ${disabled ? '未选文件' : `已选 ${count} 个`} · 人工报价
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${materials.map(m => `
+                <button type="button" data-mat-proc="${processKey}" data-mat-val="${escapeHtml(m)}" class="px-3 py-1 rounded-full border text-xs font-medium transition cursor-pointer ${currentMat === m ? activeMatClass : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'}">${escapeHtml(m)}</button>
+              `).join('')}
+            </div>
+
+            <button type="button" data-order-proc="${processKey}" ${disabled ? 'disabled' : ''} class="w-full py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition ${disabled ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : `${ctaClass} active:scale-[0.99] cursor-pointer shadow-xs`}">
+              ${disabled ? `请在上方勾选文件` : ctaLabel}
+            </button>
+          </div>
+        `;
+      }
+
+      function renderProcessCards() {
+        const grid = document.getElementById('process-cards-grid');
+        grid.innerHTML = renderProcessCard('3dp') + renderProcessCard('cnc');
+      }
+
+      function renderApp() {
+        renderHeaderControls();
+        renderUnifiedBar();
+        renderProcessCards();
+      }
+
+      // ============================================================
+      // 5. Quote Confirmation Modal (Safe non-alert workflow)
+      // ============================================================
+
+      let pendingOrderProcess = null;
+
+      function openQuoteModal(processKey) {
+        pendingOrderProcess = processKey;
+        const is3dp = processKey === '3dp';
+        const filesToOrder = state.mode === 'legacy' ? state.files : getSelectedFiles();
+
+        const tagEl = document.getElementById('quote-modal-tag');
+        tagEl.textContent = is3dp ? '3DP' : 'CNC';
+        tagEl.className = is3dp
+          ? 'px-2 py-0.5 rounded text-[11px] font-semibold bg-hq-tealSoft text-hq-teal border border-hq-tealBorder'
+          : 'px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-800 border border-slate-200';
+
+        document.getElementById('quote-modal-title').textContent = is3dp ? '3D 打印报价单预览' : 'CNC 加工报价单预览';
+        document.getElementById('quote-modal-material').textContent = state.materials[processKey];
+        document.getElementById('quote-modal-count').textContent = `${filesToOrder.length} 个文件`;
+
+        const warnEl = document.getElementById('quote-modal-warning');
+        if (filesToOrder.length > 5) {
+          warnEl.textContent = `提醒：即将提交 ${filesToOrder.length} 个文件，请确认不包含多余的元件 3D 模型。`;
+          warnEl.classList.remove('hidden');
+        } else {
+          warnEl.classList.add('hidden');
+        }
+
+        const listEl = document.getElementById('quote-modal-files');
+        listEl.innerHTML = filesToOrder.map(f => `
+          <li class="px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+            <span class="truncate font-medium text-slate-800" title="${escapeHtml(f.path + f.name)}">${escapeHtml(f.name)}</span>
+            <span class="shrink-0 text-[10px] text-slate-400 font-mono">.${escapeHtml(f.ext)}</span>
+          </li>
+        `).join('');
+
+        const modal = document.getElementById('quote-modal-backdrop');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+      }
+
+      function closeQuoteModal() {
+        const modal = document.getElementById('quote-modal-backdrop');
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+        pendingOrderProcess = null;
+      }
+
+      // ============================================================
+      // 6. Event Delegation
+      // ============================================================
+
+      document.addEventListener('click', (e) => {
+        const target = e.target;
+
+        // Scenario switcher
+        const scenarioBtn = target.closest('.scenario-btn');
+        if (scenarioBtn) {
+          const next = scenarioBtn.dataset.scenario;
+          if (next && next !== state.scenario) {
+            state.scenario = next;
+            state.files = buildScenarioFiles(next);
+            state.selectedIds = defaultSelectedIds(state.files);
+            state.expanded = false;
+            renderApp();
+            showToast(
+              next === 'clean' ? 'Switched to 1 file (MiniFan)' :
+              next === 'medium' ? 'Switched to 5 files (Medium assembly)' :
+              'Switched to 34 files (KiCad + Mech)',
+              'neutral'
+            );
+          }
+          return;
+        }
+
+        // Before / After toggle
+        const modeBtn = target.closest('.mode-btn');
+        if (modeBtn) {
+          const nextMode = modeBtn.dataset.mode;
+          if (nextMode && nextMode !== state.mode) {
+            state.mode = nextMode;
+            renderApp();
+          }
+          return;
+        }
+
+        // Pill click toggles selection directly (zero drawer needed)
+        const pillBtn = target.closest('[data-toggle-pill]');
+        if (pillBtn) {
+          const id = pillBtn.dataset.togglePill;
+          if (state.selectedIds.has(id)) {
+            state.selectedIds.delete(id);
+          } else {
+            state.selectedIds.add(id);
+          }
+          renderUnifiedBar();
+          renderProcessCards();
+          return;
+        }
+
+        // Simple strip actions
+        const actionBtn = target.closest('[data-action]');
+        if (actionBtn) {
+          const action = actionBtn.dataset.action;
+          if (action === 'toggle-expand') {
+            state.expanded = !state.expanded;
+            renderHeaderControls();
+            renderUnifiedBar();
+          } else if (action === 'select-all') {
+            state.selectedIds = new Set(state.files.map(f => f.id));
+            renderUnifiedBar();
+            renderProcessCards();
+          } else if (action === 'clear-all') {
+            state.selectedIds.clear();
+            renderUnifiedBar();
+            renderProcessCards();
+          }
+          return;
+        }
+
+        // Material chip selection
+        const matBtn = target.closest('[data-mat-proc]');
+        if (matBtn) {
+          state.materials[matBtn.dataset.matProc] = matBtn.dataset.matVal;
+          renderProcessCards();
+          return;
+        }
+
+        // Order CTA
+        const orderBtn = target.closest('[data-order-proc]');
+        if (orderBtn && !orderBtn.disabled) {
+          openQuoteModal(orderBtn.dataset.orderProc);
+        }
+      });
+
+      // Minor UI affordances
+      document.getElementById('refresh-scan-btn').addEventListener('click', () => {
+        showToast(`扫描完成：共发现 ${state.files.length} 个文件`, 'neutral');
+      });
+
+      document.getElementById('view-cad-link').addEventListener('click', () => {
+        showToast('原型演示：此处跳转至「结构设计」视图', 'neutral');
+      });
+
+      document.getElementById('toggle-elec-btn').addEventListener('click', (e) => {
+        state.elecExpanded = !state.elecExpanded;
+        document.getElementById('elec-cards-preview').classList.toggle('hidden', !state.elecExpanded);
+        e.currentTarget.textContent = state.elecExpanded ? '收起电子下单项 ▴' : '展开电子下单项 ▾';
+      });
+
+      // Quote modal buttons
+      document.getElementById('quote-modal-close').addEventListener('click', closeQuoteModal);
+      document.getElementById('quote-modal-cancel').addEventListener('click', closeQuoteModal);
+      document.getElementById('quote-modal-backdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'quote-modal-backdrop') closeQuoteModal();
+      });
+      document.getElementById('quote-modal-confirm').addEventListener('click', () => {
+        const procName = pendingOrderProcess === '3dp' ? '3D 打印' : 'CNC 加工';
+        closeQuoteModal();
+        showToast(`演示完成：已生成「${procName}」人工报价草稿`);
+      });
+
+      // Escape closes quote modal
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !document.getElementById('quote-modal-backdrop').classList.contains('hidden')) {
+          closeQuoteModal();
+        }
+      });
+
+      // Initial mount
+      renderApp();
+    })();
+  </script>
+</body>
+</html>
