@@ -157,6 +157,7 @@ export function MechOrder(props: MechOrderProps) {
   const [modelsScan, setModelsScan] = useState<ScanState>('loading')
   const [selectedPaths, setSelectedPaths] = useState<readonly string[]>(tabModel === undefined ? [] : [tabModel.path])
   const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [confirmedUpload, setConfirmedUpload] = useState<{ key: string; files: WorkspaceModels }>()
 
   const [materialTypeCode, setMaterialTypeCode] = useState('')
   const [materialsLoading, setMaterialsLoading] = useState(false)
@@ -193,6 +194,7 @@ export function MechOrder(props: MechOrderProps) {
   // if the scan cannot see it (or the workspace is unavailable).
   useEffect(() => {
     const fallback: ModelEntry[] = params.models ?? (path !== '' && fileName !== '' ? [{ path, name: fileName }] : [])
+    setConfirmedUpload(undefined)
     setModels(fallback)
     setSelectedPaths(fallback.map(model=>model.path))
     setQuantities({})
@@ -236,7 +238,11 @@ export function MechOrder(props: MechOrderProps) {
     const wanted = new Set(selectedPaths)
     return models.filter(model => wanted.has(model.path))
   }, [models, selectedPaths])
-  const selectedKey = selectedModels.map(model => model.path).join('\u0000')
+  // Consent is scoped to the exact model paths, workspace, request and service.
+  // A reused tab or a changed selection must never inherit upload permission.
+  const uploadKey = JSON.stringify([session, params.requestId, initialMode, path, fileName, mode, selectedModels.map(model => model.path)])
+  const uploadConfirmed = confirmedUpload?.key === uploadKey
+    && confirmedUpload.files === props.files && modelsScan !== 'loading'
   const eligibleModels = useMemo(
     () => models.filter(model => mechFileGate(mode, model.name).ok),
     [models, mode],
@@ -299,6 +305,11 @@ export function MechOrder(props: MechOrderProps) {
       return
     }
 
+    if (!uploadConfirmed) {
+      setPhase('idle')
+      return
+    }
+
     const controller = new AbortController()
     const { signal } = controller
     setPhase('loading')
@@ -347,8 +358,8 @@ export function MechOrder(props: MechOrderProps) {
     })
 
     return () => { controller.abort() }
-    // The selected path key captures membership/order changes.
-  }, [mode, selectedKey, session, props.files,params.requestId])
+    // The upload key captures selection and navigation changes.
+  }, [mode, uploadKey, uploadConfirmed, props.files])
 
   // Materials follow the selected material type.
   useEffect(() => {
@@ -420,7 +431,8 @@ export function MechOrder(props: MechOrderProps) {
 
   const selection = useMemo<MechQuoteSelection | undefined>(() => {
     if (
-      phase !== 'ready'
+      !uploadConfirmed
+      || phase !== 'ready'
       || prepared === undefined
       || material === undefined
       || materialTypeCode === ''
@@ -449,7 +461,7 @@ export function MechOrder(props: MechOrderProps) {
       processParams: buildProcessParams(processes, selectedProcesses),
     }
   }, [
-    phase, prepared, material, materialTypeCode, quantitiesValid, cncReady, colorReady,
+    uploadConfirmed, phase, prepared, material, materialTypeCode, quantitiesValid, cncReady, colorReady,
     readyFiles, selectedModels.length, mode, quantities, colorId, roughnessId, toleranceId,
     processes, selectedProcesses,
   ])
@@ -527,6 +539,7 @@ export function MechOrder(props: MechOrderProps) {
     : t('mechOrder.noColorRequired')
 
   function toggleModel(modelPath: string, checked: boolean): void {
+    setConfirmedUpload(undefined)
     setSelectedPaths(previous => {
       if (checked) return previous.includes(modelPath) ? previous : [...previous, modelPath]
       return previous.filter(entry => entry !== modelPath)
@@ -538,6 +551,7 @@ export function MechOrder(props: MechOrderProps) {
 
   function toggleAllModels(): void {
     if (eligibleModels.length === 0) return
+    setConfirmedUpload(undefined)
     if (allEligibleSelected) {
       setSelectedPaths([])
       return
@@ -551,6 +565,13 @@ export function MechOrder(props: MechOrderProps) {
       }
       return next
     })
+  }
+
+  function changeMode(next: MechOrderCategory): void {
+    if (next === mode) return
+    setConfirmedUpload(undefined)
+    setActivePreset(undefined)
+    setMode(next)
   }
 
   async function submit(): Promise<void> {
@@ -580,8 +601,8 @@ export function MechOrder(props: MechOrderProps) {
         <h2>{title}</h2>
       </div>
       <div className="ew-mech-order-modes" role="group" aria-label={t('mechOrder.modeGroup')}>
-        <button type="button" aria-pressed={mode === '3d-print'} onClick={() => {setActivePreset(undefined);setMode('3d-print')}}>{t('common.n3dPrinting')}</button>
-        <button type="button" aria-pressed={mode === 'cnc'} onClick={() => {setActivePreset(undefined);setMode('cnc')}}>{t('common.cncMachining')}</button>
+        <button type="button" aria-pressed={mode === '3d-print'} onClick={() => changeMode('3d-print')}>{t('common.n3dPrinting')}</button>
+        <button type="button" aria-pressed={mode === 'cnc'} onClick={() => changeMode('cnc')}>{t('common.cncMachining')}</button>
       </div>
     </header>
 
@@ -597,7 +618,7 @@ export function MechOrder(props: MechOrderProps) {
             </span>
           </div>
 
-          {modelsScan === 'loading' && models.length === 0 && <p className="ew-mech-order-muted" role="status">
+          {modelsScan === 'loading' && <p className="ew-mech-order-muted" role="status">
             {t('mechOrder.scanningModels')}
           </p>}
 
@@ -605,7 +626,7 @@ export function MechOrder(props: MechOrderProps) {
             <div className="ew-mech-order-file-picker-head">
               <span className="ew-mech-order-label">{t('mechOrder.selectModels')}</span>
               <button type="button" className="ew-mech-order-file-toggle"
-                disabled={eligibleModels.length === 0}
+                disabled={eligibleModels.length === 0 || modelsScan === 'loading'}
                 onClick={toggleAllModels}>
                 {allEligibleSelected ? t('mechOrder.uncheckAll') : t('mechOrder.checkAll')}
               </button>
@@ -620,9 +641,11 @@ export function MechOrder(props: MechOrderProps) {
                   <label title={disabled && !fileGate.ok
                     ? (fileGate.reason === 'cncRequiresStep' ? t('mechOrder.cncNeedsStepFile') : t('mechOrder.unsupportedFile', { formats: '.stl / .step / .stp' }))
                     : model.path}>
-                    <input type="checkbox" checked={checked} disabled={disabled}
+                    <input type="checkbox" checked={checked} disabled={disabled || modelsScan === 'loading'} aria-label={model.name}
                       onChange={event => toggleModel(model.path, event.target.checked)} />
-                    <span>{model.name}</span>
+                    <span className="ew-mech-order-file-name">{model.name}
+                      <small>{model.path}</small>
+                    </span>
                   </label>
                   {checked && <label className="ew-mech-order-file-qty">
                     <span>{t('mechOrder.quantityShort')}</span>
@@ -645,12 +668,20 @@ export function MechOrder(props: MechOrderProps) {
             <p>{invalidGate.reason === 'cncRequiresStep'
               ? t('mechOrder.cncNeedsStepFile')
               : t('mechOrder.unsupportedFile', { formats: '.stl / .step / .stp' })}</p>
-            {mode === 'cnc' && invalidGate.extension === 'stl' && <button type="button" onClick={() => {setActivePreset(undefined);setMode('3d-print')}}>{t('mechOrder.switchTo3d')}</button>}
+            {mode === 'cnc' && invalidGate.extension === 'stl' && <button type="button" onClick={() => changeMode('3d-print')}>{t('mechOrder.switchTo3d')}</button>}
           </div>}
 
-          {phase === 'idle' && modelsScan === 'ready' && models.length > 0 && <p className="ew-mech-order-muted" role="status">
-            {t('mechOrder.selectAtLeastOne')}
-          </p>}
+          {phase === 'idle' && modelsScan !== 'loading' && models.length > 0 && selectedModels.length === 0 &&
+            <p className="ew-mech-order-muted" role="status">{t('mechOrder.selectAtLeastOne')}</p>}
+
+          {!uploadConfirmed && modelsScan !== 'loading' && selectedModels.length > 0 && !invalidModel &&
+            props.files !== undefined && session !== '' && <div className="ew-mech-order-upload-confirm">
+              <p className="ew-mech-order-muted">{t('mechOrder.uploadConfirmationHint')}</p>
+              <button type="button" className="ew-mech-order-primary"
+                onClick={() => setConfirmedUpload({ key: uploadKey, files: props.files! })}>
+                {t('mechOrder.confirmUpload', { count: selectedModels.length })}
+              </button>
+            </div>}
 
           {invalidQuantityModel !== undefined && <p className="ew-mech-order-error" role="alert">{t('mechOrder.invalidQuantity')}</p>}
 
@@ -672,7 +703,7 @@ export function MechOrder(props: MechOrderProps) {
           {phase === 'error' && failure && <p className="ew-mech-order-error" role="alert">{describeFailure(failure, mode)}</p>}
         </section>
 
-        {phase === 'ready' && prepared && <>
+        {uploadConfirmed && phase === 'ready' && prepared && <>
           <section className="ew-mech-order-card">
             <div className="ew-mech-order-card-head">
               <strong><span className="ew-mech-order-step">2</span>{t('mechOrder.step2')}</strong>
