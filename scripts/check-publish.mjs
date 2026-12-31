@@ -87,6 +87,9 @@ for (const pkg of pkgs) {
 
   // Host mount patch — only real DSH plugins declare dsh.bundle.patch.
   const isPlugin = manifest.dsh != null
+  if (isPlugin && manifest.engines?.dsh !== '^0.4.0-rc.2') {
+    fail(`${rel}: expected engines.dsh to cover the tested 0.4 SDK line`)
+  }
   if (isPlugin) {
     const patchRel = manifest.dsh?.bundle?.patch
     if (typeof patchRel !== 'string' || patchRel.length === 0) {

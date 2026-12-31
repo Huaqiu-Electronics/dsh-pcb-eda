@@ -30,14 +30,14 @@
     }
   },
   "engines": {
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.4.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/cordis": "~4.3.0",
     "react": "^18"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
+    "@deepseek-ai/cordis": "~4.3.0",
     "@huaqiu/ecad-renderer": "^1.0.2",
     "@huaqiu/kicad-sexpr-parser": "^1.0.2",
     "@types/react": "~18.3.1",

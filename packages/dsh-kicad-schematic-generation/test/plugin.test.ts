@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import type { SkillProvider, SkillService } from '@deepseek-ai/dsh-skill'
+import type { SkillProvider, SkillRegistry } from '@deepseek-ai/dsh-skill'
 import * as workflow from '../src/index.ts'
 
 const root = dirname(import.meta.dirname)
@@ -25,7 +25,7 @@ test('the standalone patch and package expose only the workflow plugin', () => {
 test('Cordis mounts, unloads and remounts one compact workflow with no EDA services', async () => {
   const ctx = new Context()
   const providers = new Set<SkillProvider>()
-  const registerProvider: SkillService['registerProvider'] = create => {
+  const registerProvider: SkillRegistry['registerProvider'] = create => {
     const controller = new AbortController()
     const provider = create({ signal: controller.signal, invalidate() {} })
     providers.add(provider)

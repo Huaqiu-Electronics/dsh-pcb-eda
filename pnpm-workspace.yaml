@@ -1,14 +1,18 @@
 packages:
   - 'packages/*'
-# pnpm 11 enforces a 24h release-age policy by default; 0 disables it.
 minimumReleaseAge: 0
 allowBuilds:
   esbuild: true
   koffi: true
 
-# rc.2's public Job Registry types import dsh-session without declaring its peer.
-# Bind it to the consumer's SDK instead of an unrelated hoisted Cordis 4.0.2 copy.
-packageExtensions:
-  '@deepseek-ai/dsh-jobs-local@0.1.7-rc.2':
-    peerDependencies:
-      '@deepseek-ai/dsh-session': '0.1.7-rc.2'
+# xiaoqiu's open-ended peer ranges otherwise resolve to stable 0.2.x
+# because npm excludes prereleases from ordinary comparator ranges.
+overrides:
+  '@huaqiu/dsh-xiaoqiu>@deepseek-ai/dsh-agent-default-model': 0.4.0-rc.2
+  '@huaqiu/dsh-xiaoqiu>@deepseek-ai/dsh-client-connection': 0.4.0-rc.2
+  '@huaqiu/dsh-xiaoqiu>@deepseek-ai/dsh-commands': 0.4.0-rc.2
+  '@huaqiu/dsh-xiaoqiu>@deepseek-ai/dsh-credentials': 0.4.0-rc.2
+  '@huaqiu/dsh-xiaoqiu>@deepseek-ai/dsh-llm': 0.4.0-rc.2
+  '@deepseek-ai/cordis-plugin-include': ~1.3.0
+  '@deepseek-ai/cordis-plugin-loader': ~1.3.0
+  '@deepseek-ai/cordis-plugin-group': ~1.3.0

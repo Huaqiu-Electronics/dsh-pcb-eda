@@ -60,5 +60,8 @@
     "@huaqiu/dsh-plugin-utils": "workspace:*",
     "@huaqiu/hardware-artifacts": "workspace:*",
     "zod": "4.4.3"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
   }
 }

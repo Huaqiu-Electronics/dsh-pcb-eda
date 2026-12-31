@@ -26,15 +26,18 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2"
+    "@deepseek-ai/cordis": "~4.3.0"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-skill": "0.0.1-rc.1"
+    "@deepseek-ai/dsh-skill": "0.4.0-rc.2"
   },
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "node --experimental-transform-types --test test/plugin.test.ts test/delegate.test.ts",
     "prepack": "pnpm build"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
   }
 }

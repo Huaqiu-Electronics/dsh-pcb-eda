@@ -7,7 +7,7 @@
  * and exit-code classification all deterministic — no KiCad, no `kipy`, and no
  * dependency on which Python happens to be installed on the machine.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -27,7 +27,7 @@ export interface FakeEnv {
 }
 
 /**
- * Create a temp sandbox: a stub scripts directory plus a fake interpreter.
+ * Create a temp sandbox: a test scripts directory plus a fake interpreter.
  *
  * Behaviour is steered through `controlFile`:
  *   - `exit=<n>`   exit code (default 0)
@@ -40,46 +40,28 @@ export function createFakeEnv(): FakeEnv {
   const scriptsDir = join(root, 'scripts')
   mkdirSync(scriptsDir, { recursive: true })
 
-  // Real file names so the adapter resolves the same paths it would in the
-  // shipped package; the stubs are never executed by a real interpreter.
+  const pythonPath = process.env.DSH_KICAD_TEST_PYTHON ?? (process.platform === 'win32' ? 'python' : 'python3')
   for (const script of Object.values(KICAD_SCRIPTS)) {
-    writeFileSync(join(scriptsDir, script.file), '# stub\n')
-  }
+    writeFileSync(join(scriptsDir, script.file), `
+import os, sys, time
+from pathlib import Path
 
+with open(os.environ['DSH_KICAD_TEST_ARGV_LOG'], 'a', encoding='utf-8') as log:
+    for arg in sys.argv[1:]:
+        print(arg, file=log)
+control = Path(os.environ['DSH_KICAD_TEST_CONTROL']).read_text(encoding='utf-8')
+options = dict(line.split('=', 1) for line in control.splitlines())
+time.sleep(float(options.get('sleep', 0)))
+if 'stdout' in options:
+    print(options['stdout'])
+if 'stderr' in options:
+    print(options['stderr'], file=sys.stderr)
+sys.exit(int(options.get('exit', 0)))
+`)
+  }
   const argvLog = join(root, 'argv.log')
   const controlFile = join(root, 'control.txt')
   writeFileSync(controlFile, 'exit=0\n')
-
-  const pythonPath = join(root, 'fake-python')
-  writeFileSync(
-    pythonPath,
-    [
-      '#!/bin/sh',
-      '# Fake interpreter for @huaqiu/dsh-kicad tests.',
-      'printf "%s\\n" "$@" >> "$DSH_KICAD_TEST_ARGV_LOG"',
-      'CONTROL="$DSH_KICAD_TEST_CONTROL"',
-      'EXIT=0',
-      'SLEEP=0',
-      'STDERR=""',
-      'STDOUT=""',
-      'if [ -f "$CONTROL" ]; then',
-      '  while IFS= read -r line; do',
-      '    case "$line" in',
-      '      exit=*) EXIT="${line#exit=}" ;;',
-      '      sleep=*) SLEEP="${line#sleep=}" ;;',
-      '      stderr=*) STDERR="${line#stderr=}" ;;',
-      '      stdout=*) STDOUT="${line#stdout=}" ;;',
-      '    esac',
-      '  done < "$CONTROL"',
-      'fi',
-      'if [ -n "$STDOUT" ]; then printf "%s\\n" "$STDOUT" ; fi',
-      'if [ -n "$STDERR" ]; then printf "%s\\n" "$STDERR" >&2 ; fi',
-      'if [ "$SLEEP" != "0" ]; then sleep "$SLEEP" ; fi',
-      'exit "$EXIT"',
-      ''
-    ].join('\n'),
-  )
-  chmodSync(pythonPath, 0o755)
 
   // The fake interpreter reads its steering through env vars, mirroring how the
   // adapter passes configuration rather than argv.
@@ -97,7 +79,7 @@ export function setControl(env: FakeEnv, lines: string[]): void {
 /** Read back the argv the fake interpreter received (without the script path). */
 export function recordedArgv(env: FakeEnv): string[] {
   if (!existsSync(env.argvLog)) return []
-  return readText(env.argvLog).split('\n').filter((line) => line.length > 0)
+  return readText(env.argvLog).split(/\r?\n/).filter((line) => line.length > 0)
 }
 
 export function readText(path: string): string {

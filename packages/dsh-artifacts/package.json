@@ -26,11 +26,11 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.1-rc.2"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-host-webserver": "^0.4.0-rc.2"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-home-paths": "^0.1.0-rc.0",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.2",
     "@huaqiu/dsh-plugin-log": "workspace:*"
   },
   "files": [
@@ -46,5 +46,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
   }
 }

@@ -28,12 +28,12 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-home-paths": "^0.1.0-rc.0",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.2",
     "@huaqiu/dsh-artifacts": "workspace:*",
     "@huaqiu/dsh-auth": "workspace:*"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh-host-webserver": "^0.2.1-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "^0.4.0-rc.2",
     "@huaqiu/dsh-tool-symbol-footprint": "^0.9.10"
   },
   "devDependencies": {

@@ -111,7 +111,7 @@ describe('bundle identity', () => {
 
   it('declares the DSH runtime gate so an incompatible runtime skips it loudly', () => {
     expect(manifest.engines?.dsh).toBeTypeOf('string')
-    expect(manifest.engines?.dsh).toMatch(/^\^?0\.2\./)
+    expect(manifest.engines?.dsh).toBe('^0.4.0-rc.2')
   })
 })
 
