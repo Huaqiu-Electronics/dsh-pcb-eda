@@ -891,7 +891,36 @@ export class HardwareArtifactService {
       ...(config.fetchImpl === undefined ? {} : { fetchImpl: config.fetchImpl }),
       ...(config.dfmTimeoutMs === undefined ? {} : { timeoutMs: config.dfmTimeoutMs }),
       log: message => (this.config.log ?? ((text: string) => { console.info(text) }))(message),
+      publishGerber: (directory, inputPath) => this.publishHeadlessGerber(directory, inputPath),
     })
+  }
+
+  /**
+   * Promote a successful headless run's private Gerber directory into a managed
+   * dataset so the embedded DFM tab can adopt it instead of exporting the board
+   * a second time. Moves (never copies) inside the same `cacheRoot`, so the
+   * runner's `finally` still removes the rest of its per-run directory.
+   */
+  private publishHeadlessGerber(directory: string, inputPath: string): { readonly datasetId: string; readonly directory: string } | undefined {
+    if (!existsSync(directory)) return undefined
+    const base = join(this.cacheRoot, 'dfm')
+    const datasetId = `dfm-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+    const ownedDirectory = join(base, datasetId)
+    try {
+      mkdirSync(base, { recursive: true })
+      renameSync(directory, ownedDirectory)
+      const files = readdirSync(ownedDirectory)
+        .filter(name => statSync(join(ownedDirectory, name)).isFile())
+      if (files.length === 0) {
+        rmSync(ownedDirectory, { recursive: true, force: true })
+        return undefined
+      }
+      this.dfmDatasets.add(datasetId)
+      return { datasetId, directory: ownedDirectory }
+    } catch {
+      try { rmSync(ownedDirectory, { recursive: true, force: true }) } catch { /* already gone */ }
+      return undefined
+    }
   }
 
   /** Configured roots, read live so a settings write is visible immediately. */

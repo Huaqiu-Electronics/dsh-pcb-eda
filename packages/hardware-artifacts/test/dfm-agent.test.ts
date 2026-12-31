@@ -269,6 +269,34 @@ describe('hardware_dfm_check tool execution and process contract', () => {
     expect(logs.join('\n')).not.toContain(TOKEN)
   })
 
+  it('publishes the analyzed Gerber once as a managed dataset and never publishes a failed run', async () => {
+    const rig = makeRig()
+    write('ws/board.kicad_pcb', '(kicad_pcb)')
+    const tool = makeTool(rig.service, join(root, 'ws'))
+    const result = await tool.execute({ source: 'kicad', inputPath: 'board.kicad_pcb' }, { sessionId: 's1' })
+
+    expect(result.status).toBe('completed')
+    const dataset = result.dataset as { datasetId: string; directory: string } | undefined
+    expect(dataset?.datasetId).toMatch(/^dfm-[a-z0-9]+-[a-f0-9]+$/u)
+    expect(dataset?.directory).toBe(join(root, '.cache', 'dfm', dataset!.datasetId))
+    // One kicad-cli gerbers + drill export for the whole check, not one per consumer.
+    expect(rig.kicadCalls).toHaveLength(2)
+    expect(existsSync(join(dataset!.directory, 'main-F_Cu.gbr'))).toBe(true)
+    expect(existsSync(join(dataset!.directory, 'main.drl'))).toBe(true)
+    expect(readdirSync(join(root, '.cache', 'dfm-runs'))).toEqual([])
+    expect(rig.service.releaseGerberDataset(dataset!.datasetId)).toBe(true)
+    expect(existsSync(dataset!.directory)).toBe(false)
+
+    const failed = makeRig({
+      runCommand: async () => ({ exitCode: 2, stdout: '', stderr: '', timedOut: false }),
+    })
+    const failure = await failed.service.runDfmAnalysis({
+      source: 'gerber', inputPath: dirname(write('gfail/top.gbr', 'g')),
+    })
+    expect(failure.status).toBe('failed')
+    expect(failure.dataset).toBeUndefined()
+  })
+
   it('passes exact HQDFM CLI flags, DSH report flags, token and application cwd', async () => {
     const captured: { args: readonly string[]; cwd: string }[] = []
     const rig = makeRig({

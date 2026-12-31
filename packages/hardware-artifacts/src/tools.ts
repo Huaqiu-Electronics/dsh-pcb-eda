@@ -694,9 +694,10 @@ export function createHardwareDfmCheckTool(env: HardwareToolEnv): unknown {
           ...(a.generateReport === undefined ? {} : { generateReport: a.generateReport }),
         }, exec.signal)
         // `inputPath` is the original board/Gerber artifact that produced this
-        // report. The client uses it (plus `source` and the identity below) to
-        // open the matching Gerber in the embedded DFM tab without touching the
-        // headless run's temporary directory, which is deleted on completion.
+        // report. On success `dataset` is the managed Gerber directory promoted
+        // from this run, so the embedded DFM tab can adopt it directly instead
+        // of exporting the board a second time; `inputPath` remains the fallback
+        // and the identity below keeps repeated checks idempotent.
         return asJson({
           ok: result.status === 'completed',
           ...result,

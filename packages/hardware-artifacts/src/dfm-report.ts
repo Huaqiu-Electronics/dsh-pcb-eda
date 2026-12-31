@@ -47,6 +47,11 @@ export interface DfmAnalysisResult {
   readonly findings: readonly DfmFinding[]
   readonly reportPath?: string
   readonly outputOdbPath?: string
+  /** Managed Gerber dataset the embedded DFM tab can adopt without re-exporting. */
+  readonly dataset?: {
+    readonly datasetId: string
+    readonly directory: string
+  }
   readonly error?: {
     readonly code: string
     readonly message: string
