@@ -50,6 +50,11 @@ export interface DfmAnalysisRunnerOptions {
   readonly fetchImpl?: typeof fetch
   readonly timeoutMs?: number
   readonly log?: (message: string) => void
+  /** Promote a successful run's Gerber into a managed dataset for the embedded tab. */
+  readonly publishGerber?: (directory: string, inputPath: string) => {
+    readonly datasetId: string
+    readonly directory: string
+  } | undefined
 }
 
 const MIN_THICKNESS_MM = 0.1
@@ -332,12 +337,14 @@ export class DfmAnalysisRunner {
           reportPath = target
         }
 
+        const dataset = this.options.publishGerber?.(effectiveGerberDir, inputPath)
         result = {
           status: 'completed',
           source,
           summary: parsed.summary,
           findings: parsed.findings,
           ...(reportPath === undefined ? {} : { reportPath }),
+          ...(dataset === undefined ? {} : { dataset }),
         }
         return result
       } catch (error) {

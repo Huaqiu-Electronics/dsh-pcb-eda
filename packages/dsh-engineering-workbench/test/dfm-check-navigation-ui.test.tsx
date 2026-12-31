@@ -127,6 +127,29 @@ it('opens the checked Gerber in the single embedded DFM tab and deduplicates', (
   expect(rig.tabs()).toEqual([{ sessionId: 'sess-1', tabId: 'tab-1', kind: DFM_CHECK_TAB_KIND }])
 })
 
+it('passes the published dataset through to the tab so it adopts Gerber without re-exporting', () => {
+  vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const rig = mount()
+  const app = render(rig.header('sess-1', []))
+  vi.mocked(Date.now).mockReturnValue(2000)
+  const dataset = { datasetId: 'dfm-abc-123', directory: 'C:/cache/dfm/dfm-abc-123' }
+  app.rerender(rig.header('sess-1', [check({ issuedAt: 2000, dataset })]))
+  expect(rig.opened).toEqual([{
+    kind: DFM_CHECK_TAB_KIND,
+    opts: {
+      params: {
+        path: 'E:\\ball\\fab\\20261231-1057\\Luma.zip',
+        source: 'gerber',
+        fromAgent: true,
+        navigationRevision: 'req-1',
+        datasetId: 'dfm-abc-123',
+        gerberDirectory: 'C:/cache/dfm/dfm-abc-123',
+      },
+      revealIfOpened: true,
+    },
+  }])
+})
+
 it('closes extra DFM tabs left by an earlier multi-instance layout', () => {
   vi.spyOn(Date, 'now').mockReturnValue(1000)
   const rig = mount()

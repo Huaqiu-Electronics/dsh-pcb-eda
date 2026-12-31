@@ -1,6 +1,19 @@
 export const DFM_CHECK_TOOL = 'hardware_dfm_check'
 export const DFM_CHECK_SOURCES = ['kicad', 'altium', 'allegro', 'gerber']
 
+function validPublishedDataset(value) {
+  return value === undefined || (
+    !!value
+    && typeof value === 'object'
+    && typeof value.datasetId === 'string'
+    && value.datasetId.trim().length > 0
+    && value.datasetId.length <= 256
+    && typeof value.directory === 'string'
+    && value.directory.trim().length > 0
+    && value.directory.length <= 4096
+  )
+}
+
 /**
  * Only successful headless DFM checks that carry a resolvable input artifact
  * and a per-call identity can drive the embedded Gerber tab. A failure result
@@ -16,6 +29,7 @@ export function validDfmCheck(value) {
     && value.inputPath.length <= 4096
     && typeof value.requestId === 'string'
     && Number.isFinite(value.issuedAt)
+    && validPublishedDataset(value.dataset)
 }
 
 /**

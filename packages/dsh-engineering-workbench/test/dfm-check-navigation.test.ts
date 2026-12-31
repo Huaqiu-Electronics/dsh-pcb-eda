@@ -38,6 +38,15 @@ it('rejects failures, incomplete payloads, unknown sources and missing identity'
   }
 })
 
+it('validates an optional published dataset and preserves it for tab adoption', () => {
+  const dataset = { datasetId: 'dfm-abc-123', directory: 'C:/cache/dfm/dfm-abc-123' }
+  expect(validDfmCheck(result({ dataset }))).toBe(true)
+  expect(validDfmCheck(result({ dataset: { datasetId: '', directory: 'C:/cache' } }))).toBe(false)
+  expect(validDfmCheck(result({ dataset: { datasetId: 'dfm-1', directory: '  ' } }))).toBe(false)
+  expect(validDfmCheck(result({ dataset: 'bad' }))).toBe(false)
+  expect(dfmChecksIn([event(result({ dataset }))])[0]?.dataset).toEqual(dataset)
+})
+
 it('collects successful checks across nested projections and deduplicates by requestId', () => {
   const first = event(result())
   const second = event(result({ requestId: 'req-2', issuedAt: 1010, inputPath: 'E:/ball/other.zip' }))

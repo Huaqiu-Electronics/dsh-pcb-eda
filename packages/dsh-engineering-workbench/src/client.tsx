@@ -83,7 +83,7 @@ function ConversationNavigation({sessionId,useChat,useSession,open}:HeaderProps)
 
 interface DfmCheckNavProps {
   sessionId:string; useChat?:UseNodes; useSession?:UseNodes
-  onDfmCheck:(sessionId:string,check:{inputPath:string;source:string;requestId:string;issuedAt:number})=>void
+  onDfmCheck:(sessionId:string,check:{inputPath:string;source:string;requestId:string;issuedAt:number;dataset?:{datasetId:string;directory:string}})=>void
 }
 /** Opens the Gerber behind a successful `hardware_dfm_check` in the embedded DFM tab. */
 function ConversationDfmCheckNavigation({sessionId,useChat,useSession,onDfmCheck}:DfmCheckNavProps) {
@@ -283,13 +283,19 @@ export function apply(ctx:Client) {
     // pile up tabs competing for the one native HQDFM HWND.
     const openTabsOf = ctx.sidebarRight.openTabs?.getSnapshot.bind(ctx.sidebarRight.openTabs)
     const tabsOf = (): readonly { sessionId: string; tabId: string; kind: string }[] => openTabsOf?.() ?? []
-    const openDfmCheck = (sessionId: string, check: { inputPath: string; source: string; requestId: string; issuedAt: number }) => {
+    const openDfmCheck = (sessionId: string, check: { inputPath: string; source: string; requestId: string; issuedAt: number; dataset?: { datasetId: string; directory: string } }) => {
       if (ctx.sidebarRight.mounted.getSnapshot() !== sessionId) return
       const inventory = tabsOf()
       const replaceTab = findDfmCheckTabId(inventory, sessionId)
       for (const extra of extraDfmCheckTabIds(inventory, sessionId)) ctx.sidebarRight.close?.(extra)
       ctx.sidebarRight.openTab(DFM_CHECK_TAB_KIND, {
-        params: { path: check.inputPath, source: check.source, fromAgent: true, navigationRevision: check.requestId },
+        params: {
+          path: check.inputPath,
+          source: check.source,
+          fromAgent: true,
+          navigationRevision: check.requestId,
+          ...(check.dataset === undefined ? {} : { datasetId: check.dataset.datasetId, gerberDirectory: check.dataset.directory }),
+        },
         revealIfOpened: true,
         ...(replaceTab === undefined ? {} : { replaceTab }),
       })
