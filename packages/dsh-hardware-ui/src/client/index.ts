@@ -79,6 +79,13 @@ declare global {
     dshDesktop?: {
       registerPlaceOrder?: (handler: () => boolean) => () => void
       /**
+       * Step the Desktop window back while another native application opens.
+       *
+       * Mac hides the fullscreen workspace first, so the editor the user asked
+       * for can actually appear on screen instead of staying behind its Space.
+       */
+      hideForExternalApp?: () => void | Promise<void>
+      /**
        * The setup surface's two exits.
        *
        * Present only in the document the shell loaded for toolchain setup; absent

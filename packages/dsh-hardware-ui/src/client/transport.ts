@@ -78,6 +78,23 @@ export async function environment(): Promise<{ text?: string; childEnv?: Record<
   return request<{ text?: string; childEnv?: Record<string, string> }>('/environment')
 }
 
+/**
+ * Ask the Desktop shell to step back while another native application opens.
+ *
+ * Absent outside the Desktop application (and in browser tests); a shell that
+ * cannot hide its window leaves the successful launch as it was.
+ */
+async function hideDesktopForExternalApp(): Promise<void> {
+  const desktop = (globalThis as {
+    readonly dshDesktop?: { readonly hideForExternalApp?: () => void | Promise<void> }
+  }).dshDesktop
+  try {
+    await desktop?.hideForExternalApp?.()
+  } catch {
+    // Hiding is best-effort: the Host already confirmed the native launch.
+  }
+}
+
 export async function openArtifact(requestBody: {
   application: NativeApplication
   artifactPath: string
@@ -90,6 +107,7 @@ export async function openArtifact(requestBody: {
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(requestBody),
   })
+  await hideDesktopForExternalApp()
 }
 
 /** Saved text of one authorized `.kicad_sch` or `.kicad_pcb`. */
