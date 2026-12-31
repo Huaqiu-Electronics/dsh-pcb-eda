@@ -156,6 +156,7 @@ function Project({project,cwd,session,view,selection,request,open,files,recordDr
   const [awaiting3d,setAwaiting3d]=useState(false)
   const [manufacturingTab,setManufacturingTab]=useState<ManufacturingTab>('BOM')
   const [orderStatus,setOrderStatus]=useState<{text:string;tone:string}>({text:'',tone:'idle'})
+  const updateOrderStatus=useCallback((text:string,tone='idle')=>setOrderStatus(previous=>previous.text===text && previous.tone===tone ? previous : {text,tone}),[])
   const [filterRef,setFilterRef]=useState('')
   const [stacked,setStacked]=useState(false)
   const [boardPath,setBoard]=useState(boards.find(f=>f.path===seed.board)?.path || project.defaultBoard || (boards.length===1?boards[0]!.path:''))
@@ -334,7 +335,7 @@ function Project({project,cwd,session,view,selection,request,open,files,recordDr
     {view==='manufacture' && <Manufacture key={JSON.stringify([sheet?.path,sheet?.revision,boardKey])} tab={manufacturingTab}
       path={sheet?.path || ''} board={board?.path || ''} boardKey={boardKey} cwd={cwd} session={session} reference={reference} location={selected?.location} select={chooseReference}
       openMech={()=>open(session,pages.mechanical.kind,{view:'mechanical'})}
-      navigate={setManufacturingTab} onStatus={(text,tone)=>setOrderStatus({text,tone:tone??'idle'})} filterRef={filterRef}
+      navigate={setManufacturingTab} onStatus={updateOrderStatus} filterRef={filterRef}
       recordDraft={recordDraft} openOrder={(mode,models,preset)=>open3dCncOrderTab?.(session,mode,models,preset)}
       files={files} projectName={project.name}/>}
     </div></div>
