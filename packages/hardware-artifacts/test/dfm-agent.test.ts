@@ -236,6 +236,13 @@ describe('hardware_dfm_check tool execution and process contract', () => {
     expect(result.status).toBe('completed')
     expect(result.summary).toEqual({ errors: 5, warnings: 1, passed: 44 })
     expect(Array.isArray(result.findings)).toBe(true)
+    // The resolved artifact path and per-call identity let the client open the
+    // original Gerber in the DFM tab instead of the deleted headless run dir.
+    expect(result.source).toBe('kicad')
+    expect(result.inputPath).toBe(join(root, 'ws', 'board.kicad_pcb'))
+    expect(typeof result.requestId).toBe('string')
+    expect(result.requestId).toMatch(/^[0-9a-f-]{36}$/u)
+    expect(typeof result.issuedAt).toBe('number')
 
     // Inspect the HQDFM call captured by the default stub via a second direct run.
     const direct = await service.runDfmAnalysis({

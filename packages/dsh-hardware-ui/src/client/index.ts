@@ -41,7 +41,10 @@ import { exportDfmGerber, loadInstallations, loadProjects, openArtifact, release
 import { installDocumentPreviews } from './document/index.js'
 import { OpenInApplicationAction, type ApplicationActionInjected } from './document/OpenInApplicationAction.js'
 import { DfmCheckAction, type DfmCheckActionInjected } from './document/DfmCheckAction.js'
-import { DOCUMENT_ACTION_SLOT, DFM_CHECK_TAB_KIND, type DfmCheckTabParams } from './document/contract.js'
+import {
+  DOCUMENT_ACTION_SLOT, DFM_CHECK_TAB_KIND, extraDfmCheckTabIds, findDfmCheckTabId,
+  type DfmCheckTabParams,
+} from './document/contract.js'
 import { installOrderLinks, setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
 import { OrderWatcher } from './order-watcher.js'
@@ -123,10 +126,14 @@ interface ClientContext {
   /** Cordis service lookup; the host-context helper reads the shell fact from it. */
   readonly get?: (name: string) => unknown
   readonly sidebarRight?: {
+    mounted?: { getSnapshot(): string | undefined }
+    openTabs?: { getSnapshot(): readonly { sessionId: string; tabId: string; kind: string }[] }
     openTab(kind: string, options?: {
       params?: Readonly<Record<string, unknown>>
       revealIfOpened?: boolean
+      replaceTab?: string
     }): void
+    close?: (tabId: string) => void
   }
   readonly sidebarRightTabs?: {
     register(definition: {
@@ -544,8 +551,8 @@ export function apply(ctx: ClientContext): void {
   }
 
   // `DFM 检查` on a `.kicad_pcb` document: export Gerbers once here, then hand
-  // the dataset to a new multi-instance DFM tab registered by the engineering
-  // workbench. `order: 85` puts it just left of `Open in KiCad` (order 90).
+  // the dataset to the single DFM tab registered by the engineering workbench.
+  // `order: 85` puts it just left of `Open in KiCad` (order 90).
   effect(() => slots.inject(DOCUMENT_ACTION_SLOT, () => slots.register({
     name: DOCUMENT_ACTION_SLOT,
     id: DFM_CHECK_ACTION_ID,
@@ -566,9 +573,19 @@ export function apply(ctx: ClientContext): void {
           gerberDirectory: dataset.directory,
           navigationRevision: navigation,
         }
+        // One DFM check tab per session: navigate the existing tab in place
+        // (using `replaceTab` so a floating/other-pane tab is found too), and
+        // clean up any duplicates left by an earlier multi-instance layout.
+        const sessionId = tabs.mounted?.getSnapshot()
+        const inventory = sessionId === undefined ? [] : tabs.openTabs?.getSnapshot() ?? []
+        const replaceTab = sessionId === undefined ? undefined : findDfmCheckTabId(inventory, sessionId)
+        if (sessionId !== undefined) {
+          for (const extra of extraDfmCheckTabIds(inventory, sessionId)) tabs.close?.(extra)
+        }
         tabs.openTab(DFM_CHECK_TAB_KIND, {
           params: params as unknown as Readonly<Record<string, unknown>>,
           revealIfOpened: true,
+          ...(replaceTab === undefined ? {} : { replaceTab }),
         })
       },
       releaseGerber: datasetId => releaseDfmGerber(datasetId),
