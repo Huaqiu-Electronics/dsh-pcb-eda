@@ -8,6 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { getLogger, type PluginLogger } from '@huaqiu/dsh-plugin-log'
+import type { AiEndpoints } from './gateway.js'
 import {
   DEFAULT_HOST_AUTH_PATH,
   resolveAiEndpointsForConfig,
@@ -258,6 +259,19 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
     })
   })
 
+  // Register the managed Huaqiu route with the harness admission/circuit seam
+  // in BOTH standalone desktop and HQ Edge host mode. The service is provided
+  // by `llm-retry`; if that plugin is absent the registration is skipped
+  // without affecting boot. Host mode resolves its endpoint from the injected
+  // overlay / explicit env (falling back to the managed PROD gateway), while
+  // standalone uses the `HQ_AI_ENV` endpoint table.
+  const admissionEndpoint = resolveHuaqiuAdmissionEndpoint(service.hostMode, config)
+  ctx.inject(['llmAdmission'], (scoped) => {
+    const admission = (scoped as unknown as { llmAdmission?: LlmAdmissionView }).llmAdmission
+    if (admission === undefined) return
+    scoped.effect(() => admission.registerRoute(createHuaqiuAdmissionPolicy({ gatewayBaseUrl: admissionEndpoint })))
+  })
+
   log.info('dsh-auth node half ready', { routes: AUTH_ROUTE_PREFIX, hostMode: service.hostMode })
 
   // React to a LIVE failed Huaqiu request, not to the durable turn/end node:
@@ -287,6 +301,61 @@ export type RequestErrorListenerView = (
   payload: RequestErrorPayloadView,
   next: () => Promise<RequestErrorActionView>,
 ) => Promise<RequestErrorActionView>
+
+/** Narrow structural view of the harness process-local admission service. */
+export interface LlmAdmissionView {
+  registerRoute(policy: HuaqiuAdmissionPolicyView): () => void
+}
+
+export interface HuaqiuAdmissionPolicyView {
+  readonly provider: string
+  readonly endpoint?: string
+  readonly maxConcurrent?: number
+  readonly maxAdmissionWaitMs?: number
+  readonly circuit?: Readonly<Record<string, number>>
+}
+
+/**
+ * Resolve the managed gateway endpoint used as the admission route identity.
+ * Host mode trusts the injected overlay / explicit env / managed PROD target;
+ * standalone resolves through the shared `HQ_AI_ENV` table.
+ * @param hostMode - whether the plugin runs under an HQ Edge host.
+ * @param config - plugin overlay configuration.
+ * @returns normalized managed gateway base URL.
+ */
+export function resolveHuaqiuAdmissionEndpoint(
+  hostMode: boolean,
+  config?: Partial<HuaqiuAuthConfig>,
+): string {
+  return hostMode
+    ? resolveHostGatewayMigrationTarget(config)
+    : resolveAiEndpointsForConfig(config).gatewayBaseUrl
+}
+
+/**
+ * Managed Huaqiu route admission defaults: two simultaneous dispatches per
+ * process shared by all callers, a bounded 120s local wait, and the route
+ * circuit thresholds from the recovery contract.
+ * @param endpoints - resolved gateway endpoint(s) for the active host mode.
+ * @returns route policy to register with `llmAdmission`.
+ */
+export function createHuaqiuAdmissionPolicy(
+  endpoints: Pick<AiEndpoints, 'gatewayBaseUrl'>,
+): HuaqiuAdmissionPolicyView {
+  return {
+    provider: 'huaqiu',
+    endpoint: endpoints.gatewayBaseUrl,
+    maxConcurrent: 2,
+    maxAdmissionWaitMs: 120_000,
+    circuit: {
+      failureThreshold: 3,
+      failureWindowMs: 60_000,
+      initialCooldownMs: 30_000,
+      maxCooldownMs: 120_000,
+      recoveryJitterMs: 10_000,
+    },
+  }
+}
 
 /** The slice of `HuaqiuAuthService` the automatic-login hook depends on. */
 export interface AutoLoginAuthView {

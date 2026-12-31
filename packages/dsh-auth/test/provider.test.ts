@@ -78,6 +78,14 @@ describe('huaqiuProviderEntry', () => {
       maxTokens: 256_000,
       input: ['text', 'image'],
     }])
+    expect(entry.retryPolicy).toEqual({
+      mode: 'normal',
+      maxRetries: 5,
+      retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+      backoff: { initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 },
+    })
+    expect(entry.streamIdleTimeoutMs).toBe(300_000)
+    expect(entry.firstOutputTimeoutMs).toBe(120_000)
   })
 })
 
@@ -139,6 +147,32 @@ describe('ensureHuaqiuGatewayProvider', () => {
     const action = await ensureHuaqiuGatewayProvider(settings, resolveAiEndpoints('test', {}), logger)
     expect(action).toBe('user-default-kept')
     expect(settings.update).not.toHaveBeenCalled()
+  })
+
+  it('adds recovery defaults to an existing managed profile without overwriting explicit values', async () => {
+    const settings = fakeSettings([
+      providerRow({
+        huaqiu: {
+          displayName: '华秋 AI',
+          apiKeyEnv: 'HUAQIU_API_KEY',
+          api: 'openai-completions',
+          baseURL: 'https://ai.eda.cn/api/ai/v1',
+          models: [{ id: HUAQIU_WORKBENCH_AUTO_MODEL_ID, name: HUAQIU_WORKBENCH_AUTO_MODEL_ID }],
+          retryPolicy: { mode: 'normal', maxRetries: 2 },
+        },
+      }),
+      DEFAULT_ROW({ provider: 'huaqiu' }),
+    ])
+    const action = await ensureHuaqiuGatewayProvider(settings, resolveAiEndpoints('prod', {}), logger)
+    expect(action).toBe('updated-defaults')
+    expect(settings.update).toHaveBeenCalledTimes(1)
+    const patch = settings.update.mock.calls[0]![1] as { providers: { huaqiu: Record<string, unknown> } }
+    expect(patch.providers.huaqiu).toEqual({
+      streamIdleTimeoutMs: 300_000,
+      firstOutputTimeoutMs: 120_000,
+    })
+    // The user's explicit retryPolicy is preserved, not merged or replaced.
+    expect(patch.providers.huaqiu.retryPolicy).toBeUndefined()
   })
 
   it('keeps a default the user chose themselves', async () => {
@@ -229,6 +263,17 @@ function statefulSettings(initial: SettingsDescriptorView[]): StatefulSettings {
 
 const hostLogger = { info: vi.fn(), warn: vi.fn() }
 
+const HOST_RECOVERY_DEFAULTS = {
+  retryPolicy: {
+    mode: 'normal',
+    maxRetries: 5,
+    retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+    backoff: { initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 },
+  },
+  streamIdleTimeoutMs: 300_000,
+  firstOutputTimeoutMs: 120_000,
+}
+
 describe('standalone legacy PROD provider migration', () => {
   it('repoints a legacy PROD provider only, preserving metadata and default selection', async () => {
     const legacyProvider = {
@@ -255,7 +300,19 @@ describe('standalone legacy PROD provider migration', () => {
     expect(action).toBe('repointed-gateway')
     expect(settings.update).toHaveBeenCalledTimes(1)
     expect(settings.update.mock.calls[0]![1]).toEqual({
-      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+      providers: {
+        huaqiu: {
+          baseURL: PROD_AI_GATEWAY_BASE_URL,
+          retryPolicy: {
+            mode: 'normal',
+            maxRetries: 5,
+            retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+            backoff: { initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 },
+          },
+          streamIdleTimeoutMs: 300_000,
+          firstOutputTimeoutMs: 120_000,
+        },
+      },
     })
     const after = settings.describe().find(row => row.ns === PROVIDER_SETTINGS_NS)!.value as {
       providers: Record<string, Record<string, unknown>>
@@ -263,6 +320,14 @@ describe('standalone legacy PROD provider migration', () => {
     expect(after.providers.huaqiu).toEqual({
       ...legacyProvider,
       baseURL: PROD_AI_GATEWAY_BASE_URL,
+      retryPolicy: {
+        mode: 'normal',
+        maxRetries: 5,
+        retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+        backoff: { initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 },
+      },
+      streamIdleTimeoutMs: 300_000,
+      firstOutputTimeoutMs: 120_000,
     })
     expect(after.providers.other).toEqual({ baseURL: 'https://other.example/v1' })
     // The user's explicit default selection is preserved.
@@ -318,7 +383,9 @@ describe('migrateHuaqiuGatewayProvider (HQ Edge host mode)', () => {
     expect(settings.update).toHaveBeenCalledTimes(1)
     const [ns, patch, revision] = settings.update.mock.calls[0]!
     expect(ns).toBe(PROVIDER_SETTINGS_NS)
-    expect(patch).toEqual({ providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } } })
+    expect(patch).toEqual({
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL, ...HOST_RECOVERY_DEFAULTS } },
+    })
     expect(typeof revision).toBe('number')
     const after = settings.describe().find(row => row.ns === PROVIDER_SETTINGS_NS)!.value as {
       providers: Record<string, Record<string, unknown>>
@@ -326,6 +393,7 @@ describe('migrateHuaqiuGatewayProvider (HQ Edge host mode)', () => {
     expect(after.providers.huaqiu).toEqual({
       ...legacyProvider,
       baseURL: PROD_AI_GATEWAY_BASE_URL,
+      ...HOST_RECOVERY_DEFAULTS,
     })
     expect(after.providers.other).toEqual({ baseURL: 'https://other.example/v1' })
     // No default/model seeding happens in host mode.
@@ -343,30 +411,70 @@ describe('migrateHuaqiuGatewayProvider (HQ Edge host mode)', () => {
     const action = await migrateHuaqiuGatewayProvider(settings, 'https://custom.example/v1/', hostLogger)
     expect(action).toBe('migrated-gateway')
     expect(settings.update.mock.calls[0]![1]).toEqual({
-      providers: { huaqiu: { baseURL: 'https://custom.example/v1' } },
+      providers: { huaqiu: { baseURL: 'https://custom.example/v1', ...HOST_RECOVERY_DEFAULTS } },
     })
   })
 
-  it('leaves TEST, custom, new PROD and absent providers untouched in host mode', async () => {
+  it('adds recovery defaults in host mode while preserving TEST, custom and new PROD URLs', async () => {
     for (const baseURL of [
       'http://www.fdatasheets.com/user-rest/ai/v1',
       'https://custom.example/v1',
       PROD_AI_GATEWAY_BASE_URL,
       `${LEGACY_PROD_AI_GATEWAY_BASE_URL}/custom`,
     ]) {
-      const settings = fakeSettings([
-        providerRow({ huaqiu: { baseURL } }),
+      const settings = statefulSettings([
+        providerRow({ huaqiu: { baseURL, displayName: 'Custom name', customKnob: true } }),
         DEFAULT_ROW({ provider: 'huaqiu', model: 'auto-model' }),
       ])
       const action = await migrateHuaqiuGatewayProvider(settings, PROD_AI_GATEWAY_BASE_URL, hostLogger)
-      expect(action).toBe('unchanged')
-      expect(settings.update).not.toHaveBeenCalled()
+      expect(action).toBe('updated-defaults')
+      expect(settings.update).toHaveBeenCalledTimes(1)
+      const patch = settings.update.mock.calls[0]![1] as { providers: { huaqiu: Record<string, unknown> } }
+      expect(patch.providers.huaqiu).toEqual(HOST_RECOVERY_DEFAULTS)
+      const after = settings.describe().find(row => row.ns === PROVIDER_SETTINGS_NS)!.value as {
+        providers: Record<string, Record<string, unknown>>
+      }
+      expect(after.providers.huaqiu).toMatchObject({
+        baseURL,
+        displayName: 'Custom name',
+        customKnob: true,
+        ...HOST_RECOVERY_DEFAULTS,
+      })
+      expect(await migrateHuaqiuGatewayProvider(settings, PROD_AI_GATEWAY_BASE_URL, hostLogger))
+        .toBe('unchanged')
+      expect(settings.update).toHaveBeenCalledTimes(1)
     }
 
     const absent = fakeSettings([providerRow({ other: { baseURL: 'https://other/v1' } }), DEFAULT_ROW()])
     expect(await migrateHuaqiuGatewayProvider(absent, PROD_AI_GATEWAY_BASE_URL, hostLogger))
       .toBe('unchanged')
     expect(absent.update).not.toHaveBeenCalled()
+  })
+
+  it('preserves explicit recovery settings in host mode and only fills missing defaults', async () => {
+    const explicitRetry = { mode: 'normal', maxRetries: 2 }
+    const settings = statefulSettings([
+      providerRow({
+        huaqiu: {
+          baseURL: PROD_AI_GATEWAY_BASE_URL,
+          retryPolicy: explicitRetry,
+          streamIdleTimeoutMs: 42,
+        },
+      }),
+    ])
+    const action = await migrateHuaqiuGatewayProvider(settings, PROD_AI_GATEWAY_BASE_URL, hostLogger)
+    expect(action).toBe('updated-defaults')
+    const patch = settings.update.mock.calls[0]![1] as { providers: { huaqiu: Record<string, unknown> } }
+    expect(patch.providers.huaqiu).toEqual({ firstOutputTimeoutMs: 120_000 })
+    const after = settings.describe().find(row => row.ns === PROVIDER_SETTINGS_NS)!.value as {
+      providers: Record<string, Record<string, unknown>>
+    }
+    expect(after.providers.huaqiu).toMatchObject({
+      baseURL: PROD_AI_GATEWAY_BASE_URL,
+      retryPolicy: explicitRetry,
+      streamIdleTimeoutMs: 42,
+      firstOutputTimeoutMs: 120_000,
+    })
   })
 
   it('skips without settings or without the pi-ai row and never seeds defaults', async () => {
@@ -379,12 +487,16 @@ describe('migrateHuaqiuGatewayProvider (HQ Edge host mode)', () => {
   })
 
   it('re-reads on a settings conflict and does not overwrite an intervening user edit', async () => {
-    let rows: SettingsDescriptorView[] = [providerRow({ huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL } })]
+    let rows: SettingsDescriptorView[] = [providerRow({
+      huaqiu: { baseURL: LEGACY_PROD_AI_GATEWAY_BASE_URL, ...HOST_RECOVERY_DEFAULTS },
+    })]
     let revision = 0
     const update = vi.fn(async (_ns: string, _patch: object, _expectedRevision?: number) => {
       // Simulate a user editing the provider to a custom URL between the
       // describe() read and the conditional write.
-      rows = [providerRow({ huaqiu: { baseURL: 'https://user-proxy.example/v1' } })]
+      rows = [providerRow({
+        huaqiu: { baseURL: 'https://user-proxy.example/v1', ...HOST_RECOVERY_DEFAULTS },
+      })]
       revision += 1
       const error = new Error('conflict') as Error & { code?: string }
       error.code = 'SETTINGS_CONFLICT'
@@ -412,7 +524,7 @@ describe('migrateHuaqiuGatewayProvider (HQ Edge host mode)', () => {
       baseURL = ((patch as { providers: { huaqiu: { baseURL: string } } }).providers.huaqiu.baseURL)
     })
     const settings: SettingsPort = {
-      describe: () => [providerRow({ huaqiu: { baseURL } })],
+      describe: () => [providerRow({ huaqiu: { baseURL, ...HOST_RECOVERY_DEFAULTS } })],
       update,
     }
     const action = await migrateHuaqiuGatewayProvider(settings, PROD_AI_GATEWAY_BASE_URL, hostLogger)

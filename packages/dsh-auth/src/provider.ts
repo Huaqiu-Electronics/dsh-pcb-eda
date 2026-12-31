@@ -77,6 +77,7 @@ export type ProviderAction =
   | 'seeded-provider-and-default'
   | 'seeded-provider'
   | 'repointed-gateway'
+  | 'updated-defaults'
   | 'present'
   | 'user-default-kept'
   | 'skipped-no-pi-ai-row'
@@ -85,6 +86,7 @@ export type ProviderAction =
 /** What the HQ Edge host-mode migration did on one activation. */
 export type HostGatewayMigrationAction =
   | 'migrated-gateway'
+  | 'updated-defaults'
   | 'unchanged'
   | 'skipped-no-pi-ai-row'
   | 'skipped-no-settings'
@@ -109,6 +111,42 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined
 }
 
+/** Managed gateway retry policy defaults (additive; explicit user values win). */
+export const HUAQIU_AI_RETRY_POLICY = Object.freeze({
+  mode: 'normal',
+  maxRetries: 5,
+  retryableCodes: Object.freeze(['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT']),
+  backoff: Object.freeze({ initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 }),
+})
+
+/** Managed gateway semantic stream idle timeout (5 minutes). */
+export const HUAQIU_AI_STREAM_IDLE_TIMEOUT_MS = 300_000
+/** Managed gateway first meaningful output deadline (2 minutes). */
+export const HUAQIU_AI_FIRST_OUTPUT_TIMEOUT_MS = 120_000
+
+function managedGatewayRecoveryDefaults(): Record<string, unknown> {
+  return {
+    retryPolicy: {
+      mode: HUAQIU_AI_RETRY_POLICY.mode,
+      maxRetries: HUAQIU_AI_RETRY_POLICY.maxRetries,
+      retryableCodes: [...HUAQIU_AI_RETRY_POLICY.retryableCodes],
+      backoff: { ...HUAQIU_AI_RETRY_POLICY.backoff },
+    },
+    streamIdleTimeoutMs: HUAQIU_AI_STREAM_IDLE_TIMEOUT_MS,
+    firstOutputTimeoutMs: HUAQIU_AI_FIRST_OUTPUT_TIMEOUT_MS,
+  }
+}
+
+/** Additive managed recovery defaults for an existing profile, preserving explicit values. */
+function missingRecoveryDefaults(existing: Record<string, unknown>): Record<string, unknown> {
+  const defaults = managedGatewayRecoveryDefaults()
+  const patch: Record<string, unknown> = {}
+  if (existing.retryPolicy === undefined) patch.retryPolicy = defaults.retryPolicy
+  if (existing.streamIdleTimeoutMs === undefined) patch.streamIdleTimeoutMs = defaults.streamIdleTimeoutMs
+  if (existing.firstOutputTimeoutMs === undefined) patch.firstOutputTimeoutMs = defaults.firstOutputTimeoutMs
+  return patch
+}
+
 /**
  * The provider entry this product ships, rendered from the resolved endpoints.
  *
@@ -131,6 +169,7 @@ export function huaqiuProviderEntry(endpoints: AiEndpoints): Record<string, unkn
         input: [...HUAQIU_AI_INPUT_MODALITIES],
       },
     ],
+    ...managedGatewayRecoveryDefaults(),
   }
 }
 
@@ -181,15 +220,27 @@ export async function ensureHuaqiuGatewayProvider(
     const managed = isManagedGatewayBaseUrl(current)
     const differs = typeof current === 'string'
       && trimGatewayBaseUrl(current) !== endpoints.gatewayBaseUrl
-    if (managed && differs) {
+    const patch: Record<string, unknown> = {
+      ...managed && differs ? { baseURL: endpoints.gatewayBaseUrl } : {},
+      ...missingRecoveryDefaults(existing),
+    }
+    if (Object.keys(patch).length > 0) {
       await settings.update(PROVIDER_SETTINGS_NS, {
-        providers: { [HUAQIU_AI_PROVIDER_ID]: { baseURL: endpoints.gatewayBaseUrl } },
+        providers: { [HUAQIU_AI_PROVIDER_ID]: patch },
       })
-      action = 'repointed-gateway'
-      log.info('re-pointed Huaqiu AI gateway baseURL for the selected environment', {
-        environment: endpoints.environment,
-        gatewayHost: hostOfUrl(endpoints.gatewayBaseUrl),
-      })
+      if (managed && differs) {
+        action = 'repointed-gateway'
+        log.info('re-pointed Huaqiu AI gateway baseURL for the selected environment', {
+          environment: endpoints.environment,
+          gatewayHost: hostOfUrl(endpoints.gatewayBaseUrl),
+        })
+      } else {
+        action = 'updated-defaults'
+        log.info('added managed recovery defaults to the Huaqiu AI gateway provider', {
+          ns: PROVIDER_SETTINGS_NS,
+          provider: HUAQIU_AI_PROVIDER_ID,
+        })
+      }
     }
   }
 
@@ -217,22 +268,23 @@ export async function ensureHuaqiuGatewayProvider(
 
 
 /**
- * Host-mode (HQ Edge) migration for a persisted legacy PROD gateway row.
+ * Host-mode (HQ Edge) maintenance for the persisted gateway provider row.
  *
  * The upgraded auth plugin can be installed into an OLD HQ Edge executable
  * whose supervisor still writes the retired URL on every restart. This does
  * state reconciliation, not a one-time flag: on every activation it inspects
- * the effective `providers.huaqiu.baseURL`; only when the provider exists and
- * is EXACTLY the retired PROD URL (after trim/trailing-slash normalization)
- * does it make a sparse `{ providers: { huaqiu: { baseURL: target } } }`
- * update. It never seeds an absent provider/default model (HQ Edge owns those
- * and uses `auto-model`), never touches another provider or model metadata, and
- * never rewrites a TEST or custom gateway.
+ * the effective `providers.huaqiu` row. When the baseURL is EXACTLY the retired
+ * PROD URL (after trim/trailing-slash normalization) it is migrated to the
+ * target gateway; missing recovery defaults (retryPolicy, stream idle and
+ * first-output deadlines) are added additively in both host and standalone
+ * modes while preserving explicit user values and custom/TEST URLs. It never
+ * seeds an absent provider/default model (HQ Edge owns those and uses
+ * `auto-model`), and never touches another provider or model metadata.
  *
  * The write carries the descriptor revision where supported. On a conflict the
- * row is re-read and the exact-match decision is re-applied, so a user's
- * intervening edit is never overwritten. A rejected write stays failed with a
- * warning (no false success); on success the effective value is verified.
+ * row is re-read and the decision is re-applied, so a user's intervening edit
+ * is never overwritten. A rejected write stays failed with a warning (no false
+ * success); on success the effective values are verified.
  */
 export async function migrateHuaqiuGatewayProvider(
   settings: SettingsPort | null,
@@ -251,12 +303,19 @@ export async function migrateHuaqiuGatewayProvider(
     const existing = asRecord(effectiveProviders[HUAQIU_AI_PROVIDER_ID])
     if (existing === undefined) return 'unchanged'
     const current = existing.baseURL
-    if (!isLegacyProdGatewayBaseUrl(current)) return 'unchanged'
+    const migrateBaseUrl = isLegacyProdGatewayBaseUrl(current)
+    const recoveryDefaults = missingRecoveryDefaults(existing)
+    const hasRecoveryDefaults = Object.keys(recoveryDefaults).length > 0
+    if (!migrateBaseUrl && !hasRecoveryDefaults) return 'unchanged'
+    const patch: Record<string, unknown> = {
+      ...migrateBaseUrl ? { baseURL: target } : {},
+      ...recoveryDefaults,
+    }
 
     try {
       await settings.update(
         PROVIDER_SETTINGS_NS,
-        { providers: { [HUAQIU_AI_PROVIDER_ID]: { baseURL: target } } },
+        { providers: { [HUAQIU_AI_PROVIDER_ID]: patch } },
         providerRow.revision,
       )
     } catch (error: unknown) {
@@ -271,13 +330,25 @@ export async function migrateHuaqiuGatewayProvider(
 
     const afterRow = settings.describe().find(descriptor => descriptor.ns === PROVIDER_SETTINGS_NS)
     const afterProviders = asRecord(asRecord(afterRow?.value)?.providers) ?? {}
-    const afterBase = asRecord(afterProviders[HUAQIU_AI_PROVIDER_ID])?.baseURL
-    if (typeof afterBase === 'string' && trimGatewayBaseUrl(afterBase) === target) {
-      log.info('migrated Huaqiu AI gateway baseURL to the configured gateway endpoint', {
+    const afterExisting = asRecord(afterProviders[HUAQIU_AI_PROVIDER_ID])
+    const afterBase = afterExisting?.baseURL
+    const baseOk = !migrateBaseUrl
+      || (typeof afterBase === 'string' && trimGatewayBaseUrl(afterBase) === target)
+    const defaultsOk = !hasRecoveryDefaults
+      || Object.keys(missingRecoveryDefaults(afterExisting ?? {})).length === 0
+    if (baseOk && defaultsOk) {
+      if (migrateBaseUrl) {
+        log.info('migrated Huaqiu AI gateway baseURL to the configured gateway endpoint', {
+          ns: PROVIDER_SETTINGS_NS,
+          gatewayHost: hostOfUrl(target),
+        })
+        return 'migrated-gateway'
+      }
+      log.info('added managed recovery defaults to the Huaqiu AI gateway provider', {
         ns: PROVIDER_SETTINGS_NS,
-        gatewayHost: hostOfUrl(target),
+        provider: HUAQIU_AI_PROVIDER_ID,
       })
-      return 'migrated-gateway'
+      return 'updated-defaults'
     }
     log.warn('Huaqiu AI gateway migration write did not take effect', {
       ns: PROVIDER_SETTINGS_NS,

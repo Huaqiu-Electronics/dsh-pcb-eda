@@ -223,6 +223,17 @@ describe('apply() mounting the standalone bridge', () => {
 })
 
 
+const RECOVERY_DEFAULTS = {
+  retryPolicy: {
+    mode: 'normal',
+    maxRetries: 5,
+    retryableCodes: ['EMPTY_RESPONSE', 'RATE_LIMIT', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
+    backoff: { initialDelayMs: 1_000, maxDelayMs: 15_000, jitterRatio: 0.2 },
+  },
+  streamIdleTimeoutMs: 300_000,
+  firstOutputTimeoutMs: 120_000,
+}
+
 describe('apply() gateway settings maintenance', () => {
   it('host mode migrates a legacy PROD provider through settings, repeatedly, without seeding defaults', async () => {
     const syncStart = vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
@@ -250,7 +261,7 @@ describe('apply() gateway settings maintenance', () => {
     expect(store.update).toHaveBeenCalledTimes(1)
     expect(store.update.mock.calls[0]![0]).toBe(PROVIDER_SETTINGS_NS)
     expect(store.update.mock.calls[0]![1]).toEqual({
-      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL, ...RECOVERY_DEFAULTS } },
     })
     expect(store.update.mock.calls.filter(call => call[0] === DEFAULT_MODEL_SETTINGS_NS)).toHaveLength(0)
     expect(store.providers.huaqiu).toMatchObject({
@@ -260,6 +271,7 @@ describe('apply() gateway settings maintenance', () => {
       baseURL: PROD_AI_GATEWAY_BASE_URL,
       customKnob: true,
       models: [{ id: 'auto-model', name: 'auto-model', contextWindow: 1_000_000 }],
+      ...RECOVERY_DEFAULTS,
     })
     expect(store.providers.other).toEqual({ baseURL: 'https://other.example/v1' })
     for (const dispose of ctx.disposers) dispose()
@@ -296,27 +308,38 @@ describe('apply() gateway settings maintenance', () => {
     runSettingsInjection(ctx)
     await flushMicrotasks()
     expect(store.update.mock.calls[0]![1]).toEqual({
-      providers: { huaqiu: { baseURL: 'https://gateway.example.com/api/ai/v1' } },
+      providers: { huaqiu: { baseURL: 'https://gateway.example.com/api/ai/v1', ...RECOVERY_DEFAULTS } },
     })
     for (const dispose of ctx.disposers) dispose()
   })
 
-  it('host mode leaves a TEST or custom provider untouched and never writes when the provider is absent', async () => {
+  it('host mode adds recovery defaults without rewriting TEST/custom URLs and never writes when the provider is absent', async () => {
     vi.spyOn(HuaqiuApiKeySync.prototype, 'start').mockImplementation(() => {})
-    for (const providers of [
-      { huaqiu: { baseURL: 'http://www.fdatasheets.com/user-rest/ai/v1' } },
-      { huaqiu: { baseURL: 'https://custom.example/v1' } },
-      { other: { baseURL: 'https://other.example/v1' } },
+    for (const baseURL of [
+      'http://www.fdatasheets.com/user-rest/ai/v1',
+      'https://custom.example/v1',
     ]) {
-      const store = settingsStore(providers)
+      const store = settingsStore({ huaqiu: { baseURL } })
       const ctx = fakeContext()
       ctx.settings = store.settings
       apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
       runSettingsInjection(ctx)
       await flushMicrotasks()
-      expect(store.update).not.toHaveBeenCalled()
+      expect(store.update).toHaveBeenCalledTimes(1)
+      expect(store.update.mock.calls[0]![1]).toEqual({
+        providers: { huaqiu: RECOVERY_DEFAULTS },
+      })
+      expect(store.providers.huaqiu).toMatchObject({ baseURL, ...RECOVERY_DEFAULTS })
       for (const dispose of ctx.disposers) dispose()
     }
+    const absent = settingsStore({ other: { baseURL: 'https://other.example/v1' } })
+    const ctx = fakeContext()
+    ctx.settings = absent.settings
+    apply(ctx as never, { hqEdgeBaseUrl: 'http://127.0.0.1:9' })
+    runSettingsInjection(ctx)
+    await flushMicrotasks()
+    expect(absent.update).not.toHaveBeenCalled()
+    for (const dispose of ctx.disposers) dispose()
   })
 
   it('waits for the late-mounted pi-ai row within the bounded retry and disposes its timer', async () => {
@@ -325,9 +348,9 @@ describe('apply() gateway settings maintenance', () => {
     let rows: SettingsDescriptorView[] = [defaultRow()]
     const update = vi.fn(async (ns: string, patch: object) => {
       if (ns === PROVIDER_SETTINGS_NS) {
-        const baseURL = (patch as { providers: { huaqiu: { baseURL: string } } })
-          .providers.huaqiu.baseURL
-        rows = [providerRow({ huaqiu: { baseURL } }), defaultRow()]
+        const provider = (patch as { providers: { huaqiu: Record<string, unknown> } })
+          .providers.huaqiu
+        rows = [providerRow({ huaqiu: provider }), defaultRow()]
       }
     })
     const settings: SettingsPort = {
@@ -347,7 +370,7 @@ describe('apply() gateway settings maintenance', () => {
     await flushMicrotasks()
     expect(update).toHaveBeenCalledTimes(1)
     expect(update.mock.calls[0]![1]).toEqual({
-      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL } },
+      providers: { huaqiu: { baseURL: PROD_AI_GATEWAY_BASE_URL, ...RECOVERY_DEFAULTS } },
     })
     for (const dispose of ctx.disposers) dispose()
 
