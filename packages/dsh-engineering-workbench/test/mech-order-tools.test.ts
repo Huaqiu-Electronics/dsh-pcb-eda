@@ -1,4 +1,4 @@
-import { basename, resolve } from 'node:path'
+import { posix } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MechOrderClient } from '../src/mech-order/api'
 import { registerMechOrderTools } from '../src/mech-order/tools'
@@ -17,7 +17,7 @@ const geometry = { width: '1', length: '2', height: '3', volume: '6', surfaceAre
 function setup() {
   const tools = new Map<string, Tool>()
   const fs = {
-    resolve: async (path: string, options: { cwd?: string }) => ({ displayPath: resolve(options.cwd ?? '/', path) }),
+    resolve: async (path: string, options: { cwd?: string }) => ({ displayPath: posix.resolve(options.cwd ?? '/', path) }),
     contains: (root: { displayPath: string }, file: { displayPath: string }) => file.displayPath.startsWith(root.displayPath + '/'),
     readBytes: vi.fn(async () => new Uint8Array([1, 2, 3])),
   }
@@ -27,7 +27,7 @@ function setup() {
     effect: factory => factory(),
   })
   const prepare = vi.spyOn(MechOrderClient.prototype, 'prepare').mockImplementation(async (category, _, __, input) => ({
-    category, geometry, file: { fileName: input.fileName, fileId: basename(input.fileName) },
+    category, geometry, file: { fileName: input.fileName, fileId: posix.basename(input.fileName) },
     materialTypes: [{ materialTypeCode: 'type', materialTypeName: 'Type' }],
     cnc: {
       roughnessList: [{ id: 'R1', value: 'Ra3.2' }, { id: 'R2', value: 'Ra1.6', defaultFlag: 1 }],

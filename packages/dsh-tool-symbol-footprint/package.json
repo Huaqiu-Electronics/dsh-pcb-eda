@@ -27,22 +27,22 @@
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.2",
     "@huaqiu/dsh-artifacts": "^0.9.10",
     "@huaqiu/dsh-auth": "^0.9.10",
     "@huaqiu/component-gen-app": "^0.9.10",
     "react": "^18"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-home-paths": "^0.1.0-rc.0",
+    "@deepseek-ai/dsh-home-paths": "0.4.0-rc.2",
     "@huaqiu/component-gen-server": "workspace:*",
     "@huaqiu/dsh-plugin-log": "workspace:*",
     "@huaqiu/dsh-plugin-utils": "workspace:*",
     "@huaqiu/dsh-sidebar-entry": "workspace:*"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-host-webserver": "^0.1.0-rc.0",
+    "@deepseek-ai/dsh-host-webserver": "0.4.0-rc.2",
     "@huaqiu/component-gen-app": "workspace:*",
     "@huaqiu/dsh-sidebar-entry": "workspace:*",
     "@huaqiu/component-gen-server": "workspace:*",
@@ -69,5 +69,8 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.2"
   }
 }

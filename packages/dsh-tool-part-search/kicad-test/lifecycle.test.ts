@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import type { SkillProvider, SkillService } from '@deepseek-ai/dsh-skill'
+import type { SkillProvider, SkillRegistry } from '@deepseek-ai/dsh-skill'
 import * as plugin from '../src/index.ts'
 
 test('mounting and unloading owns the catalog and KiCad tools and skill', async () => {
   const ctx = new Context()
   const tools = new Set<string>()
   const providers = new Set<SkillProvider>()
-  const registerProvider: SkillService['registerProvider'] = create => {
+  const registerProvider: SkillRegistry['registerProvider'] = create => {
     const provider = create({ signal: new AbortController().signal, invalidate() {} })
     providers.add(provider)
     return () => { providers.delete(provider) }

@@ -30,12 +30,12 @@
     }
   },
   "engines": {
-    "dsh": "^0.2.2-rc.1"
+    "dsh": "^0.4.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.1-rc.2",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-tools": "^0.4.0-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "^0.4.0-rc.2",
     "react": "^18"
   },
   "dependencies": {
@@ -44,9 +44,9 @@
     "@huaqiu/dsh-huaqiu-about": "workspace:*"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-tools": "^0.2.1-rc.2",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.1-rc.2",
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-tools": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "0.4.0-rc.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "@types/react": "^18.3.31",
