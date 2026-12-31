@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "manifestPackageVersion": "0.9.10",
+  "manifestPackageVersion": "0.9.11-rc.1",
   "releases": [
     {
       "version": "0.3.10",

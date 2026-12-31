@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-artifacts",
-  "version": "0.9.10",
+  "version": "0.9.11-rc.1",
   "type": "module",
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.mts",

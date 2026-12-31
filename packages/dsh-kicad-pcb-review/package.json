@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-kicad-pcb-review",
-  "version": "0.9.10",
+  "version": "0.9.11-rc.1",
   "description": "Read-only KiCad PCB design review for DeepSeek Harness.",
   "type": "module",
   "main": "./lib/index.mjs",

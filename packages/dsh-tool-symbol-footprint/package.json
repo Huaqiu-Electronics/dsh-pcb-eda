@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-tool-symbol-footprint",
-  "version": "0.9.10",
+  "version": "0.9.11-rc.1",
   "type": "module",
   "main": "./lib/index.mjs",
   "types": "./lib/index.d.mts",
@@ -29,9 +29,9 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.3.0",
     "@deepseek-ai/dsh-tools": "^0.4.0-rc.2",
-    "@huaqiu/dsh-artifacts": "^0.9.10",
-    "@huaqiu/dsh-auth": "^0.9.10",
-    "@huaqiu/component-gen-app": "^0.9.10",
+    "@huaqiu/dsh-artifacts": "^0.9.11-rc.1",
+    "@huaqiu/dsh-auth": "^0.9.11-rc.1",
+    "@huaqiu/component-gen-app": "^0.9.11-rc.1",
     "react": "^18"
   },
   "dependencies": {
