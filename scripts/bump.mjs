@@ -306,7 +306,7 @@ function main() {
 
   // Refresh pnpm-lock.yaml so `--frozen-lockfile` CI stays green.
   console.log('\nrefreshing lockfile (pnpm install --no-frozen-lockfile)…')
-  execFileSync('pnpm', ['install', '--no-frozen-lockfile'], { cwd: repoRoot, stdio: 'inherit' })
+  execFileSync('pnpm', ['install', '--no-frozen-lockfile'], { cwd: repoRoot, stdio: 'inherit', shell: process.platform === 'win32' })
 
   console.log(`\nNext steps (tag MUST match package.json version):`)
   console.log(`  git add -A`)
