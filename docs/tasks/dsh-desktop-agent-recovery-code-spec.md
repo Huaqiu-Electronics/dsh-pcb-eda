@@ -1,7 +1,15 @@
 # Huaqiu DSH Desktop — AI Service Failure Recovery
 ## First Public Release | Coding Agent Implementation Specification
 
-**Revision:** 3.0 (desktop-only; replaces revision 2.1 for the first public release)  
+**Revision:** 3.0 (client-only; replaces revision 2.1 for the first public release)  
+
+> **Cross-host addendum:** The recovery feature must support both HQ Edge
+> (`edge-headless`) and standalone desktop (`master`). There must be no
+> host-mode limitation on the plugin side: managed recovery defaults and
+> admission/circuit registration apply in both host modes. Work and test on the
+> desktop (`master`) repositories first, then cherry-pick the feature into
+> `edge-headless`; desktop verification does not replace that host-mode port.
+
 **Status:** Implementation brief  
 **Target:** Huaqiu DSH Desktop (Windows, macOS, Linux where currently supported)  
 **Repositories:** `Huaqiu-Electronics/deepseek-harness` (desktop branch: `master`), `Huaqiu-Electronics/dsh-pcb-eda` (Huaqiu desktop plugin bundle)  
