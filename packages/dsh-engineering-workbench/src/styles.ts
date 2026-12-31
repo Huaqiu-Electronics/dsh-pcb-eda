@@ -45,8 +45,7 @@ const studioStyles = `
 .ew .ew-manufacture .ew-pricing{background:var(--studio-surface);padding:12px;border:1px solid var(--studio-border);border-radius:12px}
 .ew-pricing label{margin-right:auto}
 .ew-pricing input{width:64px;text-align:center}
-.ew .ew-warning,.ew .ew-query-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;flex-basis:100%;color:var(--studio-amber);background:var(--studio-amber-soft);border:1px solid var(--studio-amber-border)}
-.ew .ew-warning button{color:var(--studio-amber);border-color:var(--studio-amber-border);background:var(--studio-white)}
+.ew .ew-query-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;flex-basis:100%;color:var(--studio-amber);background:var(--studio-amber-soft);border:1px solid var(--studio-amber-border)}
 .ew .ew-query-progress{background:var(--studio-soft);border-color:var(--studio-soft-border);color:var(--studio-green);padding:6px 10px;border-radius:8px}
 .ew-query-progress progress{accent-color:var(--studio-primary)}
 .ew .ew-prices,.ew-service-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0;border:0}

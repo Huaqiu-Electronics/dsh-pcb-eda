@@ -335,7 +335,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     setQueryId(id=>id+1)
   }
 
-  async function matchBomParts(reQuote=false) {
+  async function matchBomParts() {
     if (view===undefined || payload===undefined) return
     const controller = new AbortController()
     matching.current = controller
@@ -361,7 +361,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         if (answer.payload!==undefined) { current = answer.payload; adopt(answer.payload) }
       }
       setFeedback(t('studio.matchedDone'))
-      if(reQuote)queryPrices()
     } catch (error) {
       if(!signal.aborted)fail(error)
     } finally {
@@ -414,7 +413,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const status=quoted?t(unmatched?'studio.partial':'studio.quoted'):unmatched?t('studio.pending'):rows.length?t('studio.matched'):UNQUOTED
   useEffect(()=>onStatus?.(view===undefined?'':status,statusTone),[view,status,statusTone,onStatus])
   useEffect(()=>{
-    if(quoted)setFeedback(unmatched?t('studio.warning',{count:unmatched}):t('studio.priceDone'))
+    if(quoted)setFeedback(t('studio.priceDone'))
   },[quoted])
   const matchButton=<button className={tab==='BOM'?'ew-primary':'ew-outline'} disabled={!editable || isQuerying || !unmatched}
     onClick={()=>matchBomParts()}>{busy?t('studio.matching'):t(unmatched?'studio.match':'studio.matched')} ({rows.length-unmatched}/{rows.length})</button>
@@ -437,10 +436,6 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       {matchButton}
       <button className="ew-primary" onClick={queryPrices} disabled={loading || busy || saving || isQuerying || !board}>{isQuerying?QUERYING:t('mfg.queryHuaqiuPrices')}</button>
       {matchProgress}
-      {quoted && unmatched>0 && <div className="ew-warning" role="status">
-        {t('studio.warning',{count:unmatched})}
-        <button disabled={!editable || isQuerying} onClick={()=>matchBomParts(true)}>{t('studio.retry')}</button>
-      </div>}
     </header>
     {message && <p role="status">{message}</p>}
     <header><strong>{t('studio.electronics')}</strong><small>{board.split(/[/\\]/).pop()} · {revision}</small>
