@@ -35,11 +35,11 @@ importers:
   packages/component-gen-app:
     dependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.3
-        version: 0.4.3(react@18.3.1)
+        specifier: ^1.0.2
+        version: 1.0.2(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^1.0.2
+        version: 1.0.2
     devDependencies:
       '@types/react':
         specifier: ^18.3.31
@@ -226,11 +226,11 @@ importers:
         version: 4.4.3
     devDependencies:
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.3
-        version: 0.4.3(react@18.3.1)
+        specifier: ^1.0.2
+        version: 1.0.2(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^1.0.2
+        version: 1.0.2
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -287,7 +287,6 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
 
-
   packages/dsh-hardware-design-workflow:
     dependencies:
       '@deepseek-ai/cordis':
@@ -311,11 +310,11 @@ importers:
         specifier: ^4.0.2
         version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.9)(@deepseek-ai/cordis-plugin-loader@1.0.5)
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.3
-        version: 0.4.3(react@18.3.1)
+        specifier: ^1.0.2
+        version: 1.0.2(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^1.0.2
+        version: 1.0.2
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -446,8 +445,8 @@ importers:
   packages/dsh-kicad-review-core:
     dependencies:
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^1.0.2
+        version: 1.0.2
     devDependencies:
       '@deepseek-ai/dsh-tools':
         specifier: ^0.2.1-rc.2
@@ -705,11 +704,11 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-uncollapse
       '@huaqiu/ecad-renderer':
-        specifier: ^0.4.3
-        version: 0.4.3(react@18.3.1)
+        specifier: ^1.0.2
+        version: 1.0.2(react@18.3.1)
       '@huaqiu/kicad-sexpr-parser':
-        specifier: ^0.1.5
-        version: 0.1.5
+        specifier: ^1.0.2
+        version: 1.0.2
       '@types/react':
         specifier: ^18.3.31
         version: 18.3.31
@@ -823,8 +822,8 @@ importers:
         specifier: workspace:*
         version: link:../dsh-tool-symbol-footprint
       '@huaqiu/dsh-xiaoqiu':
-        specifier: 1.0.3
-        version: 1.0.3(a84e7f9c101ddfac0a18e6a424f38f7a)
+        specifier: 1.0.4
+        version: 1.0.4(a84e7f9c101ddfac0a18e6a424f38f7a)
       '@huaqiu/hardware-artifacts':
         specifier: workspace:*
         version: link:../hardware-artifacts
@@ -1576,8 +1575,8 @@ packages:
     peerDependencies:
       '@deepseek-ai/cordis': ^4.0.5
 
-  '@huaqiu/dsh-xiaoqiu@1.0.3':
-    resolution: {integrity: sha512-Ipo+hqKFifD3GB4OdPiFhygNl9TufKrvjhJsgGIIdy449xbqWDqEJGRCiy2F8mM7BIHUqVwoWDRzwhOqRADrtg==}
+  '@huaqiu/dsh-xiaoqiu@1.0.4':
+    resolution: {integrity: sha512-6FfcSClAFExshtLQGfJ+0Dtxe7sRdOujLdVwuE8ZLRIAuZfm7cJiaUGNda12/dbx7a67I0xfSckSgh2I9AXb3w==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@deepseek-ai/cordis': ^4.1.0
@@ -1592,8 +1591,8 @@ packages:
       react: ^18.2.0
       react-dom: ^18.2.0
 
-  '@huaqiu/ecad-renderer@0.4.3':
-    resolution: {integrity: sha512-Rj4TwTxoulreLz2P/yD/it/SNa1zgyViWD7yo8Vkc6uPaP8LZV/uOzSp3/9V207Z7DaUK45oDvY0vRYNIxLp7w==}
+  '@huaqiu/ecad-renderer@1.0.2':
+    resolution: {integrity: sha512-/yFLgeCSCfOP3uIttB5mm8KKbJn13ygCivmRoiygE8onUj0cf+an4Xs8jNmRJYkwTnioD2iSvOSj1mHmM5jRQQ==}
     peerDependencies:
       react: ^18.3.1 || ^19.0.0
 
@@ -1603,6 +1602,9 @@ packages:
 
   '@huaqiu/kicad-sexpr-parser@0.1.5':
     resolution: {integrity: sha512-DG/ZEF6myL34P+mNyhyUQLS+kPw+hLzPHgjHWJzmu6eTD7I8OhLtuLW9r47FaWSWRF9+ieUn8CxQFNipOe9HWg==}
+
+  '@huaqiu/kicad-sexpr-parser@1.0.2':
+    resolution: {integrity: sha512-T0F3FECGLzd0mDb+qkpWD00ptzFi85fiIIug2sn6/rhx817EnHvzY3B+3Kb71+bM7e96l3i34/9hNh0oFGGN6g==}
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -4739,7 +4741,7 @@ snapshots:
       '@deepseek-ai/cordis': 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.9)(@deepseek-ai/cordis-plugin-loader@1.0.5)
       '@huaqiu/kicad-sexpr-parser': 0.1.5
 
-  '@huaqiu/dsh-xiaoqiu@1.0.3(a84e7f9c101ddfac0a18e6a424f38f7a)':
+  '@huaqiu/dsh-xiaoqiu@1.0.4(a84e7f9c101ddfac0a18e6a424f38f7a)':
     dependencies:
       '@andresaya/edge-tts': 1.9.2
       '@anthropic-ai/sdk': 0.135.0(zod@4.6.7)
@@ -4768,7 +4770,7 @@ snapshots:
       - utf-8-validate
       - ws
 
-  '@huaqiu/ecad-renderer@0.4.3(react@18.3.1)':
+  '@huaqiu/ecad-renderer@1.0.2(react@18.3.1)':
     dependencies:
       '@huaqiu/kicad-sexpr-parser': 0.1.5
       immutable: 5.1.9
@@ -4783,6 +4785,8 @@ snapshots:
       polygon-clipping: 0.15.7
 
   '@huaqiu/kicad-sexpr-parser@0.1.5': {}
+
+  '@huaqiu/kicad-sexpr-parser@1.0.2': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 

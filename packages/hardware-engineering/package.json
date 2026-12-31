@@ -51,7 +51,7 @@
     "@huaqiu/dsh-engineering-workbench": "workspace:*",
     "@huaqiu/dsh-huaqiu-workbench-themes": "workspace:*",
     "@huaqiu/dsh-hardware-ui": "workspace:*",
-    "@huaqiu/dsh-xiaoqiu": "1.0.3",
+    "@huaqiu/dsh-xiaoqiu": "1.0.4",
     "@huaqiu/hardware-artifacts": "workspace:*"
   },
   "files": [

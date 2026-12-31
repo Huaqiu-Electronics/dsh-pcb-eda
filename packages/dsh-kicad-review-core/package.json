@@ -31,7 +31,7 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
-    "@huaqiu/kicad-sexpr-parser": "^0.1.5"
+    "@huaqiu/kicad-sexpr-parser": "^1.0.2"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-tools": "^0.2.1-rc.2"
