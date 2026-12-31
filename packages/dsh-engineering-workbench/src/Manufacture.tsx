@@ -33,6 +33,10 @@ interface Props {
 }
 type Model = {path:string; name:string}
 const MECH_PART_EXTENSIONS=new Set(['stl','step','stp'])
+/** Pills rendered in the collapsed shared picker strip. */
+const MECH_PILL_CAP = 3
+/** Projects with at most this many models start with every file selected. */
+const MECH_AUTO_SELECT_LIMIT = 5
 /** Count orderable mechanical models (.stl/.step/.stp) across the session workspace. */
 async function findMechanicalParts(files:WorkspaceModels,session:string,signal:AbortSignal):Promise<Model[]>{
   const models:Model[]=[]
@@ -115,6 +119,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     return ()=>clearTimeout(timer)
   },[feedback])
   const [mechParts,setMechParts] = useState<{status:'idle'|'loading'|'ready'|'error';models:Model[]}>({status:'idle',models:[]})
+  const [mechSelected,setMechSelected] = useState(0)
   const hasMechLink=openMech!==undefined
   useEffect(()=>{
     if(!hasMechLink || tab!=='order')return
@@ -489,9 +494,10 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     </p>}
     {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
     {openMech && <header><strong>{t('studio.mechanical')}</strong>
+      {openOrder && mechParts.models.length>0 && <span className="ew-mech-selected">{t('mechOrder.selectedOf',{selected:mechSelected,total:mechParts.models.length})}</span>}
       <button className="ew-link" onClick={openMech}>{t('studio.inspect')}</button>
     </header>}
-    {openMech && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.models.length>0}>
+    {openMech && !(openOrder && mechParts.models.length>0) && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.models.length>0}>
       <div className="ew-mech-link-text">
         {mechParts.status==='loading'
           ? <span>{t('mechOrder.detectingMechanicalParts')}</span>
@@ -503,9 +509,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       </div>
       {!openOrder && <button type="button" onClick={openMech}>{mechParts.status==='ready'&&mechParts.models.length>0?t('mechOrder.openMechTab'):t('mechOrder.openMechToCreate')}</button>}
     </div>}
-    {openOrder && mechParts.models.length>0 && <div className="ew-service-grid">
-      {(['3d-print','cnc'] as const).map(mode=><MechanicalCard key={mode} mode={mode} models={mechParts.models} openOrder={openOrder}/>)}
-    </div>}
+    {openOrder && mechParts.models.length>0 && <MechanicalOrder models={mechParts.models} openOrder={openOrder} onSelectedChange={setMechSelected}/>}
     </>}
     {tab!=='order' && tab!=='BOM' && <div className="ew-fab-files">
       <FabricationFiles key={tab+board} tab={tab} board={board}/>
@@ -516,10 +520,9 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
         {tab==='BOM' && matchButton}
         <button onClick={()=>load(true)} disabled={loading || saving || busy || isQuerying}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
         <button disabled={!rows.length || isQuerying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,payload?.document.designUpdatedAt??''))}>{t('mfg.exportCsv')}</button>
-        <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>
+        {tab==='BOM' && matchProgress ? matchProgress : <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>}
         {view!==undefined && view.pendingConfirmation>0 && <span role="status">{view.pendingConfirmation} {t('mfg.bomPendingConfirm')}</span>}
       </div>
-      {tab==='BOM' && matchProgress}
       <BomGrid filterRef={filterRef} rows={rows} matches={matches} quantity={quantity} reference={reference} matching={progress?.key} summary={summary}
         select={select} editable={editable} add={editable ? add : undefined}
         choose={(key,part)=>choose(view?.rows.find(entry=>entry.key===key),part)}
@@ -564,21 +567,89 @@ function purchaseOf(part: Candidate, entry: BomViewRow) {
   }
 }
 
-function MechanicalCard({mode,models,openOrder}:{mode:'3d-print'|'cnc';models:Model[];openOrder:NonNullable<Props['openOrder']>}) {
+/** Small projects auto-select every model; larger ones start cleared. */
+function defaultMechanicalSelection(models: Model[]): Set<string> {
+  return models.length <= MECH_AUTO_SELECT_LIMIT ? new Set(models.map(model => model.path)) : new Set()
+}
+
+/**
+ * The shared mechanical-file picker and the two process cards below it.
+ *
+ * Files live once in the strip above the cards; each card only keeps its own
+ * material preset and reads the shared selection. Large projects cap the
+ * collapsed strip at three single-line CSS-truncated pills plus a `+N` pill,
+ * and expand in place inside a fixed-height scroll box so the order buttons
+ * never move.
+ */
+function MechanicalOrder({models,openOrder,onSelectedChange}:{models:Model[];openOrder:NonNullable<Props['openOrder']>;onSelectedChange?:(count:number)=>void}) {
+  useLocale()
+  const modelsKey = models.map(model => model.path).join('\n')
+  const [selected,setSelected] = useState<Set<string>>(() => defaultMechanicalSelection(models))
+  const [expanded,setExpanded] = useState(false)
+  useEffect(() => {
+    setSelected(defaultMechanicalSelection(models))
+    setExpanded(false)
+  }, [modelsKey])
+  useEffect(() => {
+    onSelectedChange?.(selected.size)
+  }, [selected, onSelectedChange])
+  const total = models.length
+  const visible = expanded ? models : models.slice(0, MECH_PILL_CAP)
+  const hasOverflow = total > MECH_PILL_CAP
+  const hiddenCount = total - MECH_PILL_CAP
+  const isLarge = total > MECH_AUTO_SELECT_LIMIT
+  function toggle(path: string) {
+    setSelected(previous => {
+      const next = new Set(previous)
+      if (next.has(path)) next.delete(path)
+      else next.add(path)
+      return next
+    })
+  }
+  return <>
+    <div className="ew-mech-picker" role="group" aria-label={t('mechOrder.selectModels')}>
+      <div className="ew-mech-picker-bar">
+        <div className="ew-mech-picker-lead">
+          <span>{t('mechOrder.filesDetected',{count:total})}</span>
+          {isLarge && selected.size===0 && <span className="ew-mech-picker-warn">{t('mechOrder.selectManually')}</span>}
+        </div>
+        <div className="ew-mech-picker-actions">
+          {total>1 && <>
+            <button type="button" className="ew-mech-picker-action" onClick={()=>setSelected(new Set(models.map(model=>model.path)))}>{t('mechOrder.checkAll')}</button>
+            <button type="button" className="ew-mech-picker-action" data-action="clear" onClick={()=>setSelected(new Set())}>{t('mechOrder.clearAll')}</button>
+          </>}
+          {hasOverflow && <button type="button" className="ew-mech-picker-toggle" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+            {expanded ? t('mechOrder.collapseAll') : t('mechOrder.expandAll',{count:total})}
+          </button>}
+        </div>
+      </div>
+      <div className="ew-mech-picker-pills" data-expanded={expanded || undefined}>
+        {visible.map(model=>
+          <button key={model.path} type="button" className="ew-mech-pill" title={model.path} aria-pressed={selected.has(model.path)} onClick={()=>toggle(model.path)}>
+            <span>{model.name}</span>
+          </button>
+        )}
+        {!expanded && hasOverflow && <button type="button" className="ew-mech-more" onClick={()=>setExpanded(true)}>{t('mechOrder.moreFiles',{count:hiddenCount})}</button>}
+      </div>
+    </div>
+    <div className="ew-service-grid">
+      {(['3d-print','cnc'] as const).map(mode=><MechanicalCard key={mode} mode={mode} models={models} selected={selected} openOrder={openOrder}/>)}
+    </div>
+  </>
+}
+
+function MechanicalCard({mode,models,selected,openOrder}:{mode:'3d-print'|'cnc';models:Model[];selected:ReadonlySet<string>;openOrder:NonNullable<Props['openOrder']>}) {
   const print=mode==='3d-print'
   const eligible=models.filter(model=>print || !/\.stl$/i.test(model.name))
   const presets=print?['SLA','SLS','FDM']:['AL6061','AL7075','SUS304']
   const [preset,setPreset]=useState(presets[0]!)
-  const [selected,setSelected]=useState(()=>eligible.map(model=>model.path))
-  const files=eligible.filter(model=>selected.includes(model.path))
+  const files=eligible.filter(model=>selected.has(model.path))
   return <section className="ew-service" data-mode={mode}>
     <strong><span className="ew-price-badge">{print?'3DP':'CNC'}</span> {t(print?'studio.print':'studio.cnc')}</strong>
-    <small>{t('mechOrder.manualQuote')}</small>
-    <div>{eligible.map(model=><button key={model.path} title={model.path} aria-pressed={selected.includes(model.path)}
-      onClick={()=>setSelected(previous=>previous.includes(model.path)?previous.filter(path=>path!==model.path):[...previous,model.path])}>{model.name}</button>)}</div>
-    <div>{presets.map(value=><button key={value} aria-pressed={preset===value} onClick={()=>setPreset(value)}>
+    <small>{files.length?t('mechOrder.selectedCount',{count:files.length}):t('mechOrder.noFilesSelected')} · {t('mechOrder.manualQuote')}</small>
+    <div>{presets.map(value=><button key={value} type="button" aria-pressed={preset===value} onClick={()=>setPreset(value)}>
       {value==='SLA'?t('studio.resin'):value==='SLS'?t('studio.nylon'):value==='FDM'?'PLA (FDM)':value}
     </button>)}</div>
-    <button className="ew-primary" disabled={!files.length} onClick={()=>openOrder(mode,files,preset)}>{t(print?'studio.printOrder':'studio.cncOrder')}</button>
+    <button type="button" className="ew-primary" disabled={!files.length} onClick={()=>openOrder(mode,files,preset)}>{files.length?t(print?'studio.printOrder':'studio.cncOrder'):t('mechOrder.pickFilesAbove')}</button>
   </section>
 }

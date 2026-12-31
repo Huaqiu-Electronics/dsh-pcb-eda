@@ -47,7 +47,7 @@ const studioStyles = `
 .ew-pricing input{width:64px;text-align:center}
 .ew .ew-query-progress{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-width:0;max-width:100%;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;color:var(--studio-green);background:var(--studio-soft);border:1px solid var(--studio-soft-border)}
 .ew-pricing .ew-query-progress{flex-basis:100%}
-.ew .ew-bom-page .ew-query-progress{align-self:flex-start;max-width:calc(100% - 20px);margin:0 10px 6px}
+.ew .ew-bom-page .ew-files .ew-query-progress{flex:0 1 auto;margin:0;max-width:100%}
 .ew-query-progress progress{flex:none;width:140px;height:6px;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--studio-green) 16%,transparent)}
 .ew-query-progress progress::-webkit-progress-bar{background:color-mix(in srgb,var(--studio-green) 16%,transparent);border-radius:999px}
 .ew-query-progress progress::-webkit-progress-value{background:var(--studio-green);border-radius:999px;transition:inline-size .2s ease}
@@ -261,6 +261,27 @@ export const styles = `
 ${bomStyles}
 ${studioStyles}
 
+.ew-mech-selected{padding:1px 7px;border:1px solid var(--studio-border);border-radius:999px;background:var(--studio-surface);color:var(--studio-muted);font-size:10px;font-weight:500;font-variant-numeric:tabular-nums}
+.ew .ew-mech-picker{display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;border:1px solid var(--studio-soft-border);border-radius:12px;background:var(--studio-soft)}
+.ew .ew-mech-picker-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px}
+.ew-mech-picker-lead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;color:var(--studio-ink)}
+.ew-mech-picker-warn{padding:1px 6px;border:1px solid var(--studio-amber-border);border-radius:4px;background:var(--studio-amber-soft);color:var(--studio-amber);font-size:10px;font-weight:500;white-space:nowrap}
+.ew-mech-picker-actions{display:flex;align-items:center;gap:10px;flex:none;font-size:11px;font-weight:500}
+.ew .ew-mech-picker-action{padding:0;border:0;border-radius:0;background:transparent;color:var(--studio-teal);font-size:11px;font-weight:500;line-height:1.4;cursor:pointer}
+.ew .ew-mech-picker-action:hover{text-decoration:underline;background:transparent}
+.ew .ew-mech-picker-action[data-action=clear]{color:var(--studio-muted)}
+.ew .ew-mech-picker-action[data-action=clear]:hover{color:var(--studio-danger)}
+.ew .ew-mech-picker-toggle{padding:2px 8px;border:1px solid var(--studio-soft-border);border-radius:999px;background:var(--studio-white);color:var(--studio-green);font-size:11px;font-weight:500;line-height:1.4;cursor:pointer;font-variant-numeric:tabular-nums}
+.ew .ew-mech-picker-toggle:hover{background:var(--studio-soft)}
+.ew-mech-picker-pills{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.ew-mech-picker-pills[data-expanded=true]{max-height:144px;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 0 0}
+.ew .ew-mech-pill{display:inline-flex;align-items:center;min-width:0;max-width:min(215px,100%);padding:4px 10px;border:1px solid var(--studio-border);border-radius:999px;background:var(--studio-white);color:var(--studio-muted);font-size:12px;font-weight:500;line-height:1.45;cursor:pointer;overflow-wrap:normal}
+.ew .ew-mech-pill>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ew .ew-mech-pill:hover{border-color:var(--studio-soft-border);color:var(--studio-green)}
+.ew .ew-mech-pill[aria-pressed=true]{border-color:var(--studio-primary);background:var(--studio-primary);color:var(--studio-on-primary);font-weight:500}
+.ew .ew-mech-pill[aria-pressed=true]:hover{background:var(--studio-primary-hover);border-color:var(--studio-primary-hover)}
+.ew .ew-mech-more{padding:4px 10px;border:1px solid var(--studio-border);border-radius:999px;background:var(--studio-white);color:var(--studio-ink);font-size:12px;font-weight:500;line-height:1.45;cursor:pointer;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ew .ew-mech-more:hover{background:var(--studio-surface)}
 .ew-mech-link{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 12px 10px;padding:9px 12px;border:1px solid var(--studio-soft-border,#BBD7C6);border-radius:10px;background:var(--studio-soft,#EBF4EE);color:var(--studio-ink,#222520);font-size:12px;line-height:1.45}
 .ew-manufacture[data-manufacturing-tab=order] .ew-mech-link{margin:0}
 .ew-mech-link-text{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}

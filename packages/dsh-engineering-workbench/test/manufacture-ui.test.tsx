@@ -217,6 +217,12 @@ it('names the row a price sweep is matching and counts its place in the queue',a
   // The row in flight is named and counted, and only that row claims to be
   // matching: the queue behind it has not been searched yet.
   await screen.findByText('正在匹配 R1（第 1/2 项）')
+  // Matching replaces the revision text in the BOM toolbar with the progress strip,
+  // so both stay on one row and the strip returns to the revision once done.
+  const progressStrip=document.querySelector('.ew-query-progress')!
+  expect(document.querySelector('.ew-bom-page .ew-files')?.contains(progressStrip)).toBe(true)
+  expect(progressStrip.previousElementSibling?.textContent).toContain('导出 CSV')
+  expect(screen.queryByText(/^版本/)).toBeNull()
   const first=screen.getByText('R1').closest('tr')!
   const second=screen.getByText('U2').closest('tr')!
   expect(first.getAttribute('data-matching')).toBe('true')
@@ -234,6 +240,7 @@ it('names the row a price sweep is matching and counts its place in the queue',a
   // progress strip is gone rather than sitting at its last value.
   await act(async()=>{gates.shift()?.()})
   await waitFor(()=>expect(screen.queryByText(/正在匹配/)).toBeNull())
+  expect(screen.getByText(/^版本/)).toBeTruthy()
   expect(document.querySelector('[data-matching]')).toBeNull()
   expect(screen.getByText('R1').closest('tr')?.getAttribute('data-matching')).toBeNull()
 })
@@ -416,4 +423,88 @@ it('localizes the detected-part row in English', async () => {
   expect(await screen.findByText('1 mechanical part(s) detected')).toBeTruthy()
   expect(screen.getByText('in complex_hierarchy (.stl / .step / .stp)')).toBeTruthy()
   expect(screen.getByRole('button', {name: 'Order 3D printing / CNC in Mech tab →'})).toBeTruthy()
+})
+
+it('keeps mechanical files in one shared, capped picker strip and shares the selection across both cards', async () => {
+  fakeHost(documentWith([]))
+  const files = workspaceFiles({
+    '.': [{name: 'mechanical', type: 'directory'}],
+    'mechanical': [
+      {name: 'a.step', type: 'file'}, {name: 'b.step', type: 'file'}, {name: 'c.step', type: 'file'},
+      {name: 'd.step', type: 'file'}, {name: 'e.stl', type: 'file'}, {name: 'f.stl', type: 'file'},
+    ],
+  })
+  const openOrder = vi.fn()
+  render(<Manufacture {...props} tab="order" openMech={vi.fn()} openOrder={openOrder} files={files} projectName="video" />)
+
+  expect(await screen.findByText('检测到 6 个文件 (.stl / .step / .stp)')).toBeTruthy()
+  // Six files is past the small-project threshold: nothing is preselected.
+  expect(screen.getByText('文件较多，请手动勾选')).toBeTruthy()
+  expect(screen.getAllByText('未选文件 · 人工报价')).toHaveLength(2)
+  expect(screen.getByText('已选 0 / 6')).toBeTruthy()
+
+  const group = screen.getByRole('group', {name: '选择模型文件（可多选）'})
+  expect(group.querySelectorAll('.ew-mech-pill')).toHaveLength(3)
+  expect(within(group).getByRole('button', {name: '+3 更多'})).toBeTruthy()
+  const firstPill = group.querySelector<HTMLButtonElement>('.ew-mech-pill')!
+  expect(firstPill.getAttribute('title')).toBe('mechanical/a.step')
+  expect(firstPill.querySelector('span')?.textContent).toBe('a.step')
+
+  // Expanding swaps the cap for the fixed-height scroll box with every pill.
+  fireEvent.click(within(group).getByRole('button', {name: '展开全部 6 个 ▾'}))
+  expect(group.querySelectorAll('.ew-mech-pill')).toHaveLength(6)
+  expect(group.querySelector('.ew-mech-picker-pills')?.getAttribute('data-expanded')).toBe('true')
+  expect(within(group).queryByRole('button', {name: '+3 更多'})).toBeNull()
+
+  // Picking an .stl enables 3D printing but leaves CNC gated (CNC needs .step/.stp).
+  const stlPill = within(group).getByRole('button', {name: 'e.stl'})
+  fireEvent.click(stlPill)
+  expect(stlPill.getAttribute('aria-pressed')).toBe('true')
+  expect(screen.getByText('已选 1 / 6')).toBeTruthy()
+  expect(screen.getByText('已选 1 个 · 人工报价')).toBeTruthy()
+  expect(screen.getByText('未选文件 · 人工报价')).toBeTruthy()
+  expect((screen.getByRole('button', {name: '请在上方勾选文件'}) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(screen.getByRole('button', {name: '下单 3D 打印 →'}))
+  expect(openOrder).toHaveBeenCalledWith('3d-print', [{path: 'mechanical/e.stl', name: 'e.stl'}], 'SLA')
+
+  // Adding a STEP file shares the selection with CNC as well.
+  fireEvent.click(within(group).getByRole('button', {name: 'a.step'}))
+  expect(screen.getByText('已选 2 / 6')).toBeTruthy()
+  // 3D takes both; CNC lists only the STEP file it can machine.
+  expect(screen.getByText('已选 2 个 · 人工报价')).toBeTruthy()
+  expect(screen.getByText('已选 1 个 · 人工报价')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', {name: '下单 CNC 加工 →'}))
+  expect(openOrder).toHaveBeenLastCalledWith('cnc', [{path: 'mechanical/a.step', name: 'a.step'}], 'AL6061')
+
+  // Clear all reselects nothing; select all selects every file.
+  fireEvent.click(within(group).getByRole('button', {name: '清空'}))
+  expect(screen.getByText('已选 0 / 6')).toBeTruthy()
+  fireEvent.click(within(group).getByRole('button', {name: '全选'}))
+  expect(screen.getByText('已选 6 / 6')).toBeTruthy()
+})
+
+it('auto-selects every mechanical file in small projects and toggles them from the strip', async () => {
+  fakeHost(documentWith([]))
+  const files = workspaceFiles({
+    '.': [{name: 'mechanical', type: 'directory'}],
+    'mechanical': [{name: 'bracket.step', type: 'file'}, {name: 'lid.step', type: 'file'}],
+  })
+  const openOrder = vi.fn()
+  render(<Manufacture {...props} tab="order" openMech={vi.fn()} openOrder={openOrder} files={files} projectName="fan" />)
+
+  expect(await screen.findByText('检测到 2 个文件 (.stl / .step / .stp)')).toBeTruthy()
+  expect(screen.getByText('已选 2 / 2')).toBeTruthy()
+  expect(screen.queryByText('文件较多，请手动勾选')).toBeNull()
+  expect(screen.queryByRole('button', {name: /展开全部/})).toBeNull()
+  expect(screen.getAllByText('已选 2 个 · 人工报价')).toHaveLength(2)
+
+  // Deselecting a pill immediately drops it from both order payloads.
+  const group = screen.getByRole('group', {name: '选择模型文件（可多选）'})
+  const lidPill = within(group).getByRole('button', {name: 'lid.step'})
+  expect(lidPill.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(lidPill)
+  expect(screen.getByText('已选 1 / 2')).toBeTruthy()
+  expect(screen.getAllByText('已选 1 个 · 人工报价')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', {name: '下单 3D 打印 →'}))
+  expect(openOrder).toHaveBeenCalledWith('3d-print', [{path: 'mechanical/bracket.step', name: 'bracket.step'}], 'SLA')
 })

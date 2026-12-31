@@ -676,6 +676,16 @@ export const zh = {
   'mechOrder.createMechanicalPartFirst': '请先在结构设计标签页创建模型',
   'mechOrder.openMechToCreate': '前往结构设计创建模型 →',
   'mechOrder.mechanicalPartsScanFailed': '无法检测结构件，请前往结构设计标签页查看',
+  'mechOrder.filesDetected': '检测到 {count} 个文件 (.stl / .step / .stp)',
+  'mechOrder.selectManually': '文件较多，请手动勾选',
+  'mechOrder.clearAll': '清空',
+  'mechOrder.expandAll': '展开全部 {count} 个 ▾',
+  'mechOrder.collapseAll': '收起 ▴',
+  'mechOrder.moreFiles': '+{count} 更多',
+  'mechOrder.selectedCount': '已选 {count} 个',
+  'mechOrder.noFilesSelected': '未选文件',
+  'mechOrder.pickFilesAbove': '请在上方勾选文件',
+  'mechOrder.selectedOf': '已选 {selected} / {total}',
 } as const
 
 export type CopyKey = keyof typeof zh
@@ -1338,6 +1348,16 @@ export const en: Record<CopyKey, string> = {
   'mechOrder.createMechanicalPartFirst': 'Create a model in the Mech tab first',
   'mechOrder.openMechToCreate': 'Create a model in Mech tab →',
   'mechOrder.mechanicalPartsScanFailed': 'Could not detect mechanical parts — open the Mech tab to check',
+  'mechOrder.filesDetected': 'Detected {count} files (.stl / .step / .stp)',
+  'mechOrder.selectManually': 'Many files — select manually',
+  'mechOrder.clearAll': 'Clear',
+  'mechOrder.expandAll': 'Show all {count} ▾',
+  'mechOrder.collapseAll': 'Collapse ▴',
+  'mechOrder.moreFiles': '+{count} more',
+  'mechOrder.selectedCount': '{count} selected',
+  'mechOrder.noFilesSelected': 'No files selected',
+  'mechOrder.pickFilesAbove': 'Select files above',
+  'mechOrder.selectedOf': '{selected} / {total} selected',
 }
 
 /**
