@@ -189,6 +189,7 @@ export function FeedbackWorkspace({ copy: t, requestId, initialMode = 'submit', 
               <fieldset disabled={locked} className="hqfb-draft">
                 <label className="hqfb-title-field"><span>{t.title}</span><input name="title" placeholder={t.titlePlaceholder} value={title} aria-invalid={byteCount > 100} onChange={event => setTitle(event.target.value)} /><small className={byteCount > 100 ? 'hqfb-error' : ''}>{byteCount}/100</small></label>
                 <div className="hqfb-content-field"><span>{t.description} <small className="hqfb-notice">{t.optional}</small></span><MarkdownEditor copy={t} value={description} onChange={setDescription} images={images} onImagesChange={setImages} onBusyChange={setImageBusy} /></div>
+                <p className="hqfb-privacy-note">{t.privacyNotice} <a href="https://www.eda.cn/doc/privacyAgreement.html" target="_blank" rel="noopener noreferrer">{t.privacyPolicy}</a></p>
                 <div className="hqfb-actions"><button className="hqfb-primary" type="submit" disabled={busy || imageBusy} aria-busy={busy}>{busy ? <><LoadingSpinner />{t.submitting}</> : t.confirm}</button></div>
               </fieldset>
             </form>}
