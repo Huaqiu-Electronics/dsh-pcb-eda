@@ -37,6 +37,7 @@
     "@huaqiu/dsh-analytics": "workspace:*",
     "@huaqiu/dsh-artifacts": "workspace:*",
     "@huaqiu/dsh-auth": "workspace:*",
+    "@huaqiu/dsh-feedback": "workspace:*",
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
     "@huaqiu/dsh-plugin-market": "workspace:*",
@@ -63,7 +64,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "tsdown",
+    "build": "node ../../scripts/stamp-hardware-plugin-set.mjs && tsdown",
     "test": "vitest run",
     "prepack": "pnpm build"
   },

@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { resolveDshVersion } from './dsh-version'
+export { resolveDshVersion } from './dsh-version'
 
 export const inject = ['webServer'] as const
 

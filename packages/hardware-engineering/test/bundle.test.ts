@@ -258,3 +258,10 @@ describe('HQ Edge independence', () => {
     expect(Object.keys(all).filter((name) => name.startsWith('@hqedge/'))).toEqual([])
   })
 })
+
+it('passes the canonical pluginSetVersion to feedback independently of the npm package version', () => {
+  const canonical = JSON.parse(readFileSync(join(REPO_ROOT, 'release-manifest/plugins-release-manifest.json'), 'utf8'))
+  const patch = readFileSync(join(PACKAGE_DIR, 'cordis.patch.yml'), 'utf8')
+  const feedback = patch.slice(patch.indexOf('    - id: huaqiu-feedback')).split('\n    - id:')[0]
+  expect(feedback).toContain(`pluginSetVersion: '${canonical.pluginSetVersion}'`)
+})

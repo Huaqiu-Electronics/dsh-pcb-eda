@@ -126,6 +126,7 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-huaqiu-workbench-themes',
   '@huaqiu/dsh-xiaoqiu',
   '@huaqiu/dsh-plugin-market',
+  '@huaqiu/dsh-feedback',
 ])
 
 /**

@@ -132,6 +132,13 @@
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'
 
+    # In-app feedback and independent email-verification cards.
+    - id: huaqiu-feedback
+      name: '@huaqiu/dsh-feedback'
+      inject: ['webServer', 'tools']
+      config:
+        pluginSetVersion: '0.9.6'
+
     # Huaqiu Plugin Market: discover approved plugins, install their ZIP
     # artifacts locally, and share an installed plugin as a distributable
     # artifact. It drives DSH's own plugin manager (installed/enabled truth stays

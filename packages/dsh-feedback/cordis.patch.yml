@@ -1,0 +1,4 @@
+- insert:
+    - id: huaqiu-feedback
+      name: '@huaqiu/dsh-feedback'
+      inject: ['webServer', 'tools']

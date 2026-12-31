@@ -51,6 +51,13 @@ externally maintained plugins, update the dependency, its patch row (if its
 }
 ```
 
+## User feedback
+
+The bundled `@huaqiu/dsh-feedback` adds an in-app feedback editor, My feedback,
+and AI confirmation cards. It uses Fider email verification independently of
+DSH sign-in. See `../dsh-feedback/README.md` for configuration, session scope
+and safe handling of ambiguous submission results.
+
 ## What it owns
 
 | Concern | Where |
@@ -105,3 +112,5 @@ pnpm pack --filter @huaqiu/hardware-engineering    # then inspect the tarball
 
 The contract test does not prove activation. That needs a real DSH boot; see
 `M1-hardware-engineering-poc-report.md`.
+
+产品包 build 会从 canonical release-manifest/plugins-release-manifest.json 的 pluginSetVersion 为反馈行盖章；用于没有 HQ Edge 安装记录的 Desktop / Web 反馈版本附注。该标识随实际加载的产品包传给反馈插件，不以 hardware-engineering 的 npm version 替代。
