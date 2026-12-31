@@ -10,13 +10,6 @@ export const bomStyles = `
 .ew-manufacture[data-manufacturing-tab=BOM] .ew-prices > div {padding:6px 10px}
 .ew-manufacture[data-manufacturing-tab=BOM] .ew-prices > div+div {border-inline-start:1px solid var(--bom-line)}
 .ew-bom-grid {min-width:0;min-height:155px;flex:1;display:flex;flex-direction:column;border-top:1px solid var(--bom-line)}
-.ew-query-progress {display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;font-size:12px;color:var(--bom-label)}
-.ew-query-progress progress {flex:none;width:72px;height:6px;appearance:none;border:0;border-radius:3px;overflow:hidden;
-  background:color-mix(in srgb,var(--bom-green) 16%,transparent)}
-.ew-query-progress progress::-webkit-progress-bar {background:color-mix(in srgb,var(--bom-green) 16%,transparent)}
-.ew-query-progress progress::-webkit-progress-value {background:var(--bom-green);border-radius:3px;transition:inline-size .2s ease}
-.ew-query-progress progress::-moz-progress-bar {background:var(--bom-green);border-radius:3px}
-.ew-query-progress-row {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ew-bom-bar {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;padding:0 10px}
 .ew-bom-filters,.ew-bom-search {display:flex;align-items:center;gap:6px;min-width:0}
 .ew-bom-filters {flex-wrap:wrap;gap:2px}

@@ -45,9 +45,14 @@ const studioStyles = `
 .ew .ew-manufacture .ew-pricing{background:var(--studio-surface);padding:12px;border:1px solid var(--studio-border);border-radius:12px}
 .ew-pricing label{margin-right:auto}
 .ew-pricing input{width:64px;text-align:center}
-.ew .ew-query-progress{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:8px;flex-basis:100%;color:var(--studio-amber);background:var(--studio-amber-soft);border:1px solid var(--studio-amber-border)}
-.ew .ew-query-progress{background:var(--studio-soft);border-color:var(--studio-soft-border);color:var(--studio-green);padding:6px 10px;border-radius:8px}
-.ew-query-progress progress{accent-color:var(--studio-primary)}
+.ew .ew-query-progress{display:flex;align-items:center;gap:8px;flex:0 0 auto;min-width:0;max-width:100%;padding:6px 10px;border-radius:8px;font-size:12px;line-height:1.4;color:var(--studio-green);background:var(--studio-soft);border:1px solid var(--studio-soft-border)}
+.ew-pricing .ew-query-progress{flex-basis:100%}
+.ew .ew-bom-page .ew-query-progress{align-self:flex-start;max-width:calc(100% - 20px);margin:0 10px 6px}
+.ew-query-progress progress{flex:none;width:140px;height:6px;appearance:none;-webkit-appearance:none;border:0;border-radius:999px;overflow:hidden;background:color-mix(in srgb,var(--studio-green) 16%,transparent)}
+.ew-query-progress progress::-webkit-progress-bar{background:color-mix(in srgb,var(--studio-green) 16%,transparent);border-radius:999px}
+.ew-query-progress progress::-webkit-progress-value{background:var(--studio-green);border-radius:999px;transition:inline-size .2s ease}
+.ew-query-progress progress::-moz-progress-bar{background:var(--studio-green);border-radius:999px}
+.ew-query-progress-row{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ew .ew-prices,.ew-service-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0;border:0}
 .ew .ew-price-card,.ew-service{padding:14px;gap:9px;border-radius:12px;border:1px solid var(--studio-border);background:var(--studio-white)}
 .ew .ew-price-card[data-kind=bom]{grid-column:1/-1;background:var(--studio-surface)}
