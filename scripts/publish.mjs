@@ -21,6 +21,7 @@
  *
  * Auth: npmjs OIDC (set registry-url + id-token in CI) or NODE_AUTH_TOKEN.
  */
+import { verifyEdgeRelease } from './utils/verify-edge-release.mjs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -109,7 +110,7 @@ export function buildPublicationPlan(argv = process.argv.slice(2), deps = {}) {
   }
 }
 
-export function publishPlan({ plan, version, dryRun, provenance, tagArg }) {
+export async function publishPlan({ plan, version, dryRun, provenance, tagArg }) {
   // ── 1. Version validation ────────────────────────────────────────────────
   if (tagArg) {
     run('node', ['scripts/check-release-version.mjs', version, '--tag', tagArg])
@@ -123,6 +124,7 @@ export function publishPlan({ plan, version, dryRun, provenance, tagArg }) {
   run('node', ['scripts/check-publish.mjs'])
 
   // ── 3. Publish (dependency order, idempotent) ────────────────────────────
+  if (!dryRun) await verifyEdgeRelease()
   for (const pkg of plan) {
     // Skip if this exact version is already on the registry (idempotent).
     if (!dryRun) {
@@ -148,6 +150,7 @@ export function publishPlan({ plan, version, dryRun, provenance, tagArg }) {
     }
 
     const args = ['--dir', pkg.dir, 'publish', '--no-git-checks', '--access', 'public']
+    if (version.includes('-')) args.push('--tag', 'next')
     if (provenance) args.push('--provenance')
     const registry = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY
     if (registry) args.push('--registry', registry)
@@ -160,10 +163,10 @@ export function publishPlan({ plan, version, dryRun, provenance, tagArg }) {
 
 export function main(argv = process.argv.slice(2)) {
   const publish = buildPublicationPlan(argv)
-  publishPlan(publish)
+  return publishPlan(publish)
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
-  main()
+  await main()
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { verifyEdgeRelease } from '../utils/verify-edge-release.mjs'
 import { buildPublicationPlan, parsePublishArgs, topoOrder } from '../publish.mjs'
 
 const workspacePkgs = () => [
@@ -64,4 +65,18 @@ test('publication plan refuses to mix versions', () => {
     }),
     /package versions out of sync/,
   )
+})
+
+test('checks runtime URLs, size and digest before the first publication', async () => {
+  const release = {
+    url: 'https://example.org/edge.zip',
+    sizeBytes: 3,
+    sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+  }
+  const request = async () => new Response('abc')
+  await verifyEdgeRelease({ releases: [release] }, request)
+  await assert.rejects(verifyEdgeRelease({ releases: [{ ...release, notesUrl: 'https://example.invalid' }] }, request), /Invalid release URL/)
+  await assert.rejects(verifyEdgeRelease({ releases: [release] }, async () => new Response(null, { status: 404 })), /HTTP 404/)
+  await assert.rejects(verifyEdgeRelease({ releases: [{ ...release, sizeBytes: 4 }] }, request), /size mismatch/)
+  await assert.rejects(verifyEdgeRelease({ releases: [release] }, async () => new Response('xyz')), /SHA-256 mismatch/)
 })

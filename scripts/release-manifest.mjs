@@ -24,6 +24,7 @@
  *       [--candidate name@version] [--set-version X.Y.Z]
  *       [--registry URL] [--mirror URL] [--publish]
  */
+import { verifyEdgeRelease } from './utils/verify-edge-release.mjs'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -673,7 +674,9 @@ export async function run(argv = process.argv.slice(2), deps = {}) {
     return { catalog, edgeCatalog, manifestVersion, published: false }
   }
 
+  await verifyEdgeRelease(edgeCatalog)
   const publishArgs = ['publish', '--no-git-checks', '--access', 'public']
+  if (manifestVersion.includes('-')) publishArgs.push('--tag', 'next')
   const registry = process.env.npm_config_registry || process.env.NPM_CONFIG_REGISTRY
   if (registry) publishArgs.push('--registry', registry)
   if (process.platform === 'win32') {
