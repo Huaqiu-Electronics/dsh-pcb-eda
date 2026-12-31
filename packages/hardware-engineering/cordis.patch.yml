@@ -131,7 +131,7 @@
       name: '@huaqiu/dsh-feedback'
       inject: ['webServer', 'tools']
       config:
-        pluginSetVersion: '0.9.6'
+        pluginSetVersion: '0.9.7'
 
     # Huaqiu Plugin Market: discover approved plugins, install their ZIP
     # artifacts locally, and share an installed plugin as a distributable
