@@ -112,6 +112,7 @@ export const INTERNAL_DSH_PLUGIN_NAMES = Object.freeze([
   '@huaqiu/dsh-hardware-ui',
   '@huaqiu/dsh-engineering-workbench',
   '@huaqiu/dsh-plugin-market',
+  '@huaqiu/dsh-feedback',
 ])
 
 /**

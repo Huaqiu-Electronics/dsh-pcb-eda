@@ -253,6 +253,41 @@ importers:
         specifier: ^18.3.1
         version: 18.3.1(react@18.3.1)
 
+  packages/dsh-feedback:
+    dependencies:
+      '@huaqiu/dsh-huaqiu-about':
+        specifier: workspace:*
+        version: link:../dsh-huaqiu-about
+      '@huaqiu/dsh-sidebar-entry':
+        specifier: workspace:*
+        version: link:../dsh-sidebar-entry
+      '@huaqiu/dsh-tool-uncollapse':
+        specifier: workspace:*
+        version: link:../dsh-tool-uncollapse
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: ^4.0.2
+        version: 4.0.5(@deepseek-ai/cordis-plugin-include@1.0.9)(@deepseek-ai/cordis-plugin-loader@1.0.5)
+      '@deepseek-ai/dsh-host-webserver':
+        specifier: ^0.2.1-rc.2
+        version: 0.2.1-rc.2(@deepseek-ai/cordis@4.0.5)
+      '@deepseek-ai/dsh-tools':
+        specifier: ^0.2.1-rc.2
+        version: 0.2.1-rc.2(53871834bb50b7f532ec7289e680bbda)
+      '@types/react':
+        specifier: ^18.3.31
+        version: 18.3.31
+      '@types/react-dom':
+        specifier: ^18.3.7
+        version: 18.3.7(@types/react@18.3.31)
+      react:
+        specifier: ^18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.3.1
+        version: 18.3.1(react@18.3.1)
+
+
   packages/dsh-hardware-design-workflow:
     dependencies:
       '@deepseek-ai/cordis':
@@ -748,6 +783,9 @@ importers:
       '@huaqiu/dsh-engineering-workbench':
         specifier: workspace:*
         version: link:../dsh-engineering-workbench
+      '@huaqiu/dsh-feedback':
+        specifier: workspace:*
+        version: link:../dsh-feedback
       '@huaqiu/dsh-hardware-design-workflow':
         specifier: workspace:*
         version: link:../dsh-hardware-design-workflow

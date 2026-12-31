@@ -193,6 +193,22 @@ describe('HuaqiuAuthSidebarAction (logged in)', () => {
     )
   })
 
+  it('places help and feedback below profile and opens the feedback dialog event', async () => {
+    const open = vi.fn()
+    window.addEventListener('huaqiu:open-feedback', open)
+    try {
+      const container = await renderSettled()
+      click(trigger(container))
+      const rows = [...document.body.querySelectorAll('[role="menuitem"]')]
+      const profile = rows.findIndex(row => row.textContent?.includes('个人中心'))
+      expect(profile).toBeGreaterThanOrEqual(0)
+      expect(rows[profile + 1]?.textContent).toContain('帮助与反馈')
+      click(rows[profile + 1] as HTMLButtonElement)
+      expect(open).toHaveBeenCalledOnce()
+      expect(menu()).toBeNull()
+    } finally { window.removeEventListener('huaqiu:open-feedback', open) }
+  })
+
   it('shows the user avatar instead of the HQ icon', async () => {
     const container = await renderSettled()
     expect(getAuthState().authenticated).toBe(true)

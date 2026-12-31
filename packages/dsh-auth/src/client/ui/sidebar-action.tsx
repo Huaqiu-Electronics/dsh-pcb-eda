@@ -303,6 +303,15 @@ function MenuItem({
   )
 }
 
+function HelpIcon(): React.JSX.Element {
+  return (
+    <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flex: '0 0 auto' }}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.5-2.5 2-2.5 3.5" />
+      <circle cx="12" cy="16.5" r=".7" fill="currentColor" stroke="none" />
+    </svg>
+  )
+}
 function UserIcon(): React.JSX.Element {
   return (
     <svg
@@ -1418,6 +1427,12 @@ export const HuaqiuAuthSidebarAction = memo(function HuaqiuAuthSidebarAction({ w
                   trailing={dark ? null : <ChevronRightIcon />}
                   palette={palette}
                   onSelect={openProfile}
+                />
+                <MenuItem
+                  label={locale === 'en' ? 'Help & feedback' : '帮助与反馈'}
+                  icon={<HelpIcon />}
+                  palette={palette}
+                  onSelect={() => { setMenuOpen(false); window.dispatchEvent(new Event('huaqiu:open-feedback')) }}
                 />
               </div>
               <div
