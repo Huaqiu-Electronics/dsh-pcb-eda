@@ -312,7 +312,11 @@ export function apply(ctx: ClientContext): void {
   // before this plugin mounts. The workbench reads `nativeEmbedding` to decide
   // whether to expose its embedded DFM destination.
   const host = optionalClientHostOf({ get: name => ctx.get?.(name) })
-  const face = { ...controller, toolchain, nativeEmbedding: host?.capabilities.nativeEmbedding === true }
+  const face = {
+    openManufacture:(path:string,project?:string)=>ctx.sidebarRight?.openTab('huaqiu-engineering-workbench-manufacture',{
+      revealIfOpened:true,params:{view:'manufacture',fabTab:'order',project,path,requestId:crypto.randomUUID()},
+    }),
+    ...controller, toolchain, nativeEmbedding: host?.capabilities.nativeEmbedding === true }
   effect(() => { toolchain.start(); return () => { toolchain.stop() } }, 'hardware-ui: toolchain capability')
 
   // Which document this is: the workspace, or the Hardware Environment surface

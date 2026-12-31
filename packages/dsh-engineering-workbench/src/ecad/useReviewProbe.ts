@@ -38,6 +38,7 @@ export function useReviewProbe(
   review: boolean,
   schematicPath: string,
   boardPath: string,
+  observe?:boolean,
 ) {
   const drawings = useRef<HTMLDivElement>(null)
   const hierarchy = useMemo(() => model ? buildHierarchy(model) : [], [model])
@@ -73,6 +74,59 @@ export function useReviewProbe(
   }, [project])
 
   // Do not let a new drawing register on the previous file pair during a switch.
-  const crossProbe = pair?.project === project ? pair?.probe : undefined
-  return { drawings, hierarchy, crossProbe, pending: !!project && !crossProbe }
+  const mediator = pair?.project === project ? pair?.probe : undefined
+  const [controls,setControls]=useState<Partial<Record<Kind,CanvasControl>>>({})
+  const [picked,setPicked]=useState<string>()
+  const crossProbe=useMemo(()=>{
+    if(!observe || (mediator && !('begin' in mediator)))return mediator
+    const bridge=mediator as RendererProbe|undefined
+    return {
+      clear:()=>bridge?.clear(),
+      dispose:()=>bridge?.dispose(),
+      begin(drawing:{kind:Kind}){
+        const binding=bridge?.begin(drawing)
+        let attached:CanvasControl|undefined
+        return {
+          attach(control:CanvasControl,canvas:HTMLCanvasElement){
+            attached=control
+            binding?.attach(control,canvas)
+            const notify=control.onSelectionApplied
+            control.onSelectionApplied=focus=>{
+              notify?.(focus)
+              const ids=control.selectedComponentIds()
+              const item=control.listItems().find(entry=>ids.includes(entry.id))
+              setPicked(item?.reference??'')
+            }
+            setControls(previous=>({...previous,[drawing.kind]:control}))
+          },
+          detach(){
+            binding?.detach()
+            setControls(previous=>previous[drawing.kind]===attached?{...previous,[drawing.kind]:undefined}:previous)
+          },
+        }
+      },
+    }
+  },[mediator,observe])
+  return { drawings, hierarchy, crossProbe, controls, picked, pending: !!project && !mediator, synced:!!mediator }
+}
+
+// The renderer's canvas calls begin/attach for each drawing. Keep its mediator
+// responsible for resolving hierarchical sheet instances and linked footprints.
+type Kind='pcb'|'schematic'
+interface RendererProbe extends CrossProbeMediator {
+  begin(drawing:{kind:Kind}):{attach(control:CanvasControl,canvas:HTMLCanvasElement):void;detach():void}
+}
+export interface CanvasControl {
+  viewer:{viewport:{camera:{zoom:number}};draw():void;zoom_fit_top_item():void}
+  listItems():{kind:string;id:string;reference?:string}[]
+  selectedComponentIds():string[]
+  onSelectionApplied?:(focus:boolean)=>void
+  restoreSelection(items:{kind:string;id:string}[]):void
+  setClickSelectionKinds(kinds:string[]):void
+}
+
+export function focusComponent(control:CanvasControl|undefined,reference:string){
+  if(!control || !reference)return
+  const items=control.listItems().filter(item=>item.reference===reference && ['pcb-footprint','sch-symbol'].includes(item.kind))
+  if(items.length && !items.some(item=>control.selectedComponentIds().includes(item.id)))control.restoreSelection(items)
 }

@@ -5,6 +5,7 @@ import { pages, views, type View } from './pages'
 import { Mechanical, type WorkspaceModels } from './Mechanical'
 import { Orders } from './Orders'
 import { MechOrder } from './MechOrder'
+import type { HuaqiuOrder } from './orders/contract'
 import type { MechOrderCategory } from './mech-order/contract'
 import { Dfm } from './Dfm'
 import { DfmCheckBody } from './DfmCheckBody'
@@ -17,8 +18,9 @@ import { DOCUMENT_ACTION_SLOT } from '../../dsh-hardware-ui/src/client/document/
 import { EcadThemeAction } from '../../dsh-hardware-ui/src/client/document/EcadThemeAction'
 import { provideHost } from '@huaqiu/dsh-plugin-utils'
 import { optionalClientHostOf } from '@huaqiu/dsh-plugin-utils/client'
-import { t } from './i18n'
+import { currentLocale, subscribeLocale, t } from './i18n'
 import { useLocale } from './use-locale'
+import { bindCopyLocale } from '../../dsh-hardware-ui/src/client/copy'
 
 /**
  * Live chip title. The tab registry captures `title(address)` into the layout
@@ -100,6 +102,10 @@ export function apply(ctx:Client) {
   // them so later rows (the hardware settings section) read the same facts.
   const host = optionalClientHostOf(ctx)
   if (host !== undefined) provideHost(ctx, host)
+  // The viewport chrome embedded by the Mech page compiles its own copy of the
+  // hardware-ui locale facade; bind it to `<html lang>` so its toolbar and hint
+  // speak the host's language instead of the zh source dictionary.
+  ctx.effect(() => bindCopyLocale(currentLocale, subscribeLocale), 'engineering viewport copy locale')
   // Native window embedding is the one fact that decides whether the DFM
   // destination exists at all: without it no DFM tab type is registered.
   const nativeEmbedding = host?.capabilities.nativeEmbedding === true
@@ -118,11 +124,46 @@ export function apply(ctx:Client) {
    * binding object, which a restart replaces, so a restored Session starts
    * empty and the Host's binding is what fills it — never a stale path.
    */
+  const drafts = new WeakMap<object,HuaqiuOrder[]>()
+  const draftListeners=new Set<()=>void>()
+  function subscribeDrafts(listener:()=>void){
+    draftListeners.add(listener)
+    return ()=>draftListeners.delete(listener)
+  }
+  function recordDraft(session:string,category:HuaqiuOrder['category'],title:string,id?:string,description?:string){
+    const binding=ctx.sessions.binding(session)
+    const key=id||crypto.randomUUID()
+    const draft:HuaqiuOrder={id:key,title,category,description,createdAt:new Date().toISOString(),
+      status:{raw:99,label:''},source:{provider:category,originalId:key},details:{}}
+    drafts.set(binding,[draft,...(drafts.get(binding)??[]).filter(item=>item.id!==key)])
+    draftListeners.forEach(listener=>listener())
+  }
+  function open3dCncOrderTab(session:string,mode:MechOrderCategory,models:{path:string;name:string}[]=[],preset?:string,reorderName?:string){
+    open(session,pages.mechOrder.kind,{session,mode,models,preset,reorderName,requestId:crypto.randomUUID()})
+  }
+  function reorder(order?:HuaqiuOrder){
+    const session=ctx.sidebarRight.mounted.getSnapshot()
+    if(!session)return
+    if(order?.category==='3d-print'||order?.category==='cnc'){
+      const preset=(order.description??String(order.details.materialName??'')).match(/6061|7075|SUS304|PA12|9660|PLA|ABS-M30/i)?.[0]?.toUpperCase()
+      const process=preset==='6061'||preset==='7075'?'AL'+preset:preset==='PA12'?'SLS':preset==='9660'?'SLA':preset==='SUS304'?preset:preset?'FDM':undefined
+      open3dCncOrderTab(session,order.category,[],process,order.title)
+      return
+    }
+    open(session,pages.manufacture.kind,{view:'manufacture',fabTab:'order',requestId:crypto.randomUUID()})
+  }
   const selections = new WeakMap<object, Selection>()
   function selectionFor(session: string) {
     const binding = ctx.sessions.binding(session)
     let selection = selections.get(binding)
-    if (!selection) { selection = {}; selections.set(binding, selection) }
+    if (!selection) {
+      const listeners=new Set<(reference:string)=>void>()
+      selection={
+        observe(listener){listeners.add(listener);return ()=>listeners.delete(listener)},
+        publish(reference){listeners.forEach(listener=>listener(reference))},
+      }
+      selections.set(binding, selection)
+    }
     return selection
   }
   /**
@@ -179,9 +220,9 @@ export function apply(ctx:Client) {
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
       inject:() => view==='dfm'?{selectionFor}
-        :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open(session,pages.mechOrder.kind,{mode,session,path:model.path,name:model.name})}
-        :view==='mechOrder'?{files:ctx.remote?.workspaceFiles}
-        :view==='orders'?{}:{open,view,selectionFor,files:ctx.remote?.workspaceFiles},
+        :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open3dCncOrderTab(session,mode,[model])}
+        :view==='mechOrder'?{files:ctx.remote?.workspaceFiles,recordDraft}
+        :view==='orders'?{reorder,subscribeDrafts,getDrafts:(session:string)=>drafts.get(ctx.sessions.binding(session))}:{open,view,selectionFor,recordDraft,open3dCncOrderTab,files:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
   }
   // Each `DFM 检查` click on a `.kicad_pcb` document opens its own tab with the

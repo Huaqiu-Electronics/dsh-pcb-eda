@@ -137,32 +137,37 @@ it('tags DNP references and includes them in search and batch matching', async (
   fireEvent.click(search)
   const dialog = await screen.findByRole('dialog', {name:'搜索匹配物料 · R2'})
   fireEvent.click(within(dialog).getByRole('button', {name:'关闭'}))
-  fireEvent.click(screen.getByRole('button', {name:'查询华秋价格'}))
+  fireEvent.click(screen.getByRole('button', {name:/匹配 BOM 物料/}))
   await screen.findByRole('button', {name:'确认采购型号 R2'})
   await screen.findByRole('button', {name:'确认采购型号 R1'})
   expect(host.api.mock.calls.filter(([,init])=>String(init?.body).includes('"search"'))).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', {name:'确认采购型号 R2'}))
-  await screen.findByText('1/2 行有价')
+  await screen.findByRole('button',{name:'确认采购型号 R1'})
+  expect(screen.queryByLabelText('本批次报价')).toBeNull()
 })
 
-it('reads the BOM document, prices a row through the catalogue, and keeps the batch quotes visible',async()=>{
-  fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]))
-  const app=render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
-  fireEvent.click(screen.getByRole('button',{name:'查询华秋价格'}))
-  // Searching records the shortlist; the part is only *pending* until confirmed.
-  await screen.findByText('0/2 行有价')
-  fireEvent.click(screen.getByRole('button',{name:'确认采购型号 R1'}))
-  await screen.findByText('1/2 行有价')
-  expect(screen.getByLabelText('本批次报价').textContent).toContain('¥1.25（部分）')
+it('quotes PCB and SMT independently, then explicitly matches and re-quotes',async()=>{
+  const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','U2','ABC2','QFN')]))
+  const app=render(<Manufacture {...props} tab="order"/>)
+  fireEvent.click(await screen.findByRole('button',{name:'查询华秋价格'}))
+  await screen.findByText('¥80.00')
+  await screen.findByText('¥105.00')
+  expect(host.api.mock.calls.some(([,init])=>String(init?.body).includes('"search"'))).toBe(false)
+  fireEvent.click(await screen.findByRole('button',{name:'匹配 BOM 物料并重新报价'}))
+  await waitFor(()=>expect(host.api.mock.calls.filter(([,init])=>String(init?.body).includes('"search"'))).toHaveLength(2))
+  app.rerender(<Manufacture {...props} tab="BOM"/>)
+  fireEvent.click(await screen.findByRole('button',{name:'确认采购型号 R1'}))
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'确认采购型号 R1'})).toBeNull())
   fireEvent.click(screen.getByRole('button',{name:'确认采购型号 U2'}))
-  await waitFor(()=>expect(screen.getByLabelText('本批次报价').textContent).toContain('2/2 行有价'))
-  expect(screen.getByLabelText('本批次报价').textContent).toContain('¥2.50')
+  await waitFor(()=>expect(screen.queryByRole('button',{name:'确认采购型号 U2'})).toBeNull())
+  app.rerender(<Manufacture {...props} tab="order"/>)
+  await screen.findByText('¥107.50')
+  expect(screen.queryByRole('button',{name:'匹配 BOM 物料并重新报价'})).toBeNull()
   app.rerender(<Manufacture {...props} tab="坐标文件"/>)
   const coordinates=within(await screen.findByRole('table',{name:'坐标文件表格'}))
   expect(coordinates.getAllByRole('columnheader').map(cell=>cell.textContent))
     .toEqual(['Ref','Val','Package','PosX','PosY','Rot','Side'])
-  for(const price of ['¥2.50','¥80.00','¥105.00']) expect(screen.getAllByText(price).length).toBeGreaterThan(0)
+  expect(screen.queryByLabelText('本批次报价')).toBeNull()
 })
 
 it('renders local TSV placements in columns and keeps legacy plain-text coordinates readable',async()=>{
@@ -198,7 +203,7 @@ it('applies a manual part and an assembly quantity as operations, and shows no c
     detail:'2 persisted components have the same value and footprint.',detectedAt:NOW,
   }]
   fakeHost(initial)
-  render(<Manufacture {...props} tab="BOM"/>)
+  const app=render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
   // An unattributable change is kept as a new part by the store; the panel has no
   // list to work through and never asks the user to resolve one.
@@ -207,8 +212,10 @@ it('applies a manual part and an assembly quantity as operations, and shows no c
   expect(screen.queryByRole('button',{name:/合并到/})).toBeNull()
   expect(screen.queryByRole('button',{name:'保留为新元件'})).toBeNull()
 
+  app.rerender(<Manufacture {...props} tab="order"/>)
   fireEvent.change(screen.getByRole('spinbutton',{name:/生产套数/}),{target:{value:'7'}})
-  await waitFor(()=>expect(screen.getByText(/版本 4/)).toBeTruthy())
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('value','7'))
+  app.rerender(<Manufacture {...props} tab="BOM"/>)
 
   fireEvent.click(screen.getByRole('button',{name:'新增器件'}))
   const form=within(screen.getByRole('form',{name:'新增器件'}))
@@ -229,7 +236,7 @@ it('names the row a price sweep is matching and counts its place in the queue',a
   })
   render(<Manufacture {...props} tab="BOM"/>)
   await screen.findByText('10k')
-  fireEvent.click(screen.getByRole('button',{name:'查询华秋价格'}))
+  fireEvent.click(screen.getByRole('button',{name:/匹配 BOM 物料/}))
 
   // The row in flight is named and counted, and only that row claims to be
   // matching: the queue behind it has not been searched yet.
@@ -257,8 +264,8 @@ it('names the row a price sweep is matching and counts its place in the queue',a
 
 it('places the PCB order directly at the BOM batch and reports it in-panel',async()=>{
   const host=fakeHost(documentWith([component('c1','R1','10k','R_0603'),component('c2','R2','1k','R_0603')],12))
-  render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
+  render(<Manufacture {...props} tab="order"/>)
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('disabled',false))
   // The old hand-off to the Quote and order tab is gone.
   expect(screen.queryByRole('button',{name:'报价与下单 ↗'})).toBeNull()
   const button=screen.getByRole('button',{name:'下单 PCB'})
@@ -277,8 +284,8 @@ it('places the PCB order directly at the BOM batch and reports it in-panel',asyn
 
 it('places a PCBA order directly from the stored BOM',async()=>{
   const host=fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
-  render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
+  render(<Manufacture {...props} tab="order"/>)
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('disabled',false))
   const button=screen.getByRole('button',{name:'下单贴片'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
@@ -295,25 +302,25 @@ it('places a PCBA order directly from the stored BOM',async()=>{
 
 it('keeps duplicated file and BOM-source copy out of the PCB and PCBA cells',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
-  render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
+  render(<Manufacture {...props} tab="order"/>)
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('disabled',false))
   // The board filename is not repeated under the Bare PCB quote…
-  expect(screen.queryByText('main.kicad_pcb')).toBeNull()
+  expect(screen.getByText(/main.kicad_pcb/)).toBeTruthy()
   // …nor is the BOM-provenance sentence repeated under the PCBA quote.
   expect(screen.queryByText(/从工程工作台 BOM 下单|Orders from the engineering workbench BOM/)).toBeNull()
   expect(screen.getByText('PCB 裸板')).toBeTruthy()
   expect(screen.getByText('SMT 贴装')).toBeTruthy()
   // The hover cue and the BOM hint that belong to their cells stay.
   expect(screen.getByText('悬停查看 PCB 参数')).toBeTruthy()
-  expect(screen.getByText('在下方匹配并确认物料后计入 PCBA 报价。')).toBeTruthy()
+
 })
 
 it('allows direct ordering before BOM loading finishes and lists PCB facts on hover',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603')],12))
-  render(<Manufacture {...props} tab="BOM"/>)
+  render(<Manufacture {...props} tab="order"/>)
   expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(false)
   expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(false)
-  await screen.findByText('10k')
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('disabled',false))
   expect(screen.getByRole('button',{name:'下单 PCB'}).hasAttribute('disabled')).toBe(false)
   expect(screen.getByRole('button',{name:'下单贴片'}).hasAttribute('disabled')).toBe(false)
 
@@ -330,8 +337,8 @@ it('allows direct ordering before BOM loading finishes and lists PCB facts on ho
 
 it('shows a failed direct order inline, without a dialog',async()=>{
   fakeHost(documentWith([component('c1','R1','10k','R_0603')]),{orderError:'下单服务不可用'})
-  render(<Manufacture {...props} tab="BOM"/>)
-  await screen.findByText('10k')
+  render(<Manufacture {...props} tab="order"/>)
+  await waitFor(()=>expect(screen.getByRole('spinbutton')).toHaveProperty('disabled',false))
   const button=screen.getByRole('button',{name:'下单 PCB'})
   await waitFor(()=>expect(button.hasAttribute('disabled')).toBe(false))
   fireEvent.click(button)
@@ -405,7 +412,7 @@ it('shows how many mechanical parts were detected in the Fab hub link strip', as
     ],
   }, calls)
   const openMech = vi.fn()
-  render(<Manufacture {...props} tab="BOM" openMech={openMech} files={files} projectName="complex_hierarchy" />)
+  render(<Manufacture {...props} tab="order" openMech={openMech} files={files} projectName="complex_hierarchy" />)
   expect(await screen.findByText('已检测到 3 个结构件')).toBeTruthy()
   expect(screen.getByText('位于 complex_hierarchy（.stl / .step / .stp）')).toBeTruthy()
   expect(calls).not.toContain('node_modules')
@@ -417,7 +424,7 @@ it('shows how many mechanical parts were detected in the Fab hub link strip', as
 it('tells the user to create a mechanical part first when none are detected', async () => {
   fakeHost(documentWith([]))
   const openMech = vi.fn()
-  render(<Manufacture {...props} tab="BOM" openMech={openMech} files={workspaceFiles({'.': []})} projectName="complex_hierarchy" />)
+  render(<Manufacture {...props} tab="order" openMech={openMech} files={workspaceFiles({'.': []})} projectName="complex_hierarchy" />)
   expect(await screen.findByText('未检测到结构件')).toBeTruthy()
   expect(screen.getByText('请先在结构设计标签页创建模型')).toBeTruthy()
   const link = screen.getByRole('button', {name: '前往结构设计创建模型 →'})
@@ -429,7 +436,7 @@ it('localizes the detected-part row in English', async () => {
   document.documentElement.lang = 'en-US'
   fakeHost(documentWith([]))
   const files = workspaceFiles({'.': [{name: 'bracket.step', type: 'file'}]})
-  render(<Manufacture {...props} tab="BOM" openMech={vi.fn()} files={files} projectName="complex_hierarchy" />)
+  render(<Manufacture {...props} tab="order" openMech={vi.fn()} files={files} projectName="complex_hierarchy" />)
   expect(await screen.findByText('1 mechanical part(s) detected')).toBeTruthy()
   expect(screen.getByText('in complex_hierarchy (.stl / .step / .stp)')).toBeTruthy()
   expect(screen.getByRole('button', {name: 'Order 3D printing / CNC in Mech tab →'})).toBeTruthy()

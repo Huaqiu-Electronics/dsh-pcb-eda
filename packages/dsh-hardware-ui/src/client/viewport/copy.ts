@@ -15,6 +15,17 @@ import type { ShadingMode } from './shading.js'
 import type { ViewPreset } from './types.js'
 
 export const VIEWPORT_COPY = {
+  get hint():string { return translateCopy('viewport.hint') },
+  get light():string { return translateCopy('viewport.light') },
+  get order():string { return translateCopy('viewport.order') },
+  get materials():Record<string,string> {
+    return {
+      steel:translateCopy('viewport.steel'), aluminum:translateCopy('viewport.aluminum'),
+      resin:translateCopy('viewport.resin'), nylon:translateCopy('viewport.nylon'),
+      green:translateCopy('viewport.green'), blue:translateCopy('viewport.blue'),
+      black:translateCopy('viewport.black'), copper:translateCopy('viewport.copper'),
+    }
+  },
   get toolbar(): string { return translateCopy('viewport.toolbar') },
   get fit(): string { return translateCopy('viewport.fit') },
   get fitTitle(): string { return translateCopy('viewport.fitTitle') },

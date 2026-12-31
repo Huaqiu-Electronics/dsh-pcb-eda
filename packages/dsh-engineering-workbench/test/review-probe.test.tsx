@@ -73,8 +73,8 @@ it('shares a probe between both panes and retains it across closing and reopenin
   const first = factory.mock.results[0]!.value
   expect(pane.mock.calls.slice(-2).every(([props]) => props.crossProbe === first)).toBe(true)
   const left = screen.getByText(rootSheet.path)
-  fireEvent.click(screen.getByRole('button', { name: '关闭PCB预览' }))
-  fireEvent.click(screen.getByRole('button', { name: '打开PCB预览' }))
+  fireEvent.click(screen.getByRole('button', { name: '隐藏 PCB' }))
+  fireEvent.click(screen.getByRole('button', { name: '显示 PCB' }))
   expect(screen.getByText(rootSheet.path)).toBe(left)
   expect(factory).toHaveBeenCalledTimes(1)
   fireEvent.change(screen.getByLabelText('板文件'), { target: { value: boards[1]!.path } })

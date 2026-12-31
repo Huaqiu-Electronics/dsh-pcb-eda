@@ -74,7 +74,7 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
   expect(opened).toEqual([{
     kind: pages.mechOrder.kind,
     opts: {
-      params: { mode: 'cnc', session: 'sess-1', path: 'mechanical/bracket.step', name: 'bracket.step' },
+      params: { mode: 'cnc', session: 'sess-1', models: [{path: 'mechanical/bracket.step', name: 'bracket.step'}], requestId:expect.any(String) },
       revealIfOpened: true,
     },
   }])

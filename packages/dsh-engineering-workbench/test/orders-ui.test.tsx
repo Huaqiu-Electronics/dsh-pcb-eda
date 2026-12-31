@@ -177,10 +177,10 @@ it('lists every provider newest first and opens the vendor list in the system br
   })
   const app = render(<Orders />)
   await screen.findByText('demo-model.stl')
-  expect(Array.from(app.container.querySelectorAll('.ew-order-title')).map(node => node.textContent))
+  expect(Array.from(app.container.querySelectorAll('.ew-order-title strong')).map(node => node.textContent))
     .toEqual(['demo-model.stl', 'demo-board.zip'])
-  // The unreadable 3D status is shown as the code it is, never translated.
-  expect(screen.getByText('状态 100')).toBeDefined()
+  // The status pill keeps the raw provider code in its tooltip.
+  expect(screen.getByText('待审核').title).toBe('100')
 
   const pcbCard = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
   fireEvent.click(within(pcbCard).getByRole('button', { name: '在华秋查看 ↗' }))
@@ -233,7 +233,7 @@ it('falls back to the in-app order tab when no browser can be started', async ()
   expect(target.href).toBe('https://www.hqpcb.com/mycenter/order/pcb/list')
 })
 
-it('filters to one category through the host route', async () => {
+it('filters the cached order feed to one category', async () => {
   answer = query => query.get('category') === 'pcb'
     ? response({
       items: [pcbOrder],
@@ -249,9 +249,9 @@ it('filters to one category through the host route', async () => {
     })
   render(<Orders />)
   await screen.findByText('demo-model.stl')
-  fireEvent.click(screen.getByRole('button', { name: 'PCB' }))
+  fireEvent.click(screen.getByRole('button', { name: 'PCB 1' }))
   await waitFor(() => expect(screen.queryByText('demo-model.stl')).toBeNull())
-  expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('category=pcb')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(screen.getByText('demo-board.zip')).toBeDefined()
 })
 
@@ -333,7 +333,7 @@ it('shows provider-specific detail rows on demand', async () => {
   fireEvent.click(within(pcbCard).getByRole('button', { name: '查看详情' }))
   expect(within(pcbCard).getByText('层数')).toBeDefined()
   expect(within(pcbCard).getByText('有铅喷锡')).toBeDefined()
-  fireEvent.click(within(pcbCard).getByRole('button', { name: '收起详情' }))
+  fireEvent.click(within(pcbCard).getByRole('button', { name: '关闭' }))
   expect(within(pcbCard).queryByText('层数')).toBeNull()
 
   const printCard = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
@@ -350,6 +350,7 @@ it('links a PCB package name to the download route, never to the vendor', async 
   const app = render(<Orders />)
   await screen.findByText('demo-board.zip')
   const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button',{name:'demo-board.zip'}))
   const link = within(card).getByRole('link', { name: 'demo-board.zip' }) as HTMLAnchorElement
 
   const target = new URL(link.getAttribute('href')!, 'http://localhost')
@@ -369,6 +370,7 @@ it('primes the vendor session before starting a download, instead of navigating'
   const app = render(<Orders />)
   await screen.findByText('demo-board.zip')
   const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button',{name:'demo-board.zip'}))
   const link = within(card).getByRole('link', { name: 'demo-board.zip' })
 
   fireEvent.click(link)
@@ -394,6 +396,7 @@ it('leaves a modified click alone, so it can still open a new tab', async () => 
   const app = render(<Orders />)
   await screen.findByText('demo-board.zip')
   const card = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
+  fireEvent.click(within(card).getByRole('button',{name:'demo-board.zip'}))
   const link = within(card).getByRole('link', { name: 'demo-board.zip' })
   // jsdom tries to follow any anchor it dispatches on; a hash keeps that inside
   // the document, so this test watches the guard rather than jsdom's navigation.
@@ -433,6 +436,7 @@ it('links a 3D model, by its title and by the detail row', async () => {
   const card = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
 
   // The card is named after the model, so the title is the download link itself.
+  fireEvent.click(within(card).getByRole('button',{name:'demo-model.stl'}))
   const title = within(card).getByRole('link', { name: 'demo-model.stl' }) as HTMLAnchorElement
   const target = new URL(title.getAttribute('href')!, 'http://localhost')
   expect(target.pathname).toBe('/api/v1/engineering-workbench/orders/download')
@@ -440,7 +444,7 @@ it('links a 3D model, by its title and by the detail row', async () => {
   expect(target.searchParams.has('token')).toBe(false)
   expect(title.getAttribute('download')).toBe('demo-model.stl')
 
-  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
+
   const rows = Array.from(card.querySelectorAll('.ew-order-details div'))
   const model = rows.find(row => row.querySelector('dt')?.textContent === '模型文件')!
   const link = model.querySelector('a') as HTMLAnchorElement
@@ -485,15 +489,16 @@ it('shows a CNC order with its machining parameters and links its model', async 
   const app = render(<Orders />)
   await screen.findByText('demo-part.step')
   const card = app.container.querySelector('[data-order="cnc:9400001"]') as HTMLElement
-  expect(within(card).getByText('CNC 机加工 · CNC11797921530033')).toBeDefined()
-  expect(within(card).getByText('铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
-  expect(within(card).getByText('状态 100')).toBeDefined()
+  expect(within(card).getByText('CNC11797921530033')).toBeDefined()
+  expect(within(card).getByText('铝合金 6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
+  expect(within(card).getByText('待审核')).toBeDefined()
 
+  fireEvent.click(within(card).getByRole('button',{name:'demo-part.step'}))
   const title = within(card).getByRole('link', { name: 'demo-part.step' }) as HTMLAnchorElement
   expect(new URL(title.getAttribute('href')!, 'http://localhost').searchParams.get('ref')).toBe('ref-cnc-1')
 
-  fireEvent.click(within(card).getByRole('button', { name: '查看详情' }))
-  expect(within(card).getByText('铝合金6061')).toBeDefined()
+
+  expect(within(card).getByText('铝合金 6061')).toBeDefined()
   expect(within(card).getByText('Ra3.2')).toBeDefined()
   expect(within(card).getByText('GB/T 1804-2000 M级')).toBeDefined()
   expect(within(card).getByText('喷砂')).toBeDefined()
@@ -504,7 +509,7 @@ it('shows a CNC order with its machining parameters and links its model', async 
   expect(card.innerHTML).not.toContain('example-file')
 })
 
-it('filters to CNC orders through the host route', async () => {
+it('filters the cached order feed to CNC orders', async () => {
   answer = query => query.get('category') === 'cnc'
     ? response({
       items: [cncOrder],
@@ -519,9 +524,9 @@ it('filters to CNC orders through the host route', async () => {
     })
   render(<Orders />)
   await screen.findByText('demo-part.step')
-  fireEvent.click(screen.getByRole('button', { name: 'CNC 机加工' }))
+  fireEvent.click(screen.getByRole('button', { name: 'CNC 机加工 1' }))
   await waitFor(() => expect(screen.queryByText('demo-board.zip')).toBeNull())
-  expect(String(fetchMock.mock.calls.at(-1)?.[0])).toContain('category=cnc')
+  expect(fetchMock).toHaveBeenCalledTimes(1)
   expect(screen.getByText('demo-part.step')).toBeDefined()
 })
 
@@ -548,14 +553,14 @@ it('renders every order label in English under an English document', async () =>
   await screen.findByText('demo-part.step')
 
   for (const name of ['All', 'PCB', 'PCBA', '3D printing', 'CNC machining']) {
-    expect(screen.getByRole('button', { name })).toBeDefined()
+    expect(screen.getByRole('button', { name: new RegExp('^'+name+' '+String.raw`\d+`) })).toBeDefined()
   }
   expect(screen.queryByRole('button', { name: 'CNC 机加工' })).toBeNull()
 
   const cncCard = app.container.querySelector('[data-order="cnc:9400001"]') as HTMLElement
-  expect(within(cncCard).getByText('CNC machining · CNC11797921530033')).toBeDefined()
+  expect(within(cncCard).getByText('CNC11797921530033')).toBeDefined()
   // App-composed counts and units follow the locale; vendor values stay verbatim.
-  expect(within(cncCard).getByText('铝合金6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
+  expect(within(cncCard).getByText('铝合金 6061 · 10.06×8×1.74 mm · 喷砂 · Ra3.2 · GB/T 1804-2000 M级')).toBeDefined()
   fireEvent.click(within(cncCard).getByRole('button', { name: 'View details' }))
   expect(within(cncCard).getByText('Roughness')).toBeDefined()
   expect(within(cncCard).getByText('Tolerance')).toBeDefined()
@@ -564,7 +569,7 @@ it('renders every order label in English under an English document', async () =>
   expect(cncModelRow.querySelector('a')?.textContent).toBe('demo-part.step (CNC model)')
 
   const printCard = app.container.querySelector('[data-order="3d-print:9300001"]') as HTMLElement
-  expect(within(printCard).getByText('3D printing · DP1179686114152')).toBeDefined()
+  expect(within(printCard).getByText('DP1179686114152')).toBeDefined()
   fireEvent.click(within(printCard).getByRole('button', { name: 'View details' }))
   const printRows = Array.from(printCard.querySelectorAll('.ew-order-details div'))
   const printModelRow = printRows.find(row => row.querySelector('dt')?.textContent === 'Model files')!
@@ -576,6 +581,7 @@ it('renders every order label in English under an English document', async () =>
   const pcbCard = app.container.querySelector('[data-order="pcb:9000001"]') as HTMLElement
   expect(within(pcbCard).getByText('2 layers · 10.07×9 mm · FR-4 · 绿色')).toBeDefined()
   expect(within(pcbCard).getByText('Order expired')).toBeDefined()
+  fireEvent.click(within(pcbCard).getByRole('button',{name:'demo-board.zip'}))
   const pcbTitle = within(pcbCard).getByRole('link', { name: 'demo-board.zip' })
   expect(pcbTitle.getAttribute('title')).toBe('Download demo-board.zip (PCB file)')
 })
@@ -587,8 +593,29 @@ it('updates the filter strip when the document language changes at runtime', asy
   })
   render(<Orders />)
   await screen.findByText('demo-part.step')
-  expect(screen.getByRole('button', { name: 'CNC 机加工' })).toBeDefined()
+  expect(screen.getByRole('button', { name: 'CNC 机加工 1' })).toBeDefined()
   document.documentElement.lang = 'en-US'
-  await waitFor(() => expect(screen.getByRole('button', { name: 'CNC machining' })).toBeDefined())
-  expect(screen.getByRole('button', { name: '3D printing' })).toBeDefined()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'CNC machining 1' })).toBeDefined())
+  expect(screen.getByRole('button', { name: '3D printing 0' })).toBeDefined()
+})
+
+it('filters by order number and status, and reorders from the details modal',async()=>{
+  const reorder=vi.fn()
+  answer=()=>response({
+    items:[pcbOrder,printOrder],
+    providers:{pcb:provider('pcb','ok',{total:1,pages:1}),'3d-print':provider('3d-print','ok',{total:1,pages:1})},
+  })
+  render(<Orders reorder={reorder}/>)
+  await screen.findByText('demo-model.stl')
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:printOrder.orderNumber}})
+  expect(screen.queryByText('demo-board.zip')).toBeNull()
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:'approved'}})
+  expect(screen.queryByText('demo-model.stl')).toBeNull()
+  fireEvent.change(screen.getByRole('combobox'),{target:{value:'review'}})
+  fireEvent.click(screen.getByRole('button',{name:'demo-model.stl'}))
+  const dialog=within(screen.getByRole('dialog'))
+  expect(dialog.getAllByRole('listitem')).toHaveLength(5)
+  fireEvent.click(dialog.getByRole('button',{name:'再次下单'}))
+  expect(reorder).toHaveBeenCalledWith(printOrder)
+  expect(screen.queryByRole('dialog')).toBeNull()
 })

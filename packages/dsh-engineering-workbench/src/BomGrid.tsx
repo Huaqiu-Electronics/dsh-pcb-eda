@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ProcurementStatus, rowState, searchedMatch, statusLabel, type BomRowState } from './bom-contract'
 import { intlLocale, t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
@@ -28,6 +28,7 @@ interface Props {
   /** Key of the row a price sweep is matching right now, if any. */
   matching?: string
   editable: boolean
+  filterRef?:string
   summary: ReturnType<typeof basket>
   select: (ref: string) => void
   choose: (key: string, part: Candidate) => void
@@ -47,14 +48,17 @@ function Details({ fields }: { fields: readonly (readonly [string, ReactNode])[]
   </dl>
 }
 
-export function BomGrid({ rows, matches, reference, quantity, matching, editable, summary, select, choose, nominate, edit, add }: Props) {
+export function BomGrid({ rows, matches, reference, quantity, matching, editable, summary, select, choose, nominate, edit, add, filterRef }: Props) {
   useLocale()
   const number = new Intl.NumberFormat(intlLocale())
   const money = new Intl.NumberFormat(intlLocale(), {
     style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 6,
   })
   const [filter, setFilter] = useState<(typeof filters)[number][0]>('all')
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(filterRef ?? '')
+  useEffect(()=>{
+    if(filterRef){setQuery(filterRef);setFilter('all')}
+  },[filterRef])
   const [adding, setAdding] = useState(false)
   const [dialog, setDialog] = useState<{row: BomLine; kind: 'references' | 'material' | 'search'}>()
   const close = () => setDialog(undefined)

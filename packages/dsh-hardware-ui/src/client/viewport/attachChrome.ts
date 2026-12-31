@@ -36,6 +36,7 @@ import type { ViewPreset, ViewerState } from './types.js'
 
 export interface ChromeOptions {
   /** Up axis of the source model. `'y'` is rotated into the Z-up viewport. */
+  readonly board?:boolean
   readonly upAxis?: 'y' | 'z'
   /** Scene background CSS colour or hex number. Defaults to the host theme palette. */
   readonly background?: number | string
@@ -160,6 +161,8 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
 
   // --- Top chrome state.
   let shadingMode: ShadingMode = 'render'
+  let surface:string|undefined
+  let lighting=true
   let sectionAxis: SectionAxis | null = null
   let sectionPercent = 50
   let sectionFlipped = false
@@ -290,6 +293,7 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
 
   function setShading(mode: ShadingMode): void {
     if (!SHADING_ORDER.includes(mode)) throw new Error(`Unknown shading mode: ${mode}`)
+    surface=undefined
     shadingMode = mode
     shade.setMode(mode)
     syncUI()
@@ -417,7 +421,7 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
     if (!ui) return
     const state = getState()
     const uiState: ViewerUIState = {
-      shading: state.shading,
+      shading: state.shading, surface, lighting,
       sectionAxis: state.section.axis,
       sectionPercent: state.section.percent,
       sectionFlipped: state.section.flipped,
@@ -441,7 +445,21 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
 
   if (options.ui !== false && typeof document !== 'undefined') {
     ui = new ViewerUI(container, {
-      onFit: () => fit(),
+      onFit: () => setView('iso'),
+      onSurface: color=>{
+        surface=color
+        shadingMode='render'
+        shade.setSurface(color)
+        syncUI()
+        requestRender()
+      },
+      onLight: ()=>{
+        lighting=!lighting
+        keyLight.visible=lighting
+        fillLight.visible=lighting
+        syncUI()
+        requestRender()
+      },
       onShading: (mode) => setShading(mode),
       onSectionAxis: (axis) => setSection(axis),
       onSectionPercent: (percent) => setSectionPercent(percent),
@@ -452,7 +470,7 @@ export function attachViewportChrome(context: ModelViewContext, options: ChromeO
       onToggleAxes: () => setAxesVisible(!axesVisible),
       onToggleShadows: () => setShadowsVisible(!shadowsVisible),
       onGizmoPointer: (clientX, clientY) => handleGizmoPointer(clientX, clientY),
-    })
+    },options.board)
     ui.setTheme(theme)
   }
 

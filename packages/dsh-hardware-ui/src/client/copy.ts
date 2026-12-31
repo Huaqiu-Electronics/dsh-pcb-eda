@@ -109,6 +109,34 @@ export function installCopyLocale(locale?: CopyLocale): () => void {
   }
 }
 
+/**
+ * Bind the facade to a locale reader instead of DSH's locale service.
+ *
+ * A bundle that compiles its own copy of these modules (the engineering
+ * workbench embeds the 3D viewport inside its `Mech` page) never sees the
+ * binding `installCopyLocale` makes in the hardware-ui entry. Reading the
+ * active language from `<html lang>` and notifying the same subscribers keeps
+ * the embedded viewport — toolbar, menus, instruction pill — in the host's
+ * language instead of falling back to the zh source dictionary.
+ */
+export function bindCopyLocale(
+  read: () => string,
+  subscribe?: (listener: () => void) => () => void,
+): () => void {
+  const installed: TranslateCopy = (key, params) =>
+    interpolate(read().toLowerCase().startsWith('en') ? en[key] : zh[key], params)
+  active = installed
+  const stop = subscribe?.(notifyCopyListeners)
+  notifyCopyListeners()
+  return () => {
+    if (typeof stop === 'function') stop()
+    if (active === installed) {
+      active = fallback
+      notifyCopyListeners()
+    }
+  }
+}
+
 export const COPY = {
   /** Product name — tab title, settings section label, wizard title. */
   product: {

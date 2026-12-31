@@ -293,7 +293,20 @@ export function formatMoney(amount: HuaqiuOrder['amount']): string | undefined {
  * labelled as a code: pretending a bare `99` means something would be the exact
  * invention this integration refuses to make.
  */
+export function reviewStatus(order:HuaqiuOrder) {
+  const {raw,label}=order.status
+  if(label.trim()==='审核通过' || raw==='审核通过')return 'approved'
+  if(label.trim())return undefined
+  switch(String(raw)){
+    case '99':return 'draft'
+    case '100':return 'waiting'
+    case '200':return 'review'
+  }
+}
+
 export function statusText(order: HuaqiuOrder): string {
+  const status=reviewStatus(order)
+  if(status)return t(`studio.${status}`)
   const label = order.status.label.trim()
   if (label !== '') return translateMessage(label)
   const raw = order.status.raw
@@ -303,6 +316,7 @@ export function statusText(order: HuaqiuOrder): string {
 
 /** Tone for the status chip, from the evidenced lifecycle only. */
 export function statusTone(order: HuaqiuOrder): 'ok' | 'warn' | 'muted' | 'plain' {
+  if(reviewStatus(order)==='approved')return 'ok'
   switch (order.status.normalized) {
     case 'completed':
     case 'shipped':

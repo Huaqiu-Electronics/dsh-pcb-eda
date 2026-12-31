@@ -42,6 +42,7 @@ function currentTool(): RailTool | undefined {
   const tool = view === 'design'
     ? tab.querySelector<HTMLElement>('[data-design-tool]')?.dataset.designTool
     : view ?? tab.querySelector<HTMLElement>('[data-hardware-destination]')?.dataset.hardwareDestination
+  if (tool === 'mechOrder') return 'mechanical'
   if (tool === 'order') return 'orders'
   return tool && Object.hasOwn(tools, tool) ? tool as RailTool : undefined
 }
@@ -71,9 +72,11 @@ const railStyles = `
 /* The frame leaves the strip via ctx.layout.reserve; this surface only draws. */
 .ew-rail{position:fixed;inset:var(--dsh-windows-titlebar-height,0px) 0 0 auto;box-sizing:border-box;width:54px;overflow-y:auto;scrollbar-width:thin;display:flex;flex-direction:column;align-items:stretch;gap:3px;padding:8px 3px 6px;background:var(--dsw-alias-bg-base,#20332b);color:var(--dsw-alias-label-primary,#edf4ed);border-inline-start:1px solid var(--dsw-alias-border-l2,#587062);font:500 11px/1.15 system-ui,sans-serif;pointer-events:auto}
 .ew-rail button{appearance:none;position:relative;box-sizing:border-box;width:100%;display:grid;place-content:center;justify-items:center;gap:3px;padding:2px 0;white-space:nowrap;min-height:44px;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
-.ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-bg-hover,rgba(123,155,137,.2));border-color:currentColor}
+.ew-rail button:hover,.ew-rail button:focus-visible{background:var(--dsw-alias-interactive-bg-hover,rgba(123,155,137,.2));border-color:var(--dsw-alias-border-l3,currentColor)}
 .ew-rail button:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
-.ew-rail button[aria-current="page"]{background:var(--dsw-alias-state-business-tertiary,#dce8ff);color:var(--dsw-alias-brand-text,#245897)}
+/* The checked item takes the host's business-blue pair: soft blue on light, the
+   dark navy step of the same palette in dark mode, with the matching blue ink. */
+.ew-rail button[aria-current="page"]{background:var(--dsw-alias-state-business-tertiary,#EBF3FC);color:var(--dsw-alias-state-business-primary,#1E60B5);font-weight:600}
 .ew-rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
 .ew-rail .ew-branch{min-height:25px;display:flex;align-items:center;justify-content:center;gap:3px}
 .ew-branch svg{width:9px;height:9px}.ew-branch[aria-expanded=false] svg{transform:rotate(-90deg)}

@@ -48,6 +48,7 @@ export async function mountGlb(url: string, container: HTMLElement, options: Glb
     container,
     disposeModel: () => disposeGltf(gltf.scene),
     canvasAttribute: 'glbCanvas',
+    board:true,
     upAxis: 'y',
     gizmoTopOffset: options.gizmoTopOffset ?? 26,
     ...(options.background === undefined ? {} : { background: options.background }),

@@ -131,7 +131,7 @@ describe('3D printing / CNC order configurator', () => {
       expect(summary.textContent).toContain('HQ 9660')
       expect(summary.textContent).toContain('白色')
       expect(summary.textContent).toContain('无')
-      expect(summary.textContent).toContain('¥39.16')
+      expect(summary.textContent).toContain('人工报价')
     })
     expect(screen.queryByTestId('mech-order-preview')).toBeNull()
     expect(screen.queryByText(/paramJson/)).toBeNull()

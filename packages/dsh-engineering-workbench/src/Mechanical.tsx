@@ -312,6 +312,7 @@ function ModelBrowser({files,session,openOrder}:{files?:WorkspaceModels;session:
       <button type="submit" disabled={!input.trim()}>{t('mech.openFolder')}</button>
       <button type="button" onClick={()=>{setSource({});setSelected('');setDraft(undefined)}}>{t('mech.autoDetect')}</button>
       <button type="button" onClick={()=>picker.current?.click()}>{t('mech.browseFolder')}</button>
+      {catalog && <span className="ew-chip">{catalog.models.length} {t('studio.cadFiles')}</span>}
       <input type="file" hidden multiple ref={el=>{picker.current=el;el?.setAttribute('webkitdirectory','')}} aria-label={t('mech.selectALocalFolder')} onChange={e=>{
         const entries=Array.from(e.target.files??[])
         e.target.value=''
@@ -332,13 +333,13 @@ function ModelBrowser({files,session,openOrder}:{files?:WorkspaceModels;session:
         const gate3d=orderGateOf(model,'3d-print')
         const gateCnc=orderGateOf(model,'cnc')
         return <>
-          <button type="button" disabled={!gate3d.ok} title={gate3d.ok?t('mechOrder.place3dOrder'):gate3d.reason}
+          <button type="button" className="ew-mech-order-cta ew-primary" data-kind="3d-print" disabled={!gate3d.ok} title={gate3d.ok?t('mechOrder.place3dOrder'):gate3d.reason}
             onClick={()=>{if(gate3d.ok)openOrder(session,'3d-print',model)}}>{t('mechOrder.place3dOrder')}</button>
-          <button type="button" disabled={!gateCnc.ok} title={gateCnc.ok?t('mechOrder.placeCncOrder'):gateCnc.reason}
+          <button type="button" className="ew-mech-order-cta ew-primary" data-kind="cnc" disabled={!gateCnc.ok} title={gateCnc.ok?t('mechOrder.placeCncOrder'):gateCnc.reason}
             onClick={()=>{if(gateCnc.ok)openOrder(session,'cnc',model)}}>{t('mechOrder.placeCncOrder')}</button>
         </>
       })()}
-      {model && <span>{t('mech.dragToRotateScrollTo')}</span>}</div>
+</div>
     {catalog?.notice && <p role="status">{catalog.notice}</p>}
     {message && <p role="status">{message}</p>}
     <section className="ew-pane ew-model" aria-label={t('mech.mechanicalModelPreview')}>

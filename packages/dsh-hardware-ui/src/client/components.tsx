@@ -1,3 +1,4 @@
+import { VIEWPORT_COPY } from './viewport/copy.js'
 /**
  * Hardware Engineering UI components.
  *
@@ -47,6 +48,7 @@ export interface TabInfo {
 
 export interface SlotProps {
   readonly useStore: UseStore
+  readonly openManufacture?:(path:string,project?:string)=>void
   readonly actions: HardwareActions
   /** Slot-delivered hook; absent only in non-DSH test harnesses. */
   readonly useTabInfo?: () => TabInfo
@@ -332,6 +334,10 @@ export function HardwareViewerBody(props: HardwareProps): ReactNode {
       createElement('span', { style: TITLE_TEXT, 'data-hardware-title': active, title: DESTINATION_LABELS[active] },
         DESTINATION_LABELS[active]),
     ),
+    active==='3d' && artifact && props.openManufacture && createElement('button',{
+      type:'button',className:'dsh3d-order-cta',
+      onClick:()=>props.openManufacture?.(artifact.path,selectedProject?.path),
+    },VIEWPORT_COPY.order),
     nativeAction(active, artifact, kicadReady, notice, openNative),
   )
 

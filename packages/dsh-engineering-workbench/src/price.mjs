@@ -76,5 +76,6 @@ export async function quoteBoard(kind, text, quantity, signal) {
     body:pcb ? new URLSearchParams(form) : JSON.stringify(form),
   })
   if (!res.ok) throw new Error(t('mfg.huaqiuPricingServiceHttp')+res.status)
-  return { total: quoteTotal(kind, await res.json()), currency:'CNY' }
+  return { total: quoteTotal(kind, await res.json()), currency:'CNY',
+    ...(kind==='smt'?{placementCount:Number(form.patch_pad_number)+Number(form.plug_number)}:{}) }
 }

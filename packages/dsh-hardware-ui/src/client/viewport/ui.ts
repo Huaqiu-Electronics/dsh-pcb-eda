@@ -6,6 +6,8 @@ import type { ViewPreset } from './types.js'
 import { VIEWPORT_COPY } from './copy.js'
 
 export interface ViewerUIState {
+  surface?:string
+  lighting?:boolean
   shading: ShadingMode
   sectionAxis: SectionAxis | null
   sectionPercent: number
@@ -17,6 +19,8 @@ export interface ViewerUIState {
 }
 
 export interface ViewerUIActions {
+  onSurface?(color:string):void
+  onLight?():void
   onFit(): void
   onShading(mode: ShadingMode): void
   onSectionAxis(axis: SectionAxis | null): void
@@ -67,18 +71,20 @@ const STYLE_ID = 'dsh3d-viewport-ui-style'
 const STYLE_TEXT = /* css */ `
 .dsh3d-ui {
   --dsh3d-fg: #262b33;
-  --dsh3d-surface: #f8f8f6;
-  --dsh3d-border: rgba(15, 23, 42, .09);
+  --dsh3d-surface: rgb(255 255 255 / .95);
+  --dsh3d-border: #DFDFD7;
   --dsh3d-toolbar-shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 6px 18px rgba(15, 23, 42, .12);
   --dsh3d-divider: rgba(15, 23, 42, .11);
   --dsh3d-control-fg: #3b424c;
   --dsh3d-hover: #eceff2;
-  --dsh3d-active: #e2e8ee;
-  --dsh3d-active-fg: #1b2027;
+  --dsh3d-active: #EBF4EE;
+  --dsh3d-active-fg: #1F6B43;
   --dsh3d-view-fg: #474f5a;
   --dsh3d-menu-shadow: 0 8px 24px rgba(15, 23, 42, .15);
   --dsh3d-muted: #69717c;
   --dsh3d-slider: #4f7fc9;
+  --dsh3d-section-active: #B45309;
+  --dsh3d-section-active-bg: #FEF6E7;
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -102,6 +108,8 @@ const STYLE_TEXT = /* css */ `
   --dsh3d-menu-shadow: 0 8px 24px rgba(0, 0, 0, .52);
   --dsh3d-muted: #8d95a3;
   --dsh3d-slider: #6b9ce8;
+  --dsh3d-section-active: #f5c069;
+  --dsh3d-section-active-bg: rgba(245, 192, 105, .16);
 }
 .dsh3d-ui * { box-sizing: border-box; }
 .dsh3d-toolbar {
@@ -121,6 +129,15 @@ const STYLE_TEXT = /* css */ `
   box-shadow: var(--dsh3d-toolbar-shadow);
   white-space: nowrap;
 }
+.dsh3d-toolbar{backdrop-filter:blur(8px)}
+.dsh3d-ui .dsh3d-select-btn.active{color:var(--dsh3d-section-active);background:var(--dsh3d-section-active-bg)}
+.dsh3d-menu-item i{flex:none;width:14px;height:14px;border:1px solid color-mix(in srgb,currentColor 28%,transparent);border-radius:50%;box-shadow:inset 0 0 0 1px rgb(255 255 255 / .18)}
+.dsh3d-icon-btn[data-action=light]{font-size:15px;line-height:1}
+.dsh3d-instruction{position:absolute;bottom:12px;left:12px;padding:5px 11px;border:1px solid var(--dsh3d-border);border-radius:99px;background:color-mix(in srgb,var(--dsh3d-surface) 78%,transparent);backdrop-filter:blur(8px);color:var(--dsh3d-muted);font-size:11px;line-height:1.25;pointer-events:none}
+.dsh3d-order-cta{padding:5px 10px;border:1px solid transparent;border-radius:999px;background:#EBF4EE;color:#1F6B43;font-size:12px;font-weight:600;line-height:1.25;cursor:pointer}
+.dsh3d-order-cta:hover{background:#DCEBE1}
+body[data-ds-dark-theme] .dsh3d-order-cta{background:rgba(31,107,67,.3);border-color:rgba(132,215,170,.4);color:#9be0bb}
+body[data-ds-dark-theme] .dsh3d-order-cta:hover{background:rgba(31,107,67,.45)}
 .dsh3d-divider {
   width: 1px;
   height: 18px;
@@ -279,11 +296,16 @@ export class ViewerUI {
   private openWrap: HTMLElement | null = null
   private state: ViewerUIState | null = null
 
-  constructor(container: HTMLElement, actions: ViewerUIActions) {
+  constructor(container: HTMLElement, actions: ViewerUIActions,board=false) {
     this.actions = actions
     this.doc = container.ownerDocument
     ensureStyle(this.doc)
 
+    const swatches=board?{green:'#1F6B43',blue:'#1E60B5',black:'#242624',copper:'#b66c42'}:
+      {steel:'#7b858b',aluminum:'#c2c8ce',resin:'#efe9dd',nylon:'#d6d2bb'}
+    const materials=Object.entries(swatches).map(([key,color])=>
+      `<button class="dsh3d-menu-item" type="button" role="menuitemradio" data-surface="${color}" data-material="${key}">
+        <i style="background:${color}"></i><span></span></button>`).join('')
     const shadingItemsHtml = SHADING_MODES.map(
       (mode) =>
         `<button class="dsh3d-menu-item" type="button" role="menuitemradio" aria-checked="false" data-shading="${mode.id}">${icon(shadingIconName(mode.id))}<span>${VIEWPORT_COPY.shadingMode(mode.id)}</span></button>`,
@@ -310,7 +332,7 @@ export class ViewerUI {
             <span class="dsh3d-select-label" data-label="shading">${VIEWPORT_COPY.shadingMode('render')}</span>
             <span class="dsh3d-caret">${icon('caret')}</span>
           </button>
-          <div class="dsh3d-menu" role="menu" aria-label="${VIEWPORT_COPY.shading}" hidden>${shadingItemsHtml}</div>
+          <div class="dsh3d-menu" role="menu" aria-label="${VIEWPORT_COPY.shading}" hidden>${materials}${shadingItemsHtml}</div>
         </div>
         <div class="dsh3d-menu-wrap" data-menu="section">
           <button class="dsh3d-select-btn" type="button" data-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-label="${VIEWPORT_COPY.section}" title="${VIEWPORT_COPY.sectionTitle}">
@@ -329,6 +351,7 @@ export class ViewerUI {
         <div class="dsh3d-views" role="group" aria-label="${VIEWPORT_COPY.views}">${viewButtonsHtml}</div>
         <span class="dsh3d-divider"></span>
         <button class="dsh3d-icon-btn active" type="button" data-action="grid" aria-label="${VIEWPORT_COPY.toggleGrid}" aria-pressed="true" title="${VIEWPORT_COPY.gridTitle}">${icon('grid')}</button>
+        <button class="dsh3d-icon-btn active" type="button" data-action="light" aria-pressed="true">☼</button>
         <div class="dsh3d-menu-wrap" data-menu="settings">
           <button class="dsh3d-icon-btn" type="button" data-menu-toggle aria-haspopup="dialog" aria-expanded="false" aria-label="${VIEWPORT_COPY.settings}" title="${VIEWPORT_COPY.settingsTitle}">${icon('settings')}</button>
           <div class="dsh3d-menu dsh3d-settings" role="dialog" aria-label="${VIEWPORT_COPY.settings}" hidden>
@@ -340,6 +363,7 @@ export class ViewerUI {
           </div>
         </div>
       </div>
+      <span class="dsh3d-instruction"></span>
       <div class="dsh3d-gizmo-hit" aria-label="${VIEWPORT_COPY.gizmo}" title="${VIEWPORT_COPY.gizmoTitle}"></div>
     `
     container.appendChild(this.root)
@@ -403,6 +427,12 @@ export class ViewerUI {
     setLabel('[data-action="fit"]', VIEWPORT_COPY.fit)
     setTitle('[data-action="fit"]', VIEWPORT_COPY.fitTitle)
 
+    this.root.querySelector('.dsh3d-instruction')!.textContent=VIEWPORT_COPY.hint
+    setLabel('[data-action="light"]',VIEWPORT_COPY.light)
+    setTitle('[data-action="light"]',VIEWPORT_COPY.light)
+    for(const item of this.root.querySelectorAll<HTMLElement>('[data-material]')){
+      item.querySelector('span')!.textContent=VIEWPORT_COPY.materials[item.dataset.material!]!
+    }
     const shadingButton = '[data-menu="shading"] [data-menu-toggle]'
     setLabel(shadingButton, VIEWPORT_COPY.shading)
     setTitle(shadingButton, VIEWPORT_COPY.shadingTitle)
@@ -467,9 +497,15 @@ export class ViewerUI {
   sync(state: ViewerUIState): void {
     this.state = state
     this.refreshCopy()
+    const light=this.root.querySelector<HTMLElement>('[data-action="light"]')!
+    light.classList.toggle('active',state.lighting!==false)
+    light.setAttribute('aria-pressed',String(state.lighting!==false))
+    for(const item of this.root.querySelectorAll<HTMLElement>('[data-surface]')){
+      item.setAttribute('aria-checked',String(item.dataset.surface===state.surface))
+    }
     this.shadingIconEl.innerHTML = icon(shadingIconName(state.shading))
     for (const item of this.shadingItems) {
-      item.setAttribute('aria-checked', String(item.dataset.shading === state.shading))
+      item.setAttribute('aria-checked', String(!state.surface && item.dataset.shading === state.shading))
     }
     for (const item of this.sectionItems) {
       const value = state.sectionAxis ?? 'none'
@@ -534,6 +570,12 @@ export class ViewerUI {
       return
     }
 
+    const surface=target.closest<HTMLElement>('[data-surface]')
+    if(surface){
+      this.actions.onSurface?.(surface.dataset.surface!)
+      this.closeMenus()
+      return
+    }
     const shading = target.closest<HTMLElement>('[data-shading]')
     if (shading) {
       this.actions.onShading(shading.dataset.shading as ShadingMode)
@@ -558,6 +600,9 @@ export class ViewerUI {
     const action = target.closest<HTMLElement>('[data-action]')
     if (action) {
       switch (action.dataset.action) {
+        case 'light':
+          this.actions.onLight?.()
+          break
         case 'fit':
           this.actions.onFit()
           break

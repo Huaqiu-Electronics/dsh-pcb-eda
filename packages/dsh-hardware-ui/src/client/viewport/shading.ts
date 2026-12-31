@@ -119,6 +119,12 @@ export class ShadingManager {
   readonly planes: Plane[] = []
 
   private readonly entries = new Map<Mesh, ShadingEntry>()
+  private surface?:string
+  setSurface(color?:string):void {
+    this.surface=color
+    this.setMode('render')
+  }
+
   private mode: ShadingMode = 'render'
   private theme: EcadThemeMode = 'light'
 
@@ -193,6 +199,7 @@ export class ShadingManager {
 
   setMode(mode: ShadingMode): void {
     if (!SHADING_ORDER.includes(mode)) throw new Error(`Unknown shading mode: ${mode}`)
+    if(mode!=='render')this.surface=undefined
     this.mode = mode
     this.applyAll()
   }
@@ -273,6 +280,9 @@ export class ShadingManager {
 
   private buildSurfaceMaterial(original: Material): Material {
     if (this.mode === 'render') {
+      if(this.surface && !isGlassy(original)){
+        return this.decorate(new MeshStandardMaterial({color:this.surface,roughness:.64,metalness:.15}),true)
+      }
       return this.decorate(original.clone(), true)
     }
 

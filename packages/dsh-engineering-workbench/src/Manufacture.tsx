@@ -17,18 +17,26 @@ import {
 import { openOrderPage } from '../../dsh-hardware-ui/src/client/order-page'
 import type { WorkspaceModels } from './Mechanical'
 
-export const manufacturingTabs = ['BOM','Gerber','坐标文件'] as const
+export const manufacturingTabs = ['BOM','Gerber','坐标文件','order'] as const
 export type ManufacturingTab = typeof manufacturingTabs[number]
+export type OrderStatusTone = 'idle' | 'warn' | 'info' | 'ok'
 type OrderKind = 'pcb' | 'smt'
 interface Props {
   tab:ManufacturingTab; path:string; board:string; boardKey?:string; cwd:string; session:string; reference:string; location?:string
   select:(v:string)=>void; openMech?:()=>void
+  recordDraft?:import('./Workbench').Face['recordDraft']
+  navigate?:(tab:ManufacturingTab)=>void
+  openOrder?:(mode:'3d-print'|'cnc',models:Model[],preset:string)=>void
+  filterRef?:string
+  onStatus?:(status:string,tone?:OrderStatusTone)=>void
   files?:WorkspaceModels; projectName?:string
 }
+type Model = {path:string; name:string}
 const MECH_PART_EXTENSIONS=new Set(['stl','step','stp'])
 /** Count orderable mechanical models (.stl/.step/.stp) across the session workspace. */
-async function countMechanicalParts(files:WorkspaceModels,session:string,signal:AbortSignal):Promise<number>{
-  let count=0
+async function findMechanicalParts(files:WorkspaceModels,session:string,signal:AbortSignal):Promise<Model[]>{
+  const models:Model[]=[]
+  const paths=new Set<string>()
   const pending=['.']
   while(pending.length){
     signal.throwIfAborted()
@@ -46,12 +54,24 @@ async function countMechanicalParts(files:WorkspaceModels,session:string,signal:
         }else if(entry.type==='file'){
           const dot=entry.name.lastIndexOf('.')
           const extension=dot===-1?'':entry.name.slice(dot+1).toLowerCase()
-          if(MECH_PART_EXTENSIONS.has(extension))count+=1
+          const key=child.toLowerCase()
+          if(MECH_PART_EXTENSIONS.has(extension) && !paths.has(key)){paths.add(key);models.push({path:child,name:entry.name})}
         }
       }
     }))
   }
-  return count
+  // The same model is often copied into several folders (design export, mech
+  // draft, release): one entry per file name keeps the order pills and the
+  // 3D / CNC order list from repeating the same part three times.
+  const names=new Set<string>()
+  const unique:Model[]=[]
+  for(const model of models.sort((a,b)=>a.path.localeCompare(b.path))){
+    const key=model.name.toLowerCase()
+    if(names.has(key))continue
+    names.add(key)
+    unique.push(model)
+  }
+  return unique
 }
 const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimumFractionDigits:2,maximumFractionDigits:digits})
 
@@ -62,9 +82,9 @@ const money = (n:number, digits=2) => '¥'+n.toLocaleString(intlLocale(),{minimu
  * operations an agent uses, so there is no Save button: a change is durable when the
  * operation succeeds, and a change made by the agent appears here on the next read.
  */
-export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,openMech,files,projectName}:Props) {
+export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference,location,select,openMech,files,projectName,navigate,openOrder,filterRef,onStatus,recordDraft}:Props) {
   useLocale()
-  const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched'), NO_BOARD = t('mfg.selectABoardFile')
+  const QUERYING = t('mfg.querying'), UNQUOTED = t('mfg.notSearched')
   const factTipId = useId()
   const [payload,setPayload] = useState<BomPayload>()
   const [loading,setLoading]=useState(!!path)
@@ -77,21 +97,37 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   const placingOrderRef = useRef(false)
   const [orderError,setOrderError] = useState('')
   const [placedOrder,setPlacedOrder] = useState<{kind:OrderKind;url:string}>()
-  const [queried,setQueried] = useState(false)
-  const [mechParts,setMechParts] = useState<{status:'idle'|'loading'|'ready'|'error';count:number}>({status:'idle',count:0})
+  const [queryId,setQueryId] = useState(0)
+  const [placements,setPlacements]=useState<number>()
+  const [isQuerying,setIsQuerying]=useState(false)
+  const [smtFee,setSmtFee] = useState<number>()
+  const [pcbReady,setPcbReady] = useState(false)
+  const [feedback,setFeedback] = useState('')
+  const matching = useRef<AbortController>()
+  const loadingRequest=useRef<AbortController>()
+  useEffect(()=>()=>{
+    matching.current?.abort()
+    loadingRequest.current?.abort()
+  },[])
+  useEffect(()=>{
+    if(!feedback)return
+    const timer=setTimeout(()=>setFeedback(''),3500)
+    return ()=>clearTimeout(timer)
+  },[feedback])
+  const [mechParts,setMechParts] = useState<{status:'idle'|'loading'|'ready'|'error';models:Model[]}>({status:'idle',models:[]})
   const hasMechLink=openMech!==undefined
   useEffect(()=>{
-    if(!hasMechLink)return
-    if(!files){setMechParts({status:'error',count:0});return}
+    if(!hasMechLink || tab!=='order')return
+    if(!files){setMechParts({status:'error',models:[]});return}
     const controller=new AbortController()
-    setMechParts({status:'loading',count:0})
-    countMechanicalParts(files,session,controller.signal).then(count=>{
-      if(!controller.signal.aborted)setMechParts({status:'ready',count})
+    setMechParts({status:'loading',models:[]})
+    findMechanicalParts(files,session,controller.signal).then(models=>{
+      if(!controller.signal.aborted)setMechParts({status:'ready',models})
     }).catch(()=>{
-      if(!controller.signal.aborted)setMechParts({status:'error',count:0})
+      if(!controller.signal.aborted)setMechParts({status:'error',models:[]})
     })
     return ()=>controller.abort()
-  },[files,session,hasMechLink])
+  },[files,session,hasMechLink,tab])
   const mechProject=projectName ?? cwd.split(/[/\\]+/u).filter(Boolean).pop() ?? ''
   /**
    * The row the sweep is on, and how many rows it will visit.
@@ -121,6 +157,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   /** The project the panel is showing, so a commit for another one is ignored. */
   const latestProject = useRef('')
   const adopt = useCallback((next:BomPayload) => {
+    if(next.document.projectPath===latestProject.current && next.document.revision<latestRevision.current)return
     latestRevision.current = next.document.revision
     latestProject.current = next.document.projectPath
     setPayload(next)
@@ -139,7 +176,11 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     setMessage(translateMessage(error instanceof Error ? error.message : String(error)))
   },[t,adopt])
 
-  const load = useCallback((signal:AbortSignal, sync:boolean) => {
+  const load = useCallback((sync:boolean) => {
+    loadingRequest.current?.abort()
+    const controller=new AbortController()
+    loadingRequest.current=controller
+    const {signal}=controller
     setLoading(true)
     const request = sync ? syncBom({session,cwd},signal) : readBom({session,cwd},signal)
     request.then(next => {
@@ -152,9 +193,8 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
 
   useEffect(() => {
     if (!path) { setMessage(t('mfg.selectASchematicToGenerate')); return }
-    const controller = new AbortController()
-    load(controller.signal,true)
-    return () => controller.abort()
+    load(true)
+    return () => loadingRequest.current?.abort()
   },[path,load])
 
   /**
@@ -188,16 +228,30 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   },[path,session,cwd,adopt])
 
   useEffect(() => {
-    if (!queried) return
-    const ctrl = new AbortController()
-    setQuotes({pcb:board?QUERYING:NO_BOARD,smt:board?QUERYING:NO_BOARD})
-    if (board) for (const kind of ['pcb','smt'] as const) {
-      manufacturingRequest<{total:number}>(kind,{path:board,quantity},ctrl.signal).then(q=>{
-        if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:money(q.total)}))
-      }).catch(e=>{ if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:t('mfg.unquoted')+translateMessage(e instanceof Error ? e.message : String(e))})) })
+    if (!queryId || !board) {
+      setIsQuerying(false)
+      setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
+      setPcbReady(false)
+      setSmtFee(undefined)
+      setPlacements(undefined)
+      return
     }
+    setIsQuerying(true)
+    setPlacements(undefined)
+    const ctrl = new AbortController()
+    setQuotes({pcb:QUERYING,smt:QUERYING})
+    setPcbReady(false); setSmtFee(undefined)
+    const requests=(['pcb','smt'] as const).map(kind=>{
+      return manufacturingRequest<{total:number;placementCount?:number}>(kind,{path:board,quantity},ctrl.signal).then(q=>{
+        if (ctrl.signal.aborted) return
+        if(kind==='pcb')setPcbReady(true)
+        else {setSmtFee(q.total);setPlacements(q.placementCount)}
+        setQuotes(prev=>({...prev,[kind]:money(q.total)}))
+      }).catch(e=>{ if (!ctrl.signal.aborted) setQuotes(prev=>({...prev,[kind]:t('mfg.unquoted')+translateMessage(e instanceof Error ? e.message : String(e))})) })
+    })
+    void Promise.all(requests).then(()=>{if(!ctrl.signal.aborted)setIsQuerying(false)})
     return ()=>ctrl.abort()
-  },[queried,quantity,board])
+  },[queryId,quantity,board])
 
   /**
    * Apply a batch against the newest revision this panel has seen.
@@ -239,9 +293,9 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
     return () => controller.abort()
   },[board])
 
-  const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : t('mfg.noQuotedItemsYet')
-  const querying = busy || quotes.pcb===QUERYING || quotes.smt===QUERYING
-  const canOrder = Boolean(board) && !saving && placingKind===undefined
+  const total = summary.covered ? money(summary.total)+(summary.covered<summary.lines?t('mfg.partial'):'') : '—'
+
+  const canOrder = Boolean(board) && !saving && !busy && !isQuerying && placingKind===undefined
 
   /**
    * Place the order from the panel itself through the same endpoints the Order
@@ -258,6 +312,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       const placed = kind === 'pcb'
         ? await placeOrder('pcb', { path: board, cwd, session, quantity })
         : await placeSmtOrder({ board, cwd, session, ...(payload ? { quantity } : {}) })
+      recordDraft?.(session,kind==='pcb'?'pcb':'pcba',board.split(/[/\\]/).pop()!,placed.snapshotId)
       setPlacedOrder({ kind, url: placed.orderUrl })
       openOrderPage(placed.orderUrl)
     } catch (error) {
@@ -274,9 +329,17 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
    * Sequential on purpose: each search records its candidates, which bumps the
    * revision, so a parallel sweep would fight its own optimistic checks.
    */
-  async function queryPrices() {
+  function queryPrices(){
+    setMessage('')
+    setFeedback('')
+    setQueryId(id=>id+1)
+  }
+
+  async function matchBomParts(reQuote=false) {
     if (view===undefined || payload===undefined) return
-    const signal = new AbortController().signal
+    const controller = new AbortController()
+    matching.current = controller
+    const {signal} = controller
     const targets:{id:string;key:string;refs:string}[] = []
     for (const entry of view.rows) {
       const item = entry.item
@@ -284,7 +347,7 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       if (item.purchase!==null && item.needsConfirmation!==true) continue
       targets.push({id:item.procurementItemId,key:entry.key,refs:referencesLabel(entry.row)})
     }
-    setBusy(true); setQueried(true); setMessage('')
+    setBusy(true); setMessage('')
     try {
       let current = payload
       for (const [done,target] of targets.entries()) {
@@ -294,9 +357,16 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
           target.id,
           signal,
         )
+        if (signal.aborted) return
         if (answer.payload!==undefined) { current = answer.payload; adopt(answer.payload) }
       }
-    } catch (error) { fail(error) } finally { setBusy(false); setProgress(undefined) }
+      setFeedback(t('studio.matchedDone'))
+      if(reQuote)queryPrices()
+    } catch (error) {
+      if(!signal.aborted)fail(error)
+    } finally {
+      if(!signal.aborted){setBusy(false); setProgress(undefined)}
+    }
   }
 
   function add(row:BomLine) {
@@ -338,32 +408,56 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
   }
 
   const part = rows.find(r=>!r.manual && boardReferences(r).some(ref=>ref.toUpperCase()===reference.toUpperCase()))
+  const unmatched=view?.rows.filter(row=>!row.confirmed).length ?? 0
+  const quoted=pcbReady && smtFee!==undefined
+  const statusTone:OrderStatusTone=quoted?(unmatched?'warn':'ok'):unmatched?'warn':rows.length?'info':'idle'
+  const status=quoted?t(unmatched?'studio.partial':'studio.quoted'):unmatched?t('studio.pending'):rows.length?t('studio.matched'):UNQUOTED
+  useEffect(()=>onStatus?.(view===undefined?'':status,statusTone),[view,status,statusTone,onStatus])
+  useEffect(()=>{
+    if(quoted)setFeedback(unmatched?t('studio.warning',{count:unmatched}):t('studio.priceDone'))
+  },[quoted])
+  const matchButton=<button className={tab==='BOM'?'ew-primary':'ew-outline'} disabled={!editable || isQuerying || !unmatched}
+    onClick={()=>matchBomParts()}>{busy?t('studio.matching'):t(unmatched?'studio.match':'studio.matched')} ({rows.length-unmatched}/{rows.length})</button>
+  const matchProgress=progress && <span className="ew-query-progress" role="status">
+    <progress max={progress.total} value={progress.done} aria-hidden="true"/>
+    <span className="ew-query-progress-row" title={progress.refs}>
+      {t('mfg.matchingProgress',{refs:progress.refs,current:progress.done+1,total:progress.total})}
+    </span>
+  </span>
   return <section className="ew-manufacture" data-manufacturing-tab={tab}>
+    {feedback && <div role="status" className="ew-toast">{feedback}</div>}
+    {tab==='order' && <>
     <header className="ew-pricing"><label>{t('mfg.assemblies')} <input type="number" min="1" max="100000" value={quantity} onChange={e=>{
       const n=e.target.valueAsNumber
       if(Number.isSafeInteger(n) && n>=1 && n<=100000 && n!==quantity){
         void apply([{kind:'setAssemblyQty',value:n}])
-        setQueried(false); setQuotes({pcb:UNQUOTED,smt:UNQUOTED})
+        setQueryId(0)
       }
-    }} disabled={saving || loading}/> {t('mfg.sets')}</label><button onClick={queryPrices} disabled={loading || querying || !rows.length && !board}>{t('mfg.queryHuaqiuPrices')}</button>
-      {progress && <span className="ew-query-progress" role="status">
-        {/* Decorative: the sentence beside it says the same thing, once. */}
-        <progress max={progress.total} value={progress.done} aria-hidden="true"/>
-        <span className="ew-query-progress-row" title={progress.refs}>
-          {t('mfg.matchingProgress',{refs:progress.refs,current:progress.done+1,total:progress.total})}
-        </span>
-      </span>}</header>
+    }} disabled={!editable || isQuerying}/> {t('mfg.sets')}</label>
+      {matchButton}
+      <button className="ew-primary" onClick={queryPrices} disabled={loading || busy || saving || isQuerying || !board}>{isQuerying?QUERYING:t('mfg.queryHuaqiuPrices')}</button>
+      {matchProgress}
+      {quoted && unmatched>0 && <div className="ew-warning" role="status">
+        {t('studio.warning',{count:unmatched})}
+        <button disabled={!editable || isQuerying} onClick={()=>matchBomParts(true)}>{t('studio.retry')}</button>
+      </div>}
+    </header>
+    {message && <p role="status">{message}</p>}
+    <header><strong>{t('studio.electronics')}</strong><small>{board.split(/[/\\]/).pop()} · {revision}</small>
+      <button className="ew-link" onClick={()=>navigate?.('BOM')}>{t('studio.reviewBom')}</button>
+    </header>
     <dl className="ew-prices" aria-label={t('mfg.quotesForThisBatch')}>
       <div className="ew-price-card" data-kind="bom">
         <dt><span>{t('mfg.bomPurchase')}</span><span className="ew-price-badge">{t('mfg.badgeParts')}</span></dt>
         <dd className="ew-price-total">{total}</dd>
         {summary.lines>0 && <small>{summary.covered}/{summary.lines} {t('mfg.linesPriced')}</small>}
-        <p className="ew-price-hint">{t('mfg.bomPurchaseHint')}</p>
+
       </div>
       <div className="ew-price-card" data-kind="pcb">
         <dt><span className="ew-price-badge" data-kind="pcb">PCB</span><span>{t('mfg.barePcb')}</span></dt>
         <dd className="ew-price-quote">{quotes.pcb}</dd>
         <div className="ew-price-params">
+          <small>Gerber · {quantity} pcs</small>
           <span className="ew-price-factcue" tabIndex={0} aria-describedby={facts ? factTipId : undefined}>{t('mfg.hoverPcbFacts')}</span>
           {facts && <div className="ew-price-popover" role="tooltip" id={factTipId}>
             <strong>{t('mfg.factsTitle')}</strong>
@@ -383,7 +477,12 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       </div>
       <div className="ew-price-card" data-kind="smt">
         <dt><span className="ew-price-badge" data-kind="smt">PCBA</span><span>{t('mfg.smtAssembly')}</span></dt>
-        <dd className="ew-price-quote">{quotes.smt}</dd>
+        <dd className="ew-price-quote">{smtFee===undefined?quotes.smt:money(smtFee+summary.total)}</dd>
+        <small>{t('common.placementFile')} · {quantity} {t('mfg.sets')}
+          {placements!==undefined && <> · {placements} pts/board</>}
+          {smtFee!==undefined && <> · {t('studio.fee')} {quotes.smt} + {t('mfg.bomPurchase')} {money(summary.total)}</>}
+          {unmatched>0 && <> · {t('studio.excluded',{count:unmatched})}</>}
+        </small>
         <button type="button" className="ew-price-order" data-order-kind="smt" disabled={!canOrder} onClick={()=>{void placeOrderNow('smt')}}>
           {placingKind==='smt' ? t('mfg.submittingOrder') : t('mfg.orderSmt')}
         </button>
@@ -394,34 +493,49 @@ export function Manufacture({tab,path,board,boardKey=board,cwd,session,reference
       <button type="button" onClick={()=>openOrderPage(placedOrder.url)}>{t('mfg.openOrderPage')}</button>
     </p>}
     {orderError && <p className="ew-order-error" role="alert">{orderError}</p>}
-    {openMech && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.count>0}>
+    {openMech && <header><strong>{t('studio.mechanical')}</strong>
+      <button className="ew-link" onClick={openMech}>{t('studio.inspect')}</button>
+    </header>}
+    {openMech && <div className="ew-mech-link" data-has-parts={mechParts.status==='ready'&&mechParts.models.length>0}>
       <div className="ew-mech-link-text">
         {mechParts.status==='loading'
           ? <span>{t('mechOrder.detectingMechanicalParts')}</span>
-          : mechParts.status==='ready'&&mechParts.count>0
-            ? <><strong>{t('mechOrder.partsDetectedCount',{count:mechParts.count})}</strong><span>{t('mechOrder.partsDetectedIn',{project:mechProject})}</span></>
+          : mechParts.status==='ready'&&mechParts.models.length>0
+            ? <><strong>{t('mechOrder.partsDetectedCount',{count:mechParts.models.length})}</strong><span>{t('mechOrder.partsDetectedIn',{project:mechProject})}</span></>
             : mechParts.status==='error'
               ? <span>{t('mechOrder.mechanicalPartsScanFailed')}</span>
               : <><strong>{t('mechOrder.noMechanicalPartsDetected')}</strong><span>{t('mechOrder.createMechanicalPartFirst')}</span></>}
       </div>
-      <button type="button" onClick={openMech}>{mechParts.status==='ready'&&mechParts.count>0?t('mechOrder.openMechTab'):t('mechOrder.openMechToCreate')}</button>
+      {!openOrder && <button type="button" onClick={openMech}>{mechParts.status==='ready'&&mechParts.models.length>0?t('mechOrder.openMechTab'):t('mechOrder.openMechToCreate')}</button>}
     </div>}
-    {tab!=='BOM' ? <FabricationFiles key={tab+board} tab={tab} board={board}/> : <>
-      {message && <p role="status">{message}</p>}
+    {openOrder && mechParts.models.length>0 && <div className="ew-service-grid">
+      {(['3d-print','cnc'] as const).map(mode=><MechanicalCard key={mode} mode={mode} models={mechParts.models} openOrder={openOrder}/>)}
+    </div>}
+    </>}
+    {tab!=='order' && tab!=='BOM' && <div className="ew-fab-files">
+      <FabricationFiles key={tab+board} tab={tab} board={board}/>
+    </div>}
+    <div hidden={tab!=='BOM'} className="ew-bom-page">
+      {tab==='BOM' && message && <p role="status">{message}</p>}
       <div className="ew-files">
-        <button onClick={()=>{const controller=new AbortController();load(controller.signal,true)}} disabled={loading || saving}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
-        <button disabled={!rows.length || querying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,payload?.document.designUpdatedAt??''))}>{t('mfg.exportCsv')}</button>
+        {tab==='BOM' && matchButton}
+        <button onClick={()=>load(true)} disabled={loading || saving || busy || isQuerying}>{loading?t('mfg.querying'):t('mfg.bomRefresh')}</button>
+        <button disabled={!rows.length || isQuerying} onClick={()=>downloadBom(path,bomCsv(rows,matches,quantity,payload?.document.designUpdatedAt??''))}>{t('mfg.exportCsv')}</button>
         <span role="status">{saving?t('mfg.saving'):payload===undefined?t('mfg.bomNeverSynced'):`${t('mfg.bomRevision')} ${revision}${payload.document.designUpdatedAt===undefined?'':' · '+new Date(payload.document.designUpdatedAt).toLocaleString(intlLocale())}`}</span>
         {view!==undefined && view.pendingConfirmation>0 && <span role="status">{view.pendingConfirmation} {t('mfg.bomPendingConfirm')}</span>}
       </div>
-      <BomGrid rows={rows} matches={matches} quantity={quantity} reference={reference} matching={progress?.key} summary={summary}
+      {tab==='BOM' && matchProgress}
+      <BomGrid filterRef={filterRef} rows={rows} matches={matches} quantity={quantity} reference={reference} matching={progress?.key} summary={summary}
         select={select} editable={editable} add={editable ? add : undefined}
         choose={(key,part)=>choose(view?.rows.find(entry=>entry.key===key),part)}
         nominate={(key,part,results)=>nominate(view?.rows.find(entry=>entry.key===key),part,results)}
         edit={edit}/>
       {part && <footer><label>{t('bom.ref')} <select aria-label={t('mfg.partReference')} value={reference} onChange={e=>select(e.target.value)}>{boardReferences(part).map(ref=><option key={ref}>{ref}</option>)}</select></label>
         <span>{location || t('mfg.noPositionMatchedOnThe')}</span></footer>}
-    </>}
+    </div>
+    {tab!=='order' && <footer className="ew-handoff"><small>{t('studio.handoff')}</small>
+      <button className="ew-link" onClick={()=>navigate?.('order')}>{t('studio.go')}</button>
+    </footer>}
   </section>
 }
 
@@ -453,4 +567,23 @@ function purchaseOf(part: Candidate, entry: BomViewRow) {
     ...(part.package===undefined?{}:{package:part.package}),
     ...(part.description===undefined?{}:{description:part.description}),
   }
+}
+
+function MechanicalCard({mode,models,openOrder}:{mode:'3d-print'|'cnc';models:Model[];openOrder:NonNullable<Props['openOrder']>}) {
+  const print=mode==='3d-print'
+  const eligible=models.filter(model=>print || !/\.stl$/i.test(model.name))
+  const presets=print?['SLA','SLS','FDM']:['AL6061','AL7075','SUS304']
+  const [preset,setPreset]=useState(presets[0]!)
+  const [selected,setSelected]=useState(()=>eligible.map(model=>model.path))
+  const files=eligible.filter(model=>selected.includes(model.path))
+  return <section className="ew-service" data-mode={mode}>
+    <strong><span className="ew-price-badge">{print?'3DP':'CNC'}</span> {t(print?'studio.print':'studio.cnc')}</strong>
+    <small>{t('mechOrder.manualQuote')}</small>
+    <div>{eligible.map(model=><button key={model.path} title={model.path} aria-pressed={selected.includes(model.path)}
+      onClick={()=>setSelected(previous=>previous.includes(model.path)?previous.filter(path=>path!==model.path):[...previous,model.path])}>{model.name}</button>)}</div>
+    <div>{presets.map(value=><button key={value} aria-pressed={preset===value} onClick={()=>setPreset(value)}>
+      {value==='SLA'?t('studio.resin'):value==='SLS'?t('studio.nylon'):value==='FDM'?'PLA (FDM)':value}
+    </button>)}</div>
+    <button className="ew-primary" disabled={!files.length} onClick={()=>openOrder(mode,files,preset)}>{t(print?'studio.printOrder':'studio.cncOrder')}</button>
+  </section>
 }
