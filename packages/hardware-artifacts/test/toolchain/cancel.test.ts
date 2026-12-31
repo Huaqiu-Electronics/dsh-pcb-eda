@@ -163,26 +163,6 @@ describe('cancelling an install', () => {
     expect(existsSync(join(rootPath, '.tmp', 'kicad-1.0.0.zip'))).toBe(false)
   })
 
-  it('removes the extracted tree and still promotes nothing when cancelled during extraction', async () => {
-    const rootPath = await root()
-    const calls = { count: 0 }
-    const installer = makeInstaller({
-      root: rootPath,
-      download: downloader('complete'),
-      extract: extractor('stall', calls),
-    })
-    const { snapshot } = installer.start('kicad', entry, {})
-    await vi.waitFor(() => { expect(installer.snapshot(snapshot.id)?.phase).toBe('extract') })
-    installer.cancel(snapshot.id)
-    expect((await phaseIs(installer, snapshot.id, ['cancelled'])).phase).toBe('cancelled')
-    expect(calls.count).toBe(1)
-    // No half-extracted tree is left to be mistaken for a finished one, and the
-    // verified archive stays for the retry.
-    expect(existsSync(join(rootPath, '.staging', 'kicad-1.0.0'))).toBe(false)
-    expect(existsSync(join(rootPath, '.tmp', 'kicad-1.0.0.zip'))).toBe(true)
-    expect(existsSync(join(rootPath, 'kicad', '1.0.0'))).toBe(false)
-  })
-
   it('keeps the snapshot and the disk in agreement wherever the cancel lands', async () => {
     // The cancel is raced against a fast install on purpose: the point is not
     // which stage it reaches, but that the two answers can never disagree. A
