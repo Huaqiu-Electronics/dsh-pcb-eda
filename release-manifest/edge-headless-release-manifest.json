@@ -12,7 +12,6 @@
       "publishedAt": "2026-10-20T06:30:00Z",
       "sizeBytes": 503316480,
       "summary": "HQ Edge 无头运行时：改进更新任务的下载与断点续传，修复替换阶段的回滚流程。",
-      "notesUrl": "https://example.invalid/releases/hq-edge-headless-0.3.10",
       "notes": [
         "更新任务下载支持断点续传",
         "运行时替换失败时自动回滚到旧版本",
@@ -30,7 +29,6 @@
       "publishedAt": "2026-10-20T06:30:00Z",
       "sizeBytes": 469762048,
       "summary": "HQ Edge 无头运行时（Apple Silicon）：改进更新任务的下载与断点续传，修复替换阶段的回滚流程。",
-      "notesUrl": "https://example.invalid/releases/hq-edge-headless-0.3.10",
       "notes": [
         "更新任务下载支持断点续传",
         "运行时替换失败时自动回滚到旧版本"
