@@ -90,7 +90,7 @@ ledger:
 |---|---|
 | Which rows mount, in what order, with what `inject` | `packages/hardware-engineering/cordis.patch.yml` |
 | The same list, machine-readable | `packages/hardware-engineering/src/index.ts` (`HARDWARE_ENGINEERING_PLUGINS`) |
-| Exact plugin versions tested together | its `dependencies` (`workspace:*` for workspace plugins, exact registry pins for externally maintained plugins) |
+| Exact plugin versions tested together | its `dependencies` (`workspace:*` for all bundled plugins) |
 
 Two rules explain most boot failures:
 
@@ -100,10 +100,7 @@ Two rules explain most boot failures:
   uses the same id as the bundle row on purpose, so double-mounting (bundle *and*
   profile-local `plugin add`) fails loudly instead of running two copies.
 
-Two plugins mounted by the bundle — `@huaqiu/dsh-tool-ecad-selection` and
-`@huaqiu/dsh-hqpcb-lite` — are maintained outside this repository. They are
-pinned to exact registry versions in the bundle's `dependencies`; bump them
-there, not in the workspace package set.
+Xiaoqiu, ECAD Selection and HQPCB Lite are deferred until their maintainers complete the DSH 0.4 migration.
 
 ### Branch topology: product mainline and Harness consumers
 

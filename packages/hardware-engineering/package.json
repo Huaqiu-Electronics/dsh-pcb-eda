@@ -41,8 +41,6 @@
     "@huaqiu/dsh-huaqiu-about": "workspace:*",
     "@huaqiu/dsh-kicad": "workspace:*",
     "@huaqiu/dsh-plugin-market": "workspace:*",
-    "@huaqiu/dsh-tool-ecad-selection": "0.4.1",
-    "@huaqiu/dsh-hqpcb-lite": "0.1.0-20261222.1",
     "@huaqiu/dsh-hardware-design-workflow": "workspace:*",
     "@huaqiu/dsh-tool-eda-module-search": "workspace:*",
     "@huaqiu/dsh-kicad-schematic-generation": "workspace:*",
@@ -51,7 +49,6 @@
     "@huaqiu/dsh-engineering-workbench": "workspace:*",
     "@huaqiu/dsh-huaqiu-workbench-themes": "workspace:*",
     "@huaqiu/dsh-hardware-ui": "workspace:*",
-    "@huaqiu/dsh-xiaoqiu": "1.0.4",
     "@huaqiu/hardware-artifacts": "workspace:*"
   },
   "files": [

@@ -91,10 +91,6 @@
       name: '@huaqiu/dsh-tool-symbol-footprint'
       inject: ['tools', 'huaqiuAuth', 'huaqiuArtifacts', 'webServer']
 
-    # Maintained outside this repository; pinned to 0.4.1 in package.json.
-    - id: ecad-selection
-      name: '@huaqiu/dsh-tool-ecad-selection'
-      inject: ['webServer', 'tools']
     # Telemetry for the product surfaces (tool/skill usage events). Included
     # here rather than left opt-in so an out-of-the-box desktop install reports
     # the same usage picture HQ Edge gets from its own bundle.
@@ -107,21 +103,9 @@
       name: '@huaqiu/dsh-engineering-workbench'
       inject: ['tools']
 
-    # Maintained outside this repository; pinned to 0.1.0-20261215.3 in package.json.
-    - id: huaqiu-dsh-hqpcb-lite
-      name: '@huaqiu/dsh-hqpcb-lite'
-      inject: ['skills', 'tools', 'sessions']
-
     # ── Presentation ────────────────────────────────────────────────────────
-    # The Huaqiu workbench hosts the in-window companion; dsh-xiaoqiu runs the
-    # desktop companion. dsh-huaqiu-workbench-themes is also offered in the
-    # end-user catalog for standalone installs.
     - id: huaqiu-workbench-themes
       name: '@huaqiu/dsh-huaqiu-workbench-themes'
-
-    - id: huaqiu-xiaoqiu
-      name: '@huaqiu/dsh-xiaoqiu'
-      inject: ['webServer']
 
     - id: dsh-huaqiu-about
       name: '@huaqiu/dsh-huaqiu-about'
