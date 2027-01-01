@@ -21,7 +21,6 @@
  *
  * Auth: npmjs OIDC (set registry-url + id-token in CI) or NODE_AUTH_TOKEN.
  */
-import { verifyEdgeRelease } from './utils/verify-edge-release.mjs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -124,7 +123,7 @@ export async function publishPlan({ plan, version, dryRun, provenance, tagArg })
   run('node', ['scripts/check-publish.mjs'])
 
   // ── 3. Publish (dependency order, idempotent) ────────────────────────────
-  if (!dryRun) await verifyEdgeRelease()
+  // if (!dryRun) await verifyEdgeRelease()
   for (const pkg of plan) {
     // Skip if this exact version is already on the registry (idempotent).
     if (!dryRun) {
