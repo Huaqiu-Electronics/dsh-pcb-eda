@@ -400,11 +400,12 @@ export function buildCandidateCatalog({
     const standaloneVersion = standaloneVersions[name]
     const version = candidateVersion ?? standaloneVersion
     if (version === undefined) continue
-    // A first release needs the workspace metadata, but only verified candidates
-    // may introduce new entries. Existing published metadata takes precedence.
-    const initialEntry = candidateVersion ? localPlugins[name] : undefined
+    // Verified candidates supply first-release metadata and the current HQ Edge minimum.
+    const localEntry = candidateVersion ? localPlugins[name] : undefined
     catalog.plugins[name] = {
-      ...(catalog.plugins[name] ?? initialEntry ?? { hosts: ['all'], requiresHqEdge: false }),
+      ...(catalog.plugins[name] ?? localEntry ?? { hosts: ['all'], requiresHqEdge: false }),
+      // A verified workspace candidate can raise the runtime floor of a previously published plugin.
+      ...(localEntry?.minHqEdge ? { minHqEdge: localEntry.minHqEdge } : {}),
       version,
     }
   }

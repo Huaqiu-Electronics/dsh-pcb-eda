@@ -279,6 +279,22 @@ describe('catalog visibility', () => {
     assert.deepEqual(validateCandidateCatalog(realCatalog()), [])
   })
 
+  it('preserves the HQ Edge minimum for updated workspace plugins and standalone metadata', () => {
+    const local = realCatalog()
+    const old = structuredClone(local)
+    const candidates = {}
+    for (const [name, entry] of Object.entries(local.plugins)) {
+      if (entry.version !== local.pluginSetVersion) continue
+      assert.equal(entry.minHqEdge, '>=0.5.1', name)
+      old.plugins[name].minHqEdge = null
+      candidates[name] = entry.version
+    }
+    const merged = buildCandidateCatalog({
+      previous: old, localPlugins: local.plugins, candidates, manifestVersion: local.manifestPackageVersion,
+    })
+    assert.deepEqual(merged.plugins, local.plugins)
+  })
+
   it('adds feedback for both hosts only after verification and retains its first-release metadata', () => {
     const localPlugins = realCatalog().plugins
     const name = '@huaqiu/dsh-feedback'

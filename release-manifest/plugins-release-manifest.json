@@ -22,7 +22,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "统计分析",
@@ -38,7 +38,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "生产文件",
@@ -54,7 +54,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": ">=0.4.1",
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "账号登录",
@@ -71,7 +71,7 @@
         "all"
       ],
       "requiresHqEdge": true,
-      "minHqEdge": ">=0.2.0",
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "EDA 主机桥接",
@@ -88,7 +88,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "元件选中",
@@ -104,7 +104,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "帮助与反馈",
@@ -120,7 +120,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "硬件设计流程",
@@ -137,7 +137,7 @@
         "hq-eda"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "华秋原理图",
@@ -153,7 +153,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "关于华秋",
@@ -169,7 +169,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "华秋工作台主题",
@@ -185,7 +185,7 @@
         "kicad"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "KiCad 集成",
@@ -201,7 +201,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "KiCad 原理图检查",
@@ -218,7 +218,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "KiCad PCB 审查",
@@ -235,7 +235,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "KiCad 原理图生成",
@@ -252,7 +252,7 @@
         "kicad"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "PCB 初始布局",
@@ -268,7 +268,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "电路模块搜索",
@@ -300,7 +300,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "器件搜索",
@@ -317,7 +317,7 @@
         "all"
       ],
       "requiresHqEdge": true,
-      "minHqEdge": ">=0.2.0",
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "插件更新",
@@ -334,7 +334,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": null,
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "报价",
@@ -350,7 +350,7 @@
         "all"
       ],
       "requiresHqEdge": false,
-      "minHqEdge": ">=0.4.1",
+      "minHqEdge": ">=0.5.1",
       "maxHqEdge": null,
       "minDsh": null,
       "displayName": "符号封装",
