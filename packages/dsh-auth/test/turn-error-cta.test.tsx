@@ -386,7 +386,7 @@ describe('HuaqiuTurnErrorSubscribeAction', () => {
 })
 
 describe('HuaqiuTurnErrorSubscribeAction — missing credential', () => {
-  // The native login dialog is opened by the backend `agent/request-error`
+  // The native login dialog is opened by the backend `agent/request-finish`
   // hook. A durable error card must never reopen it — including after a DSH
   // restart, when historical turn/end nodes are reconstructed from the session.
   it('renders no CTA for a huaqiu MISSING_CREDENTIAL failure', async () => {

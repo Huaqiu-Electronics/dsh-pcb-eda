@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import descriptor from '@deepseek-ai/dsh-api-workspace-files/remote'
+import type { WorkspaceReadWire } from '@huaqiu/dsh-plugin-utils/workspace-files'
+import type { CompanionReader } from '../src/client/document/model/types.js'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
@@ -636,7 +639,7 @@ describe('Cordis service access', () => {
           },
         }
       }
-      return name.split('.').reduce<unknown>(
+      return name.split(/[:.]/).reduce<unknown>(
         (value, part) => (value as Record<string, unknown> | undefined)?.[part],
         services,
       )
@@ -676,6 +679,37 @@ describe('Cordis service access', () => {
       // as it was (§3.2) while STL/3MF/OBJ/glTF/PLY/AMF share one scene (§3.3).
       '@huaqiu/dsh-hardware-ui/document/model',
     ])
+  })
+
+  it('reads OBJ and glTF companions at the registered document boundary using the real RC.2 codec', async () => {
+    const method = descriptor.methods['workspaceFiles/readBytes']
+    const bytes = new Uint8Array([1, 2, 3])
+    const readBytes = vi.fn<WorkspaceReadWire['readBytes']>(async (session, location, options) => {
+      expect(() => method.input({ strict: true }).create().parse({ workspaceFileScopeId: session, location, options })).not.toThrow()
+      return { ok: true, value: { absolutePath: location.path, version: 'v', offset: 0, data: bytes, eof: true } }
+    })
+    const sessions = { binding: (id: string) => id === 's1' ? { session: {
+      executionWorkingDirectory: () => '/active-but-not-document',
+      projections: { faceOf: () => ({ getSnapshot: () => ({ id: 'other-host', cwd: '/active-but-not-document' }) }) },
+    } } : undefined }
+    const fake = strictContext({ remote: { workspaceFiles: { readBytes } }, sessions })
+    expect(() => apply(fake.ctx as never)).not.toThrow()
+    const spec = fake.specs.find(spec => spec.key === '@huaqiu/dsh-hardware-ui/document/model') as {
+      inject: (sessionId: string) => { readCompanionFor: (address: string) => CompanionReader | undefined }
+    }
+    const injected = spec.inject('s1')
+    const signal = new AbortController().signal
+    const readObj = injected.readCompanionFor('dsh-resource://file/session/s1/C:/Project/part.obj')!
+    expect(await readObj('C:/Project/materials/part.mtl', signal)).toEqual(bytes)
+    expect(await readObj('C:/Project/materials/steel.png', signal)).toEqual(bytes)
+    expect(readBytes).toHaveBeenNthCalledWith(1, 's1', { path: 'C:/Project/materials/part.mtl' }, {}, signal)
+    expect(readBytes).toHaveBeenNthCalledWith(2, 's1', { path: 'C:/Project/materials/steel.png' }, {}, signal)
+    const readGltf = injected.readCompanionFor('dsh-resource://file/session/s1//models/part.gltf?host=render-host')!
+    expect(await readGltf('/models/triangle.bin', signal)).toEqual(bytes)
+    expect(readBytes).toHaveBeenNthCalledWith(3, 's1', { path: '/models/triangle.bin', hostId: 'render-host' }, {}, signal)
+    expect(await readGltf('triangle.bin', signal)).toBeUndefined()
+    expect(injected.readCompanionFor('dsh-resource://file/session/s2/models/part.gltf')).toBeUndefined()
+    expect(readBytes).toHaveBeenCalledTimes(3)
   })
 
   it('leaves schematic and PCB to the project-aware body in the workbench', () => {

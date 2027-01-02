@@ -178,9 +178,11 @@ describe('installDocumentPreviews', () => {
     const read = async (): Promise<Uint8Array | undefined> => undefined
     const fake = fakeContext()
     installDocumentPreviews(fake.ctx, { readCompanion: sessionId => (sessionId === 'session-1' ? read : undefined) })
-    expect(fake.slots[3]?.spec.inject?.('session-1')).toEqual({ readCompanion: read })
+    const first = fake.slots[3]?.spec.inject?.('session-1') as { readCompanionFor: (address: string) => unknown }
+    expect(first.readCompanionFor('dsh-resource://file/session/session-1/part.obj')).toBe(read)
     // The reader is per session, so a different tab cannot borrow another's.
-    expect(fake.slots[3]?.spec.inject?.('session-2')).toEqual({})
+    const second = fake.slots[3]?.spec.inject?.('session-2') as typeof first
+    expect(second.readCompanionFor('dsh-resource://file/session/session-2/part.obj')).toBeUndefined()
 
     const bare = fakeContext()
     installDocumentPreviews(bare.ctx)

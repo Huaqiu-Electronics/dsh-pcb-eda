@@ -12,7 +12,7 @@
  * upgrade entry uses.
  *
  * A `huaqiu` `MISSING_CREDENTIAL` failure is handled on the backend by the
- * `agent/request-error` hook (which opens the native login dialog for a live
+ * `agent/request-finish` hook (which opens the native login dialog for a live
  * failure), so this entry deliberately renders nothing for it — a historical
  * error card must not reopen the dialog.
  *

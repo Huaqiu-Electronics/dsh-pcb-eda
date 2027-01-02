@@ -43,9 +43,13 @@
     "prepack": "pnpm build"
   },
   "dependencies": {
-    "@huaqiu/dsh-kicad-review-core": "workspace:*"
+    "@huaqiu/dsh-kicad-review-core": "workspace:*",
+    "@huaqiu/dsh-plugin-utils": "workspace:*"
   },
   "engines": {
     "dsh": "^0.4.0-rc.2"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-api-workspace-files": "0.4.0-rc.2"
   }
 }

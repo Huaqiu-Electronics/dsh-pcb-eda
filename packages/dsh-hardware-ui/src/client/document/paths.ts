@@ -4,7 +4,7 @@
  * Two jobs, both deliberately narrow:
  *
  * 1. Turn the tab's `dsh-resource://file/…` address back into the path the Host
- *    reads. Grammar transcribed from
+ *    reads. Grammar owned by
  *    `@deepseek-ai/dsh-util-workspace-path/src/file-address.ts:42-116`; an
  *    address outside the two known scopes is a programming error, exactly as in
  *    the framework's own `hostFileOf`.
@@ -18,52 +18,10 @@
  * @module @huaqiu/dsh-hardware-ui/client/document/paths
  */
 
-const FILE_ADDRESS_PREFIX = 'dsh-resource://file/'
+import { parseFileAddress } from '@huaqiu/dsh-plugin-utils/workspace-files'
 
-/** A file address decomposed far enough to read it. */
-export interface DocumentFilePath {
-  readonly scope: 'session' | 'absolute'
-  /** Session whose workspace resolves a relative path; absent for an absolute address. */
-  readonly sessionId?: string
-  /** Path handed to the Host. */
-  readonly path: string
-}
-
-function decode(segment: string): string | undefined {
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * Read one document resource address.
- * @param address - a tab's `dsh-resource://file/…` address.
- * @returns its scope, session and path, or undefined when the address is not one this preview can read.
- */
-export function documentFilePath(address: string): DocumentFilePath | undefined {
-  if (!address.startsWith(FILE_ADDRESS_PREFIX)) return undefined
-  const end = address.search(/[?#]/)
-  const body = address.slice(FILE_ADDRESS_PREFIX.length, end === -1 ? undefined : end)
-  const segments = body.split('/')
-  const scope = segments[0]
-  const rest = segments.slice(1)
-  if (scope === 'session') {
-    const id = rest[0]
-    if (id === undefined || id === '') return undefined
-    const sessionId = decode(id)
-    const path = rest.slice(1).map(decode)
-    if (sessionId === undefined || path.length === 0 || path.some(part => part === undefined)) return undefined
-    return { scope, sessionId, path: (path as string[]).join('/') }
-  }
-  if (scope === 'absolute') {
-    const parts = rest.map(decode)
-    if (parts.length === 0 || parts.some(part => part === undefined)) return undefined
-    return { scope, path: `/${(parts as string[]).join('/')}` }
-  }
-  return undefined
-}
+/** Parse the actual RC.2 resource address, including host IDs and Windows/UNC roots. */
+export const documentFilePath = parseFileAddress
 
 /** Split a KiCad-style path into the directory part and the final name. */
 export function splitPath(path: string): { readonly directory: string; readonly name: string } {
@@ -108,7 +66,9 @@ export function resolveReference(ownerPath: string, reference: string): string |
   const resolved = segments.join('/')
   // A drive-qualified path keeps its own root marker; only a POSIX absolute
   // reference needs one added back.
-  return absolute && trimmed.startsWith('/') ? `/${resolved}` : resolved
+  const rooted = absolute ? trimmed : ownerPath.replaceAll('\\', '/')
+  const prefix = rooted.startsWith('//') ? '//' : rooted.startsWith('/') ? '/' : ''
+  return `${prefix}${resolved}`
 }
 
 /**

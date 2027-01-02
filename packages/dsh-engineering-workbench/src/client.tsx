@@ -3,7 +3,8 @@ import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views, type View } from './pages'
 import { Mechanical } from './Mechanical'
-import { withWorkspaceModels, workspaceModelsFor, type WorkspaceFilesWire } from './workspace-files'
+import { withWorkspaceModels, type WorkspaceFilesWire } from './workspace-files'
+import { sessionWorkspaceScope, workspaceReaderFor, documentWorkspaceScope, type WorkspaceSession } from '@huaqiu/dsh-plugin-utils/workspace-files'
 import { Orders } from './Orders'
 import { MechOrder } from './MechOrder'
 import type { HuaqiuOrder } from './orders/contract'
@@ -56,7 +57,7 @@ const MechanicalBody = withWorkspaceModels(Mechanical)
 const MechOrderBody = withWorkspaceModels(MechOrder)
 const WorkbenchBody = withWorkspaceModels(Workbench)
 
-export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','remote','remote.workspaceFiles']
+export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','remote','remote:workspaceFiles']
 const EMPTY:unknown[]=[]
 const RAIL_OWNER='engineering-workbench'
 const RAIL_SIZE=54
@@ -126,7 +127,7 @@ interface Client {
   provide:(name:string,value:unknown)=>void
   /** Nested injection; older hosts may lack it, then the seat is installed directly. */
   inject?:(dependencies:readonly string[],callback:(scope:Client)=>void)=>void
-  sessions:{binding:(id:string)=>object & { session?: { executionWorkingDirectory(): string | undefined; projections: { faceOf(key: string): { getSnapshot(): unknown } } } }}
+  sessions:{binding:(id:string)=>object & { session?: WorkspaceSession }}
 }
 
 export function apply(ctx:Client) {
@@ -334,10 +335,10 @@ export function apply(ctx:Client) {
     // The project child-sheet probe crosses the same RC.2 boundary as model reads.
     const wire = scope.remote?.workspaceFiles
     const probe: ProbeRemote | undefined = wire === undefined ? undefined : {
-      readBytes: (sessionId, path, options, signal) => {
-        const session = scope.sessions.binding(sessionId)?.session
-        const host = session?.projections.faceOf('workingDirectoryHost').getSnapshot() as { id?: string } | null | undefined
-        return workspaceModelsFor(wire, { sessionId, cwd: session?.executionWorkingDirectory(), hostId: host?.id }).readBytes(sessionId, path, options, signal)
+      readBytes: (sessionId, path, options, signal, address) => {
+        const active = sessionWorkspaceScope(scope.sessions, sessionId)
+        const coordinate = address === undefined ? active : documentWorkspaceScope(sessionId, address, active)
+        return workspaceReaderFor(wire, coordinate).readBytes(sessionId, path, options, signal)
       },
     }
     installProjectDocumentViews(scope as unknown as ProjectDocumentContext, probe)

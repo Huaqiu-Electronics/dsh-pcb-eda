@@ -63,6 +63,7 @@ export interface ProbeRemote {
     path: string,
     options: { readonly range?: { readonly offset?: number; readonly length?: number } },
     signal?: AbortSignal,
+    resourceAddress?: string,
   ): Promise<{ readonly ok: boolean }>
 }
 
@@ -99,9 +100,12 @@ function definitionOf(document: ProjectDocument): DocumentPreviewDefinition {
 function probeFactory(remote: ProbeRemote | undefined): (sessionId: string) => ProbeSheetFile | undefined {
   return (sessionId) => {
     if (remote === undefined) return undefined
-    return async (path, signal) => {
+    return async (path, signal, resourceAddress) => {
       try {
-        const result = await remote.readBytes(sessionId, path, { range: { offset: 0, length: 1 } }, signal)
+        const options = { range: { offset: 0, length: 1 } }
+        const result = resourceAddress === undefined
+          ? await remote.readBytes(sessionId, path, options, signal)
+          : await remote.readBytes(sessionId, path, options, signal, resourceAddress)
         return result.ok
       } catch {
         return false

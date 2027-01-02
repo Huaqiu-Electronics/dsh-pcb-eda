@@ -1,3 +1,4 @@
+import { workspaceReaderFor, type WorkspaceReadWire } from '@huaqiu/dsh-plugin-utils/workspace-files'
 import { inspectBoard, layoutTargets, nativeFindings } from './board.js'
 import type { PcbFinding, PcbReview } from './result.js'
 
@@ -31,14 +32,12 @@ async function loadArtifactSource(artifactPath: string, options: {
   return body as unknown as ArtifactSource
 }
 
-export interface ReviewFiles {
-  readBytes(session: string, path: string, options: Record<string, never>, signal: AbortSignal): Promise<
-    { ok: true; value: { data: Uint8Array; eof: boolean } } | { ok: false }
-  >
-}
+export type ReviewFiles = WorkspaceReadWire
 
+/** scopeOf/newReport produces a local Host absolute path, not a path on the
+ * selected remote agent execution host. Bind that path to the card's session. */
 async function readJson(files: ReviewFiles, session: string, path: string, signal: AbortSignal) {
-  const result = await files.readBytes(session, path, {}, signal)
+  const result = await workspaceReaderFor(files, { sessionId: session }).readBytes(session, path, {}, signal)
   if (!result.ok || !result.value.eof) throw new Error('Unable to read the complete review file')
   return JSON.parse(new TextDecoder().decode(result.value.data))
 }

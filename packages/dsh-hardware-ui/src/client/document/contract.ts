@@ -144,27 +144,6 @@ export interface DocumentPreviewService {
   register(definition: DocumentPreviewDefinition): () => void
 }
 
-/** Workspace byte window, matching the Host endpoint's `readBytes` options. */
-export interface WorkspaceByteReadOptions {
-  readonly range?: { readonly offset?: number; readonly length?: number }
-  readonly baseFile?: string
-}
-
-/** Result envelope of one Client Remote call: failures travel, they do not throw. */
-export type RemoteResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown }
-
-/** The slice of `remote.workspaceFiles` a child-sheet probe needs. */
-export interface WorkspaceFilesRemote {
-  readBytes(
-    sessionId: string,
-    path: string,
-    options: WorkspaceByteReadOptions,
-    signal?: AbortSignal,
-  ): Promise<RemoteResult<unknown>>
-}
-
 /**
  * Client context this package's document integration needs.
  *
@@ -175,7 +154,6 @@ export interface WorkspaceFilesRemote {
 export interface DocumentClientContext {
   readonly documentPreviews?: DocumentPreviewService
   readonly slots?: SlotService
-  readonly remote?: { readonly workspaceFiles?: WorkspaceFilesRemote }
   effect?(fn: () => (() => void) | void, label?: string): void
   inject?(dependencies: readonly string[], callback: (scope: DocumentClientContext) => void): void
   get?(name: string): unknown

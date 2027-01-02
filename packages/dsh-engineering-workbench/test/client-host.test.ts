@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
+import descriptor from '@deepseek-ai/dsh-api-workspace-files/remote'
+import type { WorkspaceFilesWire } from '@huaqiu/dsh-plugin-utils/workspace-files'
 import { apply } from '../src/client'
 import { pages } from '../src/pages'
 
@@ -80,4 +82,36 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
   }])
   expect((mechOrder!.spec.inject as () => Record<string, unknown>)().workspaceFiles).toBe(ctx.remote.workspaceFiles)
   expect((tabs.get(pages.manufacture.id)!.spec.inject as () => Record<string, unknown>)().workspaceFiles).toBe(ctx.remote.workspaceFiles)
+})
+
+
+it('adapts the registered child-sheet probe to the document host and strict RC.2 read codec', async () => {
+  const slots = new Map<string, Record<string, unknown>>()
+  const readBytes = vi.fn<WorkspaceFilesWire['readBytes']>(async (session, location, options) => {
+    expect(() => descriptor.methods['workspaceFiles/readBytes'].input({ strict: true }).create().parse({ workspaceFileScopeId: session, location, options })).not.toThrow()
+    return { ok: true, value: { absolutePath: location.path, version: 'v', offset: 0, data: new Uint8Array([1]), eof: false } }
+  })
+  const ctx = {
+    effect: (fn: () => unknown) => { void fn() },
+    slots: {
+      inject: (_name: string, callback: () => unknown) => { callback(); return () => {} },
+      register: (spec: Record<string, unknown>) => { if (spec.name === 'sidebar.right.tab.document') slots.set(String(spec.key), spec); return () => {} },
+    },
+    sidebarRightTabs: { register: () => () => {} },
+    sidebarRight: { mounted: { getSnapshot: () => 's1', subscribe: () => () => {} }, openTab: () => {} },
+    remote: { workspaceFiles: { readBytes, list: vi.fn() } },
+    sessions: { binding: () => ({ session: { executionWorkingDirectory: () => '/other-root', projections: { faceOf: () => ({ getSnapshot: () => ({ id: 'other', cwd: '/other-root' }) }) } } }) },
+    documentPreviews: { register: () => () => {} },
+    inject: (_dependencies: string[], callback: (scope: unknown) => void) => callback(ctx),
+    get: () => undefined,
+    provide: () => {},
+  }
+  apply(ctx as never)
+  const spec = slots.get('@huaqiu/dsh-engineering-workbench/document/schematic')!
+  const { probeSheet } = (spec.inject as (id: string) => { probeSheet: (path: string, signal: AbortSignal, address: string) => Promise<boolean> })('s1')
+  const signal = new AbortController().signal
+  await expect(probeSheet('/project/child.kicad_sch', signal, 'dsh-resource://file/session/s1//project/main.kicad_sch?host=original')).resolves.toBe(true)
+  expect(readBytes).toHaveBeenCalledWith('s1', { path: '/project/child.kicad_sch', hostId: 'original' }, { range: { offset: 0, length: 1 } }, signal)
+  await expect(probeSheet('/project/child.kicad_sch', signal, 'dsh-resource://file/session/foreign//project/main.kicad_sch?host=original')).resolves.toBe(false)
+  expect(readBytes).toHaveBeenCalledTimes(1)
 })

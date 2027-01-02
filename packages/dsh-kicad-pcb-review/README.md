@@ -13,3 +13,5 @@ The reports are saved in `.pcb-review` under the conversation workspace. The car
 Temporary Gerber and drill checks inspect file structure, copper count, profile drawing and drill output. Set `checkGerber: false` to skip. The exports are discarded. Path measurements follow explicit track endpoints and layer changes, excluding plane conduction and vertical length. Supply verified pad pairs in findings[].routes and evidence records in coverage as described in the skill. DRC uses the saved board and never writes changes to it.
 
 On the desktop, install this package together with a build of `@huaqiu/dsh-engineering-workbench` that supports PCB review and restart the application. Standalone sessions can call the tools or use the skill with a board path.
+
+The card reads reports through the shared RC.2 workspace-file adapter. Its report producer writes absolute local Host paths, so a selected remote execution host must not redirect those reads. The Session's Gateway still authorizes each path.

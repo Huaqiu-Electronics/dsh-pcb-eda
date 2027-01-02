@@ -190,7 +190,7 @@ function ReviewCard({ review, sidebar, files, session }: {
   </section>
 }
 
-export const inject = ['slots', 'sidebarRight', 'remote', 'remote.workspaceFiles']
+export const inject = ['slots', 'sidebarRight', 'remote', 'remote:workspaceFiles']
 
 export function apply(ctx: Client) {
   function TurnCard(props: TurnProps) {

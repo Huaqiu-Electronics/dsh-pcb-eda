@@ -33,7 +33,7 @@ import { documentFilePath } from './paths.js'
 import { sheetReferences, type SheetReference } from './sheets.js'
 
 /** Resolve one declared child sheet to "readable" or not, through the Host's own workspace read. */
-export type ProbeSheetFile = (path: string, signal: AbortSignal) => Promise<boolean>
+export type ProbeSheetFile = (path: string, signal: AbortSignal, resourceAddress?: string) => Promise<boolean>
 
 /** Parsed content supplied to an optional scene-owned viewer. */
 export interface EcadDocumentView {
@@ -162,7 +162,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         setState({
           phase: 'ready', symbol: 0,
           sheets: kind === 'schematic'
-            ? sheetReferences(parsed as Parameters<typeof sheetReferences>[0], path ?? '').map(reference => ({ ...reference, found: undefined }))
+            ? sheetReferences(parsed as Parameters<typeof sheetReferences>[0], absolutePath ?? path ?? '').map(reference => ({ ...reference, found: undefined }))
             : [],
           document: { kind, data: parsed, ...(absolutePath ? { filePath: absolutePath } : {}) },
         })
@@ -173,7 +173,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
         // reading the same model: a sheet list that disagreed with the picture
         // would be worse than no list.
         const parsed = parseEcadSource('schematic', text)
-        references = sheetReferences(parsed, path ?? '')
+        references = sheetReferences(parsed, absolutePath ?? path ?? '')
         live = await mountEcadDocument({
           kind,
           text,
@@ -236,7 +236,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
     void (async () => {
       const outcomes = await Promise.all(pending.map(async (sheet) => {
         try {
-          return { resolved: sheet.resolved as string, found: await probe(sheet.resolved as string, lifetime) }
+          return { resolved: sheet.resolved as string, found: await probe(sheet.resolved as string, lifetime, resourceAddress) }
         } catch {
           return { resolved: sheet.resolved as string, found: false }
         }
@@ -254,7 +254,7 @@ export function EcadBody(props: EcadBodyProps): ReactNode {
       })
     })()
     return () => { controller.abort() }
-  }, [state, probe, tab.signal])
+  }, [state, probe, tab.signal, resourceAddress])
 
   const sheets = state.phase === 'ready' ? state.sheets : []
   return (

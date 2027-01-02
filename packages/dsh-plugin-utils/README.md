@@ -58,6 +58,7 @@ not the user's KiCad projects — do not present them as if they were.
 "@huaqiu/dsh-plugin-utils/server"      // serverHostOf, provideServerHost, readDeployment
 "@huaqiu/dsh-plugin-utils/client"      // clientHostOf, provideClientHost, readShell
 "@huaqiu/dsh-plugin-utils/huaqiu-upload" // HQ datastream upload + plugin archive policy
+"@huaqiu/dsh-plugin-utils/workspace-files" // RC.2 SDK workspace coordinate adapter
 ```
 
 The root entry is runtime-neutral: no Electron, no Node built-ins, no browser
@@ -266,3 +267,25 @@ pnpm add @huaqiu/dsh-plugin-utils
 No peer dependencies, no build step for consumers. Requires a DSH whose client
 composition supplies `hostShell` (seeded in `AppWebEntry`); the server side only
 needs `profileContext`, which every `dsh` profile launch provides.
+
+## Workspace files (RC.2 browser boundary)
+
+Use `workspaceFilesFor` for a mounted workspace's model/listing operations and
+`workspaceReaderFor` for a read-only consumer. Both capture the named session,
+working directory and optional non-local `hostId` by value. Keep relative paths
+inside domain components and send only an SDK `WorkspaceLocation` across the
+Gateway: use the absolute path on the intended host, or a relative read target
+with a verified absolute `options.baseFile`. The Host still decides file access,
+canonical paths and byte limits. No browser filesystem access or HTTP fallback.
+
+For documents `documentWorkspaceScope` parses the SDK resource address and uses
+its own explicit host (not a later active execution host). Only resolve relative
+paths against a captured directory on the same host. A session mismatch, missing
+root for a relative path, or invalid base-file coordinate returns a failed result
+before dispatch; a Host rejection must remain a rejection. Standalone PCB review
+report paths are already absolute local Host paths and do not follow the agent's
+remote execution selection.
+
+The SDK Remote types and strict generated codec tests are pinned to the candidate
+version. The browser-safe SDK path helper is bundled into this utility entry;
+never make the Desktop module loader resolve arbitrary npm dependencies.
