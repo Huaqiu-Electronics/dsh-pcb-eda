@@ -29,6 +29,7 @@ Useful repository skills (read the relevant one; do not load every skill for eve
 
 - `.agents/skills/dsh-web-profile-dev-loop/SKILL.md` — normal Huaqiu product inner loop.
 - `.agents/skills/dsh-product-bundle-integration/SKILL.md` — plugin activation, bundle composition, and release boundary.
+- `.agents/skills/dsh-fork-sync/SKILL.md` — resume the rc.2 Harness migration, verify the candidate branches and track release gates.
 - `.agents/skills/huaqiu-desktop-offline-bundle/SKILL.md` — local tarball integration and Desktop offline bundle procedure.
 - `.agents/skills/dsh-prompt-authoring/SKILL.md` — prompt composition and agent context.
 - `.agents/skills/eda-host-integration/SKILL.md` — EDA host identity, authentication, and host integration.

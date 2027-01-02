@@ -1,0 +1,76 @@
+---
+name: dsh-fork-sync
+description: Resume or refine the Huaqiu DSH fork migration, replay shared Harness changes onto a tagged release, review PATCHES.yaml, or qualify the Desktop and HQ Edge candidates. For ordinary plugin changes use dsh-product-bundle-integration.
+---
+
+# DSH fork sync
+
+Read the [migration record](../../../docs/spec/DSH-fork-sync-boundaries-plan-and-anti-conflict-patterns.md)
+for the last verified revisions, open gates and release owners. Check the actual
+checkout before relying on the snapshot. Read each affected repository's `AGENTS.md`.
+
+## Locate the candidate
+
+Run these in the Harness checkout. Inspect the candidate worktree's status
+before editing it.
+
+```powershell
+git worktree list
+git status -sb
+git branch -vv --list "hq/*"
+git show hq/baseline-edge:hq/sync/BEHAVIORS.md
+```
+
+Read the [branch retention and publishing policy](../../../docs/spec/DSH-fork-sync-boundaries-plan-and-anti-conflict-patterns.md#branch-retention-and-publishing).
+Use `hq/core` for shared behavior, `hq/edge-headless` for the Edge runtime and
+`hq/desktop` for the shell and installer. The migration record identifies the
+tested commits. Check the actual Edge pin in `config/dsh.lock.yaml` before
+building. Preserve the frozen tags and current release branches during qualification.
+If the baseline branches are absent, obtain the baseline bundle from the migration
+owner. Check the remote before assuming a local branch is published.
+
+## Pick the owning workflow
+
+| Work | Skill or source |
+| --- | --- |
+| Plugin dependency, activation row, release manifest or deferred plugin | [dsh-product-bundle-integration](../dsh-product-bundle-integration/SKILL.md) |
+| Local Web UI or Host iteration | [dsh-web-profile-dev-loop](../dsh-web-profile-dev-loop/SKILL.md). Use the actual product for release checks. |
+| EDA identity, auth and native integration | [eda-host-integration](../eda-host-integration/SKILL.md) and the relevant Harness Host tests |
+| Prompt or EDA instructions | [dsh-prompt-authoring](../dsh-prompt-authoring/SKILL.md) |
+| Legacy offline tarballs | [huaqiu-desktop-offline-bundle](../huaqiu-desktop-offline-bundle/SKILL.md). Revalidate its assumptions before using it on the candidate. |
+| Edge packaging or runtime diagnostics | Read the Edge lock, build manifest and supervisor. Use `hq-edge-development` and `dsh-runtime-diagnostics` when installed. |
+
+## Verify the smallest change
+
+1. For a new tag, read the upgrade guides, start from the tag and replay one
+   capability at a time. Use the baseline test to decide whether the tagged
+   version already provides the behavior. Maintain fork changes locally.
+2. For each upstream file changed, record `file`, `owner`, `reason`, `test` and
+   `remove_when` in `PATCHES.yaml`. Keep product settings in `profile_patches`.
+   Run `node hq/sync/check-patches.mjs`, `git diff --check` and the named tests
+   from the candidate root. The checker covers paths. Run the tests to verify behavior.
+3. For plugin changes, run `pnpm --filter @huaqiu/hardware-engineering test`,
+   `pnpm check:publish` and the affected package tests from this repository.
+   Compare the installed bundle, patch rows and release manifest. Verify the
+   consumer resolves the intended prerelease even when npm's default tag differs.
+4. For permissions, run `node hq/sync/permissions.test.mjs` against the built
+   candidate. Check fresh sessions in both products for `danger-full-access`
+   and `never`, then check an explicit `DSH_PERMISSION_MODE` override. The
+   probe uses `apps/cli/lib/bin.js` by default. Set `HQ_DSH_BIN` to the intended
+   CLI entry and `HQ_PRODUCT_MODULES` to the installed product's `node_modules`
+   when checking a separate build. Use
+   `apps/desktop/tests/product-profile.spec.ts` for the Desktop Host.
+5. For packaging, use the Harness checkout's Node and pnpm versions. On
+   Windows run `pnpm run package:desktop:win:x64:unsigned --check` before
+   `pnpm run package:desktop:win:x64:unsigned`. Check the installed runtime
+   and archive, the exact plugin versions, peer resolution and skipped bundles.
+   Use the signed release workflows for the installation gate. Check the macOS
+   signing and notarization environment on a macOS builder.
+
+## Record the result
+
+Update the migration record with branch, commit, artifact hash, platform,
+commands, results, skipped checks and blockers. Distinguish mock provider
+tests, unpacked application smoke tests and signed installations. Redact tokens
+and omit raw logs. Keep upgrade and rollback work gated on signed installations.
+Use disposable copies of user data and record the rollback result before cutover.
