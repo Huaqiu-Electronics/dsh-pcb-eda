@@ -74,6 +74,28 @@ owner. Check the remote before assuming a local branch is published.
    workflows for the installation gate. Check the macOS signing and
    notarization environment on a macOS builder.
 
+## Required product behavior qualification
+
+For any tag replay or Desktop-facing change, use the Harness candidate's
+`hq/sync/PRODUCT-QUALIFICATION.md` and `product-qualification.mjs`. Keep
+the capability inventory independent of the upstream patch ledger. Even if an
+upstream file is unchanged, removing an old capability or its registration is
+a regression.
+
+- Check explicit host identity/native capability at the real composition root;
+  use an actual Desktop profile and an actual Edge-connected web profile.
+- Test the typed SDK transport across the new runtime, not only mocked service
+  methods; adapt incompatible payloads at one boundary.
+- Exercise the actual Windows installer and installed UI: branding, toolchain
+  handoff, required Huaqiu sign-in, generator and DFM action placement, Mech
+  listing/read and upload consent, and right-rail layout. Check the paired
+  Edge behavior and record the actual runtime/pin.
+- Before moving release refs or publishing, generate the qualification record
+  from the exact installer and matching committed checkouts, attach redacted
+  evidence per case, and run the verifier. Have the release owner review it.
+  Do not treat green build, package preflight, mock-provider or unpacked-app
+  tests as installed-product qualification.
+
 ## Record the result
 
 Update the migration record with branch, commit, artifact hash, platform,
