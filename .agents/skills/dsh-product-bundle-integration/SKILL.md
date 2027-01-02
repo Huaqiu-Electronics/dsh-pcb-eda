@@ -6,6 +6,12 @@ agent_created: true
 
 # Product bundle integration (main integrates, harness master publishes)
 
+For the rc.2 migration, follow [dsh-fork-sync](../dsh-fork-sync/SKILL.md).
+The branch map below describes the current release branches. The Desktop candidate
+uses `hq/desktop` and pins `@huaqiu/hardware-engineering` in
+`apps/desktop/package.json`. Its `apps/desktop/src/project-manager.ts` adds the
+private Desktop Host before the product bundle and declares the runtime UI peers.
+
 How the Huaqiu DSH product is composed, and where a change belongs. The short
 version: **`dsh-pcb-eda` `main` is the integration mainline; harness `master` is
 the default branch that develops and publishes the desktop product, and it is
@@ -80,9 +86,10 @@ and you only go there when a harness-side fix or a release pin is involved — o
    - `packages/hardware-engineering/cordis.patch.yml` → `insert:` entry
    - `packages/hardware-engineering/src/index.ts` → `HARDWARE_ENGINEERING_PLUGINS`
    - `packages/hardware-engineering/package.json` → `dependencies: { "@huaqiu/…": "workspace:*" }`
-   Plugins maintained outside this repo are the exception: `@huaqiu/dsh-tool-ecad-selection`
-   and `@huaqiu/dsh-hqpcb-lite` are pinned to exact registry versions, and their
-   row `id`/`inject` must mirror the installed plugin's own `cordis.patch.yml`.
+   Keep `@huaqiu/dsh-xiaoqiu`, `@huaqiu/dsh-tool-ecad-selection` and
+   `@huaqiu/dsh-hqpcb-lite` out of the bundle until each owner publishes a
+   compatible version. When restoring one, pin the exact registry version and
+   match its installed `cordis.patch.yml` row ID and injections.
 4. **Classify the plugin for HQ Edge.** For a user-facing plugin, add its name to
    `CATALOG_PLUGIN_NAMES` in `scripts/utils/packages.mjs` and its entry to
    `release-manifest/plugins-release-manifest.json`. For a product-only package,
@@ -106,7 +113,7 @@ and you only go there when a harness-side fix or a release pin is involved — o
 | `N entries did not activate`, one row `pending` | row `inject`s a service nobody provides (`hqEdge`, a renamed provider) | drop the inject or ship the provider |
 | Plugin installed but no tools/cards appear | dependency declared, `insert:` row missing | add the row (this is the deps-vs-activation mistake) |
 | Patch test fails on order or count | patch and `HARDWARE_ENGINEERING_PLUGINS` drifted | edit both in the same commit |
-| Works locally, missing in the shipped app | package absent from the `apps/cli` pin, or not in `files[]` | release step: republish, then bump the pin on harness `master` |
+| Works locally, missing in the shipped app | stale bundle pin or missing `files[]` entry | Check the target branch's pin and packed output, then verify the installed profile |
 | Boot resolves an old build | `link:` points at the checkout but `lib/` is stale | rebuild that package (the launcher's default `product` mode does three of them) |
 
 ## Where to look

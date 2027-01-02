@@ -104,6 +104,8 @@ Xiaoqiu, ECAD Selection and HQPCB Lite are deferred until their maintainers comp
 
 ### Branch topology: product mainline and Harness consumers
 
+For the rc.2 migration candidate, see [Harness branch retention and publishing](docs/spec/DSH-fork-sync-boundaries-plan-and-anti-conflict-patterns.md#branch-retention-and-publishing), [Windows x64 clean build and unsigned packaging](docs/spec/DSH-Windows-x64-clean-build.md) and the [fork migration record](docs/spec/DSH-fork-sync-boundaries-plan-and-anti-conflict-patterns.md).
+
 ```
 dsh-pcb-eda main
   plugin code + product composition

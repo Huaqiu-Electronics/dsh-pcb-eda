@@ -5,6 +5,11 @@ description: Bundle the @huaqiu hardware-engineering product bundle into a DSH D
 
 # Offline Huaqiu bundle for DSH Desktop
 
+This procedure targets the legacy `master` packaging layout. For the rc.2 candidate,
+use [dsh-fork-sync](../dsh-fork-sync/SKILL.md). Its published bundle is pinned in
+`apps/desktop/package.json`. The legacy tarball scripts and expected package counts
+need revalidation before use on `hq/desktop`.
+
 Two repositories are involved and both must agree:
 
 - `C:\code\dsh-pcb-eda` — source of the `@huaqiu/*` product packages (workspace).
