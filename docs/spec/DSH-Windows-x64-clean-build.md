@@ -43,7 +43,7 @@ $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer
 & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 ```
 
-Expect `v24.22.3 win32 x64`, a 10.x SDK, an enabled NuGet source and a Visual Studio installation path. If `python` resolves to a Store alias, install CPython and set `$env:PYTHON` to the absolute path to `python.exe`. If `dotnet --list-sdks` is empty, install the SDK. A runtime alone cannot compile the helpers. If the NuGet source list is empty and your network permits the public feed, run `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`.
+Expect `v24.22.3 win32 x64`, a 10.x SDK, an enabled NuGet source and a Visual Studio installation path. If `python` resolves to a Store alias, install CPython and set `$env:PYTHON` to the absolute path to `python.exe`. If `dotnet --list-sdks` prints nothing or `dotnet --version` reports `No .NET SDKs were found`, the machine has only the .NET runtime; install the SDK machine-wide as described in [The host has only the .NET runtime](#the-host-has-only-the-net-runtime). A runtime alone cannot compile the helpers. If the NuGet source list is empty and your network permits the public feed, run `dotnet nuget add source https://api.nuget.org/v3/index.json -n nuget.org`.
 
 ## 2. Obtain the exact Harness source
 
@@ -186,7 +186,54 @@ Start with the **first failed stage**. `ELIFECYCLE` usually reports an earlier f
 | `cannot read .env.windows`, invalid JSON or `allowedAuthOrigins` | Reapply both preset variables in the current shell. Check `C:\code\dsh-config\presets\test.env` and the quoting in step 5. |
 | Electron binary missing, timeout or checksum error | Use the pinned archive procedure below. Verify the archive before seeding the cache. |
 | HQDFM download fails | Obtain the exact `HQDFM.zip` pinned by `apps/desktop/scripts/native-tools.mjs`. Set `$env:DSH_DESKTOP_HQDFM_ARCHIVE_SOURCE` to its absolute path. The packager verifies SHA-256. Check the required 7za and aria2c archives as well. |
+| `Computer Use helper` gate fails with `No .NET SDKs were found` (exit `2147516571`), and the build warned that it was skipping the Computer Use animator | The `dotnet` on `PATH` is a runtime-only install. Install the .NET 10 SDK machine-wide or put a complete SDK directory ahead of `C:\Program Files\dotnet` in the build shell's `PATH`; see [The host has only the .NET runtime](#the-host-has-only-the-net-runtime). Do not use `DSH_SKIP_CUA_HELPER_BUILD` for this procedure. |
 | File in use, access denied or pathname too long | Close the app and helper processes from this build. Use a short local checkout and cache path. Check free space in the checkout and `$env:TEMP`. Retry the failed command. |
+
+### The host has only the .NET runtime
+
+`pnpm run build` adds a `Computer Use helper` gate unconditionally on Windows x64. The gate runs `pnpm run build:native-cua` (`tsx scripts/build-native-cua.ts`), which runs `dotnet publish` on `packages/computer-use/cua-windows/native/entry/CuaWindows.csproj`. A host with only the .NET runtime — `C:\Program Files\dotnet` contains `host` and `shared` but no `sdk` directory — fails this gate before compilation with `No .NET SDKs were found` and exit code `2147516571`, and the build stops there.
+
+The `Computer Use animator` gate behaves differently: the build probes `dotnet --version`, prints `skipping the Computer Use animator: ... the .NET SDK is not installed` when the probe fails, and continues. That warning is a symptom, not the failure; only the helper gate has no fallback. Once the SDK is on `PATH`, the animator gate runs too and the build runs its full 12 gates.
+
+Two details make the failure easy to misread:
+
+- The Program Files muxer resolves the SDK only next to itself. Setting `DOTNET_ROOT` to another directory does not make `C:\Program Files\dotnet\dotnet.exe` discover an SDK.
+- Machine `PATH` is searched before user `PATH`, and `C:\Program Files\dotnet\` is a machine entry. Adding a per-user SDK directory (for example from `dotnet-install.ps1` with its default location) to the user `PATH` therefore does not override the runtime-only muxer.
+
+Consequently the SDK must either live under `C:\Program Files\dotnet`, or be the first `dotnet` on the `PATH` of the shell that runs the build.
+
+**Approach 1 — install the SDK machine-wide (permanent).** From an elevated PowerShell, install the .NET 10 SDK x64, for example:
+
+```powershell
+winget install --id Microsoft.DotNet.SDK.10 --exact --source winget
+```
+
+The official .NET 10 SDK x64 installer works as well. Open a new shell and verify before building:
+
+```powershell
+(Get-Command dotnet).Source
+dotnet --list-sdks
+dotnet --version
+Set-Location C:\code\dsh-sync-desktop
+pnpm run build
+```
+
+Expect `C:\Program Files\dotnet\dotnet.exe`, a `10.0.x [C:\Program Files\dotnet\sdk]` line, a 10.x version (not `No .NET SDKs were found`), and a build ending with `12 passed, 0 failed, 0 skipped`. After a successful build, `packages/computer-use/cua-windows/native/.build/prepared/x64/selection.json` contains `{"variant":"dev","generation":"<sha256>"}` beside the matching generation directory, not `{"variant":"skipped"}`.
+
+**Approach 2 — prepend an existing SDK for the session (no admin, not persistent).** If a complete SDK was already extracted elsewhere (a directory containing `dotnet.exe` and `sdk\10.x`), put it first on the session `PATH`:
+
+```powershell
+$sdk = '<sdk-directory>'
+$env:Path = "$sdk;$env:Path"
+(Get-Command dotnet).Source
+dotnet --list-sdks
+Set-Location C:\code\dsh-sync-desktop
+pnpm run build
+```
+
+`(Get-Command dotnet).Source` must print the SDK's `dotnet.exe`, not `C:\Program Files\dotnet\dotnet.exe`. Repeat these lines in every new terminal, or add them to the PowerShell profile. Do not move or delete the SDK directory while the build depends on it. If the host rejects the public NuGet feed, keep a complete local feed or follow [Restore Windows helpers from a local NuGet feed](#restore-windows-helpers-from-a-local-nuget-feed), because this approach alone does not change NuGet sources.
+
+**Approach 3 — skip the helper (not for this procedure).** `DSH_SKIP_CUA_HELPER_BUILD=1` makes the helper gate record `{"variant":"skipped"}` and lets the build continue, but Computer Use then has no helper and any previously built helper selection is invalidated. Packaging expects a built helper, so use this only to build non-Computer-Use artifacts deliberately.
 
 ### Restore Windows helpers from a local NuGet feed
 
@@ -258,4 +305,4 @@ Expect `44.11.5`. Keep `electron_config_cache` and `DSH_DESKTOP_PACKAGE_CACHE_DI
 
 ## Verification scope
 
-The Windows x64 build at `9f3257dfb2` completed unsigned packaging and the packaged runtime smoke tests. A fresh clone at `a10a378632` passed `pnpm install --frozen-lockfile`, all 12 gates in `pnpm run build` and the unsigned `--check` preflight. The clone reused the machine's installed toolchain and dependency caches. The locked NuGet restores and Electron cache procedure also passed. A separate clean PC and signed installation remain unverified. For the next migration steps use [dsh-fork-sync](../../.agents/skills/dsh-fork-sync/SKILL.md).
+The Windows x64 build at `9f3257dfb2` completed unsigned packaging and the packaged runtime smoke tests. A fresh clone at `a10a378632` passed `pnpm install --frozen-lockfile`, all 12 gates in `pnpm run build` and the unsigned `--check` preflight. The clone reused the machine's installed toolchain and dependency caches. That 12-gate run resolved a portable .NET 10 SDK prepended to the session `PATH`, not a machine-wide SDK; on the same host, a new terminal resolved the runtime-only `C:\Program Files\dotnet` and failed the Computer Use helper gate. Install the SDK under `C:\Program Files\dotnet` or apply the session `PATH` prepend in every build shell ([The host has only the .NET runtime](#the-host-has-only-the-net-runtime)). The locked NuGet restores and Electron cache procedure also passed. A separate clean PC and signed installation remain unverified. For the next migration steps use [dsh-fork-sync](../../.agents/skills/dsh-fork-sync/SKILL.md).
