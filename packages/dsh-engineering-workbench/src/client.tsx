@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Workbench, type Face, type Nav } from './Workbench'
 import { installCaptionMenu, type MountedSession } from './caption-menu'
 import { pages, views, type View } from './pages'
-import { Mechanical, type WorkspaceModels } from './Mechanical'
+import { Mechanical } from './Mechanical'
+import { withWorkspaceModels, workspaceModelsFor, type WorkspaceFilesWire } from './workspace-files'
 import { Orders } from './Orders'
 import { MechOrder } from './MechOrder'
 import type { HuaqiuOrder } from './orders/contract'
@@ -50,6 +51,10 @@ export function DfmCheckTitle({ useTabInfo }: {
   const name = typeof params?.path === 'string' ? basenameOf(params.path) : ''
   return <>{name === '' ? t('dfm.checkTabTitle') : t('dfm.checkTabLabel', { name })}</>
 }
+
+const MechanicalBody = withWorkspaceModels(Mechanical)
+const MechOrderBody = withWorkspaceModels(MechOrder)
+const WorkbenchBody = withWorkspaceModels(Workbench)
 
 export const inject = ['slots','layout','sidebarRight','sidebarRightTabs','sessions','remote','remote.workspaceFiles']
 const EMPTY:unknown[]=[]
@@ -116,12 +121,12 @@ interface Client {
     close?:(tabId:string)=>void
     openTabs?:{getSnapshot():readonly{sessionId:string;tabId:string;kind:string}[]}
   }
-  remote?:{workspaceFiles:WorkspaceModels}
+  remote?:{workspaceFiles:WorkspaceFilesWire}
   get:(name:string)=>unknown
   provide:(name:string,value:unknown)=>void
   /** Nested injection; older hosts may lack it, then the seat is installed directly. */
   inject?:(dependencies:readonly string[],callback:(scope:Client)=>void)=>void
-  sessions:{binding:(id:string)=>object}
+  sessions:{binding:(id:string)=>object & { session?: { executionWorkingDirectory(): string | undefined; projections: { faceOf(key: string): { getSnapshot(): unknown } } } }}
 }
 
 export function apply(ctx:Client) {
@@ -243,13 +248,13 @@ export function apply(ctx:Client) {
     // The structural panel and the order list are pages of their own: neither
     // reads a KiCad project, so neither is wrapped in the project workbench.
     // The DFM page is the embedded native HQDFM window and resolves its own board.
-    const body = view==='dfm'?Dfm:view==='mechanical'?Mechanical:view==='orders'?Orders:view==='mechOrder'?MechOrder:Workbench
+    const body = view==='dfm'?Dfm:view==='mechanical'?MechanicalBody:view==='orders'?Orders:view==='mechOrder'?MechOrderBody:WorkbenchBody
     ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
       name:'sidebar.right.pane.tab', key:id,
       inject:() => view==='dfm'?{selectionFor}
-        :view==='mechanical'?{files:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open3dCncOrderTab(session,mode,[model])}
-        :view==='mechOrder'?{files:ctx.remote?.workspaceFiles,recordDraft}
-        :view==='orders'?{reorder,subscribeDrafts,getDrafts:(session:string)=>drafts.get(ctx.sessions.binding(session))}:{open,view,selectionFor,recordDraft,open3dCncOrderTab,files:ctx.remote?.workspaceFiles},
+        :view==='mechanical'?{workspaceFiles:ctx.remote?.workspaceFiles,openOrder:(session:string,mode:MechOrderCategory,model:{path:string;name:string})=>open3dCncOrderTab(session,mode,[model])}
+        :view==='mechOrder'?{workspaceFiles:ctx.remote?.workspaceFiles,recordDraft}
+        :view==='orders'?{reorder,subscribeDrafts,getDrafts:(session:string)=>drafts.get(ctx.sessions.binding(session))}:{open,view,selectionFor,recordDraft,open3dCncOrderTab,workspaceFiles:ctx.remote?.workspaceFiles},
     }, body)), 'engineering page: ' + view)
   }
   // Every `DFM 检查` click on a `.kicad_pcb` document and every successful
@@ -326,9 +331,16 @@ export function apply(ctx:Client) {
    * 嵌套注入是为了让没有文档预览服务的宿主只少这两种预览，不丢整个工作台。
    */
   const installDocuments=(scope:Client)=>{
-    // `WorkspaceModels.readBytes` 与探针只需要的那一个方法形状不同（前者把 options
-    // 写成空对象），这里做一次转换；调用的语义仍是 DSH 自己的工作区读取。
-    installProjectDocumentViews(scope as unknown as ProjectDocumentContext, scope.remote?.workspaceFiles as unknown as ProbeRemote|undefined)
+    // The project child-sheet probe crosses the same RC.2 boundary as model reads.
+    const wire = scope.remote?.workspaceFiles
+    const probe: ProbeRemote | undefined = wire === undefined ? undefined : {
+      readBytes: (sessionId, path, options, signal) => {
+        const session = scope.sessions.binding(sessionId)?.session
+        const host = session?.projections.faceOf('workingDirectoryHost').getSnapshot() as { id?: string } | null | undefined
+        return workspaceModelsFor(wire, { sessionId, cwd: session?.executionWorkingDirectory(), hostId: host?.id }).readBytes(sessionId, path, options, signal)
+      },
+    }
+    installProjectDocumentViews(scope as unknown as ProjectDocumentContext, probe)
     // 文档头部的画布浅色/深色切换，紧挨「用 KiCad 打开」；只在 KiCad 文档上显示。
     ctx.effect(()=>ctx.slots.inject(DOCUMENT_ACTION_SLOT,()=>ctx.slots.register({
       name:DOCUMENT_ACTION_SLOT,id:'ecad-canvas-theme',order:80,

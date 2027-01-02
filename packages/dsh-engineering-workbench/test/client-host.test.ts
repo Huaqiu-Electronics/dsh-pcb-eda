@@ -68,7 +68,7 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
   expect(mechOrder).toBeDefined()
   const injected = (mechanical!.spec.inject as () => Record<string, unknown>)()
   expect(typeof injected.openOrder).toBe('function')
-  expect(injected.files).toBe(ctx.remote.workspaceFiles)
+  expect(injected.workspaceFiles).toBe(ctx.remote.workspaceFiles)
   const openOrder = injected.openOrder as (session: string, mode: string, model: { path: string; name: string }) => void
   openOrder('sess-1', 'cnc', { path: 'mechanical/bracket.step', name: 'bracket.step' })
   expect(opened).toEqual([{
@@ -78,6 +78,6 @@ it('registers the mech-order tab and injects an opener from the Mech toolbar', (
       revealIfOpened: true,
     },
   }])
-  expect((mechOrder!.spec.inject as () => Record<string, unknown>)().files).toBe(ctx.remote.workspaceFiles)
-  expect((tabs.get(pages.manufacture.id)!.spec.inject as () => Record<string, unknown>)().files).toBe(ctx.remote.workspaceFiles)
+  expect((mechOrder!.spec.inject as () => Record<string, unknown>)().workspaceFiles).toBe(ctx.remote.workspaceFiles)
+  expect((tabs.get(pages.manufacture.id)!.spec.inject as () => Record<string, unknown>)().workspaceFiles).toBe(ctx.remote.workspaceFiles)
 })
