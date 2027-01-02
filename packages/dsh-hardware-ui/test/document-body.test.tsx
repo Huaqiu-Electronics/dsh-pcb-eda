@@ -103,7 +103,9 @@ describe('EcadBody', () => {
     expect(sheets?.textContent).toContain('本图引用 1 个子图')
     expect(sheets?.textContent).toContain('Power')
     // The declared reference is resolved against the document, not the cwd.
-    expect(probe).toHaveBeenCalledWith('boards/power.kicad_sch', expect.anything())
+    // Forward the source URI as well, retaining the document's execution host.
+    expect(probe).toHaveBeenCalledWith('boards/power.kicad_sch', expect.anything(),
+      'dsh-resource://file/session/session-1/boards/main.kicad_sch')
     await act(async () => { root.unmount() })
   })
 
