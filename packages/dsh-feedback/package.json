@@ -1,6 +1,6 @@
 {
   "name": "@huaqiu/dsh-feedback",
-  "version": "0.9.11-rc.1",
+  "version": "0.9.11-rc.2",
   "description": "In-app user feedback, independent email sign-in, and AI feedback confirmation cards.",
   "type": "module",
   "main": "./lib/index.mjs",
