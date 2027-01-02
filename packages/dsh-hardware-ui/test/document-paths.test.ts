@@ -45,6 +45,14 @@ describe('documentFilePath', () => {
   })
 })
 
+it('parses Windows and remote document resource paths with the SDK grammar', () => {
+  expect(documentFilePath('dsh-resource://file/absolute/C:/models/part.obj')?.path).toBe('C:/models/part.obj')
+  expect(documentFilePath('dsh-resource://file/session/s1//models/part.gltf?host=exec%20id')).toEqual({ scope: 'session', sessionId: 's1', path: '/models/part.gltf', hostId: 'exec id' })
+  expect(resolveReference('/models/a/main.kicad_sch', '../b/child.kicad_sch')).toBe('/models/b/child.kicad_sch')
+  expect(resolveReference('/main.kicad_sch', 'child.kicad_sch')).toBe('/child.kicad_sch')
+  expect(resolveReference('//server/share/main.kicad_sch', 'child.kicad_sch')).toBe('//server/share/child.kicad_sch')
+})
+
 describe('resolveReference', () => {
   it('resolves a declared reference against the declaring document', () => {
     expect(resolveReference('boards/a/main.kicad_sch', 'power.kicad_sch')).toBe('boards/a/power.kicad_sch')

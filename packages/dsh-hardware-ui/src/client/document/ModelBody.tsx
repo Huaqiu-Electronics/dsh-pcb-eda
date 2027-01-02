@@ -38,7 +38,7 @@ export interface ModelBodyInjected {
    * companion must resolve against; the adapters treat that as "no companion
    * could be read" rather than as a failure (§5.4).
    */
-  readonly readCompanion?: CompanionReader
+  readonly readCompanionFor?: (resourceAddress: string) => CompanionReader | undefined
 }
 
 /** Standard document props plus the companion reader. */
@@ -138,9 +138,8 @@ export function ModelBody(props: ModelBodyProps): ReactNode {
   // Read through a ref, not through the dependency array: the reader is a
   // function of the session, which cannot change within one mount, and an
   // unstable identity here would restart the mount on every render.
-  const companionOf = useRef(props.readCompanion)
-  companionOf.current = props.readCompanion
-  const readCompanion = companionOf.current
+  const companionOf = useRef(props.readCompanionFor)
+  companionOf.current = props.readCompanionFor
 
   useEffect(() => {
     const container = host.current
@@ -149,6 +148,7 @@ export function ModelBody(props: ModelBodyProps): ReactNode {
     const lifetime = AbortSignal.any([tab.signal, controller.signal])
     let mounted: { dispose(): void } | undefined
     setState({ phase: 'loading' })
+    const readCompanion = companionOf.current?.(resourceAddress)
 
     void (async () => {
       const live = await mountModelDocument({
@@ -178,7 +178,7 @@ export function ModelBody(props: ModelBodyProps): ReactNode {
     // the life of a mount, and re-running the effect for them would rebuild the
     // scene for no change in the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, tab.signal, path])
+  }, [data, tab.signal, path, resourceAddress])
 
   return (
     <div data-model-preview style={STAGE}>

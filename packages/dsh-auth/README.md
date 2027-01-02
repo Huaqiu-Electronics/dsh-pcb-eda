@@ -14,6 +14,13 @@ Huaqiu account plugin: browser↔node credential flow for the Huaqiu PCB EDA too
   (browser) session → persisted file (`~/.dsh/auth/session.json`) → null.
   Env fallback (`HQ_EDGE_BASE_URL` / `HQ_EDGE_AUTH_PATH` / `HQ_EDGE_HOST_TTL_SECONDS`)
   covers installs without a supervisor. See `src/host.ts`.
+- **Live missing-credential login (HQ Edge only).** The node plugin listens to the
+  RC.2 SDK's `agent/request-finish` waterfall. Only a non-cancelled Huaqiu
+  `error` finish with `MISSING_CREDENTIAL`, not already handled by a downstream
+  retry policy, opens the host's native login dialog. Concurrent failures share
+  a single login and the failed turn settles without waiting or automatically
+  rerunning it. Historical session errors do not open dialogs. Standalone login
+  remains browser-owned (including the mandatory Desktop sign-in).
 - Node-side persistence: the last known session is written to `~/.dsh/auth/session.json`
   on every `setCredentials`, so standalone auth survives a process restart (previously
   the in-memory cache was empty until the next browser login).

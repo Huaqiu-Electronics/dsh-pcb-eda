@@ -48,7 +48,8 @@ import {
 import { installOrderLinks, setOrderPageOpener } from './order-page.js'
 import { ORDER_TAB_ID, ORDER_TAB_KIND, OrderTabBody, orderTabRegistration } from './order-tab.js'
 import { OrderWatcher } from './order-watcher.js'
-import type { DocumentClientContext, WorkspaceFilesRemote } from './document/contract.js'
+import type { DocumentClientContext } from './document/contract.js'
+import { documentWorkspaceScope, sessionWorkspaceScope, workspaceReaderFor, type WorkspaceReadWire, type WorkspaceSessions } from '@huaqiu/dsh-plugin-utils/workspace-files'
 import type { CompanionReader } from './document/model/types.js'
 
 /** Real Cordis service names this browser plugin waits for. */
@@ -161,7 +162,8 @@ interface ClientContext {
    * declaring `remote` on the whole plugin would drop the product panel on a
    * Host that has no client remote.
    */
-  readonly remote?: { readonly workspaceFiles?: WorkspaceFilesRemote }
+  readonly remote?: { readonly workspaceFiles?: WorkspaceReadWire }
+  readonly sessions?: WorkspaceSessions
   /** DSH's document-renderer registry; absent on a Host without document previews. */
   readonly documentPreviews?: DocumentClientContext['documentPreviews']
   effect?(fn: () => (() => void) | void, label?: string): void
@@ -170,7 +172,8 @@ interface ClientContext {
 
 /** Holder for a dependency that arrives after this plugin installs its renderers. */
 interface WorkspaceHolder {
-  files?: WorkspaceFilesRemote
+  files?: WorkspaceReadWire
+  sessions?: WorkspaceSessions
 }
 
 /**
@@ -188,17 +191,18 @@ interface WorkspaceHolder {
  * @param workspace - holder filled by nested injection once `remote` is available.
  * @returns a per-session reader factory that stays usable across a late dependency.
  */
-function companionReaderFactory(workspace: WorkspaceHolder): (sessionId: string) => CompanionReader | undefined {
-  return sessionId => {
-    if (workspace.files === undefined) return undefined
+function companionReaderFactory(workspace: WorkspaceHolder): (sessionId: string, address: string) => CompanionReader | undefined {
+  return (sessionId, address) => {
+    const files = workspace.files
+    if (files === undefined) return undefined
+    const scope = documentWorkspaceScope(sessionId, address, sessionWorkspaceScope(workspace.sessions, sessionId))
+    if (scope === undefined) return undefined
+    const reader = workspaceReaderFor(files, scope)
     return async (path, signal) => {
-      const files = workspace.files
-      if (files === undefined) return undefined
       try {
-        const result = await files.readBytes(sessionId, path, {}, signal)
-        if (!result.ok) return undefined
-        const data = (result.value as { readonly data?: Uint8Array } | undefined)?.data
-        return data === undefined ? undefined : new Uint8Array(data)
+        const result = await reader.readBytes(sessionId, path, {}, signal)
+        if (!result.ok || !result.value.eof) return undefined
+        return new Uint8Array(result.value.data)
       } catch {
         return undefined
       }
@@ -608,8 +612,9 @@ export function apply(ctx: ClientContext): void {
     readCompanion: companionReaderFactory(workspace),
   }
   if (ctx.inject !== undefined) {
-    ctx.inject(['remote', 'remote.workspaceFiles'], (scope) => {
+    ctx.inject(['remote', 'remote:workspaceFiles', 'sessions'], (scope) => {
       workspace.files = scope.remote?.workspaceFiles
+      workspace.sessions = scope.sessions
     })
     ctx.inject(['documentPreviews'], (scope) => {
       installDocumentPreviews(scope as unknown as DocumentClientContext, documentOptions)

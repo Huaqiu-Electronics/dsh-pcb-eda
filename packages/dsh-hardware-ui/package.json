@@ -38,6 +38,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-api-workspace-files": "0.4.0-rc.2",
     "@huaqiu/ecad-renderer": "^1.0.2",
     "@huaqiu/kicad-sexpr-parser": "^1.0.2",
     "@types/react": "~18.3.1",

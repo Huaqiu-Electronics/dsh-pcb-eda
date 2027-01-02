@@ -5,6 +5,7 @@
  * mounts the browser→node credential routes on `ctx.webServer`.
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { RequestFinishAction, RequestFinishPayload } from '@deepseek-ai/dsh-agent'
 import type { CredentialProvider, CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { getLogger, type PluginLogger } from '@huaqiu/dsh-plugin-log'
@@ -290,33 +291,18 @@ export function apply(ctx: Context, config?: Partial<HuaqiuAuthConfig>): void {
 
   log.info('dsh-auth node half ready', { routes: AUTH_ROUTE_PREFIX, hostMode: service.hostMode })
 
-  // React to a LIVE failed Huaqiu request, not to the durable turn/end node:
+  // React to a LIVE finished attempt, not to the durable turn/end node:
   // Cordis events are in-memory and are not replayed when a session is restored,
   // so reopening DSH can never pop the native login dialog for an old failure.
-  // The harness owns the `agent/request-error` event typings and dsh-auth does
-  // not depend on them, so register through the narrow structural view below.
-  ;(ctx as unknown as {
-    on(event: 'agent/request-error', listener: RequestErrorListenerView): unknown
-  }).on('agent/request-error', createHuaqiuMissingCredentialLoginListener(service))
+  // Use the SDK's actual event declaration: RC.2 delivers every finish reason
+  // (including success and cancellation), with routing in config.provider.
+  ctx.on('agent/request-finish', createHuaqiuMissingCredentialLoginListener(service))
 }
 
-/**
- * Narrow structural view of the harness `agent/request-error` waterfall. Only
- * the fields this plugin reads are modelled; the real payload also carries
- * `agent`, `turn`, `step`, `retryPolicy` and a required `signal`.
- */
-export interface RequestErrorPayloadView {
-  readonly provider: string
-  readonly failure: { readonly code: string }
-  readonly signal?: AbortSignal
-}
-
-export type RequestErrorActionView = { readonly kind: 'retry' } | undefined
-
-export type RequestErrorListenerView = (
-  payload: RequestErrorPayloadView,
-  next: () => Promise<RequestErrorActionView>,
-) => Promise<RequestErrorActionView>
+export type RequestFinishListener = (
+  payload: RequestFinishPayload,
+  next: () => Promise<RequestFinishAction>,
+) => Promise<RequestFinishAction>
 
 /** Narrow structural view of the harness process-local admission service. */
 export interface LlmAdmissionView {
@@ -387,7 +373,7 @@ export interface AutoLoginAuthView {
 export function createHuaqiuMissingCredentialLoginListener(
   service: AutoLoginAuthView,
   warn: PluginLogger['warn'] = (message, fields) => log.warn(message, fields),
-): RequestErrorListenerView {
+): RequestFinishListener {
   let loginInFlight: Promise<void> | undefined
 
   return async (payload, next) => {
@@ -398,9 +384,10 @@ export function createHuaqiuMissingCredentialLoginListener(
 
     if (
       service.hostMode &&
-      payload.provider === 'huaqiu' &&
-      payload.failure.code === 'MISSING_CREDENTIAL' &&
-      payload.signal?.aborted !== true &&
+      payload.config.provider === 'huaqiu' &&
+      payload.reason.kind === 'error' &&
+      payload.reason.failure.code === 'MISSING_CREDENTIAL' &&
+      !payload.signal.aborted &&
       loginInFlight === undefined
     ) {
       // Fire and forget: the host login route can block for minutes, while the

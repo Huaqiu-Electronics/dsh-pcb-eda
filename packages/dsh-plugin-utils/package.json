@@ -29,7 +29,11 @@
       "types": "./lib/huaqiu-upload.d.mts",
       "default": "./lib/huaqiu-upload.mjs"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./workspace-files": {
+      "types": "./lib/workspace-files.d.mts",
+      "default": "./lib/workspace-files.mjs"
+    }
   },
   "files": [
     "lib",
@@ -43,6 +47,9 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
+    "@deepseek-ai/dsh-api-workspace-files": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.4.0-rc.2",
+    "@deepseek-ai/dsh-util-workspace-path": "0.4.0-rc.2",
     "@types/node": "^24.0.0",
     "tsdown": "^0.22.14",
     "typescript": "^5.9.0",

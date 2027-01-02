@@ -125,7 +125,7 @@ export interface DocumentPreviewOptions {
    * access of its own: the Host applies its regular-file and size gates, and a
    * companion it cannot read is a warning on a model that still renders.
    */
-  readonly readCompanion?: (sessionId: string) => CompanionReader | undefined
+  readonly readCompanion?: (sessionId: string, resourceAddress: string) => CompanionReader | undefined
 }
 
 /**
@@ -178,11 +178,12 @@ export function installDocumentPreviews(ctx: DocumentClientContext, options: Doc
     name: DOCUMENT_BODY_SLOT,
     key: MODEL_BODY_ID,
     locale: HARDWARE_UI_NS,
-    inject: (sessionId: unknown): ModelBodyInjected => {
-      // The session arrives here, once, with the enclosing tab; the document's
-      // own path arrives at render time and resolves the references locally.
-      const read = options.readCompanion?.(String(sessionId))
-      return read === undefined ? {} : { readCompanion: read }
-    },
+    inject: (sessionId: unknown): ModelBodyInjected => ({
+      // A tab's resource address, not the current active execution host, owns
+      // the companion coordinates. Capture it when the model starts loading.
+      ...(options.readCompanion === undefined ? {} : {
+        readCompanionFor: (address: string) => options.readCompanion?.(String(sessionId), address),
+      }),
+    }),
   }, ModelBody)), `hardware-ui: document body ${MODEL_BODY_ID}`)
 }

@@ -1,3 +1,5 @@
+import { Context } from '@deepseek-ai/cordis'
+import { agentEvents, type RequestFinishPayload } from '@deepseek-ai/dsh-agent'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -5,13 +7,12 @@ import { join } from 'node:path'
 import {
   apply,
   createHuaqiuMissingCredentialLoginListener,
-  type RequestErrorListenerView,
-  type RequestErrorPayloadView,
+  type RequestFinishListener,
 } from '../src/index.js'
 import type { InMemoryHuaqiuAuthService } from '../src/service.js'
 
 // Keep the service constructor away from a real ~/.dsh/auth/session.json.
-const TMP = join(tmpdir(), `dsh-auth-request-error-test-${process.pid}`)
+const TMP = join(tmpdir(), `dsh-auth-request-finish-test-${process.pid}`)
 vi.mock('@deepseek-ai/dsh-home-paths', () => ({ dshHomePath: () => TMP }))
 
 function makeService(hostMode = true) {
@@ -25,15 +26,29 @@ function makeService(hostMode = true) {
   }
 }
 
+/** Fill the actual RC.2 SDK envelope (only the agent and branded id are stubs). */
 function payload(overrides: {
   provider?: string
   code?: string
   aborted?: boolean
-} = {}): RequestErrorPayloadView {
+  reason?: RequestFinishPayload['reason']
+} = {}): RequestFinishPayload {
+  const controller = new AbortController()
+  if (overrides.aborted) controller.abort()
   return {
-    provider: overrides.provider ?? 'huaqiu',
-    failure: { code: overrides.code ?? 'MISSING_CREDENTIAL' },
-    signal: { aborted: overrides.aborted ?? false } as AbortSignal,
+    agent: {} as RequestFinishPayload['agent'],
+    turn: 1,
+    step: 1,
+    attemptId: 'attempt-1' as RequestFinishPayload['attemptId'],
+    config: { provider: overrides.provider ?? 'huaqiu', model: 'auto-model' },
+    reason: overrides.reason ?? {
+      kind: 'error',
+      failure: { code: overrides.code ?? 'MISSING_CREDENTIAL', message: 'test failure' },
+    },
+    startTime: 100,
+    endTime: 101,
+    retryPolicy: undefined,
+    signal: controller.signal,
   }
 }
 
@@ -71,12 +86,40 @@ describe('createHuaqiuMissingCredentialLoginListener', () => {
     expect(login).toHaveBeenCalledTimes(1)
   })
 
-  it('does not open login when an inner listener chose retry', async () => {
+  it('preserves an inner retry action, including beforeResend, without opening login', async () => {
     const { service, login } = makeService()
     const listener = createHuaqiuMissingCredentialLoginListener(service)
-    const action = await listener(payload(), async () => ({ kind: 'retry' }))
+    const retry = { kind: 'retry' as const, beforeResend: vi.fn(async () => {}) }
+    const action = await listener(payload(), async () => retry)
 
-    expect(action).toEqual({ kind: 'retry' })
+    expect(action).toBe(retry)
+    expect(retry.beforeResend).not.toHaveBeenCalled()
+    expect(login).not.toHaveBeenCalled()
+  })
+
+  it('ignores success, tool calls, max tokens and an aborted finish', async () => {
+    for (const reason of [
+      { kind: 'stop' },
+      { kind: 'tool-calls' },
+      { kind: 'max-tokens' },
+      { kind: 'aborted', failure: { code: 'MISSING_CREDENTIAL', message: 'cancelled' } },
+    ] satisfies RequestFinishPayload['reason'][]) {
+      const { service, login } = makeService()
+      const next = vi.fn(terminal)
+      expect(await createHuaqiuMissingCredentialLoginListener(service)(payload({ reason }), next)).toBeUndefined()
+      expect(next).toHaveBeenCalledOnce()
+      expect(login).not.toHaveBeenCalled()
+    }
+  })
+
+  it('rechecks cancellation after awaiting downstream listeners', async () => {
+    const { service, login } = makeService()
+    const controller = new AbortController()
+    const event = { ...payload(), signal: controller.signal }
+    await createHuaqiuMissingCredentialLoginListener(service)(event, async () => {
+      controller.abort()
+      return undefined
+    })
     expect(login).not.toHaveBeenCalled()
   })
 
@@ -119,11 +162,12 @@ describe('createHuaqiuMissingCredentialLoginListener', () => {
 
     const first = listener(payload(), terminal)
     const second = listener(payload(), terminal)
-    await new Promise<void>((resolve) => setImmediate(resolve))
+    // Both failed turns must settle while the native dialog is still open.
+    await Promise.all([first, second])
     expect(login).toHaveBeenCalledTimes(1)
 
     release()
-    await Promise.all([first, second])
+    await new Promise<void>((resolve) => setImmediate(resolve))
     await listener(payload(), terminal)
     expect(login).toHaveBeenCalledTimes(2)
   })
@@ -153,13 +197,13 @@ describe('createHuaqiuMissingCredentialLoginListener', () => {
 /** Minimal Cordis context: enough to observe what the plugin registers. */
 function makeCtx() {
   const events: string[] = []
-  let listener: RequestErrorListenerView | undefined
+  let listener: RequestFinishListener | undefined
   let provided: InMemoryHuaqiuAuthService | undefined
   let effects = 0
   const ctx = {
-    on(event: string, fn: RequestErrorListenerView) {
+    on(event: string, fn: RequestFinishListener) {
       events.push(event)
-      if (event === 'agent/request-error') listener = fn
+      if (event === 'agent/request-finish') listener = fn
       return { dispose() {} }
     },
     effect(fn: () => unknown) {
@@ -196,3 +240,33 @@ function makeCtx() {
     },
   }
 }
+
+describe('live request-finish registration', () => {
+  beforeEach(() => rmSync(TMP, { recursive: true, force: true }))
+  afterEach(() => rmSync(TMP, { recursive: true, force: true }))
+
+  it('dispatches through the RC.2 SDK and real Cordis waterfall', async () => {
+    const ctx = new Context()
+    const { service, login } = makeService()
+    const dispose = ctx.on('agent/request-finish', createHuaqiuMissingCredentialLoginListener(service))
+    const { agent, ...attempt } = payload()
+    try {
+      const result = await agentEvents(ctx, agent).waterfall('agent/request-finish', attempt, terminal)
+      expect(result).toBeUndefined()
+      expect(login).toHaveBeenCalledOnce()
+    } finally {
+      dispose()
+    }
+  })
+
+  it('registers the live SDK waterfall and the existing attribution hook, never a durable event', async () => {
+    const mounted = makeCtx()
+    apply(mounted.ctx as unknown as Context, { hqEdgeBaseUrl: 'http://127.0.0.1:32999' })
+    expect(mounted.events).toEqual(['llm-pi-ai/request-headers', 'agent/request-finish'])
+    expect(mounted.service?.hostMode).toBe(true)
+    const login = vi.spyOn(mounted.service!.auth, 'login').mockResolvedValue(undefined)
+    expect(mounted.listener).toBeDefined()
+    await mounted.listener!(payload(), terminal)
+    expect(login).toHaveBeenCalledOnce()
+  })
+})
