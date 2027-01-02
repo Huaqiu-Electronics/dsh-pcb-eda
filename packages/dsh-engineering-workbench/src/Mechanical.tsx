@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { WorkspaceByteReadOptions } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { t, translateMessage } from './i18n'
 import { useLocale } from './use-locale'
 // This panel and the product's 3D document bodies draw the same files, so they
@@ -57,9 +58,10 @@ function previewFailure(error: unknown, step = false): string {
 
 type Result<T> = {ok:true;value:T}|{ok:false;error:{code?:string;message?:string}}
 interface Directory { entries:{name:string;type:string;size?:number}[]; truncated:boolean }
+/** Domain-facing workspace-relative paths; the raw typed Remote is adapted in workspace-files.tsx. */
 export interface WorkspaceModels {
   list(session:string,path:string,signal:AbortSignal):Promise<Result<Directory>>
-  readBytes(session:string,path:string,options:Record<string,never>,signal:AbortSignal):Promise<Result<{data:Uint8Array<ArrayBuffer>;eof:boolean}>>
+  readBytes(session:string,path:string,options:WorkspaceByteReadOptions,signal?:AbortSignal):Promise<Result<{data:Uint8Array<ArrayBuffer>;eof:boolean}>>
 }
 export interface Model {name:string;path:string;size?:number;file?:File}
 export interface Catalog {models:Model[];notice?:string;folder?:string;folders?:string[]}

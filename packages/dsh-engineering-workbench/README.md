@@ -63,3 +63,23 @@ source, type checks and tests use the normal `@huaqiu/ecad-renderer` import.
 client builds and tests. No sibling checkout is selected by default.
 Dependency version pins are unchanged. Published integration requires the
 coordinated renderer release containing this API.
+
+## Workspace file boundary (DSH RC.2)
+
+`workspace-files.tsx` is the only adapter from the workbench's relative model
+paths to `remote.workspaceFiles`. The SDK requires a `WorkspaceLocation`
+object with an absolute path and the active execution host ID, if any. The
+adapter uses the mounted Session's projected working directory (or original
+Session directory) and the official Workspace path helper. A workspace change
+remounts the model/order view so a prior selection or upload confirmation cannot
+be applied to a different directory. Gateway authorization and byte limits
+remain in the Host. Do not cast a raw Remote to `WorkspaceModels` or send `.`
+or another relative string directly to this interface.
+
+On every Harness upgrade, keep the build-only API package and path helper at the
+candidate SDK version and run `workspace-files-boundary.test.tsx`. Its fixtures
+validate requests against that version's generated strict Gateway input schema,
+including Windows and POSIX paths, model download and session/workspace changes.
+The packaged Desktop and the Web/Edge smoke must also open Mech for a real
+workspace with nested STEP/STL files, preview a model, switch workspaces and
+verify that quote preparation still requires explicit upload confirmation.
